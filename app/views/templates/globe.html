@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script>
+    // Settings were saved under "tbd.*" before the app was named Panopta: copy them over once.
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("tbd.")) {
+          const next = "panopta." + key.slice(4);
+          if (localStorage.getItem(next) === null) localStorage.setItem(next, localStorage.getItem(key));
+          localStorage.removeItem(key);
+        }
+      }
+    } catch { /* storage blocked */ }
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%2307131f' stroke='%237be5fb' stroke-width='2'/%3E%3Cpath d='M3 16h26M16 3c-5 4-5 22 0 26M16 3c5 4 5 22 0 26' fill='none' stroke='%237be5fb' stroke-width='1.5'/%3E%3C/svg%3E">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Globe</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/maplibre-gl.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='globe.css') }}?v={{ asset_revision }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='vendor/maplibre-gl.mjs') }}">
+</head>
+<body>
+  <div id="splash" class="splash" role="status" aria-live="polite" aria-label="Loading the globe">
+    <div class="splash-core">
+      <svg class="splash-globe" viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="44" class="splash-sphere"/>
+        <ellipse cx="60" cy="60" rx="44" ry="15" class="splash-line"/>
+        <ellipse cx="60" cy="60" rx="15" ry="44" class="splash-line splash-spin"/>
+        <ellipse cx="60" cy="60" rx="32" ry="44" class="splash-line splash-spin splash-spin-late"/>
+        <circle cx="60" cy="60" r="55" class="splash-orbit"/>
+        <circle cx="115" cy="60" r="2.6" class="splash-sat"/>
+      </svg>
+      <p class="splash-title">Globe</p>
+      <div class="splash-bar"><span id="splash-progress"></span></div>
+      <p id="splash-step" class="splash-step">Loading the map engine…</p>
+      <button id="splash-skip" class="splash-skip" type="button" hidden>Open now</button>
+    </div>
+  </div>
+  <header class="masthead">
+    <a class="brand" href="{{ url_for('home') }}"><span class="brand-icon" aria-hidden="true"></span>Globe</a>
+    <form id="command-bar" class="command-bar" role="search" autocomplete="off">
+      <label for="command-input" class="sr-only">Command or place</label>
+      <input id="command-input" type="text" disabled placeholder="Command or place: go to Tokyo · night vision · flights on · help" maxlength="120">
+      <output id="command-output" class="command-output" aria-live="polite"></output>
+    </form>
+    <div class="view-links">
+      <button type="button" id="open-missions" class="docs-link link-button">Missions</button>
+      <a class="docs-link" href="{{ url_for('swagger_ui_html') }}">API docs <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main class="workspace" data-config-url="{{ url_for('read_globe').path }}" data-catalog-url="{{ url_for('list_layers').path }}">
+    <section class="viewer" aria-label="World globe">
+      <div id="map" aria-label="Interactive globe"></div>
+      <div class="optics-overlay" aria-hidden="true"></div>
+      <div class="reticle" aria-hidden="true"></div>
+      <svg class="optics-defs" aria-hidden="true" focusable="false" width="0" height="0">
+        <filter id="flir-filter" color-interpolation-filters="sRGB">
+          <feColorMatrix type="matrix" values="0.30 0.59 0.11 0 0  0.30 0.59 0.11 0 0  0.30 0.59 0.11 0 0  0 0 0 1 0"/>
+          <feComponentTransfer>
+            <feFuncR type="table" tableValues="0.02 0.22 0.55 0.86 0.98 1 1"/>
+            <feFuncG type="table" tableValues="0.01 0.02 0.06 0.25 0.55 0.84 0.98"/>
+            <feFuncB type="table" tableValues="0.10 0.42 0.55 0.32 0.08 0.18 0.86"/>
+          </feComponentTransfer>
+        </filter>
+      </svg>
+      <div id="hud" class="hud" aria-hidden="true" hidden>
+        <div class="hud-frame"></div>
+        <div class="hud-tape" aria-hidden="true"><div class="hud-tape-strip"></div></div>
+        <dl class="hud-block hud-top-left">
+          <div class="hud-title"><span class="hud-rec"></span>PANOPTA // <span data-hud="mode"></span></div>
+          <div><dt>UTC</dt><dd data-hud="clock"></dd></div>
+          <div><dt>LYR</dt><dd data-hud="layers"></dd></div>
+        </dl>
+        <dl class="hud-block hud-bottom-left">
+          <div><dt>LAT</dt><dd data-hud="lat"></dd></div>
+          <div><dt>LON</dt><dd data-hud="lon"></dd></div>
+          <div><dt>ALT</dt><dd data-hud="alt"></dd></div>
+          <div><dt>HDG</dt><dd data-hud="heading"></dd></div>
+          <div><dt>PIT</dt><dd data-hud="pitch"></dd></div>
+          <div><dt>ZM</dt><dd data-hud="zoom"></dd></div>
+        </dl>
+      </div>
+      <p id="status" class="map-status" role="status">Loading globe…</p>
+      <aside id="tool-panel" class="tool-panel" aria-labelledby="tool-title" hidden>
+        <header><h2 id="tool-title">Tool</h2><button type="button" id="tool-close" aria-label="Close tool">×</button></header>
+        <div id="tool-body"></div>
+      </aside>
+      <canvas id="detection" class="detection" aria-hidden="true" hidden></canvas>
+      <output id="fps" class="fps" aria-label="Frame rate" hidden></output>
+      <p id="toast" class="toast" role="status" hidden></p>
+      <div id="street-status" class="street-status" role="status" hidden></div>
+    </section>
+
+    <aside class="sidebar" aria-label="Globe settings">
+      <div class="sidebar-title">
+        <span class="panel-mark" aria-hidden="true"></span>
+        <h1>Explore Earth</h1>
+      </div>
+      <section class="display">
+        <h2>World basemap</h2>
+        <div class="basemaps basemap-grid" role="group" aria-label="Basemap">
+          <button type="button" data-basemap="esri" aria-pressed="true" title="Esri World Imagery" disabled>Esri</button>
+          <button id="imagery-mode" type="button" data-basemap="bluemarble" aria-pressed="false" title="NASA Blue Marble" disabled>Blue Marble</button>
+          <button type="button" data-basemap="osm" aria-pressed="false" title="OpenStreetMap" disabled>OSM</button>
+          <button id="outline-mode" type="button" data-basemap="outline" aria-pressed="false" title="Outline" disabled>Outline</button>
+        </div>
+        <label hidden title="Google Photorealistic 3D Tiles (needs a key in .env)"><input id="photoreal" type="checkbox" disabled> Photorealistic 3D (Google)</label>
+        <label><input id="daynight" type="checkbox" checked disabled> Day and night</label>
+        <label><input id="graticule" type="checkbox" checked disabled> Coordinate grid</label>
+        <label><input id="borders" type="checkbox" checked disabled> Country borders</label>
+      </section>
+      <section class="display optics">
+        <h2>Optics</h2>
+        <div class="basemaps optics-modes" role="group" aria-label="Visual mode">
+          <button type="button" data-optics="normal" aria-pressed="true" title="Normal" aria-label="Normal" disabled>EO</button>
+          <button type="button" data-optics="nv" aria-pressed="false" title="Night vision" aria-label="Night vision" disabled>NV</button>
+          <button type="button" data-optics="flir" aria-pressed="false" title="Thermal" aria-label="Thermal" disabled>FLIR</button>
+          <button type="button" data-optics="crt" aria-pressed="false" title="CRT monitor" aria-label="CRT monitor" disabled>CRT</button>
+          <button type="button" data-optics="noir" aria-pressed="false" title="Noir" aria-label="Noir" disabled>NOIR</button>
+        </div>
+        <label><input id="hud-toggle" type="checkbox" disabled> Tactical HUD <kbd>H</kbd></label>
+        <label><input id="detect-toggle" type="checkbox" disabled> Detection boxes <kbd>D</kbd></label>
+        <label class="range-row" for="detect-density">Density <input id="detect-density" type="range" min="10" max="100" step="10" value="60" disabled></label>
+      </section>
+      <section class="display sky-tools">
+        <h2>Sky in 3D</h2>
+        <label><input id="sky-3d" type="checkbox" checked disabled> Aircraft and satellites at altitude</label>
+        <label class="range-row" for="sky-look">Look
+          <select id="sky-look" disabled>
+            <option value="motion">Motion graphics</option>
+            <option value="true">True scale</option>
+          </select>
+        </label>
+        <label class="range-row" for="sky-sat-size">Satellite size
+          <select id="sky-sat-size" disabled>
+            <option value="true">True size</option>
+            <option value="marker">Markers</option>
+          </select>
+        </label>
+        <label class="range-row" for="sky-scale">Aircraft height
+          <select id="sky-scale" disabled>
+            <option value="1">True altitude</option>
+            <option value="10">×10</option>
+            <option value="25">×25</option>
+            <option value="50">×50</option>
+          </select>
+        </label>
+        <p class="weather-note">Motion graphics draws routes as tall glowing bows with light flowing toward each destination. True scale puts every altitude and size at the globe's real scale. Cards always show the real altitude.</p>
+      </section>
+      <section class="display weather-tools">
+        <h2>Weather motion</h2>
+        <label><input id="wind-particles" type="checkbox" disabled> Animated wind <kbd>W</kbd></label>
+        <p class="weather-note">Radar, lightning and infrared layers get a 3-hour timeline while they are on.</p>
+      </section>
+      <section class="display filters">
+        <h2>Filter loaded data</h2>
+        <input id="filter-text" type="search" placeholder="Name or call sign contains…" aria-label="Filter by name" disabled>
+        <div class="filter-row">
+          <label for="filter-altitude">Min altitude (ft)</label>
+          <input id="filter-altitude" type="number" min="0" max="60000" step="1000" placeholder="any" disabled>
+          <label for="filter-speed">Min speed (kt)</label>
+          <input id="filter-speed" type="number" min="0" max="2000" step="25" placeholder="any" disabled>
+        </div>
+        <p id="filter-summary" class="filter-summary" aria-live="polite"></p>
+      </section>
+      <section class="display tools">
+        <h2>Tools</h2>
+        <div class="tool-grid" role="group" aria-label="Map tools">
+          <button type="button" data-tool="draw" disabled>Draw</button>
+          <button type="button" data-tool="measure" disabled>Measure</button>
+          <button type="button" data-tool="import" disabled>Import</button>
+          <button type="button" data-tool="scenes" disabled>Scenes</button>
+          <button type="button" data-tool="imagery" disabled>Imagery</button>
+          <button type="button" data-tool="walk" disabled>Walk / bike</button>
+          <button type="button" data-tool="radio" disabled>Radio</button>
+          <button type="button" data-tool="traffic" disabled>Traffic sim</button>
+          <button type="button" data-tool="viewsheds" disabled>Viewsheds</button>
+          <button type="button" data-tool="status" disabled>Status</button>
+          <button type="button" data-tool="annotations" disabled>Agent pins</button>
+        </div>
+      </section>
+    </aside>
+
+    <div class="zoom-tools" role="group" aria-label="Camera controls">
+      <button id="home-view" type="button" aria-label="Go to your country" title="Go to your country" disabled>⌂</button>
+      <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in" disabled>+</button>
+      <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>
+      <button id="tilt" type="button" aria-label="Open 3D city view" title="Open 3D city view" aria-pressed="false" disabled>3D</button>
+      <button id="north-up" type="button" aria-label="Reset to north up" title="North up">N</button>
+      <button id="share-link" type="button" aria-label="Copy share link" title="Copy share link">⤴</button>
+    </div>
+
+    <details id="data-console" class="data-console" open>
+      <summary>Data layers <output id="active-layers" aria-label="Active layer count"></output></summary>
+      <form id="place-search" class="data-search" role="search">
+        <label for="place-query" class="sr-only">Find a place</label>
+        <input id="place-query" type="search" placeholder="Find a place" minlength="2" maxlength="100" required>
+        <button type="submit">Go</button>
+      </form>
+      <div id="place-results" class="place-results" aria-live="polite" hidden></div>
+      <div class="route-tools">
+        <button id="start-route" type="button" aria-pressed="false">Driving route</button>
+        <button id="clear-route" type="button" hidden>Clear</button>
+        <output id="route-status" aria-live="polite"></output>
+      </div>
+      <div class="data-tabs" role="group" aria-label="Browse data">
+        <button type="button" id="map-layers-tab" aria-pressed="true">Map layers</button>
+        <button type="button" id="sources-tab" aria-pressed="false">Source catalog</button>
+      </div>
+      <div class="catalog-filter">
+        <label for="source-filter" class="sr-only">Filter sources or layers</label>
+        <input id="source-filter" type="search" placeholder="Filter layers">
+      </div>
+      <div id="data-list" class="data-list" aria-label="Data sources"><p>Loading data sources…</p></div>
+    </details>
+
+    <aside id="feature-card" class="feature-card" aria-labelledby="feature-title" hidden>
+      <button id="close-feature" type="button" aria-label="Close data details">×</button>
+      <p id="feature-layer" class="feature-layer"></p>
+      <h2 id="feature-title"></h2>
+      <p id="feature-subtitle"></p>
+      <div id="feature-actions" class="feature-actions"></div>
+      <div id="feature-details"></div>
+      <div id="feature-links" class="feature-links"></div>
+    </aside>
+
+    <aside id="country" class="country" aria-labelledby="country-name" aria-live="polite" hidden>
+      <button id="close-country" type="button" aria-label="Close country details">×</button>
+      <h2 id="country-name"></h2>
+      <p id="country-region"></p>
+      <dl id="country-facts" class="country-facts" hidden></dl>
+    </aside>
+
+    <footer class="map-meta">
+      <div class="readout">
+        <span>Center</span>
+        <output id="coordinates" aria-label="Map center"></output>
+        <span>Zoom</span>
+        <output id="zoom-level" aria-label="Zoom level"></output>
+      </div>
+      <div class="credits">
+        <span id="data-credit" hidden></span>
+        <a id="imagery-credit" href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/" rel="noopener" target="_blank">NASA Blue Marble</a>
+        <a id="attribution" rel="noopener" target="_blank" hidden></a>
+        <span id="terrain-credit" hidden><a href="https://registry.opendata.aws/terrain-tiles/" rel="noopener" target="_blank">Terrain Tiles</a> · <a href="https://cloudless.eox.at/" rel="noopener" target="_blank" title="By EOX IT Services GmbH. Contains modified Copernicus Sentinel data 2016 and 2017.">EOX / Copernicus Sentinel 2016–17</a></span>
+        <span id="photoreal-credit" hidden></span>
+        <span id="street-credit" hidden><a href="https://openfreemap.org/" rel="noopener" target="_blank">OpenFreeMap</a> · © <a href="https://openmaptiles.org/" rel="noopener" target="_blank">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap</a></span>
+      </div>
+    </footer>
+  </main>
+
+  <dialog id="missions" class="missions" aria-labelledby="missions-title">
+    <form method="dialog">
+      <p class="missions-kicker">Choose a starting mission</p>
+      <h2 id="missions-title">What do you want to watch?</h2>
+      <div class="mission-grid">
+        <button value="space"><strong>Space</strong><span>Stations, Starlink, GNSS and upcoming launches</span></button>
+        <button value="air"><strong>Air traffic</strong><span>Live flights over New York, military and emergency squawks</span></button>
+        <button value="environment"><strong>Environment</strong><span>Fires, quakes, storms, wind and radar</span></button>
+        <button value="infrastructure"><strong>Infrastructure</strong><span>Submarine cables, datacenters and dams</span></button>
+        <button value="cameras"><strong>Cameras</strong><span>London and California public cameras</span></button>
+        <button value="explore"><strong>Explore manually</strong><span>Start with a clean globe</span></button>
+      </div>
+      <p class="missions-keys">Keys: <kbd>1</kbd>–<kbd>5</kbd> optics · <kbd>H</kbd> HUD · <kbd>D</kbd> detection · <kbd>T</kbd> track · <kbd>C</kbd> chase · <kbd>I</kbd> in view · <kbd>W</kbd> wind · <kbd>`</kbd> frame rate · <kbd>/</kbd> command · <kbd>Esc</kbd> close</p>
+    </form>
+  </dialog>
+  <script type="module" src="{{ url_for('static', path='globe.js') }}?v={{ asset_revision }}"></script>
+</body>
+</html>

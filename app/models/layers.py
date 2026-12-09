@@ -1,0 +1,42 @@
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class Source(BaseModel):
+    name: str
+    url: str
+
+
+class Layer(BaseModel):
+    id: str
+    name: str
+    category: str
+    mode: Literal["data", "tiles", "reference"]
+    coverage: str
+    access: str
+    sources: list[Source]
+    description: str
+    color: str = "#78dbc7"
+    refresh: int = Field(default=300, ge=10)
+    local: bool = False
+    tiles: list[str] = Field(default_factory=list)
+    tile_size: int = 256
+    max_zoom: int = 18
+    min_zoom: int = 0
+    opacity: float = 0.8
+
+
+class Feature(BaseModel):
+    type: Literal["Feature"] = "Feature"
+    geometry: dict[str, Any]
+    properties: dict[str, str | int | float | bool | None]
+
+
+class LayerSnapshot(BaseModel):
+    type: Literal["FeatureCollection"] = "FeatureCollection"
+    features: list[Feature]
+    fetched_at: datetime
+    stale: bool = False
+    note: str = ""

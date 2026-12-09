@@ -1,0 +1,172 @@
+// Fast keyless terrain: AWS Terrain Tiles (Terrarium PNGs: SRTM, GMTED, NED and more, ~30 m and finer),
+// served pre-built from S3, about 0.2 s a tile. On-demand mesh services can take more than a second per
+// tile on a cache miss, which is why zooming into new ground used to crawl.
+//
+// Cesium's globe tiles are geographic, the source is Web Mercator, so each terrain tile is resampled
+// (bilinear, 65×65 samples) from the one to four Mercator tiles under it. Decoding runs in workers.
+// Past MAX_LEVEL (~19 m samples, finer than the data) Cesium refines the mesh itself with no requests,
+// and imagery keeps sharpening on top.
+
+import * as Cesium from "../vendor/cesium/index.js";
+
+const MAX_LEVEL = 13;
+const SIZE = 65;
+const MERCATOR_MAX_LAT = 85.05112878;
+// Five names for the same public bucket: browsers open six connections per HTTP/1.1 host, so spreading
+// tiles across them lets about thirty download at once.
+const HOSTS = [
+  "https://s3.amazonaws.com/elevation-tiles-prod",
+  "https://elevation-tiles-prod.s3.amazonaws.com",
+  "https://elevation-tiles-prod.s3.us-east-1.amazonaws.com",
+  "https://s3.us-east-1.amazonaws.com/elevation-tiles-prod",
+  "https://elevation-tiles-prod.s3.dualstack.us-east-1.amazonaws.com",
+];
+const CACHE_TILES = 480; // decoded source tiles kept (128 KB each)
+
+function createPool(size) {
+  const workers = [];
+  const pending = new Map();
+  let next = 0, seq = 0;
+  for (let i = 0; i < size; i++) {
+    const worker = new Worker(new URL("./terrain-worker.js", import.meta.url));
+    worker.onmessage = ({ data }) => {
+      const job = pending.get(data.id);
+      if (!job) return;
+      pending.delete(data.id);
+      if (data.error) job.reject(new Error(data.error));
+      else job.resolve(data.heights);
+    };
+    workers.push(worker);
+  }
+  return (url) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    workers[next++ % workers.length].postMessage({ id, url });
+  });
+}
+
+export class TerrariumTerrainProvider {
+  constructor({ credit } = {}) {
+    this.tilingScheme = new Cesium.GeographicTilingScheme();
+    this.errorEvent = new Cesium.Event();
+    this.credit = credit ? new Cesium.Credit(credit, true) : undefined;
+    this.hasWaterMask = false;
+    this.hasVertexNormals = false;
+    this.availability = undefined;
+    this.ready = true;
+    this._levelZeroError = Cesium.TerrainProvider.getEstimatedLevelZeroGeometricErrorForAHeightmap(
+      this.tilingScheme.ellipsoid, SIZE, this.tilingScheme.getNumberOfXTilesAtLevel(0));
+    this._decode = createPool(Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) >> 1)));
+    this._tiles = new Map(); // "z/x/y" → Promise<Int16Array>, oldest first
+  }
+
+  // The source tile (Web Mercator z/x/y) for a terrain level, spread over the bucket's host names.
+  urlFor(z, x, y) {
+    return `${HOSTS[(x * 7 + y * 13) % HOSTS.length]}/terrarium/${z}/${x}/${y}.png`;
+  }
+  get maximumLevel() { return MAX_LEVEL; }
+
+  getLevelMaximumGeometricError(level) { return this._levelZeroError / (1 << level); }
+  getTileDataAvailable(x, y, level) { return level <= MAX_LEVEL; }
+  loadTileDataAvailability() { return undefined; }
+
+  _source(z, x, y) {
+    const key = `${z}/${x}/${y}`;
+    let tile = this._tiles.get(key);
+    if (tile) {
+      this._tiles.delete(key); // move to newest
+      this._tiles.set(key, tile);
+      return tile;
+    }
+    tile = this._decode(this.urlFor(z, x, y)).catch((error) => {
+      this._tiles.delete(key); // try again next time it's needed
+      throw error;
+    });
+    this._tiles.set(key, tile);
+    while (this._tiles.size > CACHE_TILES) this._tiles.delete(this._tiles.keys().next().value);
+    return tile;
+  }
+
+  // Fetch and decode, ahead of need, the source tiles under a point for these levels (a few around it).
+  warm(lon, lat, levels, radius = 1) {
+    for (const level of levels) {
+      const z = Math.max(0, Math.min(level, MAX_LEVEL));
+      const n = 2 ** z;
+      const s = Math.sin((Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, lat)) * Math.PI) / 180);
+      const cx = Math.floor(((lon + 180) / 360) * n);
+      const cy = Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n);
+      for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+        const x = ((cx + dx) % n + n) % n, y = cy + dy;
+        if (y >= 0 && y < n) this._source(z, x, y).catch(() => {});
+      }
+    }
+  }
+
+  requestTileGeometry(x, y, level) {
+    const rect = this.tilingScheme.tileXYToRectangle(x, y, level);
+    // Source zoom: the Mercator tile is as wide as two of these tiles, so ~128 source pixels per 64 samples.
+    const z = Math.max(0, Math.min(level, MAX_LEVEL + 1));
+    const world = 256 * 2 ** z;
+    const lons = new Float64Array(SIZE), rows = new Float64Array(SIZE);
+    const west = Cesium.Math.toDegrees(rect.west), east = Cesium.Math.toDegrees(rect.east);
+    const north = Cesium.Math.toDegrees(rect.north), south = Cesium.Math.toDegrees(rect.south);
+    for (let i = 0; i < SIZE; i++) {
+      const lon = west + (east - west) * (i / (SIZE - 1));
+      lons[i] = ((lon + 180) / 360) * world;
+      const lat = Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, north + (south - north) * (i / (SIZE - 1))));
+      const s = Math.sin((lat * Math.PI) / 180);
+      rows[i] = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world;
+    }
+    const n = 2 ** z;
+    const tx0 = Math.max(0, Math.floor((lons[0] - 1) / 256)), tx1 = Math.min(n - 1, Math.floor((lons[SIZE - 1] + 1) / 256));
+    const ty0 = Math.max(0, Math.floor((rows[0] - 1) / 256)), ty1 = Math.min(n - 1, Math.floor((rows[SIZE - 1] + 1) / 256));
+    const keys = [];
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) keys.push([tx, ty]);
+    return Promise.all(keys.map(([tx, ty]) => this._source(z, tx, ty))).then((sources) => {
+      const lookup = new Map();
+      keys.forEach(([tx, ty], i) => lookup.set(ty * n + tx, sources[i]));
+      const at = (px, py) => {
+        px = Math.max(0, Math.min(world - 1, px));
+        py = Math.max(0, Math.min(world - 1, py));
+        const tx = px >> 8, ty = py >> 8;
+        const src = lookup.get(ty * n + tx);
+        return src[(py & 255) * 256 + (px & 255)];
+      };
+      const heights = new Float32Array(SIZE * SIZE);
+      let min = Infinity, max = -Infinity;
+      for (let r = 0; r < SIZE; r++) {
+        const fy = rows[r] - 0.5, y0 = Math.floor(fy), wy = fy - y0;
+        for (let c = 0; c < SIZE; c++) {
+          const fx = lons[c] - 0.5, x0 = Math.floor(fx), wx = fx - x0;
+          const top = at(x0, y0) * (1 - wx) + at(x0 + 1, y0) * wx;
+          const bottom = at(x0, y0 + 1) * (1 - wx) + at(x0 + 1, y0 + 1) * wx;
+          const h = top * (1 - wy) + bottom * wy;
+          heights[r * SIZE + c] = h;
+          if (h < min) min = h;
+          if (h > max) max = h;
+        }
+      }
+      return new Cesium.HeightmapTerrainData({
+        buffer: heights,
+        width: SIZE,
+        height: SIZE,
+        childTileMask: level < MAX_LEVEL ? 15 : 0,
+        structure: { heightScale: 1, heightOffset: 0, elementsPerHeight: 1, stride: 1, elementMultiplier: 256, isBigEndian: false, lowestEncodedHeight: -1e5, highestEncodedHeight: 1e5 },
+      });
+    });
+  }
+}
+
+// One small request to make sure the bucket answers before the globe depends on it.
+export async function terrariumReachable(timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${HOSTS[0]}/terrarium/0/0/0.png`, { signal: controller.signal, mode: "cors", credentials: "omit" });
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}

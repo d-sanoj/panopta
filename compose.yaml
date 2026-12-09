@@ -1,0 +1,16 @@
+# docker compose up --build, then open http://localhost:4173
+services:
+  globe:
+    build: .
+    ports:
+      - "127.0.0.1:4173:4173"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      # Satellite element sets are cached here to respect CelesTrak's download limits.
+      - globe-cache:/srv/.cache
+    restart: unless-stopped
+
+volumes:
+  globe-cache:

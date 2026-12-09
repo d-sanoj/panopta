@@ -1,0 +1,248 @@
+# Public data sources
+
+The globe uses operator-published APIs where available. Coverage, refresh frequency, and reuse terms vary by source.
+The Source catalog in the app distinguishes renderable layers from provider references. Flight fixes are reported positions, satellite points are predicted subpoints, and wind and air quality are modeled.
+
+## APIs
+
+- `GET /api/v1/layers` returns the searchable catalog, attribution, and raster templates.
+- `GET /api/v1/layers/{id}/features` returns GeoJSON with a fetch timestamp and stale flag. Regional feeds require `lat` and `lon`.
+- `GET /api/v1/places?q=...` searches Photon. `GET /api/v1/directions` forwards a two-point, distance-bounded driving route to OSRM.
+- `GET /api/v1/aircraft/{hex}` looks up aircraft details and an available photo. Photo rights and attribution remain with the photographer.
+- `GET /api/v1/transit/sources` returns the regional transit manifest and operator documentation.
+- `GET /api/v1/routes/{car|foot|bike}` returns a route with turn-by-turn steps from OSRM.
+- `GET /api/v1/satellites/{norad}/orbit` and `/passes?lat&lon` compute one orbit and the next 48 hours of passes with SGP4.
+- `GET /api/v1/flights/{call_sign}/route` returns the published origin and destination.
+- `GET /api/v1/osm-places?q&lat&lon` runs a cached Overpass query for a kind of place.
+- `GET /api/v1/buildings/landmarks/14/{x}/{y}` returns OpenStreetMap buildings with roof shapes and colours in one z14 tile (Overpass, cached 30 days in `.cache/landmarks/`), for the 3D city.
+- `/v1/3dtiles/...` passes Google Photorealistic 3D Tiles through with the server's `GOOGLE_MAPS_API_KEY` (404 without one). © Google; attribution shown in the footer.
+- `GET /api/v1/wind-global` returns the global 360 × 181 GFS 10 m wind grid (u/v in m/s) for the particle animation.
+- `GET /api/v1/imagery/recent?lat&lon` lists recent low-cloud Sentinel-2 scenes with preview corners.
+- `GET /api/v1/status` reports each provider's last result since the server started.
+- `GET|POST|DELETE /api/v1/annotations` is the shared pin board the MCP server writes to.
+
+## Source inventory
+
+### Flights & space
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Maryland road cameras (live video) | Map data · Maryland, US · Keyless | [Maryland CHART](https://chart.maryland.gov/) |
+| US weather alerts | Map data · United States · Keyless (User-Agent required); zone shapes cached in `.cache/nws-zones/` | [NOAA National Weather Service](https://www.weather.gov/documentation/services-web-api) |
+| Global disaster alerts | Map data · Global · Keyless | [GDACS](https://www.gdacs.org/) |
+| Tsunami messages | Map data · Pacific, Atlantic, Caribbean · Keyless | [NOAA Tsunami Warning Centers](https://www.tsunami.gov/) |
+| Volcano alerts | Map data · United States · Keyless | [USGS Volcano Hazards Program](https://volcanoes.usgs.gov/hans-public/) |
+| Weather balloons | Map data · Volunteer receiver coverage · Keyless | [SondeHub](https://sondehub.org/) |
+| Internet outages | Map data · Global by country · Keyless | [IODA, Georgia Tech](https://ioda.inetintel.cc.gatech.edu/) |
+| Radiation readings | Map data · Volunteer coverage · Keyless, CC0 | [Safecast](https://safecast.org/data/) |
+| Air quality sensors | Map data · Worldwide, densest in Europe · Keyless, ODbL | [Sensor.Community](https://sensor.community/) |
+| Norway AIS vessels | Map data · Norwegian coast · Keyless, NLOD | [Norwegian Coastal Administration](https://kystdatahuset.no/) |
+| US airport delays | Map data · United States · Keyless; airport positions from Virtual Radar Server standing data | [FAA NAS Status](https://nasstatus.faa.gov/) |
+| Live TV (news and 10 other groups) | Map data · Worldwide · Keyless; streams belong to their broadcasters; film and series channels excluded; dead streams hidden by a daily check | [iptv-org](https://github.com/iptv-org/iptv), [World Bank](https://datahelpdesk.worldbank.org/knowledgebase/articles/898590) capitals, [Wikidata](https://www.wikidata.org) state and city points |
+| Live radio | Map data · Worldwide · Keyless; community directory, streams belong to their stations | [Radio Browser](https://www.radio-browser.info/) |
+| Wildfire cameras | Map data · California and Nevada · Keyless | [ALERTCalifornia](https://alertcalifornia.org/) |
+| Volcano cameras | Map data · Alaska, Hawaii, Cascades and more · Keyless | [USGS ash cams](https://volcview.wr.usgs.gov/ashcam-gui/) |
+| YouTube live streams | Map data when a key is set · Free Google key (`YOUTUBE_API_KEY`), 100 of 10,000 daily units per search | [YouTube Data API](https://developers.google.com/youtube/v3/docs/search/list) |
+| National park webcams | Map data when a key is set · Free key (`NPS_API_KEY`) | [NPS API](https://www.nps.gov/subjects/developer/api-documentation.htm) |
+| Windy webcams | Map data when a key is set · Free key (`WINDY_API_KEY`); free-tier images expire after 10 minutes | [Windy Webcams API](https://api.windy.com/webcams) |
+| Traffic simulation speeds | Vector flow tiles when a key is set · `TOMTOM_API_KEY` | [TomTom vector flow tiles](https://developer.tomtom.com/traffic-api/documentation/traffic-flow/vector-flow-tiles) |
+| Finland road speeds | Map data · Finland · Keyless, CC BY 4.0 | [Fintraffic Digitraffic](https://www.digitraffic.fi/en/road-traffic/) |
+| London road disruptions | Map data · London · Keyless | [TfL Unified API](https://api.tfl.gov.uk/) |
+| Shared scooters and bikes | Map data · about 960 systems · Keyless GBFS feeds; system index cached in `.cache/gbfs-index.json` | [MobilityData GBFS catalog](https://github.com/MobilityData/gbfs) |
+| Public GPS traces | Map data · Worldwide · Keyless, ODbL | [OpenStreetMap API](https://wiki.openstreetmap.org/wiki/API_v0.6#Retrieving_GPS_points) |
+| Europe weather warnings | Map data · 38 countries · Keyless | [Meteoalarm](https://meteoalarm.org/) |
+| Canada weather alerts | Map data · Canada · Keyless | [MSC GeoMet OGC API](https://api.weather.gc.ca/) |
+| England flood warnings | Map data · England · Keyless, OGL | [Environment Agency flood monitoring](https://environment.data.gov.uk/flood-monitoring/doc/reference) |
+| Earthquakes (EMSC) | Map data · Global · Keyless | [EMSC seismic portal](https://www.seismicportal.eu/fdsn-wsevent.html) |
+| Tide gauges | Map data · US · Keyless | [NOAA CO-OPS](https://api.tidesandcurrents.noaa.gov/api/prod/) |
+| GB grid carbon intensity | Map data · Great Britain · Keyless | [Carbon Intensity API](https://carbon-intensity.github.io/api-definitions/) |
+| Texas grid demand | Map data · Texas · Keyless | [ERCOT dashboards](https://www.ercot.com/gridmktinfo/dashboards) |
+| US grid demand | Map data · US · `DEMO_KEY` or `EIA_API_KEY` | [EIA API v2](https://www.eia.gov/opendata/) |
+| Internet probes | Map data · Global · Keyless | [RIPE Atlas API](https://atlas.ripe.net/docs/apis/rest-api-manual/) |
+| Airports | Map data · Worldwide · Public domain | [OurAirports](https://ourairports.com/data/) |
+| Street crime | Map data · England, Wales, Northern Ireland · Keyless, OGL | [data.police.uk](https://data.police.uk/docs/) |
+| France fuel prices | Map data · France · Keyless, Licence Ouverte | [prix-carburants.gouv.fr](https://www.prix-carburants.gouv.fr/rubrique/opendata/) |
+| Country facts | Country card · Keyless | [World Bank Indicators API](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392) |
+| PurpleAir, eBird, Open Charge Map, OpenCelliD | Map data when a key is set · Free keys (`PURPLEAIR_API_KEY`, `EBIRD_API_KEY`, `OPENCHARGEMAP_API_KEY`, `OPENCELLID_API_KEY`) | [PurpleAir](https://develop.purpleair.com/) · [eBird](https://documenter.getpostman.com/view/664302/S1ENwy59) · [Open Charge Map](https://openchargemap.org/site/develop/api) · [OpenCelliD](https://opencellid.org/) |
+| ReliefWeb disasters | Map data when set · Approved app name (`RELIEFWEB_APPNAME`) | [ReliefWeb API](https://apidoc.reliefweb.int/) |
+| More trains | Rail layer · Keyless | [Renfe GTFS-RT](https://data.renfe.com/) · [Entur vehicles API](https://developer.entur.org/) · [KTMB via data.gov.my](https://developer.data.gov.my/realtime-api/gtfs-realtime) · [TransLink Queensland](https://translink.com.au/about-translink/open-data) |
+| Texas highway cameras | Map data · Texas · Keyless; snapshots proxied by the app | [TxDOT ITS](https://its.txdot.gov/) |
+| Catalonia, Iceland and New Zealand cameras | Map data · Keyless | [Servei Català de Trànsit](https://www.gencat.cat/transit/opendata/) · [Vegagerðin](https://www.vegagerdin.is/) · [NZTA](https://www.journeys.nzta.govt.nz/traffic-cameras) |
+| Washington State ferries | Map data · Keyless | [WSDOT Ferries API](https://wsdot.wa.gov/ferries/api/vessels/rest/help) |
+| German motorway warnings | Map data · Keyless | [Autobahn API](https://autobahn.api.bund.dev/) |
+| German river levels | Map data · Keyless | [Pegelonline](https://www.pegelonline.wsv.de/webservice/ueberblick) |
+| Germany and Ireland weather warnings | Map data · Keyless | [DWD GeoServer](https://maps.dwd.de/) · [Met Éireann open data](https://www.met.ie/about-us/specialised-services/open-data) |
+| Rain radar worldwide | Map tiles · Keyless, attribution | [RainViewer API](https://www.rainviewer.com/api.html) |
+| Wikipedia and Commons nearby | Map data · Keyless, CC BY-SA | [MediaWiki geosearch](https://www.mediawiki.org/wiki/API:Geosearch) |
+| Power plants | Map data · CC BY 4.0 | [WRI Global Power Plant Database](https://datasets.wri.org/dataset/globalpowerplantdatabase) |
+| Geomagnetic activity | Aurora note · Keyless | [NOAA SWPC](https://services.swpc.noaa.gov/) |
+| Refugee figures | Country card · Keyless | [UNHCR Refugee Statistics API](https://api.unhcr.org/docs/refugee-statistics.html) |
+| adsb.fi | Aircraft backup · Keyless | [adsb.fi open data](https://github.com/adsbfi/opendata) |
+| Wisconsin, Georgia, Louisiana, Ontario 511 cameras | Map data when a key is set · Free developer key (`WI511_API_KEY`, `GA511_API_KEY`, `LA511_API_KEY`, `ON511_API_KEY`) | [511 Wisconsin](https://511wi.gov/developers/doc) · [511 Georgia](https://511ga.org/developers/doc) · [511 Louisiana](https://511la.org/developers/doc) · [Ontario 511](https://511on.ca/developers/doc) |
+| Aircraft | Map data · Regional, worldwide receiver network · Keyless | [adsb.lol](https://www.adsb.lol/) · [adsbdb](https://www.adsbdb.com/) · [Planespotters](https://www.planespotters.net/) |
+| Satellites | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) |
+| International Space Station | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/) · [NASA](https://www.nasa.gov/international-space-station/) |
+| NASA ISS engineering telemetry | Reference · ISS · Public subset | [NASA ISS engineering telemetry](https://spotthestation.nasa.gov/) |
+| OpenSky Network | Reference · Worldwide receiver network · Written license for operational use | [OpenSky Network](https://opensky-network.org/about/terms-of-use) |
+| Military aircraft | Map data · Worldwide receiver network · Keyless | [adsb.lol](https://www.adsb.lol/) |
+| Emergency squawks | Map data · Worldwide receiver network · Keyless | [adsb.lol](https://www.adsb.lol/) |
+| GNSS interference | Map data · Worldwide where aircraft report accuracy · Keyless | [GPSJAM](https://gpsjam.org/) · [ADS-B Exchange](https://www.adsbexchange.com/) |
+| Satellites · Stations | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/elements/) |
+| Satellites · Imaging | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/elements/) |
+| Satellites · Weather | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/elements/) |
+| Satellites · Navigation (GNSS) | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/elements/) |
+| Satellites · Telecom (GEO) | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/elements/) |
+| Satellites · Starlink | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/elements/) |
+| Satellites · Debris | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/elements/) |
+| Space missions | Map data · Global launch sites · Keyless | [The Space Devs Launch Library 2](https://thespacedevs.com/llapi) |
+| My SDR receiver | Map data · Your local antenna · Your receiver | [readsb](https://github.com/wiedehopf/readsb) |
+
+### Hazards
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Earthquakes | Map data · Global · Keyless | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) |
+| Natural events | Map data · Global · Keyless | [NASA EONET](https://eonet.gsfc.nasa.gov/docs/v3) |
+| Wildfire perimeters | Map data · United States · Keyless | [NIFC WFIGS](https://data-nifc.opendata.arcgis.com/) · [InciWeb](https://inciweb.wildfire.gov/) |
+| Active cyclone advisories | Map data · Atlantic and eastern/central Pacific · Keyless | [NOAA NHC](https://www.nhc.noaa.gov/) · [CPHC](https://www.nhc.noaa.gov/?cpac) |
+| JTWC cyclone warnings | Map data · Indian and Pacific basins · Keyless | [JTWC](https://www.metoc.navy.mil/jtwc/jtwc.html) |
+| Active fires | Map data · Global, last 24 hours · Keyless | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) |
+| Cyclone tracks and cones | Map data · Atlantic and eastern/central Pacific · Keyless | [NOAA NHC](https://www.nhc.noaa.gov/gis/) |
+
+### Transport
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Restricted airspace | Map data · United States · Keyless | [FAA Special Use Airspace](https://adds-faa.opendata.arcgis.com/) |
+| Transit vehicles | Map data · Registered cities on several continents · Keyless | [GTFS-Realtime](https://gtfs.org/documentation/realtime/) · [Mobility Database](https://mobilitydatabase.org/) |
+| Delhi live transit | Reference · Delhi, India · Authorized key | [Delhi live transit](https://otd.delhi.gov.in/documentation/) |
+| OSRM directions | Reference · Worldwide where mapped · Public fair-use server | [OSRM directions](https://routing.openstreetmap.de/) |
+| TomTom traffic flow | Reference · Provider coverage · Optional metered service | [TomTom traffic flow](https://developer.tomtom.com/traffic-api/documentation/product-information/introduction) |
+| California lane closures | Map data · California, United States · Keyless | [Caltrans Lane Closure System](https://cwwp2.dot.ca.gov/documentation/lcs/lcs.htm) |
+| Rail | Map data · US, Canada, Finland and Ireland · Keyless | [Amtraker](https://amtraker.com/) · [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/) · [Irish Rail](https://api.irishrail.ie/realtime/) |
+| Bikeshare | Map data · Hundreds of cities worldwide · Keyless | [CityBikes](https://api.citybik.es/v2/) |
+
+### Cameras
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Singapore road cameras | Map data · Singapore · Keyless | [LTA / Data.gov.sg](https://guide.data.gov.sg/developer-guide/api-overview) |
+| River cameras | Map data · United States · Keyless | [USGS NIMS](https://api.waterdata.usgs.gov/docs/nims/) |
+| London road cameras | Map data · Greater London · Keyless | [Powered by TfL Open Data](https://tfl.gov.uk/info-for/open-data-users/) |
+| Washington highway cameras | Map data · Washington State, US · Keyless | [WSDOT](https://wsdot.com/travel/real-time/cameras) |
+| Windy public webcams | Reference · Worldwide catalog · Free key tier | [Windy public webcams](https://api.windy.com/webcams/docs) |
+| QLDTraffic cameras and incidents | Reference · Queensland, Australia · Provider access | [QLDTraffic cameras and incidents](https://www.data.qld.gov.au/dataset/131940-traffic-and-travel-information-geojson-api) |
+| Finland road weather cameras | Map data · Finland · Keyless | [Fintraffic Digitraffic](https://www.digitraffic.fi/en/road-traffic/) |
+| New South Wales road cameras | Map data · New South Wales, Australia · Keyless | [Transport for NSW](https://opendata.transport.nsw.gov.au/dataset/live-traffic-cameras) |
+| Hong Kong traffic snapshots | Map data · Hong Kong · Keyless | [Hong Kong Transport Department](https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images) |
+| DriveBC highway cameras | Map data · British Columbia · Keyless | [DriveBC / Government of British Columbia](https://www.drivebc.ca/) |
+| Calgary road cameras | Map data · Calgary, Canada · Keyless | [Open Calgary](https://data.calgary.ca/Transportation-Transit/Traffic-Cameras/k7p9-kppz) |
+| Norway road cameras | Map data · Norway · Keyless | [Norwegian Public Roads Administration](https://www.vegvesen.no/trafikk) |
+| Toronto road cameras | Map data · Toronto, Canada · Keyless | [City of Toronto](https://open.toronto.ca/dataset/traffic-cameras/) |
+| Delaware road cameras | Map data · Delaware, US · Keyless | [DelDOT](https://m.deldot.gov/DataFeeds/GetDataFeeds) |
+| Mapped ALPR cameras | Map data · Where mapped in OpenStreetMap · Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) · [DeFlock](https://deflock.me/) |
+| Austin traffic cameras | Map data · Austin, Texas · Keyless | [City of Austin Open Data](https://data.austintexas.gov/Transportation-and-Mobility/Traffic-Cameras/b4k4-adkb) |
+| Caltrans highway cameras | Map data · California, United States · Keyless | [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) |
+| Tallinn intersection cameras | Map data · Tallinn, Estonia · Keyless | [City of Tallinn](https://ristmikud.tallinn.ee/) |
+| Oregon and Japan cameras | Map data · Oregon (US) and Japan rivers · Keyless | [ODOT TripCheck](https://www.tripcheck.com/) · [MLIT river cameras](https://www.river.go.jp/) |
+| New York City DOT cameras | Reference · New York City · Data-sharing agreement | [New York City DOT cameras](https://www.nyc.gov/html/dot/html/about/datafeeds.shtml) |
+| Florida 511 cameras | Reference · Florida, US · Permission for redistribution | [Florida 511 cameras](https://fl511.com/privacy#disclaimer) |
+
+### Weather
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Current weather | Map data · Worldwide point estimates · Free for eligible noncommercial use | [Open-Meteo](https://open-meteo.com/en/docs) |
+| Air quality | Map data · Worldwide point estimates · Free for eligible noncommercial use | [Open-Meteo CAMS](https://open-meteo.com/en/docs/air-quality-api) · [EEA AQI](https://airindex.eea.europa.eu/AQI/) |
+| NOAA GFS wind | Map data · Regional vectors, worldwide · Free for eligible noncommercial use | [NOAA GFS wind](https://www.ncei.noaa.gov/products/weather-climate-models/global-forecast) · [Open-Meteo](https://open-meteo.com/en/docs) |
+| ECMWF IFS wind | Map data · Regional vectors, worldwide · Free for eligible noncommercial use | [ECMWF IFS wind](https://www.ecmwf.int/en/forecasts/datasets/open-data) · [Open-Meteo](https://open-meteo.com/en/docs) |
+| Rain radar | Map imagery · Contiguous US · Keyless | [NOAA nowCOAST](https://nowcoast.noaa.gov/) |
+| Lightning density | Map imagery · Americas and Pacific · Keyless | [NOAA nowCOAST](https://nowcoast.noaa.gov/) |
+| Infrared satellite mosaic | Map imagery · Broad global coverage · Keyless | [NOAA nowCOAST](https://nowcoast.noaa.gov/) |
+| Aurora forecast | Map data · Global polar regions · Keyless | [NOAA SWPC](https://www.swpc.noaa.gov/products/aurora-30-minute-forecast) |
+| Airport weather reports | Map data · Worldwide stations near the map center · Keyless | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) |
+
+### Oceans & nature
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Buoy observations | Map data · US and partner reporting waters · Keyless | [NOAA NDBC](https://www.ndbc.noaa.gov/) |
+| Heritage shipwrecks | Map data · European waters · Keyless | [EMODnet](https://emodnet.ec.europa.eu/en/human-activities) |
+| Recent wildlife sightings | Map data · Worldwide community coverage · Keyless | [iNaturalist](https://www.inaturalist.org/pages/api+reference) |
+| Internet radio stations | Map data · Worldwide directory · Keyless | [Radio Browser](https://www.radio-browser.info/) |
+| Wikidata shipwrecks | Map data · Global, uneven · Keyless | [Wikidata](https://www.wikidata.org/wiki/Q852190) · [Wikimedia Commons](https://commons.wikimedia.org/) |
+| Wikimedia ship photos | Reference · Media coverage varies · Per-image license | [Wikimedia ship photos](https://commons.wikimedia.org/wiki/Category:Ships) |
+| Salish Sea wildlife | Map data · Salish Sea · Keyless | [Acartia](https://acartia.io/) |
+| AISStream vessel tracking | Reference · Receiver coverage worldwide · New keys closed | [AISStream vessel tracking](https://aisstream.io/documentation) |
+| Baltic AIS vessels | Map data · Fintraffic receiver coverage · Keyless | [Fintraffic / Finnish Transport Infrastructure Agency](https://www.digitraffic.fi/en/marine-traffic/) |
+| River gage heights | Map data · United States, regional view · Keyless | [USGS Water Data API](https://api.waterdata.usgs.gov/docs/ogcapi) |
+
+### Maps & imagery
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Nautical marks | Map imagery · Worldwide where mapped · Keyless | [OpenSeaMap](https://www.openseamap.org/) |
+| Ski pistes | Map imagery · Worldwide where mapped · Keyless | [OpenSnowMap](https://www.opensnowmap.org/) |
+| NASA daily true-color imagery | Map imagery · Global with cloud and acquisition gaps · Keyless | [NASA GIBS](https://www.earthdata.nasa.gov/data/projects/gibs) |
+| Esri World Imagery | Reference · Global, detail varies · Provider terms | [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) |
+| Sentinel-2 scenes | Map data · Nearby scene footprints worldwide · Keyless | [Element 84 Earth Search](https://earth-search.aws.element84.com/v1) |
+| Overture Maps | Reference · Global · Open datasets | [Overture Maps](https://docs.overturemaps.org/) |
+| Re:Earth Terrain | Reference · Global · Public terrain service | [Re:Earth Terrain](https://terrain.reearth.land/) |
+
+### Street-level imagery
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| KartaView street photos | Map data · Contributor coverage worldwide · Keyless | [KartaView](https://kartaview.org/terms) |
+| Panoramax street photos | Map data · Federated coverage · Keyless | [Panoramax](https://panoramax.fr/) |
+
+### News
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| GDELT mapped news | Map data · Global media coverage · Keyless | [GDELT](https://www.gdeltproject.org/data.html) |
+| Local headlines | Map data · Locality search worldwide · Keyless | [Google News](https://news.google.com/) · [Photon](https://photon.komoot.io/) |
+| S2 GhostMaps | Reference · Dataset-specific · Noncommercial source terms | [S2 GhostMaps](https://github.com/s2underground/GhostMaps) |
+| Conflict events | Map data · Global media coverage · Keyless | [GDELT](https://www.gdeltproject.org/data.html) |
+
+### Infrastructure
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Datacenters | Map data · Global, uneven · Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) |
+| Dams | Map data · Global, uneven · Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) · [Open Infrastructure Map](https://openinframap.org/) |
+| Submarine cables | Map data · Global · Keyless · CC BY-NC-SA 3.0 | [TeleGeography](https://www.submarinecablemap.com/) |
+| Mapped installations | Map data · Worldwide where mapped · Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) |
+
+### Optional layers with a free key
+
+These register only when the key is set in the environment (see `.env.example`). They were not exercised without keys.
+
+| Layer | Key | Provider |
+|---|---|---|
+| Street-level images | `MAPILLARY_CLIENT_TOKEN` | [Mapillary Graph API](https://www.mapillary.com/developer/api-documentation) |
+| Air quality monitors | `OPENAQ_API_KEY` | [OpenAQ v3](https://docs.openaq.org/) |
+| Live traffic flow | `TOMTOM_API_KEY` (tiles are proxied by the server) | [TomTom raster flow tiles](https://developer.tomtom.com/traffic-api/documentation/traffic-flow/raster-flow-tiles) |
+
+### Tools and bundled data
+
+| Use | Provider | Terms |
+|---|---|---|
+| Walk, bike and drive routes with steps | [routing.openstreetmap.de](https://routing.openstreetmap.de/) (OSRM, FOSSGIS) | OpenStreetMap data, ODbL; fair-use public service |
+| Recent imagery previews | [Element 84 Earth Search](https://earth-search.aws.element84.com/v1) · Copernicus Sentinel-2 L2A | Copernicus data terms, attribution required |
+| Wind particles | [NOAA GFS 1°](https://nomads.ncep.noaa.gov/) 10 m wind via the NOMADS GRIB filter | US government data, public domain |
+| Weather timeline frames | [NOAA nowCOAST](https://nowcoast.noaa.gov/) WMS `TIME` | U.S. government public data |
+| OSM place queries, ALPR, installations | Public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) mirrors (mail.ru, overpass-api.de, kumi, private.coffee) | ODbL; mirrors can be busy |
+| Satellite orbits and passes | [CelesTrak](https://celestrak.org/) GP elements, SGP4 | Cached two hours on disk to respect download limits |
+| Flight routes | [Virtual Radar Server standing data](https://www.virtualradarserver.co.uk/FlightRoutes.aspx) for arcs on every flight (daily SQLite download); [adsbdb](https://www.adsbdb.com/) for the selected flight | Published schedule routes, not live flight plans; a route is shown only when the aircraft sits near its path |
+| Satellite sizes | [CelesTrak SATCAT](https://celestrak.org/satcat/search.php) radar cross-section (daily CSV), plus published dimensions for the ISS, Tiangong, Hubble and Starlink | Radar cross-section understates spacecraft with large solar arrays |
+| Datacenters, dams | Bundled [OpenStreetMap](https://www.openstreetmap.org/copyright) extracts (`app/data/infrastructure/`) | ODbL |
+| Cities | Bundled city list (`app/data/places/CITIES.md`) | CC0 |
+| Airports | Bundled [OurAirports](https://ourairports.com/data/) list (`app/data/places/AIRPORTS.md`) | Public domain |
+| Tallinn and world camera packs | Bundled catalogs (`app/data/camera-packs/`) built from City of Tallinn, ODOT TripCheck and MLIT public camera listings | Each camera's license is in its card |
+
+## Transit provenance
+
+The manifest contains **57 regional GTFS-Realtime feeds**. It was seeded from public operator metadata documented in [God's Eye View's MIT-licensed transit registry](https://github.com/bilawalsidhu/gods-eye-view/blob/main/src/data/transitFeeds.js). Each operator retains its own terms and attribution. The map chooses at most three nearby operator feeds per view.
+
+A live check on 2026-12-07 found vehicles in 54 feeds and valid empty responses in two. One feed returned an incomplete GTFS-Realtime envelope. Operators may pause or change their feeds.

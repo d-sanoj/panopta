@@ -1,0 +1,561 @@
+from functools import partial
+
+from app.models.layers import Layer, Source
+from app.services.feeds import aviation, cameras, expanded, extra, hazards, live, media, more, optional, orbits, premium, surface, world
+
+DATA_LOADERS = {}
+LAYERS = {}
+
+
+def add(identifier, name, category, coverage, description, sources, *, loader=None, local=False,
+        access="Keyless", refresh=300, color="#78dbc7", tiles=(), min_zoom=0, max_zoom=18,
+        tile_size=256, opacity=0.8):
+    layer = Layer(id=identifier, name=name, category=category,
+        mode="data" if loader else "tiles" if tiles else "reference",
+        coverage=coverage, description=description, sources=[Source(name=n, url=u) for n, u in sources],
+        access=access, refresh=refresh, local=local, color=color, tiles=list(tiles), min_zoom=min_zoom,
+        max_zoom=max_zoom, tile_size=tile_size, opacity=opacity)
+    LAYERS[identifier] = layer
+    if loader:
+        DATA_LOADERS[identifier] = loader
+
+
+def ref(identifier, name, category, coverage, access, why, url):
+    add(identifier, name, category, coverage, why, [(name, url)], access=access)
+
+
+def keyed(identifier, name, category, coverage, description, sources, variable, key, *, paid=False, **options):
+    """A layer that needs a key: live when the key is set, otherwise a reference entry saying which key to add."""
+    kind = "Paid key" if paid else "Free key"
+    if key:
+        add(identifier, name, category, coverage, description, sources, access=f"{kind} ({variable})", **options)
+    else:
+        ref(identifier, name, category, coverage, f"{kind}: add {variable} to .env",
+            f"{description} Get a {'paid' if paid else 'free'} key, add {variable} to .env and restart.", sources[0][1])
+
+
+add("flights", "Aircraft", "Flights & space", "Worldwide, live near the map center",
+    "Every airborne aircraft OpenSky tracks worldwide, with live community ADS-B positions around the map center. Coverage varies over oceans and remote areas.",
+    [("OpenSky Network", "https://opensky-network.org/"), ("adsb.lol", "https://www.adsb.lol/"), ("adsbdb", "https://www.adsbdb.com/"),
+     ("Planespotters", "https://www.planespotters.net/")],
+    loader=aviation.flights, local=True, refresh=30, min_zoom=0, color="#68e0ef")
+add("satellites", "Satellites", "Flights & space", "Global",
+    "SGP4 subpoints for CelesTrak stations and visually bright objects. Altitude is in the object card.",
+    [("CelesTrak", "https://celestrak.org/NORAD/documentation/gp-data-formats.php")],
+    loader=aviation.satellites, refresh=15, color="#ab9afc")
+add("iss", "International Space Station", "Flights & space", "Global",
+    "ISS position with a link to NASA’s live video. See the catalog for NASA joint telemetry.",
+    [("CelesTrak", "https://celestrak.org/"), ("NASA", "https://www.nasa.gov/international-space-station/")],
+    loader=aviation.iss, refresh=25, color="#e6efff")
+
+add("earthquakes", "Earthquakes", "Hazards", "Global",
+    "Magnitude 2.5 and above, past seven days.", [("USGS", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php")],
+    loader=hazards.earthquakes, refresh=180, color="#ffd08a")
+add("natural-events", "Natural events", "Hazards", "Global",
+    "Open wildfire, volcano, storm and other event records curated by NASA.", [("NASA EONET", "https://eonet.gsfc.nasa.gov/docs/v3")],
+    loader=hazards.natural_events, refresh=900, color="#ffa092")
+add("fire-perimeters", "Wildfire perimeters", "Hazards", "United States",
+    "Interagency fire boundaries with incident searches on InciWeb.",
+    [("NIFC WFIGS", "https://data-nifc.opendata.arcgis.com/"), ("InciWeb", "https://inciweb.wildfire.gov/")],
+    loader=hazards.fires, refresh=600, color="#ff9256")
+add("cyclones", "Active cyclone advisories", "Hazards", "Atlantic and eastern/central Pacific",
+    "Latest published storm centers from NHC and CPHC.", [("NOAA NHC", "https://www.nhc.noaa.gov/"), ("CPHC", "https://www.nhc.noaa.gov/?cpac")],
+    loader=hazards.cyclones, refresh=300, color="#f686ab")
+add("restricted-airspace", "Restricted airspace", "Transport", "United States",
+    "FAA prohibited and restricted special-use polygons. Informational map.", [("FAA Special Use Airspace", "https://adds-faa.opendata.arcgis.com/")],
+    loader=hazards.airspace, refresh=21600, color="#ff9d94")
+
+add("singapore-cameras", "Singapore road cameras", "Cameras", "Singapore",
+    "LTA road snapshots with provider capture timestamps.", [("LTA / Data.gov.sg", "https://guide.data.gov.sg/developer-guide/api-overview")],
+    loader=surface.singapore, refresh=90, color="#83e1bf")
+add("usgs-cameras", "River cameras", "Cameras", "United States",
+    "USGS water monitoring stills with latest image time.", [("USGS NIMS", "https://api.waterdata.usgs.gov/docs/nims/")],
+    loader=surface.river_cameras, refresh=900, color="#71d9cd")
+add("london-cameras", "London road cameras", "Cameras", "Greater London",
+    "Public JamCam locations and available stills.", [("Powered by TfL Open Data", "https://tfl.gov.uk/info-for/open-data-users/")],
+    loader=surface.london_cameras, refresh=300, color="#84e0a1")
+add("washington-cameras", "Washington highway cameras", "Cameras", "Washington State, US",
+    "Public camera locations and stills where the agency publishes an image URL.",
+    [("WSDOT", "https://wsdot.com/travel/real-time/cameras")], loader=surface.washington_cameras, refresh=600, color="#9be3d4")
+add("transit", "Transit vehicles", "Transport", "Registered cities on several continents",
+    "GTFS-Realtime vehicle reports from the nearest registered operator feeds. Each marker credits the operator.",
+    [("GTFS-Realtime", "https://gtfs.org/documentation/realtime/"), ("Mobility Database", "https://mobilitydatabase.org/")],
+    loader=surface.transit, local=True, min_zoom=6, refresh=25, color="#f0c785")
+
+add("weather", "Current weather", "Weather", "Worldwide point estimates",
+    "Modeled temperature, rain, wind and cloud cover at the map center.", [("Open-Meteo", "https://open-meteo.com/en/docs")],
+    loader=surface.weather, local=True, min_zoom=4, refresh=900, access="Free for eligible noncommercial use", color="#91c9fe")
+add("air-quality", "Air quality", "Weather", "Worldwide point estimates",
+    "Modeled PM2.5, PM10, US AQI and European AQI at the map center.", [("Open-Meteo CAMS", "https://open-meteo.com/en/docs/air-quality-api"),
+    ("EEA AQI", "https://airindex.eea.europa.eu/AQI/")], loader=partial(surface.weather, field="air"), local=True,
+    min_zoom=4, refresh=900, access="Free for eligible noncommercial use", color="#eebc79")
+for model_id, name, parameter, url in (
+    ("gfs-wind", "NOAA GFS wind", "gfs_seamless", "https://www.ncei.noaa.gov/products/weather-climate-models/global-forecast"),
+    ("ecmwf-wind", "ECMWF IFS wind", "ecmwf_ifs025", "https://www.ecmwf.int/en/forecasts/datasets/open-data"),
+):
+    add(model_id, name, "Weather", "Regional vectors, worldwide",
+        "Model-specific 10 m surface wind vectors around the map center, via Open-Meteo.",
+        [(name, url), ("Open-Meteo", "https://open-meteo.com/en/docs")], loader=partial(surface.wind_grid, model=parameter),
+        local=True, min_zoom=4, refresh=1800, access="Free for eligible noncommercial use", color="#89acef")
+
+
+def wms(service, layer, style):
+    return (f"https://nowcoast.noaa.gov/geoserver/observations/{service}/ows"
+        f"?service=WMS&request=GetMap&version=1.1.1&layers={layer}&styles={style}&srs=EPSG:3857"
+        "&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true")
+
+
+add("rain-radar", "Rain radar", "Weather", "Contiguous US", "Latest MRMS radar reflectivity available from nowCOAST.",
+    [("NOAA nowCOAST", "https://nowcoast.noaa.gov/")],
+    tiles=[wms("weather_radar", "conus_base_reflectivity_mosaic", "weather_radar_base_reflectivity")],
+    max_zoom=10, opacity=0.72, refresh=240)
+add("lightning", "Lightning density", "Weather", "Americas and Pacific",
+    "NOAA’s derived lightning-density product from Vaisala ground-network data.", [("NOAA nowCOAST", "https://nowcoast.noaa.gov/")],
+    tiles=[wms("lightning_detection", "ldn_lightning_strike_density", "lightning_density")], refresh=600, max_zoom=9, opacity=0.7)
+add("clouds", "Infrared satellite mosaic", "Weather", "Broad global coverage",
+    "Latest regional and global infrared observations in the nowCOAST mosaic.", [("NOAA nowCOAST", "https://nowcoast.noaa.gov/")],
+    tiles=[wms("satellite", "global_longwave_imagery_mosaic", "reflectance")], refresh=3600, max_zoom=8, opacity=0.58)
+
+add("aurora", "Aurora forecast", "Weather", "Global polar regions", "NOAA OVATION estimated aurora probability.",
+    [("NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast")],
+    loader=extra.aurora_with_kp, refresh=300, color="#9bffad")
+add("buoys", "Buoy observations", "Oceans & nature", "US and partner reporting waters",
+    "Wind, waves, and air temperature where available.", [("NOAA NDBC", "https://www.ndbc.noaa.gov/")],
+    loader=surface.buoys, refresh=900, color="#80d3ff")
+add("shipwrecks", "Heritage shipwrecks", "Oceans & nature", "European waters",
+    "Published EMODnet wreck locations and depth metadata.", [("EMODnet", "https://emodnet.ec.europa.eu/en/human-activities")],
+    loader=surface.shipwrecks, refresh=86400, color="#9cb6f5")
+add("wildlife", "Recent wildlife sightings", "Oceans & nature", "Worldwide community coverage",
+    "Recent public research-grade animal observations near the map center.",
+    [("iNaturalist", "https://www.inaturalist.org/pages/api+reference")], loader=surface.wildlife,
+    local=True, min_zoom=6, refresh=600, color="#b7e880")
+add("radio", "Internet radio stations", "Oceans & nature", "Worldwide directory",
+    "Geolocated public radio stations with station site and stream links.", [("Radio Browser", "https://www.radio-browser.info/")],
+    loader=surface.radio, refresh=3600, color="#e8a4ea")
+
+add("sea-marks", "Nautical marks", "Maps & imagery", "Worldwide where mapped",
+    "OpenSeaMap marks such as lighthouses, buoys and ports.", [("OpenSeaMap", "https://www.openseamap.org/")],
+    tiles=["https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"], min_zoom=8, max_zoom=18, opacity=0.92)
+add("ski-pistes", "Ski pistes", "Maps & imagery", "Worldwide where mapped",
+    "OpenStreetMap-derived ski runs and lifts.", [("OpenSnowMap", "https://www.opensnowmap.org/")],
+    tiles=["https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png"], min_zoom=9, max_zoom=18, opacity=0.95)
+add("gibs", "NASA daily true-color imagery", "Maps & imagery", "Global with cloud and acquisition gaps",
+    "VIIRS NOAA-20 corrected reflectance from two days ago, which allows time for processing.",
+    [("NASA GIBS", "https://www.earthdata.nasa.gov/data/projects/gibs")],
+    tiles=["https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/{imagery-date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpeg"],
+    max_zoom=9, opacity=0.93, refresh=3600)
+
+# Reference entries are explicit links. A listed provider is not described as a running layer.
+add("jtwc", "JTWC cyclone warnings", "Hazards", "Indian and Pacific basins",
+    "Published cyclone and formation-alert centers.", [("JTWC", "https://www.metoc.navy.mil/jtwc/jtwc.html")],
+    loader=expanded.jtwc, refresh=300, color="#f49fc2")
+ref("nasa-isslive", "NASA ISS engineering telemetry", "Flights & space", "ISS", "Public subset", "Engineering telemetry is a separate stream from ISS location and video.", "https://spotthestation.nasa.gov/")
+ref("open-sky", "OpenSky Network", "Flights & space", "Worldwide receiver network", "Written license for operational use", "Provider terms govern live-product use.", "https://opensky-network.org/about/terms-of-use")
+ref("queensland-cameras", "QLDTraffic cameras and incidents", "Cameras", "Queensland, Australia", "Provider access", "Official camera and incident GeoJSON documentation.", "https://www.data.qld.gov.au/dataset/131940-traffic-and-travel-information-geojson-api")
+ref("delhi-transit", "Delhi live transit", "Transport", "Delhi, India", "Authorized key", "Registration and approval for live vehicle locations.", "https://otd.delhi.gov.in/documentation/")
+ref("osm-routing", "OSRM directions", "Transport", "Worldwide where mapped", "Public fair-use server", "Routing service operated by FOSSGIS.", "https://routing.openstreetmap.de/")
+ref("road-traffic", "TomTom traffic flow", "Transport", "Provider coverage", "Optional metered service", "Road congestion requires a separately configured traffic provider.", "https://developer.tomtom.com/traffic-api/documentation/product-information/introduction")
+ref("esri-imagery", "Esri World Imagery", "Maps & imagery", "Global, detail varies", "Provider terms", "A separate basemap with its own conditions.", "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer")
+add("earth-search", "Sentinel-2 scenes", "Maps & imagery", "Nearby scene footprints worldwide",
+    "Recent scenes, cloud cover, and available previews.", [("Element 84 Earth Search", "https://earth-search.aws.element84.com/v1")],
+    loader=expanded.scenes, local=True, min_zoom=6, refresh=1800, color="#d8bcfc")
+ref("overture", "Overture Maps", "Maps & imagery", "Global", "Open datasets", "Bulk building, transportation and places data. The current street layer uses OpenStreetMap/OpenFreeMap.", "https://docs.overturemaps.org/")
+ref("reearth", "Re:Earth Terrain", "Maps & imagery", "Global", "Public terrain service", "An alternative terrain provider. The current renderer uses Terrain Tiles.", "https://terrain.reearth.land/")
+add("kartaview", "KartaView street photos", "Street-level imagery", "Contributor coverage worldwide",
+    "Nearby street-photo locations with links to the original viewer.", [("KartaView", "https://kartaview.org/terms")],
+    loader=expanded.kartaview, local=True, min_zoom=11, refresh=1200, color="#f5c689")
+add("panoramax", "Panoramax street photos", "Street-level imagery", "Federated coverage",
+    "Public contributor photos near the center. Attribution and reuse vary by image.", [("Panoramax", "https://panoramax.fr/")],
+    loader=expanded.street_photos, local=True, min_zoom=8, refresh=1200, color="#e8c892")
+add("gdelt", "GDELT mapped news", "News", "Global media coverage",
+    "Geocoded media reports with original article links.", [("GDELT", "https://www.gdeltproject.org/data.html")],
+    loader=expanded.news, refresh=900, color="#dba7f2")
+add("google-news", "Local headlines", "News", "Locality search worldwide",
+    "Google News RSS headlines for the locality under the map center, with publisher links.", [("Google News", "https://news.google.com/"), ("Photon", "https://photon.komoot.io/")],
+    loader=expanded.regional_headlines, local=True, min_zoom=6, refresh=600, color="#eab0f4")
+ref("ghostmaps", "S2 GhostMaps", "News", "Dataset-specific", "Noncommercial source terms", "Source publishes annotated KMZ products and their provenance.", "https://github.com/s2underground/GhostMaps")
+add("wikidata-wrecks", "Wikidata shipwrecks", "Oceans & nature", "Global, uneven",
+    "Wikidata coordinates with associated Wikimedia Commons photos where recorded.",
+    [("Wikidata", "https://www.wikidata.org/wiki/Q852190"), ("Wikimedia Commons", "https://commons.wikimedia.org/")],
+    loader=expanded.wikidata_wrecks, refresh=86400, color="#a1b7f6")
+ref("commons-ships", "Wikimedia ship photos", "Oceans & nature", "Media coverage varies", "Per-image license", "Publicly licensed ship images have individual attribution requirements.", "https://commons.wikimedia.org/wiki/Category:Ships")
+add("acartia", "Salish Sea wildlife", "Oceans & nature", "Salish Sea",
+    "Public marine mammal reports, with originating provider and reduced coordinate precision.",
+    [("Acartia", "https://acartia.io/")], loader=expanded.acartia, refresh=1800, color="#a3e5a1")
+ref("ais", "AISStream vessel tracking", "Oceans & nature", "Receiver coverage worldwide", "New keys closed",
+    "The provider has announced that its service will shut down on December 31, 2026.", "https://aisstream.io/documentation")
+add("baltic-ais", "Baltic AIS vessels", "Oceans & nature", "Fintraffic receiver coverage",
+    "Recent public AIS positions with MMSI, course and speed where present.",
+    [("Fintraffic / Finnish Transport Infrastructure Agency", "https://www.digitraffic.fi/en/marine-traffic/")],
+    loader=cameras.baltic_vessels, refresh=90, color="#86cdf1")
+add("finland-cameras", "Finland road weather cameras", "Cameras", "Finland",
+    "Public weather-camera station positions and the first available camera preset.",
+    [("Fintraffic Digitraffic", "https://www.digitraffic.fi/en/road-traffic/")],
+    loader=cameras.finland, refresh=600, color="#9ddbc0")
+
+add("nsw-cameras", "New South Wales road cameras", "Cameras", "New South Wales, Australia",
+    "State public road cameras from Live Traffic NSW.", [("Transport for NSW", "https://opendata.transport.nsw.gov.au/dataset/live-traffic-cameras")],
+    loader=expanded.nsw_cameras, refresh=300, color="#82dacd")
+add("hong-kong-cameras", "Hong Kong traffic snapshots", "Cameras", "Hong Kong",
+    "Official geolocated road-camera stills.", [("Hong Kong Transport Department", "https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images")],
+    loader=expanded.hong_kong_cameras, refresh=300, color="#8ee9b6")
+add("metar", "Airport weather reports", "Weather", "Worldwide stations near the map center",
+    "Observed METAR reports and station conditions from NOAA Aviation Weather.", [("NOAA Aviation Weather Center", "https://aviationweather.gov/data/api/")],
+    loader=expanded.aviation_weather, local=True, min_zoom=5, refresh=600, color="#8abfe9")
+
+add("california-traffic", "California lane closures", "Transport", "California, United States",
+    "Caltrans work zones and restrictions by district, with published start and end times.",
+    [("Caltrans Lane Closure System", "https://cwwp2.dot.ca.gov/documentation/lcs/lcs.htm")],
+    loader=expanded.california_traffic, refresh=600, color="#ffbc78")
+
+add("river-gauges", "River gage heights", "Oceans & nature", "United States, regional view",
+    "Latest provisional water-height measurements from USGS sensor stations.",
+    [("USGS Water Data API", "https://api.waterdata.usgs.gov/docs/ogcapi")],
+    loader=expanded.river_gauges, local=True, min_zoom=5, refresh=900, color="#83d5ff")
+
+for camera_id, name, region, provider, url, loader in (
+    ("drivebc-cameras", "DriveBC highway cameras", "British Columbia", "DriveBC / Government of British Columbia", "https://www.drivebc.ca/", cameras.drive_bc),
+    ("calgary-cameras", "Calgary road cameras", "Calgary, Canada", "Open Calgary", "https://data.calgary.ca/Transportation-Transit/Traffic-Cameras/k7p9-kppz", cameras.calgary),
+    ("norway-cameras", "Norway road cameras (some live video)", "Norway", "Norwegian Public Roads Administration", "https://www.vegvesen.no/trafikk", cameras.norway),
+    ("toronto-cameras", "Toronto road cameras", "Toronto, Canada", "City of Toronto", "https://open.toronto.ca/dataset/traffic-cameras/", cameras.toronto),
+    ("delaware-cameras", "Delaware road cameras (live video)", "Delaware, US", "DelDOT", "https://m.deldot.gov/DataFeeds/GetDataFeeds", cameras.delaware),
+):
+    add(camera_id, name, "Cameras", region, "Official geolocated public road-camera records.", [(provider, url)],
+        loader=loader, refresh=600, color="#89e0be")
+
+add("military-flights", "Military aircraft", "Flights & space", "Worldwide receiver network",
+    "Aircraft flagged military in the adsb.lol database.", [("adsb.lol", "https://www.adsb.lol/")],
+    loader=world.military, refresh=30, color="#ffbf47")
+add("emergency-squawks", "Emergency squawks", "Flights & space", "Worldwide receiver network",
+    "Aircraft broadcasting 7500, 7600 or 7700.", [("adsb.lol", "https://www.adsb.lol/")],
+    loader=world.emergencies, refresh=30, color="#ff4d4d")
+add("gnss-interference", "GNSS interference", "Flights & space", "Worldwide where aircraft report accuracy",
+    "Daily share of aircraft reporting low navigation accuracy per H3 cell. Anomalies do not confirm jamming.",
+    [("GPSJAM", "https://gpsjam.org/"), ("ADS-B Exchange", "https://www.adsbexchange.com/")],
+    loader=world.gnss_interference, refresh=21600, color="#ff6b6b")
+for class_id, (class_name, _groups) in orbits.CLASSES.items():
+    add(class_id, f"Satellites · {class_name}", "Flights & space", "Global",
+        f"SGP4 positions for the CelesTrak {class_name.lower()} groups. Select one for its orbit and passes.",
+        [("CelesTrak", "https://celestrak.org/NORAD/elements/")],
+        loader=partial(orbits.satellite_class, layer_id=class_id), refresh=30 if class_id in ("sat-starlink", "sat-active") else 20,
+        color={"sat-active": "#9fd8ff", "sat-stations": "#e6efff", "sat-imaging": "#7ff0c3", "sat-weather": "#8fc9ff", "sat-gnss": "#ffe27a",
+               "sat-telecom": "#c99bff", "sat-starlink": "#b8c4d6", "sat-debris": "#ff8f8f"}[class_id])
+add("launches", "Space missions", "Flights & space", "Global launch sites",
+    "Upcoming orbital launches with rocket, mission, orbit and webcast where published.",
+    [("The Space Devs Launch Library 2", "https://thespacedevs.com/llapi")], loader=world.launches, refresh=3600, color="#ff9fe0")
+add("sdr", "My SDR receiver", "Flights & space", "Your local antenna",
+    "Aircraft decoded by your own dump1090/readsb receiver. Set SDR_AIRCRAFT_URL to a private-network address.",
+    [("readsb", "https://github.com/wiedehopf/readsb")], loader=world.sdr_receiver, refresh=10, color="#5cffd1", access="Your receiver")
+
+add("active-fires", "Active fires", "Hazards", "Global, last 24 hours",
+    "Satellite thermal detections from VIIRS (375 m) through the NASA FIRMS API." if premium.FIRMS_KEY else
+    "Satellite thermal detections from MODIS, via NASA FIRMS' public CSV. Add FIRMS_MAP_KEY for sharper VIIRS detections.",
+    [("NASA FIRMS", "https://firms.modaps.eosdis.nasa.gov/")], loader=premium.firms_viirs if premium.FIRMS_KEY else world.active_fires,
+    access="Free key (FIRMS_MAP_KEY)" if premium.FIRMS_KEY else "Keyless", refresh=1800, color="#ff6a2b")
+add("cyclone-forecasts", "Cyclone tracks and cones", "Hazards", "Atlantic and eastern/central Pacific",
+    "NHC and CPHC forecast cones, forecast tracks and past tracks for active storms.",
+    [("NOAA NHC", "https://www.nhc.noaa.gov/gis/")], loader=world.cyclone_forecasts, refresh=1800, color="#ff79b0")
+add("conflicts", "Conflict events", "News", "Global media coverage",
+    "GDELT event-file reports coded as assault, fighting or mass violence, last 3 hours.",
+    [("GDELT", "https://www.gdeltproject.org/data.html")], loader=world.conflicts, refresh=900, color="#ff5f5f")
+
+add("rail", "Rail", "Transport", "US, Canada, Finland and Ireland",
+    "Live trains from Amtrak, Fintraffic (Finland), Irish Rail, Renfe (Spain), Entur (Norway), KTMB (Malaysia) and Queensland Rail.",
+    [("Amtraker", "https://amtraker.com/"), ("Fintraffic", "https://www.digitraffic.fi/en/railway-traffic/"),
+     ("Irish Rail", "https://api.irishrail.ie/realtime/")], loader=world.rail, refresh=60, color="#ffd479")
+add("bikeshare", "Bikeshare", "Transport", "Hundreds of cities worldwide",
+    "Live dock and bike availability for the nearest bikeshare network.",
+    [("CityBikes", "https://api.citybik.es/v2/")], loader=world.bikeshare, local=True, min_zoom=10, refresh=120, color="#79e3ff")
+
+add("datacenters", "Datacenters", "Infrastructure", "Global, uneven",
+    "4,352 OpenStreetMap datacenters with operator where mapped.",
+    [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")], loader=world.datacenters,
+    refresh=86400, color="#7aa7ff")
+add("dams", "Dams", "Infrastructure", "Global, uneven",
+    "706 OpenStreetMap dams via Open Infrastructure Map.",
+    [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright"),
+     ("Open Infrastructure Map", "https://openinframap.org/")], loader=world.dams, refresh=86400, color="#64d0ff")
+add("submarine-cables", "Submarine cables", "Infrastructure", "Global",
+    "Submarine cable routes and landing points. Noncommercial license.",
+    [("TeleGeography", "https://www.submarinecablemap.com/")], loader=world.submarine_cables, refresh=86400,
+    color="#3fd7c5", access="Keyless · CC BY-NC-SA 3.0")
+add("installations", "Mapped installations", "Infrastructure", "Worldwide where mapped",
+    "OpenStreetMap military land use and military-tagged features around the view. Incomplete.",
+    [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")], loader=world.installations,
+    local=True, min_zoom=7, refresh=86400, color="#d0a36a")
+add("alpr", "Mapped ALPR cameras", "Cameras", "Where mapped in OpenStreetMap",
+    "License-plate-reader locations and tags from OpenStreetMap (incl. DeFlock). No plate data.",
+    [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright"), ("DeFlock", "https://deflock.me/")],
+    loader=world.alpr, local=True, min_zoom=9, refresh=86400, color="#ff8a5c")
+
+add("austin-cameras", "Austin traffic cameras", "Cameras", "Austin, Texas",
+    "City of Austin intersection cameras with current screenshots.",
+    [("City of Austin Open Data", "https://data.austintexas.gov/Transportation-and-Mobility/Traffic-Cameras/b4k4-adkb")],
+    loader=world.austin_cameras, refresh=600, color="#8ee9b6")
+add("caltrans-cameras", "Caltrans highway cameras (live video)", "Cameras", "California, United States",
+    "Statewide highway cameras with stills, facing direction and live video where offered.",
+    [("Caltrans CWWP2", "https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm")], loader=world.caltrans_cameras,
+    refresh=900, color="#8ee9b6")
+add("tallinn-cameras", "Tallinn intersection cameras", "Cameras", "Tallinn, Estonia",
+    "City of Tallinn intersection stills with estimated view direction.",
+    [("City of Tallinn", "https://ristmikud.tallinn.ee/")], loader=world.tallinn_cameras, refresh=86400, color="#8ee9b6")
+add("world-cameras", "Oregon and Japan cameras", "Cameras", "Oregon (US) and Japan rivers",
+    "ODOT TripCheck road cameras and MLIT river cameras.",
+    [("ODOT TripCheck", "https://www.tripcheck.com/"), ("MLIT river cameras", "https://www.river.go.jp/")],
+    loader=world.world_cameras, refresh=86400, color="#8ee9b6")
+
+ref("nyc-cameras", "New York City DOT cameras", "Cameras", "New York City", "Data-sharing agreement", "The provider offers a public viewer and a separate developer data-feed agreement.", "https://www.nyc.gov/html/dot/html/about/datafeeds.shtml")
+ref("fl511-cameras", "Florida 511 cameras", "Cameras", "Florida, US", "Permission for redistribution", "Public viewing and third-party reuse have different terms.", "https://fl511.com/privacy#disclaimer")
+
+
+# Live public feeds without keys (app/services/feeds/live.py). -----------------------------------
+add("maryland-cameras", "Maryland road cameras (live video)", "Cameras", "Maryland, US",
+    "Maryland CHART highway cameras streaming live video.", [("Maryland CHART", "https://chart.maryland.gov/")],
+    loader=live.maryland_cameras, refresh=600, color="#89e0be")
+add("nws-alerts", "US weather alerts", "Hazards", "United States",
+    "Active National Weather Service warnings, watches and advisories over their areas.",
+    [("NOAA National Weather Service", "https://www.weather.gov/documentation/services-web-api")],
+    loader=live.nws_alerts, refresh=180, color="#ff7a59")
+add("gdacs", "Global disaster alerts", "Hazards", "Global",
+    "Earthquakes, tropical cyclones, floods, volcanoes, droughts and wildfires with a GDACS impact level.",
+    [("GDACS (UN / European Commission)", "https://www.gdacs.org/")], loader=live.gdacs, refresh=600, color="#ff6b6b")
+add("tsunami", "Tsunami messages", "Hazards", "Pacific, Atlantic and Caribbean",
+    "Latest warnings, advisories and information statements from the US Tsunami Warning Centers.",
+    [("NOAA Tsunami Warning Centers", "https://www.tsunami.gov/")], loader=live.tsunami, refresh=300, color="#59c8ff")
+add("volcano-alerts", "Volcano alerts", "Hazards", "United States",
+    "US volcanoes at advisory, watch or warning level, with the aviation color code.",
+    [("USGS Volcano Hazards Program", "https://volcanoes.usgs.gov/hans-public/")], loader=live.volcanoes, refresh=900, color="#ff9248")
+add("sondes", "Weather balloons", "Weather", "Wherever volunteers receive them",
+    "Radiosondes in flight: altitude, climb rate and drift, from SondeHub's volunteer receivers.",
+    [("SondeHub", "https://sondehub.org/")], loader=live.sondes, refresh=60, color="#f5f0a8")
+add("internet-outages", "Internet outages", "Infrastructure", "Global, by country",
+    "Countries with automatic internet-connectivity outage signals in the last 6 hours.",
+    [("IODA, Georgia Tech", "https://ioda.inetintel.cc.gatech.edu/")], loader=live.outages, refresh=600, color="#ff5ca8")
+add("radiation", "Radiation readings", "Weather", "Worldwide where volunteers measure",
+    "Latest Safecast Geiger-counter reading per device in the last day.",
+    [("Safecast (CC0)", "https://safecast.org/data/")], loader=live.radiation, refresh=1800, color="#c6ff6b")
+add("air-sensors", "Air quality sensors", "Weather", "Worldwide, densest in Europe",
+    "Citizen PM2.5 and PM10 sensors, 5-minute averages.",
+    [("Sensor.Community (ODbL)", "https://sensor.community/")], loader=live.air_sensors, refresh=300, color="#b0e57c")
+add("norway-ships", "Norway AIS vessels", "Oceans & nature", "Norwegian coast",
+    "Ships along the Norwegian coast reporting AIS in the last 30 minutes, with course and speed.",
+    [("Norwegian Coastal Administration (NLOD)", "https://kystdatahuset.no/")], loader=live.norway_ships, refresh=90, color="#86cdf1")
+add("airport-delays", "US airport delays", "Transport", "United States",
+    "FAA ground stops, ground delays, arrival and departure delays and closures.",
+    [("FAA NAS Status", "https://nasstatus.faa.gov/")], loader=live.airport_delays, refresh=300, color="#ffb347")
+
+# 511 cameras: free developer keys. Each switches on when its key is in .env; until then it is listed as a reference.
+for camera_id, (variable, base, region, name) in live.FIVE_ONE_ONE.items():
+    if live.key_for(camera_id):
+        add(camera_id, f"{name} cameras (live video)", "Cameras", region,
+            f"{name} cameras with live video where published.", [(name, f"{base}/developers/doc")],
+            loader=live.five_one_one(camera_id), refresh=900, access=f"Free key ({variable})", color="#89e0be")
+    else:
+        ref(camera_id, f"{name} cameras (live video)", "Cameras", region, f"Free key: add {variable} to .env",
+            f"Live video for {region} cameras. Get a free developer key from {name}, add {variable} to .env and restart.",
+            f"{base}/developers/doc")
+
+
+# Optional layers: each needs a free account key and appears only when it is configured. ---------
+if optional.MAPILLARY_TOKEN:
+    add("mapillary", "Street-level images", "Cameras", "Worldwide where contributed",
+        "Crowd-sourced Mapillary photos near the map center, with capture heading.",
+        [("Mapillary", "https://www.mapillary.com/developer/api-documentation")],
+        loader=optional.mapillary_images, local=True, min_zoom=13, refresh=3600,
+        access="Free key (MAPILLARY_CLIENT_TOKEN)", color="#35af6d")
+if optional.OPENAQ_KEY:
+    add("openaq", "Air quality monitors", "Weather", "Worldwide stations",
+        "Government and research air-quality monitoring locations from OpenAQ.",
+        [("OpenAQ", "https://docs.openaq.org/")], loader=optional.openaq_stations, local=True, min_zoom=7,
+        refresh=1800, access="Free key (OPENAQ_API_KEY)", color="#c4f27a")
+if optional.TOMTOM_KEY:
+    add("tomtom-flow", "Live traffic flow", "Transport", "Worldwide road network",
+        "TomTom relative traffic flow. Tiles are proxied so the key stays on the server.",
+        [("TomTom", "https://developer.tomtom.com/traffic-api/documentation/traffic-flow/raster-flow-tiles")],
+        tiles=["/api/v1/tiles/tomtom-flow/{z}/{x}/{y}.png"], min_zoom=6, max_zoom=18, refresh=120, opacity=0.85,
+        access="Free key (TOMTOM_API_KEY)")
+
+
+# Live video and more cameras -------------------------------------------------------------------
+LIVE = "Live TV & radio"
+IPTV_SOURCE = [("iptv-org", "https://github.com/iptv-org/iptv")]
+for group, name, description in [
+    ("news", "News TV", "Live news channels."),
+    ("parliament", "Parliament TV", "Live feeds from parliaments, congresses and councils."),
+    ("general", "Main TV channels", "National and regional public and general broadcasters."),
+    ("business", "Business TV", "Markets and business news."),
+    ("weather", "Weather TV", "Weather channels."),
+    ("sports", "Sports TV", "Sport, outdoor and motoring channels. Big events are often geo-blocked."),
+    ("music", "Music TV", "Music video and concert channels."),
+    ("culture", "Culture and documentary TV", "Culture, documentary, education, science, travel, cooking and lifestyle."),
+    ("kids", "Kids TV", "Children's and family channels."),
+    ("religious", "Religious TV", "Faith channels."),
+    ("entertainment", "Entertainment TV", "Entertainment, shopping and relaxation channels."),
+]:
+    add("news-tv" if group == "news" else f"tv-{group}", name, LIVE, "Worldwide",
+        f"{description} Watch in the page. Regional channels sit in their state or city; national ones at the capital. "
+        "Film and series channels are left out.",
+        IPTV_SOURCE, loader=media.live_tv(group), refresh=3600, color=media.TV_GROUPS[[g for g, _, _ in media.TV_GROUPS].index(group)][2])
+add("live-radio", "Live radio", LIVE, "About 20,000 stations worldwide",
+    "Internet radio stations at their location; click one to listen in the page.",
+    [("Radio Browser", "https://www.radio-browser.info/")], loader=media.live_radio, refresh=43200, color="#f5c96b")
+add("alertca-cameras", "Wildfire cameras (California)", "Cameras", "California and Nevada",
+    "ALERTCalifornia mountain-top fire cameras with their current heading; frames refresh every minute.",
+    [("ALERTCalifornia, UC San Diego", "https://alertcalifornia.org/")], loader=media.alertcalifornia, refresh=600, color="#ffb35c")
+add("volcano-cameras", "Volcano cameras", "Cameras", "Alaska, Hawaii, Cascades and more",
+    "USGS and FAA cameras watching active volcanoes.",
+    [("USGS Volcano Hazards Program", "https://volcview.wr.usgs.gov/ashcam-gui/")], loader=media.volcano_cameras, refresh=900, color="#ff7360")
+keyed("youtube-live", "YouTube live streams", "Cameras", "Worldwide, near the map center",
+    "Live YouTube streams geotagged near the map center: city cams, ports, airports, nature and news.",
+    [("YouTube Data API", "https://developers.google.com/youtube/v3/docs/search/list")], "YOUTUBE_API_KEY", media.YOUTUBE_KEY,
+    loader=media.youtube_live, local=True, min_zoom=5, refresh=1800, color="#ff4f5e")
+keyed("nps-webcams", "National park webcams", "Cameras", "US national parks",
+    "National Park Service webcams; some stream live.",
+    [("National Park Service API", "https://www.nps.gov/subjects/developer/api-documentation.htm")], "NPS_API_KEY", media.NPS_KEY,
+    loader=media.nps_webcams, refresh=3600, color="#9bd17a")
+keyed("windy-webcams", "Windy webcams", "Cameras", "Worldwide, near the map center",
+    "Webcams from the Windy network within 100 km of the map center, with live and timelapse players.",
+    [("Windy Webcams API", "https://api.windy.com/webcams")], "WINDY_API_KEY", media.WINDY_KEY,
+    loader=media.windy_webcams, local=True, min_zoom=6, refresh=600, color="#7cc8ff")
+
+
+# Traffic sensors and disruptions ----------------------------------------------------------------
+add("finland-traffic", "Finland road speeds", "Transport", "Finland",
+    "About 500 road sensors with 5-minute average speed and vehicles per hour in each direction.",
+    [("Fintraffic Digitraffic (CC BY 4.0)", "https://www.digitraffic.fi/en/road-traffic/")], loader=more.finland_tms, refresh=120, color="#5ee08a")
+add("london-roadworks", "London road disruptions", "Transport", "London",
+    "Road works, incidents and closures from Transport for London.",
+    [("Transport for London", "https://api.tfl.gov.uk/")], loader=more.tfl_disruptions, refresh=300, color="#ff9f43")
+ref("england-highways", "England motorway incidents", "Transport", "England's motorways and major A roads", "Free key: not built yet",
+    "National Highways publishes closures and incidents (DATEX II) to registered developers; the format could not be checked without a key.",
+    "https://developer.data.nationalhighways.co.uk/")
+
+# GPS-type positions -----------------------------------------------------------------------------
+add("scooters", "Shared scooters and bikes", "Transport", "About 1,000 systems worldwide, near the map center",
+    "Available free-floating e-scooters and bikes from operators that publish GBFS open data (Lime, Voi, Dott, Bolt and more where open).",
+    [("MobilityData GBFS catalog", "https://github.com/MobilityData/gbfs")], loader=more.gbfs_vehicles, local=True, min_zoom=10, refresh=120, color="#ffb3f0")
+add("gps-traces", "Public GPS traces", "Transport", "Worldwide, near the map center",
+    "GPS tracks people uploaded to OpenStreetMap: where people actually walk, cycle and drive (historical).",
+    [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/traces")], loader=more.gps_traces, local=True, min_zoom=11, refresh=86400, color="#c3a6ff")
+ref("aprs", "APRS trackers", "Transport", "Worldwide", "Free key: not built yet",
+    "Ham-radio GPS trackers (cars, balloons, boats). APRS.fi looks up named stations only, with no area search, so it cannot fill a map view.",
+    "https://aprs.fi/page/api")
+keyed("fishing-vessels", "Fishing activity", "Oceans & nature", "Worldwide oceans",
+    "Apparent fishing effort over the last 30 days from Global Fishing Watch (AIS, 4Wings heatmap).",
+    [("Global Fishing Watch", "https://globalfishingwatch.org/our-apis/")], "GFW_API_TOKEN", premium.GFW_TOKEN,
+    tiles=["/api/v1/tiles/gfw/{z}/{x}/{y}.png"], max_zoom=12, refresh=21600, color="#ff7a3d", opacity=0.85)
+keyed("world-news", "World News API", "News", "Worldwide, near the map center",
+    "Recent articles about places within 100 km of the camera, from thousands of outlets in many languages.",
+    [("World News API", "https://worldnewsapi.com/docs/")], "WORLDNEWSAPI_KEY", premium.WORLDNEWS_KEY,
+    loader=premium.world_news, local=True, min_zoom=5, refresh=1800, color="#f2a7d8")
+ref("animal-tracking", "Tracked animals", "Oceans & nature", "Worldwide studies", "Free account: not built yet",
+    "Movebank GPS-tagged animals. Most studies need an account and the study owner's permission.", "https://www.movebank.org/")
+
+# Alerts and environment -------------------------------------------------------------------------
+add("europe-warnings", "Europe weather warnings", "Hazards", "38 European countries",
+    "Countries with Moderate or worse weather warnings from their national weather services.",
+    [("Meteoalarm (EUMETNET)", "https://meteoalarm.org/")], loader=more.meteoalarm, refresh=1800, color="#ffc53d")
+add("canada-alerts", "Canada weather alerts", "Hazards", "Canada",
+    "Weather warnings, watches and advisories with their areas.",
+    [("Environment and Climate Change Canada", "https://api.weather.gc.ca/")], loader=more.canada_alerts, refresh=900, color="#ff9f43")
+add("uk-floods", "England flood warnings", "Hazards", "England",
+    "Flood alerts and warnings currently in force.",
+    [("Environment Agency (OGL)", "https://environment.data.gov.uk/flood-monitoring/doc/reference")], loader=more.uk_floods, refresh=900, color="#7ad3ff")
+add("emsc-quakes", "Earthquakes (EMSC)", "Hazards", "Global, fastest in Europe",
+    "Earthquakes in the last 24 hours from the European-Mediterranean Seismological Centre.",
+    [("EMSC", "https://www.seismicportal.eu/")], loader=more.emsc_quakes, refresh=300, color="#ffc53d")
+add("tides", "Tide gauges", "Weather", "US coasts and Great Lakes, near the map center",
+    "Latest water level at the NOAA gauges nearest the map center.",
+    [("NOAA Tides & Currents", "https://tidesandcurrents.noaa.gov/")], loader=more.tides, local=True, min_zoom=4, refresh=600, color="#4dabf7")
+keyed("purpleair", "PurpleAir sensors", "Weather", "Worldwide, near the map center",
+    "Outdoor PurpleAir sensors with 10-minute PM2.5.", [("PurpleAir", "https://develop.purpleair.com/")],
+    "PURPLEAIR_API_KEY", more.PURPLEAIR_KEY, loader=more.purpleair, local=True, min_zoom=7, refresh=600, color="#c084fc")
+keyed("birds", "Bird sightings", "Oceans & nature", "Worldwide, near the map center",
+    "Birds reported to eBird in the last 3 days within 25 km of the map center.", [("eBird", "https://documenter.getpostman.com/view/664302/S1ENwy59")],
+    "EBIRD_API_KEY", more.EBIRD_KEY, loader=more.ebird, local=True, min_zoom=8, refresh=1800, color="#9be7a5")
+
+# Power, internet and infrastructure ------------------------------------------------------------
+add("uk-carbon", "GB grid carbon intensity", "Infrastructure", "Great Britain",
+    "Forecast carbon intensity and generation mix of electricity in each region this half hour.",
+    [("Carbon Intensity API (NESO)", "https://carbonintensity.org.uk/")], loader=more.uk_carbon, refresh=1800, color="#8fd16a")
+add("ercot", "Texas grid demand", "Infrastructure", "Texas",
+    "Live demand and available capacity on the ERCOT grid.", [("ERCOT", "https://www.ercot.com/gridmktinfo/dashboards")],
+    loader=more.ercot, refresh=300, color="#ffc53d")
+add("us-grid", "US grid demand", "Infrastructure", "United States",
+    "Hourly electricity demand of US balancing authorities.", [("US EIA Grid Monitor", "https://www.eia.gov/opendata/")],
+    loader=more.eia_demand, refresh=3600, color="#ffd43b",
+    access="Free key (EIA_API_KEY)" if more.EIA_KEY else "Keyless (shared DEMO_KEY; add EIA_API_KEY for more)")
+add("ripe-atlas", "Internet probes", "Infrastructure", "Global",
+    "About 15,000 connected RIPE Atlas probes measuring the internet from homes and networks.",
+    [("RIPE NCC", "https://atlas.ripe.net/")], loader=more.ripe_atlas, refresh=21600, color="#7aa7ff")
+keyed("ev-chargers", "EV chargers", "Infrastructure", "Worldwide, near the map center",
+    "Electric-vehicle charging locations within 25 km of the map center.", [("Open Charge Map", "https://openchargemap.org/site/develop/api")],
+    "OPENCHARGEMAP_API_KEY", more.OCM_KEY, loader=more.charge_points, local=True, min_zoom=9, refresh=86400, color="#5ee08a")
+keyed("cell-towers", "Cell towers", "Infrastructure", "Worldwide, near the map center",
+    "Estimated positions of mobile network cells within about 1 km of the map center.", [("OpenCelliD", "https://opencellid.org/")],
+    "OPENCELLID_API_KEY", more.OPENCELLID_KEY, loader=more.cell_towers, local=True, min_zoom=13, refresh=86400, color="#7ad3ff")
+ref("europe-grid", "European grid generation", "Infrastructure", "Europe", "Free key: not built yet",
+    "ENTSO-E publishes live generation and load for every European country to registered users (request a token by email).",
+    "https://transparency.entsoe.eu/")
+ref("carbon-worldwide", "Grid carbon worldwide", "Infrastructure", "Worldwide", "Free tier (one zone) / paid: not built yet",
+    "Electricity Maps carbon intensity. The free tier covers a single zone.", "https://portal.electricitymaps.com/")
+
+# Society and places -----------------------------------------------------------------------------
+add("airports", "Airports", "Flights & space", "Worldwide",
+    "Large and medium airports with codes and elevation.", [("OurAirports (public domain)", "https://ourairports.com/data/")],
+    loader=more.airports, refresh=7 * 86400, color="#d0e4ee")
+add("uk-crime", "Street crime", "Society", "England, Wales and Northern Ireland, near the map center",
+    "Crimes reported within one mile of the map center in the latest published month.",
+    [("data.police.uk (OGL)", "https://data.police.uk/docs/")], loader=more.uk_crime, local=True, min_zoom=12, refresh=86400, color="#ff9f43")
+add("france-fuel", "France fuel prices", "Infrastructure", "France",
+    "Live pump prices at about 10,000 French fuel stations.",
+    [("Ministère de l'Économie (Licence Ouverte)", "https://www.prix-carburants.gouv.fr/rubrique/opendata/")],
+    loader=more.france_fuel, refresh=1800, color="#ffd43b")
+keyed("reliefweb", "Ongoing disasters (ReliefWeb)", "Hazards", "Worldwide",
+    "Ongoing disasters tracked by UN OCHA, placed at the main affected country.", [("ReliefWeb", "https://apidoc.reliefweb.int/")],
+    "RELIEFWEB_APPNAME", more.RELIEFWEB_APPNAME, loader=more.reliefweb, refresh=3600, color="#ff8a5c")
+
+
+# More cameras, ferries, roads, rivers, warnings, radar and places ---------------------------------
+add("texas-cameras", "Texas highway cameras", "Cameras", "Texas, statewide",
+    "TxDOT cameras that are online in all 25 districts; the snapshot loads when you open a card.",
+    [("Texas Department of Transportation", "https://its.txdot.gov/")], loader=extra.txdot_cameras, refresh=3600, color="#89e0be")
+add("catalonia-cameras", "Catalonia road cameras", "Cameras", "Catalonia, Spain",
+    "Servei Català de Trànsit road cameras.", [("Generalitat de Catalunya (open data)", "https://www.gencat.cat/transit/opendata/")],
+    loader=extra.catalonia_cameras, refresh=86400, color="#89e0be")
+add("iceland-cameras", "Iceland road cameras", "Cameras", "Iceland",
+    "Road cameras on Iceland's national roads.", [("Vegagerðin", "https://www.vegagerdin.is/")],
+    loader=extra.iceland_cameras, refresh=86400, color="#89e0be")
+add("nz-cameras", "New Zealand highway cameras", "Cameras", "New Zealand",
+    "NZ Transport Agency highway cameras that are online.", [("NZ Transport Agency Waka Kotahi", "https://www.journeys.nzta.govt.nz/traffic-cameras")],
+    loader=extra.nz_cameras, refresh=3600, color="#89e0be")
+add("wa-ferries", "Washington State ferries", "Transport", "Puget Sound, Washington",
+    "Every Washington State Ferries vessel in service, with route, speed and heading.",
+    [("WSDOT Ferries", "https://wsdot.wa.gov/ferries/api/vessels/rest/help")], loader=extra.wa_ferries, refresh=30, color="#86cdf1")
+add("autobahn", "German motorway warnings", "Transport", "Germany's motorways",
+    "Current jams, hazards and closures on every Autobahn; red means a delay of 15 minutes or more.",
+    [("Autobahn GmbH des Bundes", "https://autobahn.api.bund.dev/")], loader=extra.autobahn, refresh=300, color="#ff9f43")
+add("german-rivers", "German river levels", "Weather", "Germany's federal waterways",
+    "About 600 live water-level gauges, colored low, normal or high.",
+    [("WSV Pegelonline", "https://www.pegelonline.wsv.de/")], loader=extra.german_rivers, refresh=900, color="#4dabf7")
+add("germany-warnings", "Germany weather warnings", "Hazards", "Germany, by district",
+    "Deutscher Wetterdienst warnings for each district (light frost alerts left out).",
+    [("Deutscher Wetterdienst", "https://www.dwd.de/")], loader=extra.dwd_warnings, refresh=900, color="#ff9f43")
+add("ireland-warnings", "Ireland weather warnings", "Hazards", "Ireland",
+    "Met Éireann weather warnings in force.", [("Met Éireann (CC BY 4.0)", "https://www.met.ie/about-us/specialised-services/open-data")],
+    loader=extra.ireland_warnings, refresh=900, color="#ffd43b")
+add("world-radar", "Rain radar (worldwide)", "Weather", "About 100 countries with weather radar",
+    "Latest radar mosaic from national weather services, updated every 10 minutes.",
+    [("RainViewer", "https://www.rainviewer.com/api.html")], tiles=["/api/v1/tiles/rainviewer/{z}/{x}/{y}.png"],
+    max_zoom=7, refresh=300, opacity=0.75)
+add("wikipedia", "Wikipedia nearby", "Society", "Worldwide, near the map center",
+    "Wikipedia articles about places within 10 km of the map center, with a photo and a short summary.",
+    [("Wikipedia (CC BY-SA)", "https://www.mediawiki.org/wiki/API:Geosearch")], loader=extra.wikipedia_nearby, local=True,
+    min_zoom=9, refresh=86400, color="#e6e6e6")
+add("commons-photos", "Photos nearby", "Cameras", "Worldwide, near the map center",
+    "Geotagged Wikimedia Commons photos within 3 km of the map center.",
+    [("Wikimedia Commons", "https://commons.wikimedia.org/")], loader=extra.commons_photos, local=True, min_zoom=12, refresh=86400, color="#f0c785")
+add("power-plants", "Power plants", "Infrastructure", "Worldwide",
+    "About 22,000 power plants of 10 MW and more, colored by fuel.",
+    [("WRI Global Power Plant Database (CC BY 4.0)", "https://datasets.wri.org/dataset/globalpowerplantdatabase")],
+    loader=extra.power_plants, refresh=30 * 86400, color="#ffd43b")

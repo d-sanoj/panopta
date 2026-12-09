@@ -1,0 +1,345 @@
+// Data layer engine: reads the server's layer catalog, turns layers on and off, keeps them fresh,
+// and draws them in Cesium. Raster layers become imagery layers; feature layers become billboards,
+// ground-clamped lines and areas. Specialists (aircraft, satellites) register their own renderers.
+
+import { Cesium } from "./scene.js";
+import * as icons from "./icons.js";
+
+const STORE = "panopta.earth.layers";
+const CAMERA_CATEGORY = "Cameras";
+const MAX_LABELS = 300;
+
+// Category → drawer group. Every server category maps to one of these, in this order.
+export const GROUPS = [
+  { id: "air", name: "Air & space", icon: "✈", categories: ["Flights & space"] },
+  { id: "sea", name: "Oceans & nature", icon: "≈", categories: ["Oceans & nature"] },
+  { id: "hazards", name: "Hazards", icon: "⚠", categories: ["Hazards"] },
+  { id: "weather", name: "Weather", icon: "☁", categories: ["Weather"] },
+  { id: "cameras", name: "Cameras", icon: "◉", categories: ["Cameras", "Street-level imagery"] },
+  { id: "ground", name: "Transport", icon: "⇄", categories: ["Transport"] },
+  { id: "infra", name: "Infrastructure", icon: "⌁", categories: ["Infrastructure"] },
+  { id: "news", name: "News & society", icon: "◎", categories: ["News", "Society"] },
+  { id: "media", name: "Live TV & radio", icon: "▶", categories: ["Live TV & radio"] },
+  { id: "maps", name: "Map overlays", icon: "▦", categories: ["Maps & imagery"] },
+];
+
+export function groupOf(layer) {
+  return GROUPS.find((group) => group.categories.includes(layer.category)) ?? GROUPS.at(-1);
+}
+
+function color(css, alpha = 1) {
+  return Cesium.Color.fromCssColorString(css || "#7be5fb").withAlpha(alpha);
+}
+
+function headingOf(properties) {
+  const value = Number(properties["Track (°)"] ?? properties["Course (°)"] ?? properties["Heading (°)"]);
+  return Number.isFinite(value) && value >= 0 && value < 360 ? value : null;
+}
+
+const isLive = (feature) => Boolean(feature.properties?.["Live HLS"] || feature.properties?.YouTube || feature.properties?.["Live embed"]);
+
+// Local "north" direction at a position, used to turn billboards to a compass heading.
+function northAt(position) {
+  const frame = Cesium.Transforms.eastNorthUpToFixedFrame(position);
+  return Cesium.Cartesian3.normalize(new Cesium.Cartesian3(frame[4], frame[5], frame[6]), new Cesium.Cartesian3());
+}
+
+export function createLayers(earth, { api, say }) {
+  const { viewer, scene } = earth;
+  const states = new Map(); // id → state
+  const renderers = []; // { match(layer, features) → bool, render(state, features), clear(state) }
+  const listeners = new Set();
+  let catalog = [];
+
+  const notify = () => { for (const listener of listeners) listener(); };
+
+  function state(id) { return states.get(id); }
+
+  // --- Raster layers ---------------------------------------------------------------------------
+  function tileUrl(layer, template) {
+    const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+    let url = (template.startsWith("/") ? location.origin + template : template)
+      .replace("{imagery-date}", day)
+      .replace("{bbox-epsg-3857}", "{westProjected},{southProjected},{eastProjected},{northProjected}");
+    if (url.includes("nowcoast.noaa.gov")) url += `&_refresh=${Math.floor(Date.now() / (layer.refresh * 1000))}`;
+    return url;
+  }
+
+  function showRaster(st) {
+    const { layer } = st;
+    hideRaster(st);
+    const provider = new Cesium.UrlTemplateImageryProvider({
+      url: tileUrl(layer, layer.tiles[0]),
+      tileWidth: layer.tile_size || 256,
+      tileHeight: layer.tile_size || 256,
+      maximumLevel: layer.max_zoom ?? 18,
+      minimumLevel: 0,
+      credit: new Cesium.Credit(layer.sources.map((source) => source.name).join(", ")),
+    });
+    provider.errorEvent.addEventListener((error) => { error.retry = false; });
+    st.imagery = viewer.imageryLayers.addImageryProvider(provider);
+    st.imagery.alpha = layer.opacity ?? 0.85;
+    // Overlays that only make sense up close (sea marks, ski pistes) fade in near their minimum zoom.
+    if (layer.min_zoom > 3) st.imagery.minimumTerrainLevel = Math.max(0, layer.min_zoom - 2);
+    st.status = "ok";
+    st.count = null;
+  }
+
+  function hideRaster(st) {
+    if (st.imagery) viewer.imageryLayers.remove(st.imagery, true);
+    st.imagery = null;
+  }
+
+  // --- Feature layers --------------------------------------------------------------------------
+  function clearDrawing(st) {
+    st.signature = null;
+    if (st.renderer) st.renderer.clear(st);
+    st.renderer = null;
+    if (st.billboards) { scene.primitives.remove(st.billboards); st.billboards = null; }
+    if (st.labels) { scene.primitives.remove(st.labels); st.labels = null; }
+    if (st.source) { viewer.dataSources.remove(st.source, true); st.source = null; }
+  }
+
+  function drawFeatures(st, features) {
+    const { layer } = st;
+    const specialist = renderers.find((renderer) => renderer.match(layer, features));
+    if (specialist) {
+      if (st.renderer && st.renderer !== specialist) clearDrawing(st);
+      st.renderer = specialist;
+      specialist.render(st, features);
+      return;
+    }
+    // A refresh that brought the same features back changes nothing on screen: skip the rebuild.
+    let signature = features.length;
+    for (const feature of features) {
+      const c = feature.geometry?.coordinates;
+      const first = Array.isArray(c?.[0]) ? (Array.isArray(c[0][0]) ? c[0][0] : c[0]) : c;
+      signature = (signature * 31 + (first?.[0] ?? 0) * 1e5 + (first?.[1] ?? 0) * 7e4 + String(feature.properties?.title ?? "").length) % 1e15;
+    }
+    if (st.signature === signature && (st.billboards || st.source)) return;
+    st.signature = signature;
+    clearDrawing(st);
+    const isCamera = layer.category === CAMERA_CATEGORY || layer.category === "Street-level imagery";
+    const points = features.filter((feature) => feature.geometry?.type === "Point");
+    const shapes = features.filter((feature) => feature.geometry && feature.geometry.type !== "Point");
+    const tint = layer.color || "#7be5fb";
+    // Ground-clamped billboards cost a terrain query each; very large layers float at sea level instead.
+    const clamp = points.length <= 1500;
+
+    if (points.length) {
+      st.billboards = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
+      for (const feature of points) {
+        const [lon, lat] = feature.geometry.coordinates;
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+        const position = Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+        const heading = headingOf(feature.properties);
+        let image, scale = 1, rotation = 0, alignedAxis = Cesium.Cartesian3.ZERO;
+        if (isCamera) {
+          image = icons.camera(tint, isLive(feature));
+          scale = 0.95;
+        } else if (heading !== null) {
+          image = icons.arrow(tint);
+          rotation = -Cesium.Math.toRadians(heading);
+          alignedAxis = northAt(position);
+        } else {
+          image = icons.dot(tint, 16);
+        }
+        st.billboards.add({
+          position, image, width: image.width / 2, height: image.height / 2, scale, rotation, alignedAxis,
+          id: { layerId: layer.id, feature },
+          heightReference: clamp ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
+          // Cameras stay visible from any distance; everything shrinks gently with distance.
+          scaleByDistance: isCamera ? new Cesium.NearFarScalar(2e3, 1.15, 1.2e7, 0.45) : new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.35),
+          disableDepthTestDistance: clamp ? 6e3 : 3e5,
+        });
+      }
+      // Names near the camera for small layers.
+      if (points.length <= MAX_LABELS) {
+        st.labels = scene.primitives.add(new Cesium.LabelCollection({ scene }));
+        for (const feature of points) {
+          const [lon, lat] = feature.geometry.coordinates;
+          const title = String(feature.properties.title ?? "").trim();
+          if (!title || !Number.isFinite(lon)) continue;
+          st.labels.add({
+            position: Cesium.Cartesian3.fromDegrees(lon, lat, 0),
+            text: title.length > 34 ? `${title.slice(0, 33)}…` : title,
+            font: "500 12px Avenir Next, system-ui, sans-serif",
+            fillColor: Cesium.Color.WHITE,
+            outlineColor: Cesium.Color.fromCssColorString("#03080d"),
+            outlineWidth: 3,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            pixelOffset: new Cesium.Cartesian2(0, -18),
+            heightReference: clamp ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
+            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 60000),
+            disableDepthTestDistance: 6e3,
+            id: { layerId: layer.id, feature },
+          });
+        }
+      }
+    }
+
+    if (shapes.length) {
+      // Draping lines and areas over terrain is costly; big layers draw on the ellipsoid instead.
+      const drape = shapes.length <= 400;
+      st.source = new Cesium.CustomDataSource(layer.id);
+      viewer.dataSources.add(st.source);
+      const stroke = color(tint, 0.95);
+      const fill = color(tint, 0.22);
+      const width = layer.id === "submarine-cables" ? 1.6 : 2.4;
+      const ring = (coordinates) => Cesium.Cartesian3.fromDegreesArray(coordinates.flatMap(([lon, lat]) => [lon, lat]));
+      for (const feature of shapes) {
+        const g = feature.geometry;
+        const lines = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+        const polygons = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+        for (const line of lines) {
+          if (line.length < 2) continue;
+          const entity = st.source.entities.add({
+            polyline: { positions: ring(line), width, material: stroke, clampToGround: drape },
+          });
+          entity.pick = { layerId: layer.id, feature };
+        }
+        for (const polygon of polygons) {
+          if (!polygon[0] || polygon[0].length < 3) continue;
+          const entity = st.source.entities.add({
+            polygon: {
+              hierarchy: new Cesium.PolygonHierarchy(ring(polygon[0]), polygon.slice(1).map((hole) => new Cesium.PolygonHierarchy(ring(hole)))),
+              material: fill,
+              ...(drape ? { classificationType: Cesium.ClassificationType.BOTH } : { height: 0 }),
+            },
+          });
+          entity.pick = { layerId: layer.id, feature };
+          const outline = st.source.entities.add({
+            polyline: { positions: ring(polygon[0]), width: 1.6, material: stroke, clampToGround: drape },
+          });
+          outline.pick = entity.pick;
+        }
+      }
+    }
+  }
+
+  // --- Fetching --------------------------------------------------------------------------------
+  function position() {
+    const { lon, lat } = earth.center();
+    return { lon: Math.max(-180, Math.min(180, lon)), lat: Math.max(-85, Math.min(85, lat)) };
+  }
+
+  async function refresh(st) {
+    clearTimeout(st.timer);
+    if (!st.selected) return;
+    const { layer } = st;
+    if (layer.mode === "tiles") {
+      showRaster(st);
+      notify();
+      st.timer = setTimeout(() => refresh(st), Math.max(60, layer.refresh) * 1000);
+      return;
+    }
+    if (layer.mode !== "data") return;
+    if (layer.local && layer.min_zoom > 0 && earth.zoom() < layer.min_zoom) {
+      st.status = "zoom";
+      notify();
+      return;
+    }
+    st.controller?.abort();
+    const controller = new AbortController();
+    st.controller = controller;
+    st.status = st.features ? "updating" : "loading";
+    notify();
+    try {
+      const here = layer.local ? position() : null;
+      const query = here ? `?lat=${here.lat.toFixed(4)}&lon=${here.lon.toFixed(4)}` : "";
+      const response = await fetch(`${api}/layers/${layer.id}/features${query}`, { signal: controller.signal });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || `HTTP ${response.status}`);
+      const snapshot = await response.json();
+      if (!st.selected) return;
+      st.features = snapshot.features ?? [];
+      st.note = snapshot.note ?? snapshot.attribution ?? "";
+      st.fetchedAt = snapshot.fetched_at;
+      st.fetchedFrom = here;
+      st.count = st.features.length;
+      st.status = snapshot.stale ? "stale" : "ok";
+      st.error = null;
+      drawFeatures(st, st.features);
+      earth.governor.burst(800);
+      document.dispatchEvent(new CustomEvent("earth:layerdata", { detail: { id: layer.id, layer, features: st.features } }));
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      st.status = "error";
+      st.error = error.message;
+    } finally {
+      if (st.controller === controller) st.controller = null;
+      notify();
+    }
+    st.timer = setTimeout(() => refresh(st), Math.max(15, layer.refresh) * 1000);
+  }
+
+  function save() {
+    try { localStorage.setItem(STORE, JSON.stringify([...states.values()].filter((st) => st.selected).map((st) => st.layer.id))); } catch { /* private mode */ }
+  }
+
+  function setLayer(id, on) {
+    const st = states.get(id);
+    if (!st || st.layer.mode === "reference") return false;
+    if (st.selected === on) return true;
+    st.selected = on;
+    if (on) refresh(st);
+    else {
+      clearTimeout(st.timer);
+      st.controller?.abort();
+      hideRaster(st);
+      clearDrawing(st);
+      st.features = null;
+      st.count = null;
+      st.status = "off";
+      document.dispatchEvent(new CustomEvent("earth:layeroff", { detail: { id } }));
+    }
+    save();
+    notify();
+    return true;
+  }
+
+  // Local layers follow the camera: refetch when the view settles somewhere new.
+  let lastMove = 0;
+  viewer.camera.moveEnd.addEventListener(() => {
+    const now = Date.now();
+    lastMove = now;
+    setTimeout(() => {
+      if (lastMove !== now) return;
+      const here = position();
+      for (const st of states.values()) {
+        if (!st.selected || !st.layer.local) continue;
+        const from = st.fetchedFrom;
+        const moved = !from || Math.hypot(here.lat - from.lat, (here.lon - from.lon) * Math.cos((here.lat * Math.PI) / 180)) > 0.15;
+        if (moved || st.status === "zoom") refresh(st);
+      }
+    }, 350);
+  });
+
+  async function load(prefetched) {
+    catalog = await (prefetched ?? fetch(`${api}/layers`).then((response) => response.json()));
+    for (const layer of catalog) {
+      states.set(layer.id, { layer, selected: false, status: "off", features: null, count: null });
+    }
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(STORE) || "[]"); } catch { /* ignore */ }
+    const fromUrl = new URLSearchParams(location.search).get("layers");
+    const initial = fromUrl !== null ? fromUrl.split(",").filter(Boolean) : saved.length ? saved : ["flights"];
+    for (const id of initial) setLayer(id, true);
+    notify();
+    return catalog;
+  }
+
+  return {
+    load,
+    setLayer,
+    state,
+    refresh: (id) => { const st = states.get(id); if (st) refresh(st); },
+    get catalog() { return catalog; },
+    get states() { return [...states.values()]; },
+    active: () => [...states.values()].filter((st) => st.selected),
+    features: (id) => states.get(id)?.features ?? [],
+    register(renderer) { renderers.push(renderer); },
+    onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    // Raw layer list for one drawer group.
+    inGroup: (groupId) => catalog.filter((layer) => groupOf(layer).id === groupId),
+  };
+}

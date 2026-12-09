@@ -1,0 +1,186 @@
+// Satellites at their real altitude, moving between the server's predicted positions, coloured by
+// orbit regime; the selected one gets its orbit drawn in space and its ground track on the Earth.
+
+import { Cesium } from "./scene.js";
+import * as icons from "./icons.js";
+import { LinePrimitive, rgbOf } from "./sky.js";
+
+const RAD = Math.PI / 180;
+
+const unit = (lon, lat) => [Math.cos(lat * RAD) * Math.cos(lon * RAD), Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD)];
+function slerp(a, b, f) {
+  const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const w = Math.acos(dot);
+  if (w < 1e-9) return a;
+  const s = Math.sin(w), wa = Math.sin((1 - f) * w) / s, wb = Math.sin(f * w) / s;
+  return [a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb];
+}
+const toLonLat = (v) => [Math.atan2(v[1], v[0]) / RAD, Math.atan2(v[2], Math.hypot(v[0], v[1])) / RAD];
+
+// Low orbit cyan, medium (navigation) green, geostationary amber, beyond violet.
+export function regimeColor(km) {
+  return km < 2000 ? "#7be5fb" : km < 30000 ? "#8ff0a4" : km < 40000 ? "#ffc56b" : "#c79bff";
+}
+
+export function createSpace(earth, layers, { api }) {
+  const { viewer, scene } = earth;
+  const byLayer = new Map();
+  let orbit = null;
+  // Each satellite trails a short fading line along its path (the last four minutes in low orbit).
+  const trails = scene.primitives.add(new LinePrimitive({ radius: 5e7 }));
+  const rgbCache = new Map();
+  const rgbFor = (css) => rgbCache.get(css) ?? rgbCache.set(css, rgbOf(css)).get(css);
+  const governor = earth.governor;
+  function pace() {
+    if (!byLayer.size) { governor.release("space"); return; }
+    const height = earth.cameraHeight();
+    governor.hold("space", height > 1e7 ? 2 : height > 2e6 ? 5 : 12);
+  }
+  viewer.camera.changed.addEventListener(pace);
+
+  layers.register({
+    match: (_layer, features) => features.some((feature) => Number.isFinite(Number(feature.properties?.["Altitude (km)"]))),
+    render(st, features) {
+      let entry = byLayer.get(st.layer.id);
+      if (entry) scene.primitives.remove(entry.collection);
+      entry = { collection: scene.primitives.add(new Cesium.BillboardCollection({ scene })), items: [] };
+      byLayer.set(st.layer.id, entry);
+      for (const feature of features) {
+        if (feature.geometry?.type !== "Point") continue;
+        const p = feature.properties;
+        const km = Number(p["Altitude (km)"]);
+        const [lon, lat] = feature.geometry.coordinates;
+        const item = { feature, lon, lat, alt: km * 1000 };
+        if (Number.isFinite(p._next_lon) && Number.isFinite(p._time)) {
+          item.start = unit(lon, lat);
+          item.end = unit(p._next_lon, p._next_lat);
+          item.endAlt = p._next_alt_km * 1000;
+          item.t0 = p._time * 1000;
+          item.span = p._next_seconds * 1000;
+        }
+        const big = p["NORAD ID"] === 25544 || st.layer.id === "iss";
+        item.billboard = entry.collection.add({
+          image: big ? icons.satellite("#ffffff", 22) : icons.satellite(regimeColor(km), 14), width: big ? 22 : 14, height: big ? 22 : 14,
+          scale: big ? 1.3 : 1,
+          id: { layerId: st.layer.id, feature, kind: "satellite" },
+          // Shrink with distance so that, zoomed out to the whole sky, thousands of them don't bury the Earth.
+          scaleByDistance: big ? new Cesium.NearFarScalar(1e5, 1.4, 1.5e8, 0.6) : new Cesium.NearFarScalar(1e5, 1.3, 1.2e8, 0.18),
+          translucencyByDistance: features.length > 3000 ? new Cesium.NearFarScalar(3e7, 1, 1.5e8, 0.55) : undefined,
+        });
+        item.rgb = rgbFor(big ? "#ffffff" : regimeColor(km));
+        // Geostationary satellites hold still over the Earth; only moving ones get a trail.
+        item.tail = km < 30000 ? (km < 2000 ? 240 : 1800) : 0;
+        entry.items.push(item);
+      }
+      moveAll();
+      pace();
+    },
+    clear(st) {
+      const entry = byLayer.get(st.layer.id);
+      if (entry) scene.primitives.remove(entry.collection);
+      byLayer.delete(st.layer.id);
+      moveAll();
+      pace();
+    },
+  });
+
+  const scratch = new Cesium.Cartesian3(), a = new Cesium.Cartesian3(), b = new Cesium.Cartesian3();
+  function at(item, wall, out) {
+    let lon = item.lon, lat = item.lat, alt = item.alt;
+    if (item.start) {
+      // Past the server's two predictions the path is extrapolated along the same great circle.
+      const f = Math.max(-8, Math.min(6, (wall - item.t0) / item.span));
+      [lon, lat] = toLonLat(slerp(item.start, item.end, f));
+      alt = item.alt + (item.endAlt - item.alt) * Math.max(-1, Math.min(1, f));
+    }
+    return { lon, lat, alt, position: Cesium.Cartesian3.fromDegrees(lon, lat, alt, undefined, out) };
+  }
+
+  function moveAll() {
+    const wall = Date.now();
+    trails.show = earth.cameraHeight() < 6e7;
+    const buffer = trails.buffer;
+    buffer.reset();
+    let total = 0;
+    for (const entry of byLayer.values()) total += entry.items.length;
+    const segments = total > 5000 ? 2 : 4;
+    for (const entry of byLayer.values()) {
+      for (const item of entry.items) {
+        const here = at(item, wall, scratch);
+        item.billboard.position = here.position;
+        item.now = [here.lon, here.lat, here.alt];
+        if (!item.tail || !item.start) continue;
+        Cesium.Cartesian3.clone(here.position, a);
+        for (let k = 1; k <= segments; k++) {
+          at(item, wall - (item.tail * 1000 * k) / segments, b);
+          buffer.segment(a, b, item.rgb, Math.round(170 * (1 - (k - 1) / segments)), Math.round(170 * (1 - k / segments)));
+          Cesium.Cartesian3.clone(b, a);
+        }
+      }
+    }
+    trails.commit();
+  }
+
+  let last = 0;
+  scene.preUpdate.addEventListener(() => {
+    if (!byLayer.size) return;
+    const t = performance.now();
+    if (t - last < 90) return;
+    last = t;
+    moveAll();
+  });
+
+  async function showOrbit(feature) {
+    clearOrbit();
+    const norad = feature.properties["NORAD ID"];
+    if (!norad) return;
+    try {
+      const response = await fetch(`${api}/satellites/${norad}/orbit`);
+      if (!response.ok) return;
+      const data = await response.json();
+      const km = Number(feature.properties["Altitude (km)"]) || 400;
+      const lines = data.geometry?.type === "MultiLineString" ? data.geometry.coordinates : [data.geometry?.coordinates ?? []];
+      const color = Cesium.Color.fromCssColorString(regimeColor(km));
+      orbit = new Cesium.CustomDataSource("orbit");
+      for (const line of lines) {
+        if (line.length < 2) continue;
+        orbit.entities.add({ polyline: {
+          positions: Cesium.Cartesian3.fromDegreesArrayHeights(line.flatMap(([lon, lat]) => [lon, lat, km * 1000])),
+          width: 2.5, arcType: Cesium.ArcType.NONE,
+          material: new Cesium.PolylineGlowMaterialProperty({ glowPower: 0.25, color }),
+        } });
+        orbit.entities.add({ polyline: {
+          positions: Cesium.Cartesian3.fromDegreesArray(line.flatMap(([lon, lat]) => [lon, lat])),
+          width: 1.5, clampToGround: true,
+          material: new Cesium.PolylineDashMaterialProperty({ color: color.withAlpha(0.7), dashLength: 18 }),
+        } });
+      }
+      await viewer.dataSources.add(orbit);
+    } catch { /* orbit is optional */ }
+  }
+
+  function clearOrbit() {
+    if (orbit) viewer.dataSources.remove(orbit, true);
+    orbit = null;
+  }
+
+  return {
+    showOrbit,
+    clearOrbit,
+    positionOf(feature) {
+      for (const entry of byLayer.values()) {
+        const item = entry.items.find((candidate) => candidate.feature === feature);
+        if (item?.now) return Cesium.Cartesian3.fromDegrees(...item.now);
+      }
+      return null;
+    },
+    // Ride along: lock the camera a little behind the satellite.
+    ride(feature) {
+      const target = this.positionOf(feature);
+      if (!target) return;
+      viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 50), {
+        offset: new Cesium.HeadingPitchRange(0, -20 * RAD, 2500), duration: 2.5,
+      });
+    },
+  };
+}
