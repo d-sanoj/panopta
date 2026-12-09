@@ -5,7 +5,6 @@
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 
-const STORE = "panopta.earth.layers";
 const CAMERA_CATEGORY = "Cameras";
 const MAX_LABELS = 300;
 
@@ -114,6 +113,9 @@ export function createLayers(earth, { api, say }) {
 
   function drawFeatures(st, features) {
     const { layer } = st;
+    // A filter (set by a search such as "wildfires in California") draws only the features it keeps.
+    if (st.filter) features = features.filter(st.filter);
+    st.shown = st.filter ? features.length : null;
     const specialist = renderers.find((renderer) => renderer.match(layer, features));
     if (specialist) {
       if (st.renderer && st.renderer !== specialist) clearDrawing(st);
@@ -284,10 +286,6 @@ export function createLayers(earth, { api, say }) {
     st.timer = setTimeout(() => refresh(st), Math.max(15, layer.refresh) * 1000);
   }
 
-  function save() {
-    try { localStorage.setItem(STORE, JSON.stringify([...states.values()].filter((st) => st.selected).map((st) => st.layer.id))); } catch { /* private mode */ }
-  }
-
   function setLayer(id, on) {
     const st = states.get(id);
     if (!st || st.layer.mode === "reference") return false;
@@ -301,10 +299,11 @@ export function createLayers(earth, { api, say }) {
       clearDrawing(st);
       st.features = null;
       st.count = null;
+      st.filter = null;
+      st.shown = null;
       st.status = "off";
       document.dispatchEvent(new CustomEvent("earth:layeroff", { detail: { id } }));
     }
-    save();
     notify();
     return true;
   }
@@ -331,10 +330,10 @@ export function createLayers(earth, { api, say }) {
     for (const layer of catalog) {
       states.set(layer.id, { layer, selected: false, status: "off", features: null, count: null });
     }
-    let saved = [];
-    try { saved = JSON.parse(localStorage.getItem(STORE) || "[]"); } catch { /* ignore */ }
+    // The globe opens clean: no layers until you turn one on or ask for something. A link can still
+    // name layers (?layers=flights,earthquakes).
     const fromUrl = new URLSearchParams(location.search).get("layers");
-    const initial = fromUrl !== null ? fromUrl.split(",").filter(Boolean) : saved.length ? saved : ["flights"];
+    const initial = fromUrl !== null ? fromUrl.split(",").filter(Boolean) : [];
     for (const id of initial) setLayer(id, true);
     notify();
     return catalog;
@@ -349,6 +348,19 @@ export function createLayers(earth, { api, say }) {
     get states() { return [...states.values()]; },
     active: () => [...states.values()].filter((st) => st.selected),
     features: (id) => states.get(id)?.features ?? [],
+    // Draw only the features `keep(feature)` accepts (null shows them all again). Applies to every
+    // refresh until it is cleared or the layer is turned off.
+    setFilter(id, keep) {
+      const st = states.get(id);
+      if (!st) return;
+      st.filter = keep ?? null;
+      if (!keep) st.shown = null;
+      if (st.features) drawFeatures(st, st.features);
+      notify();
+      document.dispatchEvent(new CustomEvent("earth:layerfilter", { detail: { id, filtered: Boolean(keep) } }));
+      scene.requestRender();
+    },
+    filtered: () => [...states.values()].filter((st) => st.selected && st.filter),
     register(renderer) { renderers.push(renderer); },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     timedLayers: () => [...states.values()].filter((st) => st.selected && isTimed(st.layer)).map((st) => st.layer),

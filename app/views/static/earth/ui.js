@@ -199,8 +199,7 @@ export function createUI(app) {
       el("h3", { class: "drawer-sub" }, "Quality"),
       el("div", { class: "segmented", role: "radiogroup" }, ...[["Fast", 0.75], ["Balanced", 1], ["Sharp", Math.min(2, devicePixelRatio || 1)]].map(([name, value]) => el("button", {
         type: "button", role: "radio", "aria-checked": String(earth.viewer.resolutionScale === value), class: earth.viewer.resolutionScale === value ? "is-on" : "",
-        onclick: () => { earth.viewer.resolutionScale = value; prefs.resolution = value; savePrefs(); paint(); } }, name))),
-      el("p", { class: "drawer-fine" }, el("a", { href: "/classic" }, "Open the classic 2D/MapLibre globe")));
+        onclick: () => { earth.viewer.resolutionScale = value; prefs.resolution = value; savePrefs(); paint(); } }, name))));
   }
 
   function sunText() {
@@ -383,6 +382,7 @@ export function createUI(app) {
 
   return {
     toggle, close, paint, refreshBadges,
+    show(id) { if (open !== id) toggle(id); }, // open a panel, never close it
     prefs,
     // Scene files: the shell's share of the state.
     snapshot: () => ({ basemap: earth.basemapId, optics: optics.mode, photoreal: Boolean(earth.photoreal?.show), sunOffset: prefs.sunOffset ?? 0 }),

@@ -2,7 +2,7 @@ from app.models.globe import CityViewpoint, GlobeConfiguration, Viewpoint
 from app.services.feeds import optional
 
 
-def get_globe_configuration(countries_url: str, imagery_tile_url: str) -> GlobeConfiguration:
+def get_globe_configuration(countries_url: str) -> GlobeConfiguration:
     return GlobeConfiguration(
         home=Viewpoint(name="World view", longitude=7, latitude=24),
         viewpoints=[
@@ -30,7 +30,6 @@ def get_globe_configuration(countries_url: str, imagery_tile_url: str) -> GlobeC
         elevation_tile_url="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
         satellite_tile_url="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",
         countries_url=countries_url,
-        imagery_tile_url=imagery_tile_url,
         map_attribution="Natural Earth",
         map_attribution_url="https://www.naturalearthdata.com/",
         traffic_flow_tiles_url="/api/v1/tiles/tomtom-flow/{z}/{x}/{y}.pbf" if optional.TOMTOM_KEY else None,

@@ -1,4 +1,4 @@
-from asyncio import gather
+from asyncio import create_task, gather
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,13 +9,26 @@ from app.controllers import annotations, globe, health, layers, media, pages, pr
 from app.core.config import VIEWS_DIR
 from app.services.feeds.http import FeedClient
 
+async def _warm(client):
+    from app.services.feeds.catalog import DATA_LOADERS, LAYERS
+    lat, lon = 24.0, 7.0  # the globe's default opening view (see app/services/globe.py)
+    try:
+        await client.snapshot(("flights", lat, lon), LAYERS["flights"].refresh, lambda: DATA_LOADERS["flights"](client, lat, lon))
+    except Exception:
+        pass  # the page will simply fetch it itself
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     client = FeedClient()
     app.state.feed_client = client
+    # Fetch the opening view's aircraft (the worldwide snapshot is the slowest feed, ~4 s) while the
+    # server starts, so the first page load reads it from the cache instead of waiting on it.
+    warming = create_task(_warm(client))
     try:
         yield
     finally:
+        warming.cancel()
         tasks = tuple(client.inflight.values())
         for task in tasks:
             task.cancel()

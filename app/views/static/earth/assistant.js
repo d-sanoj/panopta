@@ -11,7 +11,7 @@ const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createAssistant(app, { api, say }) {
-  const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, select } = app;
+  const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, results, select } = app;
   const button = document.querySelector("#ask-button");
   const bar = document.querySelector("#ask");
   const form = bar.querySelector("form");
@@ -95,6 +95,288 @@ export function createAssistant(app, { api, say }) {
     }
   }
 
+
+  // --- Scoped searches ("wildfires in California", "flights from JFK to London") ----------------
+  const regions = new Map();
+  async function regionOf(name) {
+    const key = name.trim().toLowerCase();
+    if (!regions.has(key)) {
+      regions.set(key, fetch(`${api}/regions?q=${encodeURIComponent(name)}`).then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || `I could not find a region called ${name}.`);
+        return data;
+      }));
+    }
+    try { return await regions.get(key); } catch (error) { regions.delete(key); throw error; }
+  }
+
+  // Is the point inside the region? Bounding box first, then the outline (outer rings minus holes).
+  function insideRing(ring, x, y) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function regionTest(region) {
+    const [w, s, e, n] = region.bbox;
+    const polygons = !region.geometry ? null : region.geometry.type === "Polygon" ? [region.geometry.coordinates] : region.geometry.coordinates;
+    return (x, y) => {
+      if (y < s || y > n || (w <= e ? x < w || x > e : x < w && x > e)) return false;
+      return !polygons || polygons.some((rings) => insideRing(rings[0], x, y) && !rings.slice(1).some((hole) => insideRing(hole, x, y)));
+    };
+  }
+
+  // One representative point per feature: the point itself, or the middle of a shape's extent.
+  function pointOf(feature) {
+    const g = feature.geometry;
+    if (!g) return null;
+    if (g.type === "Point") return g.coordinates;
+    let w = 180, s = 90, e = -180, n = -90;
+    const walk = (c) => { if (typeof c[0] === "number") { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(walk); };
+    walk(g.coordinates);
+    return w <= e ? [(w + e) / 2, (s + n) / 2] : null;
+  }
+  function extentOf(feature) {
+    const g = feature.geometry;
+    if (!g || g.type === "Point") return null;
+    let w = 180, s = 90, e = -180, n = -90;
+    const walk = (c) => { if (typeof c[0] === "number") { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(walk); };
+    walk(g.coordinates);
+    return [w, s, e, n];
+  }
+
+  // The number that ranks a layer's features (biggest first) and the short facts shown in each row.
+  const RANK = ["Magnitude", "Incident acreage", "Fire radiative power (MW)", "Acres", "Severity", "Population", "Wave height (m)", "Wind speed (kt)", "AQI", "PM2.5 (µg/m³)"];
+  const SHORT = {
+    "Magnitude": (v) => `M ${v}`,
+    "Incident acreage": (v) => `${Math.round(v).toLocaleString()} acres`,
+    "Fire radiative power (MW)": (v) => `${Math.round(v).toLocaleString()} MW fire`,
+    "Acres": (v) => `${Math.round(v).toLocaleString()} acres`,
+  };
+  const rankOf = (feature) => { for (const key of RANK) { const v = Number(feature.properties?.[key]); if (Number.isFinite(v)) return v; } return null; };
+  function factsOf(feature) {
+    const p = feature.properties ?? {};
+    const picked = RANK.filter((key) => p[key] != null && p[key] !== "").map((key) => (SHORT[key] ?? ((v) => `${key.replace(/ \(.*\)$/, "")} ${v}`))(p[key]));
+    for (const [key, value] of Object.entries(p)) {
+      if (picked.length >= 2) break;
+      if (key.startsWith("_") || ["title", "subtitle", "url", "photo", "video", "image", "stream"].includes(key) || RANK.includes(key)) continue;
+      const text = String(value ?? "");
+      if (text && text.length < 36 && !/^https?:/.test(text)) picked.push(`${key} ${text}`);
+    }
+    return picked.slice(0, 2).join(" · ");
+  }
+  const textOf = (feature) => Object.entries(feature.properties ?? {}).filter(([key]) => !key.startsWith("_")).map(([, value]) => String(value ?? "")).join(" ").toLowerCase();
+
+  function flyToBox([w, s, e, n], pad = 0.15) {
+    const dx = Math.max(0.05, (e - w) * pad), dy = Math.max(0.05, (n - s) * pad);
+    earth.viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(Math.max(-180, w - dx), Math.max(-89, s - dy), Math.min(180, e + dx), Math.min(89, n + dy)), duration: 2.5 });
+  }
+  function boxOf(points) {
+    if (!points.length) return null;
+    let w = 180, s = 90, e = -180, n = -90;
+    for (const [x, y] of points) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }
+    return [w, s, e, n];
+  }
+
+  async function findFeatures({ layer: id, region: regionName, match, minimum }) {
+    const st = layers.state(id);
+    if (!st || st.layer.mode === "reference") throw new Error(`There is no layer called ${id}.`);
+    if (st.layer.mode !== "data") throw new Error(`${st.layer.name} is an image layer, so it cannot be searched or listed. It is on now.`);
+    const region = regionName ? await regionOf(regionName) : null;
+    const owned = st.selected && !(results.current?.owned ?? []).includes(id) ? [] : [id];
+    // Layers fetched around the view centre need the camera there first.
+    if (region && st.layer.local) {
+      flyToBox(region.bbox);
+      await wait(2900);
+      if (st.selected) layers.refresh(id);
+    }
+    if (!st.selected) layers.setLayer(id, true);
+    await waitForLayers([id], 15000);
+    if (st.status === "error") throw new Error(`${st.layer.name} could not load: ${st.error}`);
+    const inside = region ? regionTest(region) : null;
+    const words = String(match ?? "").toLowerCase().split(/\s+/).filter((word) => word.length > 1);
+    const floor = Number.isFinite(Number(minimum)) ? Number(minimum) : null;
+    const keep = (feature) => {
+      if (inside) { const p = pointOf(feature); if (!p || !inside(p[0], p[1])) return false; }
+      if (words.length) { const text = textOf(feature); if (!words.every((word) => text.includes(word))) return false; }
+      if (floor != null) { const v = rankOf(feature); if (v == null || v < floor) return false; }
+      return true;
+    };
+    const found = (st.features ?? []).filter(keep);
+    found.sort((a, b) => (rankOf(b) ?? -Infinity) - (rankOf(a) ?? -Infinity));
+    const kind = (feature) => kindOf(st, feature);
+    const items = found.map((feature) => ({
+      feature, layer: st.layer, kind: kind(feature), key: keyOf(feature), bbox: extentOf(feature),
+      title: String(feature.properties?.title ?? st.layer.name), subtitle: feature.properties?.subtitle ? String(feature.properties.subtitle) : "", detail: factsOf(feature),
+    }));
+    // Many features with one generic name ("Satellite fire detection"): lead each row with its key fact.
+    const counts = new Map();
+    for (const item of items) counts.set(item.title, (counts.get(item.title) ?? 0) + 1);
+    for (const item of items) {
+      if (items.length > 3 && counts.get(item.title) / items.length > 0.6 && item.detail) {
+        const [first, ...rest] = item.detail.split(" · ");
+        item.subtitle = [item.title, item.subtitle].filter(Boolean).join(" · ");
+        item.title = first;
+        item.detail = rest.join(" · ");
+      }
+    }
+    const scope = [match && `matching “${match}”`, floor != null && `${RANK.find((key) => found[0]?.properties?.[key] != null)?.replace(/ \(.*\)$/, "").toLowerCase() ?? "value"} ${floor}+`, region && `in ${region.name}`].filter(Boolean).join(" ");
+    const title = `${st.layer.name}${scope ? ` ${scope}` : ""}`;
+    results.show({
+      kicker: "Search results", title, region, items,
+      summary: found.length ? `${found.length.toLocaleString()} found. Only these are shown on the globe; × clears the search.` : null,
+      empty: `No ${st.layer.name.toLowerCase()} ${scope} right now.`,
+      filters: { [id]: keep }, owned,
+    });
+    if (region) flyToBox(region.bbox);
+    else if (found.length) { const box = boxOf(found.map(pointOf).filter(Boolean)); if (box) flyToBox(box, 0.25); }
+    const noun = st.layer.name.toLowerCase();
+    return found.length ? `Found ${found.length.toLocaleString()} ${noun} ${scope}.`.replace(/\s+\./, ".") : `There are no ${noun} ${scope} right now.`.replace(/\s+\./, ".");
+  }
+
+  // Airlines by IATA code and name → the ICAO prefix of their call signs (UA 837 flies as UAL837).
+  const AIRLINES = [["AA", "AAL", "American"], ["UA", "UAL", "United"], ["DL", "DAL", "Delta"], ["WN", "SWA", "Southwest"], ["AS", "ASA", "Alaska"],
+    ["B6", "JBU", "JetBlue"], ["NK", "NKS", "Spirit"], ["F9", "FFT", "Frontier"], ["HA", "HAL", "Hawaiian"], ["AC", "ACA", "Air Canada"], ["WS", "WJA", "WestJet"],
+    ["BA", "BAW", "British Airways"], ["VS", "VIR", "Virgin Atlantic"], ["AF", "AFR", "Air France"], ["KL", "KLM", "KLM"], ["LH", "DLH", "Lufthansa"],
+    ["LX", "SWR", "Swiss"], ["OS", "AUA", "Austrian"], ["IB", "IBE", "Iberia"], ["AZ", "ITY", "ITA"], ["SK", "SAS", "SAS"], ["AY", "FIN", "Finnair"],
+    ["FR", "RYR", "Ryanair"], ["U2", "EZY", "easyJet"], ["W6", "WZZ", "Wizz Air"], ["TK", "THY", "Turkish"], ["EK", "UAE", "Emirates"], ["QR", "QTR", "Qatar"],
+    ["EY", "ETD", "Etihad"], ["SV", "SVA", "Saudia"], ["AI", "AIC", "Air India"], ["6E", "IGO", "IndiGo"], ["SQ", "SIA", "Singapore"], ["CX", "CPA", "Cathay"],
+    ["JL", "JAL", "Japan Airlines"], ["NH", "ANA", "ANA"], ["KE", "KAL", "Korean"], ["OZ", "AAR", "Asiana"], ["CA", "CCA", "Air China"], ["MU", "CES", "China Eastern"],
+    ["CZ", "CSN", "China Southern"], ["QF", "QFA", "Qantas"], ["VA", "VOZ", "Virgin Australia"], ["NZ", "ANZ", "Air New Zealand"], ["LA", "LAN", "LATAM"],
+    ["AM", "AMX", "Aeromexico"], ["AV", "AVA", "Avianca"], ["CM", "CMP", "Copa"], ["ET", "ETH", "Ethiopian"], ["MS", "MSR", "EgyptAir"], ["SA", "SAA", "South African"],
+    ["5X", "UPS", "UPS"], ["FX", "FDX", "FedEx"], ["TP", "TAP", "TAP"], ["EI", "EIN", "Aer Lingus"], ["LO", "LOT", "LOT"], ["PR", "PAL", "Philippine"],
+    ["TG", "THA", "Thai"], ["VN", "HVN", "Vietnam"], ["GA", "GIA", "Garuda"], ["MH", "MAS", "Malaysia"]];
+  const fold = (text) => String(text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  function airlinePrefix(text) {
+    const t = String(text ?? "").trim();
+    if (!t) return null;
+    const upper = t.toUpperCase();
+    const row = AIRLINES.find(([iata, icao, name]) => upper === icao || upper === iata || fold(name) === fold(t) || fold(t).startsWith(fold(name)));
+    return row ? row[1] : /^[A-Z]{3}$/.test(upper) ? upper : null;
+  }
+  // "UA 837", "UA837", "UAL837" → the call sign as broadcast.
+  function callSigns(text) {
+    const raw = String(text ?? "").toUpperCase().replace(/[\s-]/g, "");
+    const out = new Set([raw]);
+    const m = /^([A-Z0-9]{2})(\d{1,4}[A-Z]?)$/.exec(raw);
+    if (m) { const icao = airlinePrefix(m[1]); if (icao) out.add(icao + m[2]); }
+    return out;
+  }
+  // An airport given as a code (JFK, KJFK, EGLL→LHR is not mapped) or a city/airport name.
+  function airportTest(text) {
+    const t = String(text ?? "").trim();
+    if (!t) return null;
+    const upper = t.toUpperCase();
+    const codes = new Set([upper]);
+    if (/^K[A-Z]{3}$/.test(upper)) codes.add(upper.slice(1)); // US ICAO codes are K + IATA
+    const name = fold(t).replace(/\b(international|airport|intl)\b/g, "").trim();
+    return (code, label) => codes.has(String(code ?? "").toUpperCase()) || (name.length > 2 && fold(label).includes(name));
+  }
+
+  async function filterFlights({ call_sign, airline, from, to, follow, view }) {
+    const id = "flights";
+    const owned = layers.state(id)?.selected && !(results.current?.owned ?? []).includes(id) ? [] : [id];
+    if (!layers.state(id)?.selected) { layers.setLayer(id, true); await waitForLayers([id], 15000); }
+    const signs = call_sign ? callSigns(call_sign) : null;
+    const prefix = airline ? airlinePrefix(airline) : null;
+    if (airline && !prefix) throw new Error(`I do not know the call-sign code for ${airline}. Try its three-letter ICAO code.`);
+    const fromTest = airportTest(from), toTest = airportTest(to);
+    const keep = (feature) => {
+      const p = feature.properties ?? {};
+      const sign = String(p.title ?? "").trim().toUpperCase();
+      if (signs && !signs.has(sign) && !signs.has(String(p.Registration ?? "").toUpperCase().replace(/-/g, "")) && !signs.has(String(p["ICAO address"] ?? "").toUpperCase())) return false;
+      if (prefix && !sign.startsWith(prefix)) return false;
+      if (fromTest && !fromTest(p._from_code, p.From)) return false;
+      if (toTest && !toTest(p._to_code, p.To)) return false;
+      return true;
+    };
+    const airLayers = layers.active().filter((st) => AIR_LAYERS.has(st.layer.id));
+    const found = [], seen = new Set();
+    for (const st of airLayers) {
+      for (const feature of st.features ?? []) {
+        const key = keyOf(feature);
+        if (seen.has(key) || !keep(feature)) continue;
+        seen.add(key);
+        found.push({ st, feature, key });
+      }
+    }
+    const what = [call_sign && call_sign.toUpperCase(), airline && !call_sign && `${airline} flights`, from && `from ${from}`, to && `to ${to}`].filter(Boolean).join(" ") || "Flights";
+    const routed = (st) => (st.features ?? []).filter((f) => f.properties?._from_code).length;
+    const total = airLayers.reduce((sum, st) => sum + (st.features?.length ?? 0), 0);
+    const share = total ? Math.round((100 * airLayers.reduce((sum, st) => sum + routed(st), 0)) / total) : 0;
+    const items = found.map(({ st, feature, key }) => {
+      const p = feature.properties;
+      const feet = Number(p["Barometric altitude (ft)"]);
+      return {
+        feature, layer: st.layer, kind: "aircraft", key,
+        title: String(p.title ?? key).trim() || key,
+        detail: p._from_code && p._to_code ? `${p._from_code} → ${p._to_code}` : "route unknown",
+        subtitle: [p.From && p.To ? `${String(p.From).split(" · ")[1] ?? p.From} → ${String(p.To).split(" · ")[1] ?? p.To}` : p.subtitle,
+          Number.isFinite(feet) ? `${Math.round(feet).toLocaleString()} ft` : p["Barometric altitude (ft)"] === "ground" ? "on the ground" : "",
+          Number.isFinite(Number(p["Ground speed (kt)"])) ? `${Math.round(p["Ground speed (kt)"])} kt` : ""].filter(Boolean).join(" · "),
+      };
+    });
+    const routeNote = (from || to) ? ` Routes are known for about ${share}% of tracked aircraft, so some flights may be missing.` : "";
+    if (!found.length) {
+      results.show({ kicker: "Flights", title: what, items: [], owned, empty: `No matching flight is in the air right now among ${total.toLocaleString()} tracked.${routeNote}` });
+      return `I could not find ${what.toLowerCase().startsWith("flights") ? what.toLowerCase() : what} in the air right now.${routeNote}`;
+    }
+    results.show({
+      kicker: "Flights", title: what, items,
+      summary: `${found.length.toLocaleString()} in the air. Only these and their routes are shown; × clears the search.${routeNote}`,
+      filters: Object.fromEntries(airLayers.map((st) => [st.layer.id, keep])), owned,
+    });
+    if (found.length === 1 || follow) {
+      const { st, feature } = found[0];
+      const p = feature.properties;
+      if (follow || signs) air.follow(st.layer.id, feature, view === "cockpit" ? "cockpit" : "chase");
+      else if (Number.isFinite(p._from_lon)) flyToBox(boxOf([feature.geometry.coordinates, [p._from_lon, p._from_lat], [p._to_lon, p._to_lat]]), 0.2);
+      else { const [lon, lat] = feature.geometry.coordinates; earth.flyTo({ lon, lat, range: 80000, pitch: -45, duration: 2.5 }); }
+    } else {
+      const points = [];
+      for (const { feature } of found) {
+        const p = feature.properties;
+        points.push(feature.geometry.coordinates);
+        if (Number.isFinite(p._from_lon)) points.push([p._from_lon, p._from_lat], [p._to_lon, p._to_lat]);
+      }
+      const box = boxOf(points);
+      if (box) flyToBox(box, 0.2);
+    }
+    return found.length === 1 ? `${follow || signs ? "Following" : "Found"} ${items[0].title}${items[0].detail !== "route unknown" ? `, ${items[0].detail}` : ""}.`
+      : `Found ${found.length} ${what.toLowerCase().startsWith("flights") ? what.toLowerCase() : `flights ${what}`.replace("flights flights", "flights")}.`;
+  }
+
+  // Recent satellite imagery of a place (or the view): search, drape the best pick, list the rest.
+  async function recentImagery({ place, max_cloud, detail }) {
+    let box = null;
+    if (place) {
+      const region = await regionOf(place);
+      let [w, s0, e, n] = region.bbox;
+      // A whole country is too big for 10 m scenes: search a 200 km square at its centre.
+      if (e - w > 3.5 || n - s0 > 3.5) {
+        const lon = (w + e) / 2, lat = (s0 + n) / 2, dLat = 0.9, dLon = 0.9 / Math.max(0.2, Math.cos(lat * RAD));
+        [w, s0, e, n] = [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+      }
+      box = [w, s0, e, n];
+      flyToBox(box, 0.05);
+    }
+    ui.show("imagery");
+    const recent = timemachine.recent;
+    if (Number.isFinite(Number(max_cloud))) recent.cloud = [10, 20, 50].find((v) => v >= Number(max_cloud)) ?? 100;
+    if (["10", "30", "250"].includes(String(detail))) recent.detail = String(detail);
+    const data = await timemachine.searchRecent(box ?? timemachine.viewBox());
+    // Honour the filters for the pick too.
+    const fits = (item) => (recent.detail === "all" || String(item.resolution_m) === recent.detail) && (recent.cloud >= 100 || (item.cloud != null && item.cloud <= recent.cloud));
+    const pick = fits(data.pick ?? {}) ? data.pick : data.results.find(fits);
+    if (pick && pick !== data.pick) timemachine.showRecent(pick.id);
+    if (!pick) return `No recent image of ${place ?? "this view"} matches that.`;
+    const when = new Date(`${pick.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "long", day: "numeric" });
+    const count = data.results.filter((item) => item.product !== "viirs").length;
+    return `Showing ${pick.sensor} from ${when}${pick.cloud != null ? ` with ${pick.cloud}% cloud` : ""}, at ${pick.resolution_m} m. ${count} sharper passes in the last 30 days are listed in the Imagery panel.`;
+  }
+
   const ACTIONS = {
     fly_to_place: ({ place, view }) => flyToPlace(place, view),
     fly_to_coordinates: ({ lat, lon, altitude_m }) => earth.flyTo({ lon, lat, height: altitude_m || 5000, pitch: -50 }),
@@ -128,14 +410,10 @@ export function createAssistant(app, { api, say }) {
       if (result && drive) setTimeout(() => nav.startDrive(), 2600);
       return result ? `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km)} km, about ${result.duration_min} minutes.` : null;
     },
-    follow_flight: ({ call_sign, view }) => {
-      const found = air.findByCallSign(call_sign) ?? (() => {
-        const hit = search(call_sign, (st) => AIR_LAYERS.has(st.layer.id));
-        return hit ? { layerId: hit.st.layer.id, feature: hit.feature } : null;
-      })();
-      if (!found) throw new Error(`${call_sign} is not among the aircraft loaded here. Turn on Aircraft and fly near it.`);
-      air.follow(found.layerId, found.feature, view === "cockpit" ? "cockpit" : "chase");
-    },
+    follow_flight: ({ call_sign, view }) => filterFlights({ call_sign, follow: true, view }),
+    find_features: (args) => findFeatures(args),
+    filter_flights: (args) => filterFlights(args),
+    clear_results: () => results.close(),
     flight_view: ({ mode }) => {
       if (!air.following) throw new Error("No flight is being followed.");
       if (mode === "leave") air.stop(); else air.setMode(mode);
@@ -206,7 +484,8 @@ export function createAssistant(app, { api, say }) {
       if (on && !ok) throw new Error("Photoreal 3D needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN.");
     },
     compare_imagery: ({ before_year, after_year }) => { timemachine.compareYears(before_year, after_year); ui.toggle("imagery"); },
-    newest_imagery: () => timemachine.findScenes(),
+    newest_imagery: () => recentImagery({}),
+    recent_imagery: (args) => recentImagery(args),
     director: ({ action }) => {
       if (action === "add_shot") director.addShot();
       else if (action === "play_tour") { if (!director.shotCount) throw new Error("The tour has no shots yet."); director.play(); }
@@ -215,6 +494,7 @@ export function createAssistant(app, { api, say }) {
     },
     open_panel: ({ panel }) => (panel === "none" ? ui.close() : ui.toggle(panel)),
     clear: () => {
+      results.close();
       nav.clearRoute();
       air.stop();
       info.close();
@@ -287,7 +567,8 @@ export function createAssistant(app, { api, say }) {
           if (typeof note === "string") notes.push(note);
         } catch (error) { problems.push(error.message); console.warn(action, error); }
       }
-      const reply = [data.reply, ...problems, ...(data.reply ? [] : notes)].filter(Boolean).join(" ")
+      // Notes are what actually happened (counts found, routes); the model's reply was written before.
+      const reply = [...(notes.length ? notes : [data.reply]), ...problems].filter(Boolean).join(" ")
         || (data.actions?.length ? data.actions.map(describe).filter(Boolean).join(" ") || "Done." : "I could not turn that into an action.");
       output.textContent = reply;
       history.push({ role: "user", text }, { role: "assistant", text: `${reply} [did: ${(data.actions ?? []).map((a) => `${a.name}${JSON.stringify(a.args ?? {})}`).join("; ")}]` });

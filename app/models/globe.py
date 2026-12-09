@@ -23,7 +23,6 @@ class GlobeConfiguration(BaseModel):
     elevation_tile_url: str
     satellite_tile_url: str
     countries_url: str
-    imagery_tile_url: str
     map_attribution: str
     map_attribution_url: str
     # Vector traffic-flow tiles (relative speed per road), set when a TomTom key is configured.

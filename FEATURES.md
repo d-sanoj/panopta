@@ -2,6 +2,8 @@
 
 Every feature of [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) (used as a reference only), one line each, with its status in this project.
 
+> **Note (December 2026):** the classic MapLibre page was removed; the CesiumJS globe at `/` is the whole app. This list was written when both existed, so some ✅ rows describe features only the classic page had (for example the HUD, missions, map pins, tracking/chase, the radio dial and country facts). Their data APIs remain; re-audit each row against the 3D globe before relying on it.
+
 **Status:** ✅ in Panopta · 🔑 in Panopta, appears when you add a free account key · 💰 skipped: needs a paid key · ⏭️ skipped: other reason (given)
 
 ## Globe, camera and navigation
@@ -14,7 +16,7 @@ Every feature of [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view)
 | Landmark roofs | OpenStreetMap roof shapes and colours (dome, onion, gabled, hipped, pyramidal, skillion…) built as real geometry, from Overpass, cached per tile for 30 days | ✅ |
 | Opening screen | Holds the globe until the map engine, imagery, 3D engines and first live data are loaded (25 s cap, Open now after 5 s) | ✅ |
 | Terrain relief | Elevation with satellite imagery at close zoom | ✅ |
-| Photoreal 3D cities | Google Photorealistic 3D Tiles over the map from zoom 11 (three.js + 3d-tiles-renderer in MapLibre's WebGL context); `GOOGLE_MAPS_API_KEY` (proxied) or `CESIUM_ION_TOKEN` | 🔑 |
+| Photoreal 3D cities | Google Photorealistic 3D Tiles in CesiumJS, straight from Google with `GOOGLE_MAPS_BROWSER_KEY`, through this server's proxy with `GOOGLE_MAPS_API_KEY`, or via `CESIUM_ION_TOKEN` | 🔑 |
 | Reset globe | One control back to the full Earth | ✅ |
 | Tilt and north up | 3D on/off and a north-up reset. Zoom stays on the screen center and never tilts or turns the camera by itself | ✅ |
 | Home country | Opens on the visitor's country (CDN country header, else time zone, else language region; no location request); ⌂ returns there, the `world` command shows the whole globe | ✅ |

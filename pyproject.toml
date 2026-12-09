@@ -8,6 +8,7 @@ dependencies = [
     "h3>=4.5.1",
     "httpx>=0.29.0",
     "mcp>=2.3.0",
+    "rio-tiler>=7",
     "sgp4>=2.27",
 ]
 

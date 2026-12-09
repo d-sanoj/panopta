@@ -10,6 +10,7 @@ keys stay on the server, and the browser only ever sees this server's own URLs.
     OPENAI_API_KEY / GEMINI_API_KEY  the globe assistant (text or voice commands)
 """
 
+import asyncio
 import csv
 import io
 import json
@@ -202,8 +203,24 @@ TOOLS = [
      "Always pass 'from' when the user names a start; leave it empty only to start at the current view.",
      {"from": {"type": "string"}, "to": {"type": "string"}, "mode": {"type": "string", "enum": ["car", "bike", "foot", "flight"]},
       "drive": {"type": "boolean", "description": "Also fly the camera along the route."}}, ["to"]),
-    ("follow_flight", "Follow an aircraft by call sign, registration or ICAO hex in its 3D flight view.",
+    ("find_features", "Search one data layer and show ONLY what matches, with a scrollable results list: within a named region "
+     "(country, state, county, city, park), and/or containing words, and/or at least a minimum value of the layer's main measure "
+     "(earthquake magnitude, fire size or power). Everything else on that layer is hidden until the list is closed. Use this whenever "
+     "a request names a place or a condition for a layer (\"wildfires in California\", \"earthquakes in Japan above 4\", "
+     "\"cameras in Paris\"). It turns the layer on and flies there by itself.",
+     {"layer": {"type": "string", "description": "A layer id from the list."},
+      "region": {"type": "string", "description": "Place name, e.g. 'California' or 'Los Angeles County'. Omit for worldwide."},
+      "match": {"type": "string", "description": "Words the feature must contain (name, type, ...)."},
+      "minimum": {"type": "number", "description": "Smallest value of the main measure to keep (e.g. magnitude 5)."}}, ["layer"]),
+    ("filter_flights", "Show ONLY the aircraft that match, with their route paths and a scrollable list: by flight (call sign or "
+     "flight number, e.g. UAL837 or UA 837), airline, origin airport and/or destination airport. Use IATA airport codes (JFK, LHR) "
+     "or city names; airline as the 3-letter ICAO code (BAW, UAL, DAL) or its name. Set follow to ride along with the first match.",
+     {"call_sign": {"type": "string"}, "airline": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
+      "follow": {"type": "boolean"}, "view": {"type": "string", "enum": ["chase", "cockpit"]}}, []),
+    ("follow_flight", "Follow one aircraft by call sign, flight number, registration or ICAO hex in its 3D flight view; only "
+     "that aircraft and its route stay on the globe.",
      {"call_sign": {"type": "string"}, "view": {"type": "string", "enum": ["chase", "cockpit"]}}, ["call_sign"]),
+    ("clear_results", "Close the results list and show every feature again.", {}, []),
     ("flight_view", "Change or leave the current flight view.", {"mode": {"type": "string", "enum": ["chase", "cockpit", "free", "leave"]}}, ["mode"]),
     ("follow_satellite", "Find a satellite by name (e.g. ISS, Hubble, a Starlink number), show its orbit and ride along.",
      {"name": {"type": "string"}}, ["name"]),
@@ -220,12 +237,17 @@ TOOLS = [
      {"wind": {"type": "boolean"}, "loop": {"type": "string", "enum": ["play", "pause", "live"]}}, []),
     ("traffic_simulation", "Simulate traffic: vehicles driving every road around the view (city zoom), with live TomTom speeds when "
      "configured. Optionally set how much faster than real time it runs.",
-     {"on": {"type": "boolean"}, "speed": {"type": "integer", "enum": [1, 5, 15, 60]}}, ["on"]),
+     {"on": {"type": "boolean"}, "speed": {"type": "integer", "description": "Times real time: 1, 5, 15 or 60."}}, ["on"]),
     ("set_buildings", "Turn the 3D buildings on or off.", {"on": {"type": "boolean"}}, ["on"]),
     ("toggle_photoreal", "Turn photorealistic 3D city tiles on or off.", {"on": {"type": "boolean"}}, ["on"]),
     ("compare_imagery", "Show a before/after swipe of dated satellite imagery for two years.",
      {"before_year": {"type": "integer"}, "after_year": {"type": "integer"}}, ["before_year", "after_year"]),
-    ("newest_imagery", "Drape the newest low-cloud Sentinel-2 image over the camera position.", {}, []),
+    ("recent_imagery", "Show the most recent satellite image of a place (or the current view): searches the last 30 days of "
+     "Sentinel-2 (10 m), NASA HLS Sentinel-2/Landsat (30 m) and VIIRS (250 m), drapes the newest clear one and lists every pass "
+     "in the Imagery panel. Use for 'latest satellite image of X', 'what does X look like now', 'recent imagery here'.",
+     {"place": {"type": "string", "description": "Place name; omit for the current view."},
+      "max_cloud": {"type": "number", "description": "Highest cloud cover in percent, e.g. 10."},
+      "detail": {"type": "string", "enum": ["10", "30", "250"], "description": "Only this resolution in metres."}}, []),
     ("director", "Director tools: save the scene, add the current view as a tour shot, play the tour, or clear drawings.",
      {"action": {"type": "string", "enum": ["save_scene", "add_shot", "play_tour", "clear_drawings"]}, "name": {"type": "string"}}, ["action"]),
     ("open_panel", "Open a side panel (or close it with 'none').",
@@ -235,8 +257,19 @@ TOOLS = [
 ]
 
 
+# ASSISTANT_PROVIDER picks which model answers first ("gemini" or "openai"); the other, if its key is
+# set, is the fallback. Unset: OpenAI first, as before.
+PREFERRED_PROVIDER = (env("ASSISTANT_PROVIDER") or "").lower()
+
+
+def _providers():
+    keyed = [name for name, key in (("openai", OPENAI_KEY), ("gemini", GEMINI_KEY)) if key]
+    return sorted(keyed, key=lambda name: name != PREFERRED_PROVIDER)
+
+
 def assistant_provider():
-    return "openai" if OPENAI_KEY else "gemini" if GEMINI_KEY else None
+    providers = _providers()
+    return providers[0] if providers else None
 
 
 def _instructions(layers, context):
@@ -246,7 +279,11 @@ def _instructions(layers, context):
         "earthquakes, fires, weather, traffic cameras, news and more, and can fly anywhere, route between places, follow flights "
         "and satellites, compare dated satellite imagery and change how the globe looks. "
         "Turn every request into tool calls, as many as it takes and in order (for example: turn a layer on, then fly there, then open "
-        "something). Turn on the layer a request needs before using its data. When the user asks a question, answer it from the "
+        "something). Turn on the layer a request needs before using its data. When a request limits a layer to a place or a condition "
+        "(\"wildfires in California\", \"strong earthquakes in Chile\"), call find_features, never set_layers plus fly_to_place: only "
+        "the matches should show. For aircraft by flight, airline, origin or destination, call filter_flights (follow_flight for one "
+        "flight to ride along). Translate flight numbers and airline names yourself when you know them (United 837 is UAL837). "
+        "For wildfires use active-fires (satellite detections) unless the user means named fires or perimeters (fire-perimeters). When the user asks a question, answer it from the "
         "context below and general knowledge, and still move the globe when that helps. Your reply is spoken aloud: one or two short "
         "plain sentences, no lists or markdown. "
         "Only use layer ids from this list: " + catalog + ". "
@@ -255,14 +292,24 @@ def _instructions(layers, context):
 
 
 async def assistant(client, text, context, layers, history=()):
-    """OpenAI first when its key is set; Gemini when there is no OpenAI key or OpenAI refuses the request."""
-    if OPENAI_KEY:
-        try:
-            return await _ask(client, "openai", text, context, layers, history)
-        except Exception:
-            if not GEMINI_KEY:
-                raise
-    return await _ask(client, "gemini" if GEMINI_KEY else None, text, context, layers, history)
+    """The preferred provider (ASSISTANT_PROVIDER) first; the other one if it fails and its key is set."""
+    providers = _providers()
+    if not providers:
+        return await _ask(client, None, text, context, layers, history)
+    first_error = None
+    for provider in providers:
+        for attempt in range(2):
+            try:
+                return await _ask(client, provider, text, context, layers, history)
+            except Exception as error:
+                first_error = first_error or error
+                status = getattr(getattr(error, "response", None), "status_code", None)
+                # Busy or rate-limited for a moment: one more try after a short pause.
+                if attempt == 0 and status in (429, 500, 502, 503, 504):
+                    await asyncio.sleep(1.2)
+                    continue
+                break
+    raise first_error  # the preferred provider's error says the most
 
 
 def _turns(history):

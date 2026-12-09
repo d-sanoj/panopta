@@ -11,8 +11,14 @@ function canvas(size) {
   return [node, context];
 }
 
+// Cesium keys its texture atlas by an image's URL or `src`; a canvas has neither, so without a stable
+// `src` every billboard would pack its own copy of the icon (thousands for aircraft or ships).
 function remember(key, draw) {
-  if (!cache.has(key)) cache.set(key, draw());
+  if (!cache.has(key)) {
+    const node = draw();
+    node.src = `panopta-icon:${key}`;
+    cache.set(key, node);
+  }
   return cache.get(key);
 }
 

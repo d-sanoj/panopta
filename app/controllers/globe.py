@@ -14,11 +14,7 @@ router = APIRouter(prefix=API_PREFIX, tags=["Globe"])
 
 @router.get("/globe", summary="Get globe configuration")
 async def read_globe(request: Request) -> GlobeConfiguration:
-    imagery_root = request.url_for("static", path="imagery").path
-    configuration = get_globe_configuration(
-        countries_url=request.url_for("list_countries").path,
-        imagery_tile_url=f"{imagery_root}/{{z}}/{{x}}/{{y}}.webp",
-    )
+    configuration = get_globe_configuration(countries_url=request.url_for("list_countries").path)
     # Only the country, and only when a CDN already worked it out; the app never looks up an address itself.
     for header in ("cf-ipcountry", "cloudfront-viewer-country", "x-vercel-ip-country", "x-appengine-country", "x-country-code"):
         code = (request.headers.get(header) or "").strip().upper()

@@ -45,6 +45,9 @@ function createPool(size) {
   });
 }
 
+/** URL of one Terrarium elevation tile (Web Mercator z/x/y), spread over the same hosts. */
+export const terrariumUrl = (z, x, y) => `${HOSTS[(x * 7 + y * 13) % HOSTS.length]}/terrarium/${z}/${x}/${y}.png`;
+
 export class TerrariumTerrainProvider {
   constructor({ credit } = {}) {
     this.tilingScheme = new Cesium.GeographicTilingScheme();
@@ -62,7 +65,7 @@ export class TerrariumTerrainProvider {
 
   // The source tile (Web Mercator z/x/y) for a terrain level, spread over the bucket's host names.
   urlFor(z, x, y) {
-    return `${HOSTS[(x * 7 + y * 13) % HOSTS.length]}/terrarium/${z}/${x}/${y}.png`;
+    return terrariumUrl(z, x, y);
   }
   get maximumLevel() { return MAX_LEVEL; }
 

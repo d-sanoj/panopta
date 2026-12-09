@@ -4,7 +4,9 @@
 //   Sentinel-2 yearly   EOX cloudless mosaics 2018–2025, 10 m (2018+ are CC BY-NC-SA 4.0: non-commercial)
 //   NASA HLS            Harmonized Landsat Sentinel-2, 30 m, one image per pass day (NASA GIBS), keyless
 //   NASA VIIRS          daily true colour of the whole planet, 250 m (NASA GIBS), keyless
-//   Latest scenes       the newest low-cloud Sentinel-2 L2A scenes over the camera (Element 84 Earth Search)
+//   Recent imagery      every capture of the view in the last 30 days, newest first: Sentinel-2 at 10 m
+//                       (rendered by this server from the scenes' COGs), NASA HLS Sentinel-2/Landsat at 30 m
+//                       and VIIRS at 250 m, with cloud cover and coverage; a best pick; A/B compare
 //
 // Compare mode shows one source/date on the left and another on the right of a draggable divider.
 
@@ -29,7 +31,7 @@ export const SOURCES = {
   s2year: { name: "Sentinel-2 yearly mosaic (10 m)", kind: "year" },
   hls: { name: "NASA HLS daily (30 m)", kind: "date" },
   viirs: { name: "NASA VIIRS daily (250 m)", kind: "date" },
-  scene: { name: "Latest Sentinel-2 scene", kind: "scene" },
+  recent: { name: "Recent imagery (last 30 days)", kind: "recent" },
   // Added at run time when the server has the key:
   // planet: Planet monthly basemaps (PLANET_API_KEY); sh-*: Sentinel Hub renderings (SENTINEL_HUB_CLIENT_ID/SECRET)
 };
@@ -40,8 +42,10 @@ const YEARS = [2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018];
 export function createTimeMachine(earth, { api, say }) {
   const { viewer, scene } = earth;
   let releases = [];
-  let scenes = [];
   let mosaics = [];
+  // Recent imagery search: the area searched, its results (newest first) and the filters.
+  const recent = { bbox: null, results: [], best: null, notes: [], cloud: 100, detail: "all", busy: false, error: null };
+  const recentById = (id) => recent.results.find((item) => item.id === id);
   let providersLoaded = false;
   const sides = {
     before: { source: "wayback", value: null, layer: null },
@@ -91,16 +95,15 @@ export function createTimeMachine(earth, { api, say }) {
       return new Cesium.UrlTemplateImageryProvider({ url: `${location.origin}${api}/tiles/sentinelhub/${source.slice(3)}/${date}/{z}/{x}/{y}.png`,
         minimumLevel: 0, maximumLevel: 16, credit: new Cesium.Credit(`Copernicus Sentinel data ${date.slice(0, 4)}, Sentinel Hub (CDSE)`) });
     }
-    if (source === "scene") {
-      const item = scenes.find((candidate) => candidate.id === value) ?? scenes[0];
+    if (source === "recent") {
+      const item = recentById(value) ?? recentById(recent.best);
       if (!item) return null;
-      const lons = item.corners.map((corner) => corner[0]);
-      const lats = item.corners.map((corner) => corner[1]);
-      return new Cesium.SingleTileImageryProvider({
-        url: item.preview,
-        rectangle: Cesium.Rectangle.fromDegrees(Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)),
-        tileWidth: 343, tileHeight: 343,
-        credit: new Cesium.Credit(`Copernicus Sentinel-2 ${item.datetime.slice(0, 10)} via Element 84 Earth Search`),
+      const url = item.tiles.startsWith("/") ? `${location.origin}${item.tiles}` : item.tiles;
+      const [w, s0, e, n] = item.bounds ?? recent.bbox;
+      return new Cesium.UrlTemplateImageryProvider({
+        url, minimumLevel: item.min_zoom, maximumLevel: item.max_zoom,
+        rectangle: Cesium.Rectangle.fromDegrees(Math.max(-180, w), Math.max(-85, s0), Math.min(180, e), Math.min(85, n)),
+        credit: new Cesium.Credit(item.credit),
       });
     }
     return null;
@@ -118,6 +121,24 @@ export function createTimeMachine(earth, { api, say }) {
     side.layer = viewer.imageryLayers.addImageryProvider(made, 1);
     side.layer.splitDirection = compare ? (sideName === "before" ? Cesium.SplitDirection.LEFT : Cesium.SplitDirection.RIGHT) : Cesium.SplitDirection.NONE;
     made.errorEvent?.addEventListener((error) => { error.retry = false; });
+  }
+
+  // The outline of what the shown recent image(s) cover.
+  let outline = null;
+  function drawFootprints() {
+    if (outline) { viewer.dataSources.remove(outline, true); outline = null; }
+    if (!active) return;
+    const shown = ["after", ...(compare ? ["before"] : [])].map((name) => sides[name]).filter((side) => side.source === "recent").map((side) => recentById(side.value ?? recent.best)).filter(Boolean);
+    if (!shown.length) return;
+    outline = new Cesium.CustomDataSource("recent-footprints");
+    const material = Cesium.Color.fromCssColorString("#ffd166").withAlpha(0.35);
+    for (const item of shown) {
+      for (const polygon of item.footprint?.coordinates ?? []) {
+        const ring = polygon[0];
+        if (ring?.length > 2) outline.entities.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArray(ring.flat()), width: 1, material, clampToGround: true } });
+      }
+    }
+    viewer.dataSources.add(outline);
   }
 
   // --- Swipe divider ---------------------------------------------------------------------------
@@ -146,7 +167,7 @@ export function createTimeMachine(earth, { api, say }) {
     if (source.startsWith("sh-")) return `${SH_NAMES[source.slice(3)] ?? "Sentinel"} ${value ?? day(1)}`;
     if (source === "hls") return `HLS ${value ?? day(5)}`;
     if (source === "viirs") return `VIIRS ${value ?? day(1)}`;
-    if (source === "scene") return (scenes.find((item) => item.id === value) ?? scenes[0])?.datetime?.slice(0, 10) ?? "Scene";
+    if (source === "recent") { const item = recentById(value ?? recent.best); return item ? `${item.sensor} ${item.day}` : "Recent"; }
     return "";
   }
 
@@ -158,6 +179,7 @@ export function createTimeMachine(earth, { api, say }) {
 
   async function apply() {
     await Promise.all([place("before"), place("after")]);
+    drawFootprints();
     refreshDivider();
     render();
   }
@@ -189,21 +211,54 @@ export function createTimeMachine(earth, { api, say }) {
     }
   }
 
-  async function findScenes() {
+  // The area to search: what the camera sees (a central 200 km square when it sees too much).
+  function viewBox() {
+    const rect = viewer.camera.computeViewRectangle();
     const { lon, lat } = earth.center();
-    say?.("Looking for the newest clear Sentinel-2 scenes here…");
-    try {
-      const response = await fetch(`${api}/imagery/recent?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`);
-      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || "No answer");
-      scenes = (await response.json()).scenes ?? [];
-      if (!scenes.length) { say?.("No low-cloud Sentinel-2 scenes here in the last 45 days."); return; }
-      sides.after.source = "scene";
-      sides.after.value = scenes[0].id;
-      say?.(`Newest clear scene: ${scenes[0].datetime.slice(0, 10)} (${Math.round(scenes[0].cloud_cover)}% cloud).`);
-      await apply();
-    } catch (error) {
-      say?.(`Sentinel-2 search failed: ${error.message}`);
+    if (rect) {
+      const box = [rect.west, rect.south, rect.east, rect.north].map((v) => Cesium.Math.toDegrees(v));
+      if (box[0] < box[2] && box[2] - box[0] <= 18 && box[3] - box[1] <= 18) return box;
     }
+    const dLat = 0.9, dLon = 0.9 / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+    return [lon - dLon, Math.max(-85, lat - dLat), lon + dLon, Math.min(85, lat + dLat)];
+  }
+
+  // Search recent imagery over an area (the view by default) and show the best pick.
+  async function searchRecent(bbox = viewBox(), { show = true } = {}) {
+    recent.busy = true; recent.error = null;
+    render();
+    try {
+      const box = bbox.map((v) => v.toFixed(3)).join(",");
+      const response = await fetch(`${api}/imagery/latest?bbox=${box}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+      Object.assign(recent, { bbox: data.bbox, results: data.results, best: data.best, notes: data.notes ?? [] });
+      if (show && data.best) { sides.after = { source: "recent", value: data.best, layer: sides.after.layer }; active = true; }
+      return { ...data, pick: recentById(data.best) };
+    } catch (error) {
+      recent.error = error.message;
+      throw error;
+    } finally {
+      recent.busy = false;
+      if (show) await apply(); else render();
+    }
+  }
+
+  async function findScenes() {
+    say?.("Looking for the newest clear satellite image here…");
+    try {
+      const { pick } = await searchRecent();
+      say?.(pick ? `Newest clear image: ${pick.sensor}, ${pick.day}${pick.cloud != null ? `, ${pick.cloud}% cloud` : ""} (${pick.resolution_m} m).` : "No recent image covers this view.");
+    } catch (error) {
+      say?.(`Imagery search failed: ${error.message}`);
+    }
+  }
+
+  function showRecent(id, sideName = "after") {
+    sides[sideName] = { source: "recent", value: id, layer: sides[sideName].layer };
+    active = true;
+    if (sideName === "before") compare = true;
+    apply();
   }
 
   // --- Panel -----------------------------------------------------------------------------------
@@ -237,11 +292,11 @@ export function createTimeMachine(earth, { api, say }) {
       return el("span", { class: "tm-date" }, el("button", { type: "button", class: "chip", onclick: step(-1), "aria-label": "Previous day" }, "‹"), input,
         el("button", { type: "button", class: "chip", onclick: step(1), "aria-label": "Next day" }, "›"));
     }
-    if (kind === "scene") {
-      if (!scenes.length) return el("button", { type: "button", class: "button", onclick: findScenes }, "Find scenes here");
-      return el("select", { onchange, "aria-label": `${sideName} scene` },
-        ...scenes.map((item) => el("option", { value: item.id, selected: item.id === (side.value ?? scenes[0].id) },
-          `${item.datetime.slice(0, 10)} · ${Math.round(item.cloud_cover ?? 0)}% cloud`)));
+    if (kind === "recent") {
+      if (!recent.results.length) return el("button", { type: "button", class: "button", onclick: findScenes }, "Search this view");
+      return el("select", { onchange, "aria-label": `${sideName} image` },
+        ...recent.results.map((item) => el("option", { value: item.id, selected: item.id === (side.value ?? recent.best) },
+          `${item.day} · ${item.sensor} · ${item.resolution_m} m${item.cloud != null ? ` · ${item.cloud}% cloud` : ""}`)));
     }
     return null;
   }
@@ -252,13 +307,56 @@ export function createTimeMachine(earth, { api, say }) {
       el("legend", {}, title),
       el("select", {
         "aria-label": `${title} source`,
-        onchange: (event) => { side.source = event.target.value; side.value = null; if (side.source === "scene" && !scenes.length) findScenes(); else apply(); },
+        onchange: (event) => { side.source = event.target.value; side.value = null; if (side.source === "recent" && !recent.results.length) findScenes(); else apply(); },
       }, ...Object.entries(SOURCES).map(([id, source]) => el("option", { value: id, selected: id === side.source }, source.name))),
       valuePicker(sideName));
   }
 
+  const CLOUDS = [[100, "Any"], [50, "≤50%"], [20, "≤20%"], [10, "≤10%"]];
+  const DETAILS = [["all", "All"], ["10", "10 m"], ["30", "30 m"], ["250", "250 m"]];
+  function thumbOf(item) {
+    if (item.thumbnail) return item.thumbnail;
+    // NASA tiles have no preview: use the one map tile at the area's centre.
+    const [w, s0, e, n] = recent.bbox;
+    const lon = (w + e) / 2, lat = (s0 + n) / 2;
+    const z = Math.max(0, Math.min(item.max_zoom, Math.floor(Math.log2(360 / Math.max(0.01, e - w))) + 1));
+    const x = Math.floor(((lon + 180) / 360) * 2 ** z);
+    const y = Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z);
+    return item.tiles.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+  }
+  function recentSection() {
+    const shownId = (name) => (sides[name].source === "recent" && (active && (name === "after" || compare)) ? sides[name].value ?? recent.best : null);
+    const visible = recent.results.filter((item) => (recent.detail === "all" || String(item.resolution_m) === recent.detail)
+      && (recent.cloud >= 100 || (item.cloud != null && item.cloud <= recent.cloud) || (item.cloud == null && item.product === "viirs" && recent.cloud >= 100)));
+    const chips = (options, value, set) => el("div", { class: "segmented recent-chips" }, ...options.map(([v, label]) =>
+      el("button", { type: "button", class: String(v) === String(value) ? "is-on" : "", onclick: () => { set(v); render(); } }, label)));
+    const card = (item) => {
+      const a = shownId("before") === item.id, b = shownId("after") === item.id;
+      return el("li", { class: `recent-card${b ? " is-shown" : ""}${a ? " is-before" : ""}${item.id === recent.best ? " is-best" : ""}` },
+        el("button", { type: "button", class: "recent-pick", onclick: () => showRecent(item.id, "after"), title: "Show on the globe" },
+          el("img", { src: thumbOf(item), alt: "", loading: "lazy", onerror: (event) => { event.target.style.visibility = "hidden"; } }),
+          el("span", { class: "recent-day" }, new Date(`${item.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" })),
+          el("span", { class: "recent-meta" }, `${item.sensor} · ${item.resolution_m} m`),
+          el("span", { class: "recent-meta" }, [item.cloud != null ? `${item.cloud}% cloud` : "daily mosaic", item.coverage < 100 ? `${item.coverage}% of view` : null].filter(Boolean).join(" · ")),
+          item.id === recent.best ? el("span", { class: "recent-badge" }, "Best") : null),
+        el("button", { type: "button", class: "recent-ab", title: "Compare: put this on the left of the swipe", onclick: () => showRecent(item.id, "before") }, a ? "A ✓" : "A"));
+    };
+    return el("section", { class: "recent" },
+      el("div", { class: "recent-head" },
+        el("h3", {}, "Recent imagery"),
+        el("button", { type: "button", class: "button is-primary", onclick: () => findScenes(), disabled: recent.busy }, recent.busy ? "Searching…" : recent.results.length ? "Search this view again" : "Search this view")),
+      el("p", { class: "drawer-fine" }, "Every satellite pass over the view in the last 30 days, newest first. Click one to drape it; A puts it on the left of a before/after swipe."),
+      recent.results.length ? chips(CLOUDS, recent.cloud, (v) => { recent.cloud = v; }) : null,
+      recent.results.length ? chips(DETAILS, recent.detail, (v) => { recent.detail = v; }) : null,
+      recent.error ? el("p", { class: "drawer-note" }, recent.error) : null,
+      ...recent.notes.map((note) => el("p", { class: "drawer-fine" }, note)),
+      recent.results.length ? el("ul", { class: "recent-list" }, ...visible.map(card)) : null,
+      recent.results.length && !visible.length ? el("p", { class: "drawer-fine" }, "Nothing matches these filters.") : null);
+  }
+
   function render() {
     panel.replaceChildren(...[
+      recentSection(),
       el("p", { class: "drawer-note" }, "Dated satellite imagery over the terrain. Compare two dates with the swipe divider."),
       el("label", { class: "switch" },
         el("input", { type: "checkbox", checked: active, onchange: async (event) => { active = event.target.checked; if (active) await loadReleases(); apply(); } }),
@@ -269,10 +367,9 @@ export function createTimeMachine(earth, { api, say }) {
       compare ? sideRow("before", "Before (left)") : null,
       sideRow("after", compare ? "After (right)" : "Imagery"),
       el("div", { class: "actions" },
-        el("button", { type: "button", class: "button is-primary", onclick: findScenes }, "Newest clear image here"),
         el("button", { type: "button", class: "button", onclick: () => { active = false; compare = false; apply(); } }, "Clear")),
       el("p", { class: "drawer-fine" },
-        "Wayback: Esri, Maxar, Earthstar Geographics. Sentinel-2 mosaics: EOX (2018+ non-commercial). HLS and VIIRS: NASA GIBS. Scenes: Copernicus Sentinel-2 via Element 84."),
+        "Wayback: Esri, Maxar, Earthstar Geographics. Sentinel-2 mosaics: EOX (2018+ non-commercial). HLS and VIIRS: NASA GIBS. Recent Sentinel-2: Copernicus (ESA) via Element 84 Earth Search and AWS Open Data."),
     ].filter(Boolean));
   }
   render();
@@ -281,6 +378,10 @@ export function createTimeMachine(earth, { api, say }) {
     panel,
     async open() { await loadReleases(); render(); },
     findScenes,
+    searchRecent,
+    showRecent,
+    get recent() { return recent; },
+    viewBox,
     async compareYears(before, after) {
       await loadReleases();
       const pick = (year) => (releases.find((item) => item.date.startsWith(String(year))) ?? releases.at(-1))?.id;
@@ -295,6 +396,7 @@ export function createTimeMachine(earth, { api, say }) {
       if (!state) return;
       await loadReleases();
       Object.assign(sides.before, state.before); Object.assign(sides.after, state.after);
+      for (const side of [sides.before, sides.after]) if (!SOURCES[side.source]) { side.source = "wayback"; side.value = null; } // retired sources
       active = Boolean(state.active); compare = Boolean(state.compare);
       if (state.split) setSplit(state.split);
       await apply();

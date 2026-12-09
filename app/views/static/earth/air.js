@@ -204,13 +204,16 @@ export function createAir(earth, layers, { api, say }) {
   function buildBows() {
     const buffer = bows.buffer;
     buffer.reset();
-    const fade = Math.max(0, 1 - 2 * view.near);
+    let total = 0;
+    for (const entry of byLayer.values()) for (const item of entry.planes.values()) if (item.plane.route && !item.plane.onGround) total++;
+    // A filtered handful of flights ("flights from JFK to London") keeps bright paths at every zoom;
+    // the full fleet draws faint bows in the overview only.
+    const focused = layers.filtered().some((st) => AIR_LAYERS.has(st.layer.id)) && total <= 150;
+    const fade = focused ? 1 : Math.max(0, 1 - 2 * view.near);
     bowsNear = view.near;
     bowsDirty = false;
     if (fade > 0) {
-      let total = 0;
-      for (const entry of byLayer.values()) for (const item of entry.planes.values()) if (item.plane.route && !item.plane.onGround) total++;
-      const alpha = Math.round(255 * fade * Math.max(0.05, Math.min(0.32, 160 / Math.max(1, total))));
+      const alpha = focused ? 235 : Math.round(255 * fade * Math.max(0.05, Math.min(0.32, 160 / Math.max(1, total))));
       const a = new Cesium.Cartesian3(), b = new Cesium.Cartesian3();
       for (const entry of byLayer.values()) {
         for (const item of entry.planes.values()) {

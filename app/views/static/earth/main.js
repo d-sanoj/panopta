@@ -12,6 +12,7 @@ import { createTimeMachine } from "./timemachine.js";
 import { createDirector } from "./director.js";
 import { createUI, say } from "./ui.js";
 import { createAssistant } from "./assistant.js";
+import { createResults } from "./results.js";
 import { createViewshed } from "./viewshed.js";
 import { createNavigation } from "./nav.js";
 import { createWeather } from "./weather.js";
@@ -20,6 +21,23 @@ import { airlinerUrlOnce } from "./models.js";
 import * as icons from "./icons.js";
 
 const api = document.body.dataset.api || "/api/v1";
+
+// A link can open on a place: `?c=lat,lon,zoom,bearing,pitch` (web-map zoom, degrees; pitch 0 looks
+// straight down) or `?city=new-york` (the cities in /api/v1/globe).
+function linkedView(config) {
+  const params = new URLSearchParams(location.search);
+  const city = params.get("city") && config.cities?.find((item) => item.id === params.get("city"));
+  let lat, lon, zoom, bearing = 0, pitch = 0;
+  if (city) [lat, lon, zoom, bearing, pitch] = [city.latitude, city.longitude, 14, city.bearing ?? 0, 55];
+  else if (params.get("c")) [lat, lon, zoom = 10, bearing = 0, pitch = 0] = params.get("c").split(",").map(Number);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90) return null;
+  // Camera height that shows about as much ground as that web-map zoom does on a typical screen.
+  const range = Math.min(2.5e7, Math.max(150, (3.2e7 * Math.cos((lat * Math.PI) / 180)) / 2 ** (Number.isFinite(zoom) ? zoom : 10)));
+  const tilt = Math.min(80, Math.max(0, Number.isFinite(pitch) ? pitch : 0)) * (Math.PI / 180);
+  const heading = (Number.isFinite(bearing) ? bearing : 0) * (Math.PI / 180);
+  // Look at the point from `range` away, tilted back from straight down.
+  return { target: Cesium.Cartesian3.fromDegrees(lon, lat, 0), offset: new Cesium.HeadingPitchRange(heading, -(Math.PI / 2 - tilt), range) };
+}
 const splash = document.querySelector("#splash");
 const step = (text) => { const node = splash?.querySelector(".splash-step"); if (node) node.textContent = text; };
 
@@ -52,7 +70,11 @@ async function boot() {
   viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
 
   const home = config.home ?? { longitude: 7, latitude: 24 };
-  viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 2.2e7) });
+  const linked = linkedView(config);
+  if (linked) {
+    viewer.camera.lookAt(linked.target, linked.offset);
+    viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY); // free the camera again
+  } else viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 2.2e7) });
 
   step("Loading the data layers…");
   const layers = createLayers(earth, { api, say });
@@ -80,7 +102,8 @@ async function boot() {
     },
   });
   ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic });
-  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, select: (target) => select(target) }, { api, say });
+  const results = createResults(earth, { layers, air, select: (target) => select(target) });
+  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, results, select: (target) => select(target) }, { api, say });
   await layers.load(warming.catalog);
 
   // --- Selection ----------------------------------------------------------------------------------
@@ -198,8 +221,8 @@ async function boot() {
   });
 
   // --- Opening view -------------------------------------------------------------------------------
-  // The splash lifts once the first view's tiles are in and the first layers have drawn (8 s at most),
-  // so the globe appears complete instead of filling in.
+  // The splash lifts once the first view's tiles are in (8 s at most) and the first layers have drawn or
+  // 1.5 s has passed, whichever is first: a slow feed should not hold the whole globe back.
   const finish = () => { splash?.classList.add("is-done"); setTimeout(() => splash?.remove(), 700); earth.governor.burst(1500); };
   let settled = false;
   earth.governor.hold("boot", 30);
@@ -209,7 +232,7 @@ async function boot() {
       const check = () => (st.status !== "loading" ? resolve() : setTimeout(check, 120));
       check();
     }))),
-    new Promise((resolve) => setTimeout(resolve, 6000)),
+    new Promise((resolve) => setTimeout(resolve, 1500)), // data that is slower fills in on the live globe
   ]);
   const tilesReady = new Promise((resolve) => {
     const remove = scene.globe.tileLoadProgressEvent.addEventListener((queued) => { if (queued === 0) { remove(); resolve(); } });
@@ -227,7 +250,7 @@ async function boot() {
   }
 
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, Cesium };
+  window.earth = { earth, layers, air, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, results, Cesium };
 }
 
 boot().catch((error) => {

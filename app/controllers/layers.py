@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import buildings, places
+from app.services import recent_imagery as latest
 import os
 from datetime import UTC, datetime
 
@@ -162,6 +163,39 @@ async def recent_imagery(request: Request, lat: Latitude, lon: Longitude):
         raise HTTPException(502, str(error)) from error
 
 
+@router.get("/imagery/latest", summary="Recent satellite images of an area: Sentinel-2 (10 m), NASA HLS (30 m), VIIRS (250 m)")
+async def latest_imagery(request: Request, bbox: Annotated[str, Query(pattern=r"^-?[\d.]+,-?[\d.]+,-?[\d.]+,-?[\d.]+$")],
+                         days: Annotated[int, Query(ge=3, le=90)] = 30):
+    west, south, east, north = (float(value) for value in bbox.split(","))
+    if not (-180 <= west < east <= 180 and -85.06 <= south < north <= 85.06):
+        raise HTTPException(422, "bbox must be west,south,east,north with west < east and south < north.")
+    if east - west > 20 or north - south > 20:
+        raise HTTPException(422, "The area is too large: zoom in to under about 2,000 km.")
+    box = [round(west, 3), round(south, 3), round(east, 3), round(north, 3)]
+    client = request.app.state.feed_client
+    try:
+        return await client.cached(("latest-imagery", *box, days), 1800, lambda: latest.search(client, box, days))
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error
+
+
+@router.get("/imagery/s2/{ids}/{z}/{x}/{y}.png", include_in_schema=False)
+async def sentinel2_tile(ids: Annotated[str, Path(pattern=r"^S2[A-D]_[0-9A-Z_]+(,S2[A-D]_[0-9A-Z_]+){0,5}$")],
+                         z: Annotated[int, Path(ge=6, le=16)], x: Annotated[int, Path(ge=0)], y: Annotated[int, Path(ge=0)]):
+    """A map tile cut from the scenes' true-colour COGs; transparent outside them."""
+    if x >= 2**z or y >= 2**z:
+        raise HTTPException(422, "Tile is outside the grid.")
+    try:
+        body = await latest.s2_tile(tuple(ids.split(",")), z, x, y)
+    except KeyError as error:
+        raise HTTPException(404, "Unknown scene.") from error
+    except Exception as error:
+        raise HTTPException(502, "The Sentinel-2 scene could not be read.") from error
+    if not body:
+        return Response(status_code=204, headers={"Cache-Control": "public, max-age=86400"})
+    return Response(body, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
 # TomTom's free tier is a daily request quota. Count tiles fetched from TomTom (cache hits are free)
 # and stop at TOMTOM_DAILY_TILES (default 20,000) so a busy session cannot run past the quota.
 TOMTOM_DAILY_TILES = int(os.environ.get("TOMTOM_DAILY_TILES", "20000") or 20000)
@@ -259,6 +293,35 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
     return snapshot.features
+
+
+@router.get("/regions", summary="Outline of a named region (country, state, county, city, park, airport)")
+async def region_outline(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)]) -> dict:
+    """Used to scope a request to one place ("wildfires in California"): the region's boundary from
+    OpenStreetMap Nominatim, simplified to about 1 km and cached for a week (Nominatim asks for caching
+    and at most one request a second)."""
+    q = q.strip()
+    client = request.app.state.feed_client
+
+    async def load():
+        params = {"q": q, "format": "jsonv2", "polygon_geojson": 1, "polygon_threshold": 0.01, "limit": 1, "accept-language": "en"}
+        rows = json.loads(await client.read("https://nominatim.openstreetmap.org/search", params, max_bytes=8_000_000))
+        if not rows:
+            raise FeedError(f"No region called {q}.")
+        row = rows[0]
+        south, north, west, east = (float(value) for value in row["boundingbox"])
+        geometry = row.get("geojson")
+        if not geometry or geometry.get("type") not in ("Polygon", "MultiPolygon"):
+            geometry = None  # a point or a line: the bounding box is the region
+        return {"name": row.get("display_name", q).split(",")[0], "label": row.get("display_name", q),
+                "kind": row.get("addresstype") or row.get("type"), "bbox": [west, south, east, north], "geometry": geometry}
+
+    try:
+        return await client.cached(("region", q.casefold()), 7 * 24 * 3600, load)
+    except FeedError as error:
+        raise HTTPException(404, str(error)) from error
+    except (httpx.HTTPError, ValueError, KeyError) as error:
+        raise HTTPException(502, "The region lookup (OpenStreetMap Nominatim) did not answer.") from error
 
 
 async def place_results(client, q):
