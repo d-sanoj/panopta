@@ -221,6 +221,9 @@ TOOLS = [
      "that aircraft and its route stay on the globe.",
      {"call_sign": {"type": "string"}, "view": {"type": "string", "enum": ["chase", "cockpit"]}}, ["call_sign"]),
     ("clear_results", "Close the results list and show every feature again.", {}, []),
+    ("show_sky_body", "Show the Sun, the Moon or a planet where it really is right now (true positions from an ephemeris) and "
+     "fly the camera to look at it; also answers where it is, how far, how bright, and in which constellation.",
+     {"body": {"type": "string", "enum": ["moon", "sun", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]}}, ["body"]),
     ("flight_view", "Change or leave the current flight view.", {"mode": {"type": "string", "enum": ["chase", "cockpit", "free", "leave"]}}, ["mode"]),
     ("follow_satellite", "Find a satellite by name (e.g. ISS, Hubble, a Starlink number), show its orbit and ride along.",
      {"name": {"type": "string"}}, ["name"]),

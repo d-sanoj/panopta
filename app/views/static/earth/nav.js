@@ -147,17 +147,37 @@ export function createNavigation(earth, { api, say }) {
     camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), { offset: new Cesium.HeadingPitchRange(0, camera.pitch, distance), duration: 0.8 });
   }
 
+  // 2D ⇄ 3D: tilt the view about the selected camera (so its coverage cone shows) or the screen centre,
+  // keeping the distance; from a tilt, back to looking straight down.
+  let focus = null; // () => Cartesian3 of the selected thing, set by the app
+  const flat = () => camera.pitch < -75 * RAD;
+  function toggle3D() {
+    const target = focus?.() ?? groundAt(center());
+    if (!target) { camera.flyTo({ destination: camera.positionWC, orientation: { heading: camera.heading, pitch: flat() ? -35 * RAD : -90 * RAD, roll: 0 }, duration: 1 }); return; }
+    const distance = Math.max(250, Cesium.Cartesian3.distance(camera.positionWC, target));
+    const tilt = flat();
+    camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
+      offset: new Cesium.HeadingPitchRange(camera.heading, tilt ? -32 * RAD : -89.9 * RAD, tilt ? distance * 1.15 : distance), duration: 1.2,
+    });
+  }
+
   // Zoom control on the map.
   const compass = el("button", { type: "button", class: "nav-button nav-compass", title: "North up", "aria-label": "Turn north up", onclick: northUp },
     el("span", { "aria-hidden": "true" }, "➤"));
   const controls = el("div", { class: "nav-controls", role: "group", "aria-label": "Zoom" },
     compass,
+    el("button", { type: "button", class: "nav-button nav-3d", title: "Tilt to 3D (around the selected camera, if any)", "aria-label": "Switch between 2D and 3D view", onclick: toggle3D }, "3D"),
     el("button", { type: "button", class: "nav-button", title: "Zoom in", "aria-label": "Zoom in", onclick: zoomIn }, "+"),
     el("button", { type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
     el("button", { type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),
     el("button", { type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, "✦"));
   document.body.append(controls);
-  camera.changed.addEventListener(() => { compass.firstChild.style.transform = `rotate(${-90 - camera.heading / RAD}deg)`; });
+  const tiltButton = controls.querySelector(".nav-3d");
+  camera.changed.addEventListener(() => {
+    compass.firstChild.style.transform = `rotate(${-90 - camera.heading / RAD}deg)`;
+    const label = flat() ? "3D" : "2D";
+    if (tiltButton.textContent !== label) { tiltButton.textContent = label; tiltButton.title = flat() ? "Tilt to 3D (around the selected camera, if any)" : "Look straight down (2D)"; }
+  });
   camera.percentageChanged = Math.min(camera.percentageChanged, 0.01);
 
   // --- Routes ----------------------------------------------------------------------------------
@@ -343,6 +363,8 @@ export function createNavigation(earth, { api, say }) {
   }
 
   return {
+    toggle3D,
+    set focus(provider) { focus = provider; },
     panel, navigate, clearRoute, startDrive, stopDrive, zoomIn, zoomOut, zoomBy: (factor) => queue(Math.log(factor), center()), wholeSky, wholeEarth, northUp,
     setRoute(from, to) { fromInput.value = from ?? ""; toInput.value = to ?? ""; },
   };

@@ -11,7 +11,7 @@ const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createAssistant(app, { api, say }) {
-  const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, results, select } = app;
+  const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select } = app;
   const button = document.querySelector("#ask-button");
   const bar = document.querySelector("#ask");
   const form = bar.querySelector("form");
@@ -414,6 +414,15 @@ export function createAssistant(app, { api, say }) {
     find_features: (args) => findFeatures(args),
     filter_flights: (args) => filterFlights(args),
     clear_results: () => results.close(),
+    show_sky_body: ({ body }) => {
+      if (!sky.data) throw new Error("Planet positions are still loading.");
+      const found = sky.lookAt(body);
+      const feature = { type: "Feature", geometry: null, properties: {}, sky: found.id };
+      const item = sky.data.bodies.find((b) => b.id === found.id);
+      setTimeout(() => select({ kind: "sky", layer: { id: "sky", name: "Sun, Moon and planets", category: "Flights & space", color: "#ffd26a" }, feature: sky.featureOf(item), key: found.id }), 400);
+      const far = item.distance_au > 0.1 ? `${item.distance_au.toFixed(2)} AU (${Math.round(item.distance_km / 1e6)} million km)` : `${item.distance_km.toLocaleString()} km`;
+      return `${item.name} is ${far} away, in ${item.constellation}${item.magnitude != null ? `, magnitude ${item.magnitude}` : ""}${item.lit_fraction != null && item.id === "moon" ? `, ${Math.round(item.lit_fraction * 100)}% lit` : ""}.`;
+    },
     flight_view: ({ mode }) => {
       if (!air.following) throw new Error("No flight is being followed.");
       if (mode === "leave") air.stop(); else air.setMode(mode);

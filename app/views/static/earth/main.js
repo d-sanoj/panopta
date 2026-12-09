@@ -17,6 +17,7 @@ import { createViewshed } from "./viewshed.js";
 import { createNavigation } from "./nav.js";
 import { createWeather } from "./weather.js";
 import { createTraffic } from "./traffic.js";
+import { createSky, SKY_LAYER } from "./planets.js";
 import { airlinerUrlOnce } from "./models.js";
 import * as icons from "./icons.js";
 
@@ -87,6 +88,7 @@ async function boot() {
   const optics = createOptics(earth);
   const timemachine = createTimeMachine(earth, { api, say });
   const weather = createWeather(earth, { api, layers, say });
+  const sky = createSky(earth, { api, say });
   const traffic = createTraffic(earth, { config, say });
   let ui;
   const director = createDirector(earth, {
@@ -101,20 +103,43 @@ async function boot() {
       await timemachine.restore(data.timemachine);
     },
   });
-  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic });
+  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky });
   const results = createResults(earth, { layers, air, select: (target) => select(target) });
-  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, results, select: (target) => select(target) }, { api, say });
+  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say });
   await layers.load(warming.catalog);
 
   // --- Selection ----------------------------------------------------------------------------------
   let ring = null;
-  function clearRing() { if (ring) viewer.entities.remove(ring); ring = null; }
+  let ringIn = null; // a ring drawn in a layer's icon collection: { collection, billboard, target }
+  function clearRing() {
+    if (ring) viewer.entities.remove(ring);
+    ring = null;
+    if (ringIn && !ringIn.collection.isDestroyed()) ringIn.collection.remove(ringIn.billboard);
+    ringIn = null;
+  }
 
+  // The selection ring. For an icon on a layer it is drawn in the icon's own collection, at the icon's
+  // position with the same ground clamping, so the two move together while terrain refines (two
+  // separately clamped markers settle at different moments and drift apart while zooming).
   function ringAt(target) {
     clearRing();
+    if (target.kind !== "aircraft" && target.kind !== "satellite" && target.layer?.id) {
+      const icon = layers.iconOf(target.layer.id, target.feature);
+      if (icon) {
+        const billboard = icon.collection.add({
+          position: icon.billboard.position, image: icons.ring("#ffffff"), width: 44, height: 44,
+          heightReference: icon.billboard.heightReference, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          id: { layerId: target.layer.id, feature: icon.billboard.id.feature, marker: true },
+        });
+        billboard.liftedTo = icon.billboard.liftedTo;
+        ringIn = { collection: icon.collection, billboard, target };
+        return;
+      }
+    }
     let position;
     if (target.kind === "aircraft") position = new Cesium.CallbackPositionProperty(() => air.positionOf(target.key), false);
     else if (target.kind === "satellite") position = new Cesium.CallbackPositionProperty(() => space.positionOf(target.feature), false);
+    else if (target.kind === "sky") position = new Cesium.CallbackPositionProperty(() => sky.positionOf(target.feature.sky), false);
     else if (target.feature.geometry?.type === "Point") {
       const [lon, lat] = target.feature.geometry.coordinates;
       position = Cesium.Cartesian3.fromDegrees(lon, lat);
@@ -124,8 +149,14 @@ async function boot() {
       position,
       billboard: {
         image: icons.ring("#ffffff"), width: 44, height: 44, scale: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        heightReference: target.kind === "aircraft" || target.kind === "satellite" ? Cesium.HeightReference.NONE : Cesium.HeightReference.CLAMP_TO_GROUND,
+        heightReference: ["aircraft", "satellite", "sky"].includes(target.kind) ? Cesium.HeightReference.NONE : Cesium.HeightReference.CLAMP_TO_GROUND,
       },
+    });
+  }
+  // A layer redrawn from new data rebuilds its icons: put the ring back on the selected one.
+  for (const type of ["earth:layerdata", "earth:layerfilter"]) {
+    document.addEventListener(type, (event) => {
+      if (ringIn && ringIn.target.layer.id === event.detail.id && ringIn.collection.isDestroyed()) { const { target } = ringIn; ringIn = null; ringAt(target); }
     });
   }
 
@@ -151,6 +182,7 @@ async function boot() {
         { label: "Cockpit", run: () => air.follow(layer.id, feature, "cockpit") },
       ];
     }
+    if (kind === "sky") return [{ label: "Look at it", primary: true, run: () => sky.lookAt(feature.sky) }];
     if (kind === "satellite") {
       return [
         { label: "Orbit", primary: true, run: () => space.showOrbit(feature) },
@@ -170,6 +202,7 @@ async function boot() {
       return { kind: "building", feature: { properties: id.properties, geometry: null },
         layer: { id: "buildings", name: "OpenStreetMap building", color: "#d9d4c7", sources: [{ name: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright" }] } };
     }
+    if (id.kind === "sky") return id.feature ? { kind: "sky", layer: SKY_LAYER, feature: id.feature, key: id.key } : null;
     const st = id.layerId && layers.state(id.layerId);
     if (!st || !id.feature) return null;
     return { kind: id.kind ?? "feature", layer: st.layer, feature: id.feature, key: id.key };
@@ -180,6 +213,12 @@ async function boot() {
     viewshed.clear();
     const isCamera = target.layer.category === "Cameras" && target.feature.geometry?.type === "Point";
     const extra = isCamera ? viewshed.show(target.feature, target.layer) : null;
+    // The 2D/3D button pivots about a selected camera, so tilting shows the ground it covers.
+    nav.focus = isCamera ? () => {
+      const [lon, lat] = target.feature.geometry.coordinates;
+      const height = scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat)) ?? 0;
+      return Cesium.Cartesian3.fromDegrees(lon, lat, height);
+    } : null;
     info.show({ layer: target.layer, feature: target.feature, actions: actionsFor(target), extra });
     ringAt(target);
     if (target.kind === "satellite") space.showOrbit(target.feature);
@@ -215,7 +254,7 @@ async function boot() {
     }, 90);
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
-  document.addEventListener("earth:deselect", () => { clearRing(); space.clearOrbit(); viewshed.clear(); });
+  document.addEventListener("earth:deselect", () => { clearRing(); space.clearOrbit(); viewshed.clear(); nav.focus = null; });
   document.addEventListener("earth:layeroff", (event) => {
     if (info.current?.layerId === event.detail.id) info.close();
   });
@@ -250,7 +289,7 @@ async function boot() {
   }
 
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, results, Cesium };
+  window.earth = { earth, layers, air, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, Cesium };
 }
 
 boot().catch((error) => {

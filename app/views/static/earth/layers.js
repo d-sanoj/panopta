@@ -142,6 +142,7 @@ export function createLayers(earth, { api, say }) {
 
     if (points.length) {
       st.billboards = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
+      st.clamped = clamp;
       for (const feature of points) {
         const [lon, lat] = feature.geometry.coordinates;
         if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
@@ -167,6 +168,7 @@ export function createLayers(earth, { api, say }) {
           disableDepthTestDistance: clamp ? 6e3 : 3e5,
         });
       }
+      if (!clamp) liftSoon();
       // Names near the camera for small layers.
       if (points.length <= MAX_LABELS) {
         st.labels = scene.primitives.add(new Cesium.LabelCollection({ scene }));
@@ -230,6 +232,38 @@ export function createLayers(earth, { api, say }) {
       }
     }
   }
+
+  // Big point layers are not ground-clamped (each clamp is a terrain query), so their icons start at sea
+  // level: under hills, and seen from above they drift away from the spot they mark. Close to the
+  // ground, set the icons near the view on the terrain height Cesium already has loaded (cheap).
+  const scratchCarto = new Cesium.Cartographic();
+  function liftNearView() {
+    if (earth.cameraHeight() > 250000) return;
+    const rect = viewer.camera.computeViewRectangle();
+    if (!rect) return;
+    const pad = 0.01;
+    for (const st of states.values()) {
+      if (!st.selected || !st.billboards || st.clamped) continue;
+      const collection = st.billboards;
+      for (let i = 0; i < collection.length; i++) {
+        const billboard = collection.get(i);
+        const [lon, lat] = billboard.id?.feature?.geometry?.coordinates ?? [];
+        if (!Number.isFinite(lon)) continue;
+        const x = Cesium.Math.toRadians(lon), y = Cesium.Math.toRadians(lat);
+        if (x < rect.west - pad || x > rect.east + pad || y < rect.south - pad || y > rect.north + pad) continue;
+        Cesium.Cartographic.fromRadians(x, y, 0, scratchCarto);
+        const height = scene.globe.getHeight(scratchCarto);
+        if (height === undefined || Math.abs((billboard.liftedTo ?? 0) - height) < 1) continue;
+        billboard.liftedTo = height;
+        billboard.position = Cesium.Cartesian3.fromRadians(x, y, height);
+      }
+    }
+    scene.requestRender();
+  }
+  let liftTimer = 0;
+  const liftSoon = () => { clearTimeout(liftTimer); liftTimer = setTimeout(liftNearView, 120); };
+  viewer.camera.moveEnd.addEventListener(liftSoon);
+  scene.globe.tileLoadProgressEvent.addEventListener((queued) => { if (queued === 0) liftSoon(); });
 
   // --- Fetching --------------------------------------------------------------------------------
   function position() {
@@ -361,6 +395,21 @@ export function createLayers(earth, { api, say }) {
       scene.requestRender();
     },
     filtered: () => [...states.values()].filter((st) => st.selected && st.filter),
+    // The icon drawn for a feature (and its collection), so a marker can share its exact placement.
+    iconOf(layerId, feature) {
+      const st = states.get(layerId);
+      const collection = st?.billboards;
+      if (!collection) return null;
+      const [lon, lat] = feature.geometry?.coordinates ?? [];
+      const title = feature.properties?.title;
+      for (let i = 0; i < collection.length; i++) {
+        const billboard = collection.get(i);
+        const other = billboard.id?.feature;
+        if (!other || billboard.id?.marker) continue;
+        if (other === feature || (other.properties?.title === title && other.geometry?.coordinates?.[0] === lon && other.geometry?.coordinates?.[1] === lat)) return { collection, billboard };
+      }
+      return null;
+    },
     register(renderer) { renderers.push(renderer); },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     timedLayers: () => [...states.values()].filter((st) => st.selected && isTimed(st.layer)).map((st) => st.layer),

@@ -384,3 +384,4 @@ body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer
 .recent-badge { position: absolute; top: 6px; left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font-size: 10.5px; font-weight: 700; }
 .recent-ab { position: absolute; top: 6px; right: 6px; min-width: 26px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(5, 12, 20, 0.7); color: #fff; font-size: 11px; cursor: pointer; }
 .recent-ab:hover { border-color: #ffd166; color: #ffd166; }
+.nav-3d { font: 700 12px var(--font); letter-spacing: 0.02em; color: var(--accent); }

@@ -1,6 +1,6 @@
 // Camera viewsheds: when a camera is selected, draw what it sees. A glowing frustum runs from the
-// camera's mast to the edge of its view, and the ground it covers is painted with its live video (HLS)
-// or its latest snapshot, stretched over the footprint like a projector. Cameras that report a heading,
+// camera's mast to the edge of its view, and the ground it covers is outlined (its video or snapshot
+// plays in the info panel). Cameras that report a heading,
 // field of view and range use them; for the rest you aim it yourself, and the aim is remembered.
 
 import { Cesium } from "./scene.js";
@@ -49,13 +49,6 @@ export function createViewshed(earth, { api }) {
 
   const keyOf = (feature, layer) => `${layer.id}|${feature.properties.title ?? feature.geometry.coordinates.join(",")}`;
 
-  function proxied(url) {
-    const next = new URL(`${api}/media/image`, location.origin);
-    next.searchParams.set("url", url);
-    next.searchParams.set("_t", String(Math.floor(Date.now() / 15000)));
-    return next.href;
-  }
-
   // Wedge vertices (lon, lat) from the camera out to `range`, across the field of view.
   function wedge(lon, lat, aim, steps = 12) {
     const near = Math.max(4, aim.range * 0.06);
@@ -77,13 +70,21 @@ export function createViewshed(earth, { api }) {
     return [...nearArc, ...farArc.reverse()];
   }
 
+  // Terrain heights for the wedge. "Most detailed" needs tile availability, which this app's keyless
+  // terrain does not publish, so fall back to a fixed level, then to whatever terrain is loaded.
+  async function groundHeights(samples) {
+    try { await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, samples); if (samples.every((c) => Number.isFinite(c.height))) return; } catch { /* next */ }
+    try { await Cesium.sampleTerrain(viewer.terrainProvider, 13, samples); if (samples.every((c) => Number.isFinite(c.height))) return; } catch { /* next */ }
+    for (const c of samples) if (!Number.isFinite(c.height)) c.height = scene.globe.getHeight(c) ?? 0;
+  }
+
   async function draw() {
     if (!current) return;
     const { feature, aim } = current;
     const [lon, lat] = feature.geometry.coordinates;
     const ring = wedge(lon, lat, aim);
     const samples = [Cesium.Cartographic.fromDegrees(lon, lat), ...ring.map((v) => Cesium.Cartographic.fromDegrees(...v.ll))];
-    try { await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, samples); } catch { /* flat */ }
+    await groundHeights(samples);
     if (!current || current.aim !== aim) return;
     const ground = (c) => (Number.isFinite(c.height) ? c.height : 0);
     const apex = Cesium.Cartesian3.fromDegrees(lon, lat, ground(samples[0]) + aim.mast);
@@ -92,15 +93,11 @@ export function createViewshed(earth, { api }) {
     const tint = Cesium.Color.fromCssColorString(current.layer.color || "#7be5fb");
 
     source.entities.removeAll();
-    // The picture on the ground (or a translucent footprint until a picture arrives).
-    current.footprint = source.entities.add({
-      polygon: {
-        hierarchy: new Cesium.PolygonHierarchy(positions),
-        perPositionHeight: true,
-        textureCoordinates: new Cesium.PolygonHierarchy(ring.map((v) => new Cesium.Cartesian2(...v.st))),
-        material: current.material ?? tint.withAlpha(0.18),
-      },
-    });
+    // The picture on the ground (or a translucent footprint until a picture arrives). Drawn without a
+    // depth test: from high up, looking straight down, Cesium shows coarser terrain that can rise above
+    // the footprint's finely sampled heights and hide it, so it would only appear in close 3D views.
+    current.wedge = { positions, tint };
+    drawFootprint();
     // Frustum: the mast, both side edges, and the far edge.
     const glow = new Cesium.PolylineGlowMaterialProperty({ color: tint, glowPower: 0.25 });
     const far = positions.slice(positions.length / 2);
@@ -116,36 +113,28 @@ export function createViewshed(earth, { api }) {
     });
   }
 
-  function setMaterial(image, isVideo = false) {
-    if (!current) return;
-    current.material = new Cesium.ImageMaterialProperty({ image, transparent: false, color: Cesium.Color.WHITE.withAlpha(0.94) });
-    current.isVideo = isVideo;
-    if (current.footprint) current.footprint.polygon.material = current.material;
-    // Live video on the ground needs a new frame drawn for every video frame; a still needs one.
-    if (isVideo) earth.governor.hold("viewshed", 30); else earth.governor.burst(800);
+  let footprint = null; // the outline of the covered ground
+  function removeFootprint() {
+    if (footprint) { scene.primitives.remove(footprint); footprint = null; }
   }
-
-  // Snapshots: load through this server (CORS), refresh every 15 s unless live video takes over.
-  function snapshot(url) {
-    const load = () => {
-      if (!current || current.isVideo) return;
-      const image = new Image();
-      image.crossOrigin = "anonymous";
-      image.onload = () => { if (current && !current.isVideo && current.photo === url) setMaterial(image); };
-      image.src = proxied(url);
-    };
-    current.photo = url;
-    load();
-    current.timer = setInterval(load, 15000);
+  // The covered ground as an outline (the picture itself plays in the info panel). Drawn without a
+  // depth test so coarse terrain seen from high up cannot hide it: visible in 2D and in 3D.
+  function drawFootprint() {
+    removeFootprint();
+    if (!current?.wedge) return;
+    const { positions, tint } = current.wedge;
+    footprint = scene.primitives.add(new Cesium.Primitive({
+      geometryInstances: new Cesium.GeometryInstance({
+        geometry: new Cesium.PolylineGeometry({ positions: [...positions, positions[0]], width: 2.5, arcType: Cesium.ArcType.NONE }),
+      }),
+      appearance: new Cesium.PolylineMaterialAppearance({
+        material: Cesium.Material.fromType("Color", { color: tint.withAlpha(0.95) }),
+        renderState: { depthTest: { enabled: false }, depthMask: false },
+      }),
+      asynchronous: false,
+    }));
+    earth.governor.burst(600);
   }
-
-  // Live video: the info panel's <video> element, once it has frames.
-  document.addEventListener("earth:media", (event) => {
-    const { feature, element } = event.detail;
-    if (!current || current.feature !== feature || !(element instanceof HTMLVideoElement)) return;
-    const use = () => { if (current?.feature === feature) setMaterial(element, true); };
-    if (element.readyState >= 2) use(); else element.addEventListener("loadeddata", use, { once: true });
-  });
 
   function saveAim() {
     if (!current) return;
@@ -196,7 +185,7 @@ export function createViewshed(earth, { api }) {
         el("button", { type: "button", class: "button", onclick: () => {
           const [lon, lat] = current.feature.geometry.coordinates;
           earth.flyTo({ lon, lat, range: Math.max(300, current.aim.range * 1.6), heading: current.aim.heading - 150, pitch: -38 });
-        } }, "Overview")));
+        } }, "🗺 Coverage in 3D")));
   }
 
   function show(feature, layer) {
@@ -206,16 +195,16 @@ export function createViewshed(earth, { api }) {
     const base = geometryOf(feature, layer);
     const saved = loadAims()[key];
     current = { key, feature, layer, known: base.known || Boolean(saved), aim: { ...base, ...(saved ?? {}) } };
-    if (feature.properties.photo) snapshot(feature.properties.photo);
     draw();
     return controls();
   }
 
   function clear() {
     earth.governor.release("viewshed");
-    if (current) { clearInterval(current.timer); clearTimeout(current.redraw); }
+    if (current) clearTimeout(current.redraw);
     current = null;
     looking = null;
+    removeFootprint();
     source.entities.removeAll();
   }
 

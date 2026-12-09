@@ -10,6 +10,7 @@ from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import buildings, places
 from app.services import recent_imagery as latest
+from app.services import ephemeris
 import os
 from datetime import UTC, datetime
 
@@ -194,6 +195,25 @@ async def sentinel2_tile(ids: Annotated[str, Path(pattern=r"^S2[A-D]_[0-9A-Z_]+(
     if not body:
         return Response(status_code=204, headers={"Cache-Control": "public, max-age=86400"})
     return Response(body, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/sky", summary="Sun, Moon and planet positions from the Earth's centre (Astronomy Engine)")
+async def sky_positions(time: Annotated[str | None, Query(description="ISO time (UTC); now when omitted")] = None):
+    try:
+        moment = ephemeris.at(time)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    # Ten-minute steps: the browser moves the bodies smoothly in between.
+    step = moment.replace(minute=moment.minute - moment.minute % 10, second=0, microsecond=0)
+    key = step.isoformat()
+    if key not in _sky_cache:
+        _sky_cache[key] = await asyncio.to_thread(ephemeris.positions, step)
+        while len(_sky_cache) > 64:
+            _sky_cache.pop(next(iter(_sky_cache)))
+    return Response(json.dumps(_sky_cache[key]), media_type="application/json", headers={"Cache-Control": "public, max-age=600"})
+
+
+_sky_cache: dict = {}
 
 
 # TomTom's free tier is a daily request quota. Count tiles fetched from TomTom (cache hits are free)
