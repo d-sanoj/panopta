@@ -56,18 +56,30 @@ export function createLayers(earth, { api, say }) {
   function state(id) { return states.get(id); }
 
   // --- Raster layers ---------------------------------------------------------------------------
+  // nowCOAST layers can show a past frame (the weather timeline); null is the latest.
+  let tileTime = null;
+  const isTimed = (layer) => layer.mode === "tiles" && layer.tiles.some((url) => url.includes("nowcoast.noaa.gov"));
+
   function tileUrl(layer, template) {
     const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
     let url = (template.startsWith("/") ? location.origin + template : template)
       .replace("{imagery-date}", day)
       .replace("{bbox-epsg-3857}", "{westProjected},{southProjected},{eastProjected},{northProjected}");
-    if (url.includes("nowcoast.noaa.gov")) url += `&_refresh=${Math.floor(Date.now() / (layer.refresh * 1000))}`;
+    if (url.includes("nowcoast.noaa.gov")) {
+      url += tileTime ? `&TIME=${encodeURIComponent(tileTime)}` : `&_refresh=${Math.floor(Date.now() / (layer.refresh * 1000))}`;
+    }
     return url;
   }
 
-  function showRaster(st) {
+  function showRaster(st, { crossfade = false } = {}) {
     const { layer } = st;
-    hideRaster(st);
+    // A new frame is laid over the old one, which goes once the new tiles have had time to arrive:
+    // the timeline never flashes empty ground between frames.
+    if (crossfade && st.imagery) {
+      const old = st.imagery;
+      st.imagery = null;
+      setTimeout(() => { if (viewer.imageryLayers.contains(old)) viewer.imageryLayers.remove(old, true); }, 1500);
+    } else hideRaster(st);
     const provider = new Cesium.UrlTemplateImageryProvider({
       url: tileUrl(layer, layer.tiles[0]),
       tileWidth: layer.tile_size || 256,
@@ -339,6 +351,14 @@ export function createLayers(earth, { api, say }) {
     features: (id) => states.get(id)?.features ?? [],
     register(renderer) { renderers.push(renderer); },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    timedLayers: () => [...states.values()].filter((st) => st.selected && isTimed(st.layer)).map((st) => st.layer),
+    get tileTime() { return tileTime; },
+    setTileTime(iso) {
+      if (iso === tileTime) return;
+      tileTime = iso;
+      for (const st of states.values()) if (st.selected && isTimed(st.layer)) showRaster(st, { crossfade: true });
+      scene.requestRender();
+    },
     // Raw layer list for one drawer group.
     inGroup: (groupId) => catalog.filter((layer) => groupOf(layer).id === groupId),
   };

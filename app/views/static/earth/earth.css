@@ -322,3 +322,27 @@ body.has-drawer .nav-controls { left: calc(var(--rail) + var(--drawer) + 22px); 
   background: var(--glass-strong); border: 1px solid var(--line-strong); color: var(--text); font-size: 13.5px; display: flex; gap: 10px; align-items: center; max-width: min(640px, 90vw); }
 .voice-orb::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: mic-pulse 1.2s ease-in-out infinite; flex: none; }
 .voice-orb.is-thinking::before { background: var(--accent); }
+
+/* --- Weather motion and traffic simulation -------------------------------------------------- */
+.motion-box { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px 10px; margin-bottom: 12px; background: rgba(123, 229, 251, 0.03); }
+.motion-box .drawer-sub { margin-top: 8px; }
+.motion-box .button.is-quiet { margin-top: 2px; padding: 0 4px; color: var(--accent); }
+.traffic-controls { display: grid; gap: 8px; margin: 6px 0 4px; }
+.traffic-controls label { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.traffic-controls input[type=range] { accent-color: var(--accent); width: 100%; }
+.traffic-controls select { background: #0d1b26; border: 1px solid var(--line); border-radius: 7px; padding: 4px 6px; }
+.traffic-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.traffic-legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; border: 1px solid #07131f; }
+.traffic-legend i:not(:first-child) { margin-left: 6px; }
+.traffic-legend .is-free { background: #5ee08a; }
+.traffic-legend .is-busy { background: #ffd166; }
+.traffic-legend .is-slow { background: #ff5a5a; }
+.motion-box .drawer-note { margin: 8px 0 0; font-size: 12px; }
+
+.weather-timeline { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--status) + 64px); z-index: 30; display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line-strong); backdrop-filter: blur(10px); font: 12px var(--mono); }
+body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer)) / 2); }
+.weather-timeline input { width: min(300px, 40vw); accent-color: var(--accent); }
+.weather-play { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--accent); background: rgba(123, 229, 251, 0.12); color: var(--accent); cursor: pointer; font-size: 11px; }
+.weather-time { min-width: 128px; color: var(--text); }
+@media (max-width: 720px) { .weather-timeline { bottom: calc(var(--status) + 76px); } .weather-time { min-width: 0; } }

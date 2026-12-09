@@ -85,8 +85,9 @@ function rings(commands) {
   return out;
 }
 
-/** Features of one layer: [{ id, properties, rings }], plus the layer's extent. */
-export function readLayer(bytes, wanted) {
+/** Features of one layer: [{ id, properties, rings }], plus the layer's extent. `type` picks the
+ *  geometry: 3 polygons (default; rings), 2 lines (each part of a line comes back as one "ring"). */
+export function readLayer(bytes, wanted, type = 3) {
   const r = new Reader(bytes);
   let result = { extent: 4096, features: [] };
   r.fields(bytes.length, (field) => {
@@ -118,7 +119,7 @@ export function readLayer(bytes, wanted) {
     if (name !== wanted) return;
     result = {
       extent,
-      features: raw.filter((f) => f.type === 3).map((f) => {
+      features: raw.filter((f) => f.type === type).map((f) => {
         const properties = {};
         for (let i = 0; i < f.tags.length; i += 2) properties[keys[f.tags[i]]] = values[f.tags[i + 1]];
         return { id: f.id, properties, rings: rings(f.geometry) };

@@ -215,6 +215,12 @@ TOOLS = [
     ("set_optics", "Change the optical mode.", {"mode": {"type": "string", "enum": ["off", "nvg", "flir", "crt", "mono"]}}, ["mode"]),
     ("set_lighting", "Sunlight and time of day: turn day/night shading on or off, shade night close to the ground, shift the sun by hours.",
      {"sunlight": {"type": "boolean"}, "night_close": {"type": "boolean"}, "hour_offset": {"type": "number"}}, []),
+    ("weather_motion", "Animate the weather: animated wind streaks over the globe (wind on/off), and loop the last three hours "
+     "of radar, lightning or infrared satellite (loop play/pause; turns radar on if no timed weather layer is on).",
+     {"wind": {"type": "boolean"}, "loop": {"type": "string", "enum": ["play", "pause", "live"]}}, []),
+    ("traffic_simulation", "Simulate traffic: vehicles driving every road around the view (city zoom), with live TomTom speeds when "
+     "configured. Optionally set how much faster than real time it runs.",
+     {"on": {"type": "boolean"}, "speed": {"type": "integer", "enum": [1, 5, 15, 60]}}, ["on"]),
     ("set_buildings", "Turn the 3D buildings on or off.", {"on": {"type": "boolean"}}, ["on"]),
     ("toggle_photoreal", "Turn photorealistic 3D city tiles on or off.", {"on": {"type": "boolean"}}, ["on"]),
     ("compare_imagery", "Show a before/after swipe of dated satellite imagery for two years.",

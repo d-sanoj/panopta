@@ -370,13 +370,17 @@ function createPrefetch(earth) {
   // Roughly the tile level Cesium draws for ground this far from the camera.
   const levelFor = (distance) => Math.max(1, Math.min(18, Math.round(Math.log2((Math.PI * R) / Math.max(30, distance)) + 1.3)));
 
+  // Only plain {z}/{x}/{y} tile URLs; WMS overlays (bbox templates, servers without CORS) are left to Cesium.
+  const warmable = (provider) => provider instanceof Cesium.UrlTemplateImageryProvider && typeof provider.url === "string"
+    && provider.url.includes("{z}") && !/\{(?![zxy]\})[^}]*\}/.test(provider.url);
+
   function warmImagery(lon, lat, level) {
     const layers = viewer.imageryLayers;
     for (let i = 0; i < layers.length; i++) {
       const layer = layers.get(i);
       if (!layer.show || level < (layer._minimumTerrainLevel ?? 0) || level > (layer._maximumTerrainLevel ?? 99)) continue;
       const provider = layer.imageryProvider;
-      if (!(provider instanceof Cesium.UrlTemplateImageryProvider) || !provider.url) continue;
+      if (!warmable(provider)) continue;
       const z = Math.min(level + 1, provider.maximumLevel ?? 19);
       const n = 2 ** z;
       const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
@@ -504,7 +508,7 @@ function createPrefetch(earth) {
         const layer = layers.get(i);
         if (!layer.show || level < (layer._minimumTerrainLevel ?? 0) || level > (layer._maximumTerrainLevel ?? 99)) continue;
         const provider = layer.imageryProvider;
-        if (!(provider instanceof Cesium.UrlTemplateImageryProvider) || !provider.url) continue;
+        if (!warmable(provider)) continue;
         const z = Math.min(level + 1, provider.maximumLevel ?? 19);
         const [cx, cy] = merc(lon, lat, z).map(Math.floor);
         const n = 2 ** z, r = RING * 2;

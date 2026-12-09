@@ -14,6 +14,8 @@ import { createUI, say } from "./ui.js";
 import { createAssistant } from "./assistant.js";
 import { createViewshed } from "./viewshed.js";
 import { createNavigation } from "./nav.js";
+import { createWeather } from "./weather.js";
+import { createTraffic } from "./traffic.js";
 import { airlinerUrlOnce } from "./models.js";
 import * as icons from "./icons.js";
 
@@ -62,6 +64,8 @@ async function boot() {
   const nav = createNavigation(earth, { api, say });
   const optics = createOptics(earth);
   const timemachine = createTimeMachine(earth, { api, say });
+  const weather = createWeather(earth, { api, layers, say });
+  const traffic = createTraffic(earth, { config, say });
   let ui;
   const director = createDirector(earth, {
     say,
@@ -75,8 +79,8 @@ async function boot() {
       await timemachine.restore(data.timemachine);
     },
   });
-  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api });
-  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, select: (target) => select(target) }, { api, say });
+  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic });
+  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, select: (target) => select(target) }, { api, say });
   await layers.load(warming.catalog);
 
   // --- Selection ----------------------------------------------------------------------------------
@@ -223,7 +227,7 @@ async function boot() {
   }
 
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, Cesium };
+  window.earth = { earth, layers, air, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, Cesium };
 }
 
 boot().catch((error) => {

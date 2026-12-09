@@ -32,7 +32,7 @@ const ICONS = {
 };
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, director, nav, api } = app;
+  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic } = app;
   const rail = document.querySelector("#rail");
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
@@ -126,7 +126,10 @@ export function createUI(app) {
     const usable = states.filter((st) => st.layer.mode !== "reference");
     const reference = states.filter((st) => st.layer.mode === "reference");
     const onCount = usable.filter((st) => st.selected).length;
+    // Weather and Transport carry their animations above the layer list.
+    const motion = group.id === "weather" ? weather?.panel : group.id === "ground" ? traffic?.panel : null;
     return el("div", {},
+      motion,
       el("div", { class: "drawer-tools" },
         el("span", { class: "drawer-count" }, `${onCount} of ${usable.length} on`),
         onCount ? el("button", { type: "button", class: "link", onclick: () => { for (const st of usable) layers.setLayer(st.layer.id, false); } }, "Turn all off") : null),

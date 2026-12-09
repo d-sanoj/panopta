@@ -11,7 +11,7 @@ const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createAssistant(app, { api, say }) {
-  const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, select } = app;
+  const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, select } = app;
   const button = document.querySelector("#ask-button");
   const bar = document.querySelector("#ask");
   const form = bar.querySelector("form");
@@ -186,6 +186,19 @@ export function createAssistant(app, { api, say }) {
       if (typeof hour_offset === "number") await ui.restore({ sunOffset: Math.max(-12, Math.min(12, hour_offset)) });
       ui.paint();
     },
+    weather_motion: ({ wind, loop }) => {
+      if (typeof wind === "boolean") weather.setWind(wind);
+      if (loop === "play") weather.play();
+      else if (loop === "pause") weather.pause();
+      else if (loop === "live") { weather.pause(); weather.setOffset(0); }
+      ui.paint();
+    },
+    traffic_simulation: ({ on, speed }) => {
+      if (speed) traffic.setSpeed(speed);
+      traffic.set(on);
+      if (on && earth.cameraHeight() > 30000) say("Traffic starts when you zoom in to a city.");
+      ui.paint();
+    },
     set_buildings: ({ on }) => { buildings.setEnabled(on); ui.paint(); },
     toggle_photoreal: async ({ on }) => {
       const ok = await earth.setPhotoreal(on);
@@ -226,6 +239,9 @@ export function createAssistant(app, { api, say }) {
       case "select_feature": return `Opening ${args.query}.`;
       case "show_nearest_camera": return "Opening the nearest live camera.";
       case "set_basemap": return "Changed the base imagery.";
+      case "weather_motion": return [typeof args.wind === "boolean" ? (args.wind ? "Animated wind on." : "Animated wind off.") : "",
+        args.loop === "play" ? "Looping the last three hours." : args.loop === "pause" ? "Paused the loop." : args.loop === "live" ? "Back to live weather." : ""].join(" ").trim();
+      case "traffic_simulation": return args.on ? "Traffic simulation on." : "Traffic simulation off.";
       case "set_optics": return args.mode === "off" ? "Normal view." : `${args.mode.toUpperCase()} mode.`;
       case "compare_imagery": return `Comparing ${args.before_year} with ${args.after_year}. Drag the divider.`;
       case "navigate": return "";
