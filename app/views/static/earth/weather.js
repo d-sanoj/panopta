@@ -108,6 +108,7 @@ export function createWeather(earth, { api, layers, say }) {
   let windOn = false;
   let particles = [];
   let last = 0;
+  let refreshTimer = 0;
 
   async function loadField() {
     if (fetching || (field && Date.now() - loadedAt < 3600_000)) return;
@@ -117,7 +118,6 @@ export function createWeather(earth, { api, layers, say }) {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         field = await response.json();
         loadedAt = Date.now();
-        particles = [];
         if (windOn) say(`Global wind from NOAA GFS, valid ${field.valid.slice(11, 16)} UTC.`);
       } catch {
         if (windOn) say("Wind data is unavailable right now.");
@@ -145,45 +145,85 @@ export function createWeather(earth, { api, layers, say }) {
     return [mix(u), mix(v)];
   }
 
-  // Where streaks live: the visible rectangle, or (zoomed out) the hemisphere facing the camera.
-  let view = null;
-  function measureView() {
-    const height = earth.cameraHeight();
-    const { lon, lat } = earth.center();
-    const rect = height < 6e6 ? camera.computeViewRectangle(scene.globe.ellipsoid) : null;
-    // Streaks sit above the ground so hills don't hide them; higher when seen from farther away.
-    const altitude = Math.min(9000, Math.max(300, height * 0.004));
-    // Arc (radians) one m/s moves per frame: about 0.09 px on screen at any zoom.
-    const reach = Math.min(height, 1.2e7);
-    view = { lon, lat, rect, altitude, step: (0.2 * 1.1 * reach) / 1000 / R, count: Math.round(height > 6e6 ? 6000 : 3500 * (innerWidth * innerHeight) / (1440 * 900) + 1000) };
-  }
-
-  function spawn(p) {
-    let lon, lat;
-    const rect = view.rect;
-    if (rect) {
-      const west = rect.west / RAD, east = rect.east / RAD + (rect.east < rect.west ? 360 : 0);
-      lon = west + Math.random() * (east - west);
-      lat = rect.south / RAD + Math.random() * ((rect.north - rect.south) / RAD);
-    } else {
-      for (let tries = 0; tries < 30; tries++) {
-        lon = Math.random() * 360 - 180;
-        lat = Math.asin(Math.random() * 2 - 1) / RAD;
-        const cos = Math.sin(lat * RAD) * Math.sin(view.lat * RAD) + Math.cos(lat * RAD) * Math.cos(view.lat * RAD) * Math.cos((lon - view.lon) * RAD);
-        if (cos > 0.15) break;
-      }
-    }
-    p.lon = ((lon + 540) % 360) - 180;
-    p.lat = lat;
-    p.age = Math.floor(Math.random() * MAX_AGE);
-    p.n = 0;
-    p.trail = p.trail ?? new Float64Array(TRAIL * 3);
-    push(p);
-  }
-
+  // The streaks live on the screen, not in a fixed area: each frame, a streak that has left the view
+  // (off the edge, or round the back of the Earth) moves to a random point on the visible ground with
+  // its trail already drawn. Rotating or panning onto new ground shows wind already flowing, never a
+  // reset, and the count stays the same at every zoom. The field is loaded once (refreshed hourly).
   const scratch = new Cesium.Cartesian3();
+  const ellipsoid = scene.globe.ellipsoid;
+  const screenPoint = new Cesium.Cartesian2();
+  const carto = new Cesium.Cartographic();
+  const cam = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, rx: 0, ry: 0, rz: 0, ux: 0, uy: 0, uz: 0, tanH: 1, tanV: 1, altitude: 1000, step: 0 };
+
+  // Camera basis and per-frame scales, read once a frame.
+  function measure() {
+    const p = camera.positionWC, d = camera.directionWC, r = camera.rightWC, u = camera.upWC;
+    const f = camera.frustum;
+    cam.x = p.x; cam.y = p.y; cam.z = p.z;
+    cam.dx = d.x; cam.dy = d.y; cam.dz = d.z;
+    cam.rx = r.x; cam.ry = r.y; cam.rz = r.z;
+    cam.ux = u.x; cam.uy = u.y; cam.uz = u.z;
+    const fovy = f.fovy ?? f.fov ?? 1;
+    cam.tanV = Math.tan(fovy / 2) * 1.04;
+    cam.tanH = cam.tanV * (f.aspectRatio ?? innerWidth / innerHeight);
+    const height = earth.cameraHeight();
+    // Streaks sit above the ground so hills don't hide them; higher when seen from farther away.
+    cam.altitude = Math.min(9000, Math.max(300, height * 0.004));
+    // Arc (radians) one m/s moves per frame: the same distance on screen at any zoom.
+    cam.step = (0.22 * Math.min(height, 1.2e7)) / 1000 / R;
+  }
+
+  // In front of the camera, inside the frustum, and on the side of the Earth facing it.
+  function visible(x, y, z) {
+    const vx = x - cam.x, vy = y - cam.y, vz = z - cam.z;
+    const depth = vx * cam.dx + vy * cam.dy + vz * cam.dz;
+    if (depth <= 0) return false;
+    if (Math.abs(vx * cam.rx + vy * cam.ry + vz * cam.rz) > depth * cam.tanH) return false;
+    if (Math.abs(vx * cam.ux + vy * cam.uy + vz * cam.uz) > depth * cam.tanV) return false;
+    return x * cam.x + y * cam.y + z * cam.z > x * x + y * y + z * z; // not behind the horizon
+  }
+
+  const count = () => Math.round(Math.min(8000, Math.max(2500, 5200 * (innerWidth * innerHeight) / (1440 * 900))));
+
+  // A random point of visible ground (a few tries; space around a small globe misses).
+  function pickGround(p) {
+    const canvas = scene.canvas;
+    for (let tries = 0; tries < 6; tries++) {
+      screenPoint.x = Math.random() * canvas.clientWidth;
+      screenPoint.y = Math.random() * canvas.clientHeight;
+      const hit = camera.pickEllipsoid(screenPoint, ellipsoid, scratch);
+      if (!hit) continue;
+      ellipsoid.cartesianToCartographic(hit, carto);
+      p.lon = carto.longitude / RAD;
+      p.lat = carto.latitude / RAD;
+      return true;
+    }
+    return false;
+  }
+
+  // Place a streak with its whole trail laid out behind it (traced backwards through the wind).
+  // `born` fades it in (a natural birth); otherwise it shows at full strength straight away.
+  function spawn(p, born) {
+    p.trail = p.trail ?? new Float64Array(TRAIL * 3);
+    p.dead = !pickGround(p);
+    if (p.dead) return;
+    const head = { lon: p.lon, lat: p.lat };
+    const t = p.trail;
+    let n = 0;
+    for (; n < TRAIL; n++) {
+      const c = Cesium.Cartesian3.fromDegrees(p.lon, p.lat, cam.altitude, ellipsoid, scratch);
+      t[3 * n] = c.x; t[3 * n + 1] = c.y; t[3 * n + 2] = c.z;
+      const wind = sample(p.lon, p.lat);
+      if (!wind) { n++; break; }
+      advance(p, -wind[0] * cam.step, -wind[1] * cam.step);
+    }
+    p.n = n;
+    p.lon = head.lon; p.lat = head.lat;
+    p.age = born ? 0 : 14 + Math.floor(Math.random() * (MAX_AGE - 40));
+  }
+
   function push(p) {
-    const c = Cesium.Cartesian3.fromDegrees(p.lon, p.lat, view.altitude, undefined, scratch);
+    const c = Cesium.Cartesian3.fromDegrees(p.lon, p.lat, cam.altitude, ellipsoid, scratch);
     p.trail.copyWithin(3, 0, (TRAIL - 1) * 3);
     p.trail[0] = c.x; p.trail[1] = c.y; p.trail[2] = c.z;
     p.n = Math.min(TRAIL, p.n + 1);
@@ -207,25 +247,26 @@ export function createWeather(earth, { api, layers, say }) {
     const now = performance.now();
     if (now - last < 30) return; // ~30 updates a second is plenty
     last = now;
-    if (!view) measureView();
-    if (particles.length !== view.count) {
-      particles = Array.from({ length: view.count }, () => { const p = {}; spawn(p); return p; });
-    }
+    measure();
+    const wanted = count();
+    while (particles.length < wanted) { const p = {}; spawn(p, false); particles.push(p); }
+    particles.length = wanted;
     const slow = reduceMotion.matches ? 0.35 : 1;
     const buffer = lines.buffer;
     buffer.reset();
-    const b = view.rect;
     for (const p of particles) {
+      if (p.dead) { spawn(p, false); if (p.dead) continue; }
       const wind = sample(p.lon, p.lat);
-      if (!wind || p.age++ > MAX_AGE) { spawn(p); p.age = 0; continue; }
+      if (!wind || ++p.age > MAX_AGE) { spawn(p, true); continue; }
       const [u, v] = wind;
-      advance(p, u * view.step * slow, v * view.step * slow);
-      if (b && (p.lat * RAD < b.south - 0.02 || p.lat * RAD > b.north + 0.02)) { spawn(p); p.age = 0; continue; }
+      advance(p, u * cam.step * slow, v * cam.step * slow);
       push(p);
+      const t = p.trail;
+      // Left the view: reappear somewhere on screen, already flowing.
+      if (!visible(t[0], t[1], t[2])) { spawn(p, false); if (p.dead) continue; }
       const rgb = speedRgb(Math.hypot(u, v));
       // Fade in at birth and out near the end of life; the tail fades along its length.
       const life = Math.min(1, p.age / 12, (MAX_AGE - p.age) / 20);
-      const t = p.trail;
       for (let i = 0; i < p.n - 1; i++) {
         const a0 = Math.round(255 * life * (1 - i / (TRAIL - 1)));
         const a1 = Math.round(255 * life * (1 - (i + 1) / (TRAIL - 1)));
@@ -237,21 +278,17 @@ export function createWeather(earth, { api, layers, say }) {
   }
   scene.preRender.addEventListener(step);
 
-  // A new view gets a fresh spread; during the move the old streaks keep flowing.
-  const onMoveEnd = () => { if (!windOn) return; measureView(); particles = []; loadField(); };
-
   function setWind(on) {
     if (on === windOn) return;
     windOn = on;
     lines.show = on;
     if (on) {
-      measureView();
       loadField();
-      camera.moveEnd.addEventListener(onMoveEnd);
+      refreshTimer = setInterval(loadField, 600_000); // picks up the hourly model run
       earth.governor.hold("wind", 30);
       if (reduceMotion.matches) say("Animated wind is on. Your system asks for reduced motion, so it runs slowly.");
     } else {
-      camera.moveEnd.removeEventListener(onMoveEnd);
+      clearInterval(refreshTimer);
       earth.governor.release("wind");
       lines.buffer.reset();
       lines.commit();

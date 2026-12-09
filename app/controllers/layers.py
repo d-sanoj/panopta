@@ -307,7 +307,7 @@ async def txdot_snapshot(request: Request, district: Annotated[str, Path(pattern
 
 @router.get("/tiles/rainviewer/{z}/{x}/{y}.png", include_in_schema=False)
 async def rainviewer_tile(request: Request, z: Annotated[int, Path(ge=0, le=7)], x: Annotated[int, Path(ge=0)], y: Annotated[int, Path(ge=0)]):
-    """Latest worldwide radar frame. RainViewer's tile path changes every 10 minutes, so look it up and redirect."""
+    """Latest worldwide radar frame. RainViewer's tile path changes every 10 minutes, so look it up and proxy."""
     if x >= 2**z or y >= 2**z:
         raise HTTPException(422, "Tile is outside the grid.")
     client = request.app.state.feed_client
@@ -320,5 +320,11 @@ async def rainviewer_tile(request: Request, z: Annotated[int, Path(ge=0, le=7)],
         base = await client.cached(("rainviewer",), 300, latest)
     except Exception as error:
         raise HTTPException(502, "RainViewer did not answer.") from error
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse(f"{base}/256/{z}/{x}/{y}/4/1_1.png", status_code=302, headers={"Cache-Control": "public, max-age=120"})
+    # Served from here, not redirected: a same-origin tile that redirects to another host reaches WebGL
+    # as a cross-origin image Cesium did not request with CORS, which taints it and stops the globe.
+    try:
+        body = await client.cached(("rainviewer-tile", base, z, x, y), 300,
+                                   lambda: client.read(f"{base}/256/{z}/{x}/{y}/4/1_1.png", max_bytes=1_000_000))
+    except Exception as error:
+        raise HTTPException(502, "RainViewer did not return a tile.") from error
+    return Response(bytes(body), media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
