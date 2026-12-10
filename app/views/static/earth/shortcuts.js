@@ -33,6 +33,7 @@ export const SHORTCUTS = [
     ["W", "Wind particles on or off"],
     ["I", "Import a GeoJSON, GPX, KML or KMZ file"],
     ["L", "World clock: move the time of day, satellites and radar"],
+    ["M", "Military context: aircraft, vessels and bases within 250 km"],
     ["P", "Copy the latitude and longitude under the pointer"],
   ]],
   ["Display", [
@@ -63,6 +64,7 @@ export function actionFor(event) {
     case "w": return "wind";
     case "i": return "import";
     case "l": return "clock";
+    case "m": return "awareness";
     case "p": return "copyPoint";
     case "v": return "clean";
     case "h": return "hud";
@@ -74,7 +76,7 @@ export function actionFor(event) {
 const isTyping = (target) => Boolean(target?.closest?.("input, textarea, select, [contenteditable], [contenteditable=true]"));
 
 export function createShortcuts(app, { say = () => {} } = {}) {
-  const { earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI } = app;
+  const { earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness } = app;
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   let pointer = null;
@@ -220,6 +222,7 @@ export function createShortcuts(app, { say = () => {} } = {}) {
     wind: () => weather.setWind(!weather.wind),
     import: () => imports?.pick?.(),
     clock: () => clockUI?.open(),
+    awareness: () => awareness?.toggle(),
     copyPoint,
     clean: () => setClean(),
     hud: () => tactical.change({ hud: !tactical.settings.hud }),

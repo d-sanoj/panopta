@@ -12,6 +12,7 @@ import { createShortcuts } from "./shortcuts.js";
 import { createWorldClock, createClockUI } from "./clock.js";
 import { createStoryPlayer } from "./storyplayer.js";
 import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
+import { createAwareness } from "./awareness.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -223,7 +224,41 @@ async function boot() {
     viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)), duration: 2 });
   }
 
+  // Military context around the selected object, or around the view centre when nothing is selected.
+  const awareness = createAwareness({ earth, onPick: (layerId, feature) => {
+    const layer = layers.catalog.find((entry) => entry.id === layerId);
+    if (!layer) return;
+    const kind = AIR_LAYERS.has(layerId) ? "aircraft" : "feature";
+    select({ layer, feature, kind, key: kind === "aircraft" ? String(feature.properties["ICAO address"] ?? "") : keyOfFeature(feature) });
+    flyToFeature(feature, layer);
+  } }, { say });
+
+  function awarenessCentre(target) {
+    return () => {
+      const live = target ?? selected;
+      const point = live?.feature?.geometry?.type === "Point" ? live.feature.geometry.coordinates : null;
+      if (point) return { lon: point[0], lat: point[1], name: live.feature.properties?.title || "the selection" };
+      const canvas = viewer.scene.canvas;
+      const centre = viewer.camera.pickEllipsoid(new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2));
+      if (!centre) return null;
+      const c = Cesium.Cartographic.fromCartesian(centre);
+      return { lat: Cesium.Math.toDegrees(c.latitude), lon: Cesium.Math.toDegrees(c.longitude), name: "the view centre" };
+    };
+  }
+
+  function toggleAwareness() {
+    if (awareness.isOpen) return awareness.close();
+    issTelemetry.close();
+    awareness.open(awarenessCentre(selected));
+  }
+
   function actionsFor(target) {
+    const base = baseActionsFor(target);
+    if (target.kind === "building" || target.kind === "sky" || target.feature?.geometry?.type !== "Point") return base;
+    return [...base, { label: "Military context", run: () => { issTelemetry.close(); awareness.open(awarenessCentre(target)); } }];
+  }
+
+  function baseActionsFor(target) {
     const { kind, layer, feature } = target;
     if (kind === "aircraft") {
       return [
@@ -240,7 +275,7 @@ async function boot() {
       return [
         { label: "Orbit", primary: true, run: () => space.showOrbit(feature) },
         { label: "Ride along", run: () => { air.stop(); bridge.stop(); space.ride(feature); } },
-        ...(Number(feature.properties["NORAD ID"]) === ISS_NORAD ? [{ label: "Live telemetry", run: () => issTelemetry.open() }] : []),
+        ...(Number(feature.properties["NORAD ID"]) === ISS_NORAD ? [{ label: "Live telemetry", run: () => { awareness.close(); issTelemetry.open(); } }] : []),
       ];
     }
     if (kind === "building") return [];
@@ -398,9 +433,9 @@ async function boot() {
   } });
   weather.useClock(clock);
   const clockUI = createClockUI(earth, clock, { weather, space });
-  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI }, { say });
+  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness } }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, Cesium };
 }
 
 boot().catch((error) => {

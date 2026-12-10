@@ -949,6 +949,31 @@ def languages(base, page, ctx):
 
 
 @check
+def military_context(base, page, ctx):
+    # Mid-Atlantic keeps the OpenStreetMap search small; the check is about the panel, ring and cohorts.
+    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.awareness && window.earth.layers.states.length > 0", timeout=60000)
+    result = page.evaluate("""async () => {
+      const w = window.earth;
+      w.awareness.open(() => ({ lat: 10, lon: -30, name: 'test point' }));
+      for (let i = 0; i < 90 && document.querySelector('.awareness-summary').textContent.startsWith('Looking'); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      const panel = document.querySelector('.awareness-panel');
+      const out = { shown: !panel.hidden, heads: [...panel.querySelectorAll('h4')].map((h) => h.textContent.trim()),
+        summary: panel.querySelector('.awareness-summary').textContent, compass: !!panel.querySelector('.awareness-compass circle'),
+        ring: w.earth.viewer.dataSources.getByName('military-context')[0]?.entities.values.length ?? 0 };
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 300));
+      out.closedByKey = panel.hidden;
+      return out;
+    }""")
+    assert result["shown"] and len(result["heads"]) == 3, result
+    assert result["compass"] and result["ring"] >= 1, result
+    assert result["closedByKey"], result
+    return f"three cohorts ({result['summary']}); ring and compass drawn; M closes it"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

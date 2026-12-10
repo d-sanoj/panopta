@@ -17,6 +17,7 @@ from app.services.grid_coordinates import CoordinateError
 import os
 from datetime import UTC, datetime
 
+from app.services import awareness
 from app.services.feeds import iss_telemetry
 from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS
@@ -156,6 +157,12 @@ async def satellite_positions(
         raise HTTPException(422, str(error)) from error
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
+
+
+@router.get("/awareness", summary="Military aircraft, vessels and installations within a radius of a point")
+async def military_awareness(request: Request, lat: Annotated[float, Query(ge=-85, le=85)], lon: Annotated[float, Query(ge=-180, le=180)],
+                             radius_km: Annotated[int, Query(ge=10, le=500)] = awareness.RADIUS_KM):
+    return await awareness.context(request.app.state.feed_client, lat, lon, radius_km)
 
 
 @router.get("/iss/telemetry", summary="Live ISS telemetry (NASA ISSLive), when the operator enables it")

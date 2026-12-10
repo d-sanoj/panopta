@@ -65,3 +65,10 @@ hobbyist server at most every 12 hours and backs off two hours after a failure. 
 stamps, the signal rule and the retry ladder. Panopta speaks TLCP over HTTP streaming instead of a
 WebSocket and adds four cabin readings. The data is NASA's public ISSLive feed; it publishes no terms of
 use, so the relay is off unless the operator sets `ISS_TELEMETRY_ENABLED=1`.
+
+## Military context
+
+`app/services/awareness.py` and `app/views/static/earth/awareness.js` follow the idea of God's Eye View's
+awareness layer and `src/data/militaryAwarenessEngine.js` (MIT): a fixed 250 km radius around the subject,
+one cohort per source, and a source that cannot answer reported as unknown rather than zero. The code,
+the sources and the panel are Panopta's own.
