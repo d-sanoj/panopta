@@ -5,7 +5,7 @@ import { Cesium, createScene, groundHeight } from "./scene.js";
 import { createLayers } from "./layers.js";
 import { AIR_LAYERS, createAir } from "./air.js";
 import { createBridge, VESSEL_LAYERS } from "./bridge.js";
-import { createShipFleet } from "./fleet.js";
+import { createShipFleet, createTransitFleet } from "./fleet.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -99,6 +99,7 @@ async function boot() {
   const tactical = createTacticalDisplay({ earth, layers, air, space });
   const transitTrail = createTransitTrail(earth, layers);
   const fleet = createShipFleet(earth, layers);
+  const transitFleet = createTransitFleet(earth, layers);
   const info = createInfo({ api });
   const viewshed = createViewshed(earth);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
@@ -382,7 +383,7 @@ async function boot() {
     if (info.current?.feature === feature) info.close();
   } });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, Cesium };
 }
 
 boot().catch((error) => {

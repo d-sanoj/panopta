@@ -17,6 +17,7 @@ export function deviceBudget() {
     buildingTiles: { low: 16, medium: 28, high: 48 }[tier],
     aircraftModels: { low: 12, medium: 24, high: 40 }[tier],
     shipModels: { low: 10, medium: 20, high: 30 }[tier],
+    transitModels: { low: 12, medium: 25, high: 40 }[tier],
   };
 }
 

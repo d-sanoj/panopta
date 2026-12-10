@@ -5,6 +5,7 @@
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { aircraftKind, modelUrl } from "./models.js";
+import { aircraftSpec, loadFleetSet } from "./fleetset.js";
 import { LinePrimitive, rgbOf } from "./sky.js";
 import { getJSON } from "./net.js";
 
@@ -76,6 +77,7 @@ export function createAir(earth, layers, { api, say }) {
   const { viewer, scene } = earth;
   const byLayer = new Map(); // layerId → { collection, planes: Map key → { plane, billboard, feature } }
   const models = []; // pool of { model, key }
+  loadFleetSet(); // the life-size type models; until they load, the built-in shapes stand in
   let exaggeration = 1;
   let follow = null; // flight view state
   const governor = earth.governor;
@@ -293,7 +295,10 @@ export function createAir(earth, layers, { api, say }) {
     }
     for (const [key, item] of wanted) {
       const p = item.feature?.properties ?? {};
-      const kind = aircraftKind(p.Type, p.Category);
+      // A life-size model of the aircraft's type when the fleet set is loaded, else a built-in shape.
+      const shape = aircraftKind(p.Type, p.Category);
+      const fleet = aircraftSpec(p.Type, p.Category, p.Callsign ?? p.title, shape);
+      const kind = fleet ? fleet.key : shape;
       let slot = models.find((entry) => entry.key === key);
       if (slot && slot.kind !== kind) { slot.model.show = false; slot.key = null; slot.item = null; slot = null; }
       if (!slot) {
@@ -307,7 +312,8 @@ export function createAir(earth, layers, { api, say }) {
           models.push(slot);
           try {
             slot.model = scene.primitives.add(await Cesium.Model.fromGltfAsync({
-              url: modelUrl(kind), minimumPixelSize: kind === "light" || kind === "helicopter" ? 26 : 34, maximumScale: 600, show: false,
+              url: fleet ? fleet.url : modelUrl(kind), scale: fleet?.scale ?? 1,
+              minimumPixelSize: shape === "light" || shape === "helicopter" ? 26 : 34, maximumScale: 600, show: false,
               silhouetteColor: Cesium.Color.fromCssColorString("#7be5fb").withAlpha(0.5), silhouetteSize: 0,
             }));
           } catch (error) {
@@ -316,6 +322,7 @@ export function createAir(earth, layers, { api, say }) {
             continue;
           }
           slot.loading = false;
+          slot.fleet = fleet;
         }
         slot.key = key;
         slot.item = item;
@@ -323,27 +330,28 @@ export function createAir(earth, layers, { api, say }) {
       slot.model.show = true;
       slot.model.id = item.billboard.id;
       item.billboard.show = false;
-      orient(slot.model, item.plane, now);
+      orient(slot.model, item.plane, now, slot.fleet);
     }
   }
 
-  function orient(model, plane, now) {
+  function orient(model, plane, now, fleet) {
     const [lon, lat, alt] = positionAt(plane, now);
     // Taxiing aircraft report no altitude: stand them on the airport's ground, not at sea level.
     let height = alt * exaggeration;
     if (plane.onGround || alt < 1) {
       const ground = scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
-      if (Number.isFinite(ground)) height = Math.max(height, ground);
+      // A fleet model's origin is its fuselage axis: stand it on its wheels.
+      if (Number.isFinite(ground)) height = Math.max(height, ground + (fleet?.clearance ?? 0));
     }
     const position = Cesium.Cartesian3.fromDegrees(lon, lat, height);
     const pitch = Math.atan2(((Number.isFinite(plane.vs) ? plane.vs : 0) * FEET) / 60, Math.max(40, plane.speed));
-    const hpr = new Cesium.HeadingPitchRoll((Number.isFinite(plane.track) ? plane.track : 0) * RAD, pitch, 0);
+    const hpr = new Cesium.HeadingPitchRoll((Number.isFinite(plane.track) ? plane.track : 0) * RAD + (fleet?.headingOffset ?? 0), pitch, 0);
     model.modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(position, hpr);
   }
   // Models move every frame so they never step.
   scene.preRender.addEventListener(() => {
     const now = performance.now();
-    for (const slot of models) if (slot.key && slot.item && slot.model) orient(slot.model, slot.item.plane, now);
+    for (const slot of models) if (slot.key && slot.item && slot.model) orient(slot.model, slot.item.plane, now, slot.fleet);
   });
 
   // --- Flight view -----------------------------------------------------------------------------
@@ -667,17 +675,19 @@ export function createAir(earth, layers, { api, say }) {
       const here = now3();
       return here ? Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration) : undefined;
     }, false);
+    const fp = feature.properties ?? {};
+    const followFleet = aircraftSpec(fp.Type, fp.Category, fp.Callsign ?? fp.title, aircraftKind(fp.Type, fp.Category));
     const orientation = new Cesium.CallbackProperty(() => {
       const here = now3();
       if (!here) return undefined;
       const vs = verticalSpeed() ?? 0;
       const pitch = Math.atan2((vs * FEET) / 60, Math.max(40, follow.plane.speed));
-      const hpr = new Cesium.HeadingPitchRoll((Number.isFinite(follow.plane.track) ? follow.plane.track : 0) * RAD, pitch, 0);
+      const hpr = new Cesium.HeadingPitchRoll((Number.isFinite(follow.plane.track) ? follow.plane.track : 0) * RAD + (followFleet?.headingOffset ?? 0), pitch, 0);
       return Cesium.Transforms.headingPitchRollQuaternion(Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration), hpr);
     }, false);
     follow.entity = viewer.entities.add({
       position, orientation,
-      model: { uri: modelUrl(aircraftKind(feature.properties?.Type, feature.properties?.Category)), minimumPixelSize: 72, maximumScale: 200, silhouetteColor: Cesium.Color.fromCssColorString("#5fd8ff"), silhouetteSize: 1.2 },
+      model: { uri: followFleet?.url ?? modelUrl(aircraftKind(fp.Type, fp.Category)), scale: followFleet?.scale ?? 1, minimumPixelSize: 72, maximumScale: 200, silhouetteColor: Cesium.Color.fromCssColorString("#5fd8ff"), silhouetteSize: 1.2 },
     });
     follow.entity.pick = { layerId, feature, kind: "aircraft", key };
     follow.trail = viewer.entities.add({

@@ -198,7 +198,7 @@ async def load_transit(client, provider):
         if provider["id"] == "entur-norway" and route.split(":")[0] in {"VYG", "GJB", "SJN", "FLT", "GOA", "NSB", "VYT", "FLB"}:
             continue  # Mainline rail is already covered by the separate Rail layer.
         rows.append(point(coords.longitude, coords.latitude, f"{provider['name']} · {route or 'Vehicle'}", provider["region"],
-            url=provider["license_url"], **{"Operator": provider["credit"], "Route": route, "Vehicle": vehicle.vehicle.label,
+            url=provider["license_url"], **{"Operator": provider["credit"], "Mode": provider.get("mode"), "Route": route, "Vehicle": vehicle.vehicle.label,
              "Vehicle ID": f"{provider['id']}:{vehicle.vehicle.id or entity.id}" if vehicle.vehicle.id or entity.id else None,
              "Speed (km/h)": round(coords.speed * 3.6, 1) if coords.HasField("speed") and 0 <= coords.speed <= 150 else None,
              "Heading (°)": round(coords.bearing) % 360 if coords.HasField("bearing") and 0 <= coords.bearing <= 360 else None,

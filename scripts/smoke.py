@@ -625,6 +625,27 @@ def overture_buildings(base, page, ctx):
 
 
 @check
+def fleet_models(base, page, ctx):
+    # The life-size fleet set (GEV, MIT): type tables load and pick the right model per vehicle.
+    picks = page.evaluate("""async () => {
+      const fs = await import('/static/earth/fleetset.js');
+      if (!await fs.loadFleetSet()) return null;
+      const a320 = fs.aircraftSpec('A320'), r = (s) => s?.model;
+      const glb = await fetch(a320.url).then((x) => x.ok && x.headers.get('content-length'));
+      return { a320: r(a320), a320len: a320.length, glb, wide: r(fs.aircraftSpec('', 'A5')), heli: r(fs.aircraftSpec('R44')),
+               fire: r(fs.aircraftSpec('ZVEH', '', 'FIRE12')), tanker: r(fs.vesselSpec('Tanker', 250)),
+               buoy: r(fs.vesselSpec('Cardinal Mark N')), unknown: r(fs.vesselSpec(undefined, 600)),
+               bus: r(fs.transitSpec({ mode: 'bus' })), tram: r(fs.transitSpec({ routeType: 0 })) };
+    }""")
+    assert picks, "fleet tables did not load"
+    assert picks["a320"] == "a320" and abs(picks["a320len"] - 37.57) < 0.1 and int(picks["glb"] or 0) > 1000, picks
+    assert picks["wide"] == "b77w" and picks["heli"] == "r44" and picks["fire"] == "fire_truck", picks
+    assert picks["tanker"] == "tanker" and picks["buoy"] == "buoy_cardinal_north" and picks["unknown"] == "generic_vessel", picks
+    assert picks["bus"] == "city_bus" and picks["tram"] == "tram", picks
+    return "fleet set loads; A320, B77W by category, R44, fire truck, tanker, cardinal buoy, bus and tram resolve"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

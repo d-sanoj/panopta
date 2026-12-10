@@ -201,7 +201,8 @@
     "lon": -43.42,
     "radius": 45,
     "license_url": "https://www.data.rio/documents/8bb196cc02174d25b77437bb2f6443d4",
-    "credit": "SMTR / Prefeitura da Cidade do Rio de Janeiro — BRT (Mobi-Rio)"
+    "credit": "SMTR / Prefeitura da Cidade do Rio de Janeiro — BRT (Mobi-Rio)",
+    "mode": "articulated_bus"
   },
   {
     "id": "zditm-szczecin",
@@ -357,7 +358,8 @@
     "lon": 19.94,
     "radius": 22,
     "license_url": "https://gtfs.ztp.krakow.pl/",
-    "credit": "Zarząd Transportu Publicznego w Krakowie"
+    "credit": "Zarząd Transportu Publicznego w Krakowie",
+    "mode": "bus"
   },
   {
     "id": "ztp-krakow-tram",
@@ -369,7 +371,8 @@
     "lon": 19.94,
     "radius": 22,
     "license_url": "https://gtfs.ztp.krakow.pl/",
-    "credit": "Zarząd Transportu Publicznego w Krakowie"
+    "credit": "Zarząd Transportu Publicznego w Krakowie",
+    "mode": "tram"
   },
   {
     "id": "vilnius-transport",
@@ -441,7 +444,8 @@
     "lon": 12.33,
     "radius": 15,
     "license_url": "https://actv.avmspa.it/it/content/catalogo-dei-dati-metadati-e-banche-dati-actv",
-    "credit": "ACTV S.p.A."
+    "credit": "ACTV S.p.A.",
+    "mode": "ferry"
   },
   {
     "id": "marta-atlanta",
@@ -669,7 +673,8 @@
     "lon": 137.06,
     "radius": 25,
     "license_url": "https://api.gtfs-data.jp/v2/organizations/manyosen/feeds/manyosen",
-    "credit": "万葉線株式会社, via the GTFS Data Repository (gtfs-data.jp)"
+    "credit": "万葉線株式会社, via the GTFS Data Repository (gtfs-data.jp)",
+    "mode": "tram"
   },
   {
     "id": "jp-toyama-tram",
@@ -681,14 +686,17 @@
     "lon": 137.21,
     "radius": 25,
     "license_url": "https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha",
-    "credit": "富山地方鉄道株式会社, via the GTFS Data Repository (gtfs-data.jp)"
+    "credit": "富山地方鉄道株式会社, via the GTFS Data Repository (gtfs-data.jp)",
+    "mode": "tram"
   },
   {
     "id": "entur-norway",
     "name": "Entur",
     "region": "Norway",
     "url": "https://api.entur.io/realtime/v1/gtfs-rt/vehicle-positions",
-    "headers": {"ET-Client-Name": "panopta-transit"},
+    "headers": {
+      "ET-Client-Name": "panopta-transit"
+    },
     "license": "Norwegian Licence for Open Government Data (NLOD)",
     "lat": 64.0,
     "lon": 11.5,
@@ -713,7 +721,9 @@
     "name": "Adelaide Metro",
     "region": "Adelaide, SA",
     "url": "https://gtfs.adelaidemetro.com.au/v1/realtime/vehicle_positions",
-    "headers": {"Accept": "*/*"},
+    "headers": {
+      "Accept": "*/*"
+    },
     "license": "No licence stated for the realtime feed",
     "lat": -34.93,
     "lon": 138.6,
