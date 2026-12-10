@@ -1333,6 +1333,42 @@ def ghostmaps(base, page, ctx):
 
 
 @check
+def browser_sdr(base, page, ctx):
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    # The decoder on reference messages, in the page (the same module the worker runs).
+    decoded = page.evaluate("""async () => {
+      const a = await import('/static/earth/adsb.js');
+      const d = (h) => a.decode(a.hexToBytes(h));
+      const even = d('8D40621D58C382D690C8AC2863A7'), odd = d('8D40621D58C386435CC412692AD6');
+      const s = await import('/static/earth/sdr.js');
+      return { ident: d('8D4840D6202CC371C32CE0576098').callsign, vel: d('8D485020994409940838175B284F'),
+        pos: a.globalPosition({ ...even, at: 0 }, { ...odd, at: 1 }), alt: even.altitude, bad: d('8D4840D6202CC371C32CE0576099'),
+        busy: s.explainUsbError(new Error('Unable to claim interface.')), none: s.explainUsbError({ name: 'NotFoundError', message: 'x' }) };
+    }""")
+    assert decoded["ident"] == "KLM1023" and decoded["alt"] == 38000 and decoded["bad"] is None, decoded
+    assert abs(decoded["pos"]["lat"] - 52.2658) < 0.001 and abs(decoded["pos"]["lon"] - 3.9389) < 0.001, decoded
+    assert decoded["vel"]["speed"] == 159 and decoded["vel"]["vertical"] == -832, decoded
+    assert "busy" in decoded["busy"] and "No dongle" in decoded["none"], decoded
+    # The whole pipeline: synthesized radio samples through the worker, onto the globe and into the drawer.
+    page.evaluate("window.earth.ui.show('air')")
+    page.wait_for_selector(".sdr-box", timeout=5000)
+    page.evaluate("window.earth.sdr.selfTest()")
+    page.wait_for_function("window.earth.sdr.tracks.some((t) => t.position) && window.earth.sdr.tracks.length === 3", timeout=10000)
+    state = page.evaluate("""() => ({ tracks: window.earth.sdr.tracks, usb: window.earth.sdr.supported,
+      text: document.querySelector('.sdr-box').innerText, button: document.querySelector('.sdr-box button').disabled })""")
+    placed = [t for t in state["tracks"] if t.get("position")]
+    assert len(placed) == 1 and abs(placed[0]["position"]["lat"] - 52.26) < 0.01, state["tracks"]
+    assert "KLM1023" in state["text"] and "3 aircraft heard" in state["text"], state["text"]
+    page.evaluate("window.earth.earth.viewer.camera.setView({ destination: window.earth.Cesium.Cartesian3.fromDegrees(3.94, 52.27, 400000) })")
+    page.wait_for_timeout(800)
+    page.screenshot(path=str(OUT / "browser-sdr.jpg"), type="jpeg", quality=80)
+    page.evaluate("window.earth.sdr.clear()")
+    return (f"reference messages decode (KLM1023, 38,000 ft, 52.266 N 3.939 E, 159 kt); self-test samples -> worker -> 3 tracks, "
+            f"1 placed; WebUSB {'available' if state['usb'] else 'absent (button disabled)'}")
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

@@ -35,7 +35,7 @@ const ICONS = {
 };
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
+  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, sdr, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
   const rail = document.querySelector("#rail");
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
@@ -176,6 +176,7 @@ export function createUI(app) {
     return el("div", {},
       motion,
       group.id === "cameras" ? streetViewControls() : null,
+      group.id === "air" ? sdr?.panel : null,
       el("div", { class: "drawer-tools" },
         el("span", { class: "drawer-count" }, `${onCount} of ${usable.length} on`),
         onCount ? el("button", { type: "button", class: "link", onclick: () => { for (const st of usable) layers.setLayer(st.layer.id, false); } }, "Turn all off") : null),

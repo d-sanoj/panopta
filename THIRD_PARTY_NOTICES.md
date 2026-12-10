@@ -139,3 +139,18 @@ The `ghostmaps-*` layers show map products from S2 Underground's public GhostMap
 keep the same licence. Panopta does not redistribute the files: each server fetches them from the repository at
 a pinned commit. The watcher design (git ref advertisement, commit-pinned raw URLs, blob-sha disk cache) follows
 God's Eye View's `server/providers/ghostMaps.js` and `src/layers/ghostMaps/catalog.js` (MIT).
+
+## Browser SDR
+
+`app/views/static/vendor/webrtlsdr/` is the RTL2832U WebUSB driver from @jtarrio/webrtlsdr 3.0.7
+(https://github.com/jtarrio/webrtlsdr), Copyright 2024 Jacobo Tarrio Barreiro, Apache License 2.0 (copy in that
+folder's `LICENSE`). Only its `dist/rtlsdr` driver files are included, unchanged except that the source-map
+comments were removed. `app/views/static/earth/adsb.js`, `sdr.js` and `sdr.worker.js` follow the structure of
+God's Eye View's `src/sdr/` (MIT): ADS-B decoding (CRC-24, CPR positions, plausibility checks) in a worker
+fed by the dongle. The self-test messages are the worked examples from Junzi Sun's "The 1090 MHz Riddle".
+
+## Liveuamap
+
+The `conflicts-live` layer reads Liveuamap's API only when the server owner sets `LIVEUAMAP_API_KEY`
+(a paid, metered key) and shows Liveuamap's items with links back to them. The request format follows
+God's Eye View's `server/providers/news/upstream.js` (MIT).
