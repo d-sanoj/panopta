@@ -1,6 +1,8 @@
 """Satellite classes, orbit ground tracks and pass predictions from CelesTrak elements (SGP4)."""
 
+import io
 import math
+import zipfile
 from datetime import UTC, datetime, timedelta
 from time import time
 
@@ -31,6 +33,9 @@ CLASSES = {
     "sat-starlink": ("Starlink", ("starlink",)),
     "sat-debris": ("Debris", ("cosmos-2251-debris", "iridium-33-debris", "fengyun-1c-debris", "cosmos-1408-debris")),
 }
+
+# Satellites the public catalogues leave out (USA-xxx, NROL, NOSS...), from amateur visual observers.
+CLASSIFIED = "sat-classified"
 
 # NORAD ID -> (name, line1, line2), filled as groups load; used for orbit and pass lookups.
 ELEMENTS = {}
@@ -126,15 +131,19 @@ def ahead(model, now, seconds=AHEAD_SECONDS):
 
 
 async def satellite_class(client, *_, layer_id):
-    label, groups = CLASSES[layer_id]
-    rows = []
-    for group in groups:
-        try:
-            rows.extend(await group_elements(client, group))
-        except FeedError:
-            continue
-    if not rows:
-        raise FeedError("CelesTrak did not return elements for this class.")
+    if layer_id == CLASSIFIED:
+        label = "Classified (amateur-tracked)"
+        rows = await amateur_elements(client)
+    else:
+        label, groups = CLASSES[layer_id]
+        rows = []
+        for group in groups:
+            try:
+                rows.extend(await group_elements(client, group))
+            except FeedError:
+                continue
+        if not rows:
+            raise FeedError("CelesTrak did not return elements for this class.")
     sizes = await satcat.table(client)
     now = datetime.now(UTC)
     jd, fraction = julian(now)
@@ -160,6 +169,9 @@ async def satellite_class(client, *_, layer_id):
                **ahead(model, now), **satcat.fields(model.satnum, name, sizes)},
         )
     features = collect(seen.values())
+    if layer_id == CLASSIFIED:
+        return features, (f"{len(features):,} objects the public catalogues leave out, from element sets kept by amateur "
+                          "observers (SeeSat-L, Mike McCants). Positions are SGP4 predictions and can be off by minutes.")
     return features, f"{len(features):,} {label.lower()} objects from CelesTrak. Positions are SGP4 predictions."
 
 
@@ -370,6 +382,8 @@ def _geodetic_many(positions, sidereal):
 
 
 async def _rows_for(client, layer_id, ids):
+    if layer_id == CLASSIFIED:
+        return await amateur_elements(client)
     if layer_id in CLASSES:
         rows = []
         for group in CLASSES[layer_id][1]:
@@ -433,3 +447,95 @@ async def positions_at(client, layer_id, when, ahead=60, ids=()):
         for key, (lon, lat, alt) in zip(("now", "next"), columns):
             out[key].extend((round(float(lon[index]), 4), round(float(lat[index]), 4), round(float(alt[index]), 1)))
     return out
+
+
+# --- Classified satellites from amateur observers -------------------------------------------------
+
+AMATEUR_FILES = (("classfd", "classfd.tle"), ("inttles", "inttles.tle"))  # every object seen; those followed now
+AMATEUR_FRESH = 12 * 3600
+AMATEUR_RETRY = 2 * 3600
+MAX_ELEMENT_AGE = 30 * 86400   # older element sets drift too far to place a satellite
+MAX_ELEMENT_LEAD = 86400       # an epoch further ahead is a typo that would always win as newest
+_amateur_failed = 0.0
+
+
+def tle_epoch(line1):
+    """A TLE epoch (line 1 columns 19-32, YYDDD.DDDDDDDD) as a Unix time, or None."""
+    field = str(line1)[18:32].strip()
+    try:
+        year, day = int(field[:2]), float(field[2:])
+    except ValueError:
+        return None
+    if not 1 <= day < 367:
+        return None
+    year += 1900 if year >= 57 else 2000
+    return datetime(year, 1, 1, tzinfo=UTC).timestamp() + (day - 1) * 86400
+
+
+def merge_amateur(texts, now):
+    """The newest current element set of each catalogue number across the observers' files."""
+    newest = {}
+    for text in texts:
+        for name, line1, line2 in parse_tle(text):
+            try:
+                number = int(line1[2:7])
+            except ValueError:
+                continue
+            epoch = tle_epoch(line1)
+            if epoch is None or now - epoch > MAX_ELEMENT_AGE or epoch - now > MAX_ELEMENT_LEAD:
+                continue
+            try:
+                if Satrec.twoline2rv(line1, line2, WGS72).error:
+                    continue
+            except (ValueError, RuntimeError):
+                continue
+            held = newest.get(number)
+            if held is None or epoch > held[0]:
+                newest[number] = (epoch, (name.strip() or str(number), line1, line2))
+    if not newest:
+        raise FeedError("The amateur observers' files hold no element sets from the last 30 days.")
+    return [row for _number, (_epoch, row) in sorted(newest.items())]
+
+
+async def amateur_elements(client):
+    """Element sets for classified satellites, merged from Mike McCants' SeeSat-L files.
+
+    A hobbyist server: it is asked at most every 12 hours, one file after the other, and after a failure
+    not again for two hours. The last good copy on disk is used meanwhile (and after a failure)."""
+    global _amateur_failed
+    cached_file = CACHE_DIR / "classified.tle"
+
+    async def load():
+        global _amateur_failed
+        fresh = cached_file.exists() and time() - cached_file.stat().st_mtime < AMATEUR_FRESH
+        cooling = time() - _amateur_failed < AMATEUR_RETRY
+        if not fresh and not cooling:
+            try:
+                texts = []
+                for name, entry in AMATEUR_FILES:
+                    body = await client.read(f"https://www.mmccants.org/tles/{name}.zip", max_bytes=2_000_000)
+                    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+                        member = next((info for info in archive.infolist() if info.filename.lower().endswith(entry)), None)
+                        if member is None or member.file_size > 8_000_000:
+                            raise FeedError(f"{name}.zip has no {entry}.")
+                        text = archive.read(member).decode("ascii", "replace")
+                    if not parse_tle(text):
+                        raise FeedError(f"{entry} holds no element sets.")
+                    texts.append(text)
+                rows = merge_amateur(texts, time())
+                CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                cached_file.write_text("\n".join("\n".join(row) for row in rows) + "\n")
+                return rows
+            except (httpx.HTTPError, zipfile.BadZipFile, FeedError, OSError):
+                _amateur_failed = time()
+        if cached_file.exists():
+            try:
+                return merge_amateur([cached_file.read_text()], time())
+            except FeedError:
+                pass
+        raise FeedError("The amateur observers' element sets (mmccants.org) are unavailable; try again in a couple of hours.")
+
+    rows = await client.cached(("amateur-elements",), 3600, load)
+    for name, line1, line2 in rows:
+        ELEMENTS[int(line2[2:7])] = (name, line1, line2)
+    return rows

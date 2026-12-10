@@ -240,6 +240,11 @@ for class_id, (class_name, _groups) in orbits.CLASSES.items():
         loader=partial(orbits.satellite_class, layer_id=class_id), refresh=30 if class_id in ("sat-starlink", "sat-active") else 20,
         color={"sat-active": "#9fd8ff", "sat-stations": "#e6efff", "sat-imaging": "#7ff0c3", "sat-weather": "#8fc9ff", "sat-gnss": "#ffe27a",
                "sat-telecom": "#c99bff", "sat-starlink": "#b8c4d6", "sat-debris": "#ff8f8f"}[class_id])
+add(orbits.CLASSIFIED, "Satellites · Classified (amateur-tracked)", "Flights & space", "Global",
+    "Military and intelligence satellites missing from the public catalogues (USA, NROL, NOSS, Mentor...), placed from "
+    "element sets that amateur visual observers keep. Only objects observed in the last 30 days; positions can be off by minutes.",
+    [("Amateur Optical Tracking (SeeSat-L)", "https://www.mmccants.org/"), ("Mike McCants' element sets", "https://www.mmccants.org/tles/")],
+    loader=partial(orbits.satellite_class, layer_id=orbits.CLASSIFIED), refresh=60, color="#ff9b5e")
 add("launches", "Space missions", "Flights & space", "Global launch sites",
     "Upcoming orbital launches with rocket, mission, orbit and webcast where published.",
     [("The Space Devs Launch Library 2", "https://thespacedevs.com/llapi")], loader=world.launches, refresh=3600, color="#ff9fe0")

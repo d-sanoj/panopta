@@ -49,3 +49,11 @@ captions, the player and its look are Panopta's own; GEV's shipped story and its
 (`src/data/local_data/imaging_sensors/`, compiled by hand on 2026-11-04 and extended 2026-12-07): 62
 platforms' specification facts (swath widths, resolution, pointing and radar geometry), each cited in
 its `sources` field to the operator's or agency's pages. Panopta keeps only the fields it draws from.
+
+## Classified satellites (amateur element sets)
+
+The `sat-classified` layer follows God's Eye View's `server/providers/space/amateurSatellites.js` (MIT):
+it merges Mike McCants' `classfd` and `inttles` element-set files (kept from SeeSat-L amateur visual
+observations, https://www.mmccants.org/), keeps the newest set per object from the last 30 days, asks that
+hobbyist server at most every 12 hours and backs off two hours after a failure. Credit shown in the layer:
+"Amateur Optical Tracking (SeeSat-L)".
