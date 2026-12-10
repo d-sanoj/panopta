@@ -12,6 +12,7 @@ keys stay on the server, and the browser only ever sees this server's own URLs.
 
 import asyncio
 import csv
+import html
 import io
 import json
 import math
@@ -19,13 +20,17 @@ import os
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
+import httpx
+
 from app.services.feeds.geo import collect, finite, point
+from app.services.feeds.http import FeedError
 
 env = lambda name: os.environ.get(name, "").strip()  # noqa: E731
 
 FIRMS_KEY = env("FIRMS_MAP_KEY")
 LL2_TOKEN = env("LL2_API_TOKEN")
 WORLDNEWS_KEY = env("WORLDNEWSAPI_KEY")
+LIVEUAMAP_KEY = env("LIVEUAMAP_API_KEY")
 GFW_TOKEN = env("GFW_API_TOKEN")
 PLANET_KEY = env("PLANET_API_KEY")
 SH_ID = env("SENTINEL_HUB_CLIENT_ID")
@@ -76,6 +81,68 @@ async def world_news(client, lat, lon):
                           **{"Published": item.get("publish_date"), "Summary": (item.get("summary") or item.get("text") or "")[:400] or None,
                              "Language": item.get("language"), "Sentiment": finite(item.get("sentiment"))}))
     return collect(rows), "World News API articles about places within 100 km of the camera, newest first (positions are approximate)."
+
+
+# --- Liveuamap (metered key) --------------------------------------------------------------------
+# Conflict events Liveuamap has placed on its maps in the last day. The key is metered, so the layer
+# reads at most once per refresh (5 min) and at most LIVEUAMAP_DAILY_READS times a UTC day (default 300).
+# The key rides in the query string: no error or log line may carry the URL, so upstream errors are
+# replaced by plain messages. Request format follows God's Eye View's server/providers/news/upstream.js (MIT).
+_lum = {"day": None, "reads": 0}
+
+
+def liveuamap_daily_reads():
+    try:
+        return max(0, int(env("LIVEUAMAP_DAILY_READS") or 300))
+    except ValueError:
+        return 300
+
+
+def liveuamap_items(payload):
+    """Venues with an id, title, real point, time and https link."""
+    venues = payload.get("venues") if isinstance(payload, dict) else None
+    if not isinstance(venues, list):
+        raise FeedError("Liveuamap sent an answer Panopta cannot read.")
+    rows = []
+    for venue in venues:
+        if not isinstance(venue, dict):
+            continue
+        lat, lon, seconds = finite(venue.get("lat")), finite(venue.get("lng")), finite(venue.get("timestamp"))
+        title = html.unescape(str(venue.get("name") or "")).strip()
+        link = str(venue.get("link") or "")
+        if lat is None or lon is None or seconds is None or not title or not link.startswith("https://") or (lat == 0 and lon == 0):
+            continue
+        when = datetime.fromtimestamp(seconds, UTC)
+        rows.append(point(lon, lat, title[:180], f"Liveuamap · {html.unescape(str(venue.get('location') or ''))[:80]}".rstrip(" ·"),
+                          url=link, photo=venue.get("img_share") if str(venue.get("img_share") or "").startswith("https://") else None,
+                          **{"Published (UTC)": when.strftime("%Y-%m-%d %H:%M")}))
+    return collect(rows)
+
+
+async def liveuamap(client, *_):
+    today = datetime.now(UTC).date().isoformat()
+    if _lum["day"] != today:
+        _lum.update(day=today, reads=0)
+    if _lum["reads"] >= liveuamap_daily_reads():
+        raise FeedError(f"Liveuamap's daily read limit for this server is used up ({liveuamap_daily_reads()} reads; "
+                        "LIVEUAMAP_DAILY_READS). It resets at midnight UTC.")
+    _lum["reads"] += 1
+    since = int(datetime.now(UTC).timestamp()) - 86400
+    try:
+        raw = await client.read("https://a.liveuamap.com/api", {"a": "mpts", "resid": "1", "time": since, "count": 500, "key": LIVEUAMAP_KEY},
+                                max_bytes=16 * 1024 * 1024, headers={"User-Agent": "Panopta/0.1"})
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        message = "Liveuamap refused the key." if status in (401, 403) else "Liveuamap is limiting requests; try later." if status == 429 \
+            else f"Liveuamap answered with an error ({status})."
+        raise FeedError(message) from None
+    except httpx.HTTPError:
+        raise FeedError("Liveuamap could not be reached.") from None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        raise FeedError("Liveuamap sent an answer Panopta cannot read.") from None
+    return liveuamap_items(payload), "Liveuamap: conflict events mapped in the last 24 hours (positions as Liveuamap places them)."
 
 
 # --- Global Fishing Watch ----------------------------------------------------------------------

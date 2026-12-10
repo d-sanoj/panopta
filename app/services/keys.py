@@ -97,6 +97,8 @@ KEYS: tuple[Key, ...] = (
     Key("TARKTEE_API_KEY", "Tark Tee DATEX II", "Registration required", "Estonian road-weather camera snapshots.",
         "https://tarktee.transpordiamet.ee/assets/datex/DATEX_II_Estonian_profile_Tark_Tee.pdf", "Traffic and cameras"),
     # News and AI
+    Key("LIVEUAMAP_API_KEY", "Liveuamap", METERED, "Conflict events mapped by Liveuamap in the last day. Reads at most every 5 minutes and LIVEUAMAP_DAILY_READS a day (default 300).",
+        "https://liveuamap.com/promo/api", "News and AI"),
     Key("WORLDNEWSAPI_KEY", "World News API", FREE_KEY, "Local news headlines placed on the map by country and city.",
         "https://worldnewsapi.com/", "News and AI"),
     Key("OPENAI_API_KEY", "OpenAI", METERED, "The globe assistant: type or speak (\"show fires in California\", \"follow UAL123\") and it flies, toggles layers and compares imagery. Model: OPENAI_MODEL, default gpt-5-mini.",

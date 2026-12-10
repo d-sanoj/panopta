@@ -468,6 +468,11 @@ keyed("fishing-vessels", "Fishing activity", "Oceans & nature", "Worldwide ocean
     "Apparent fishing effort over the last 30 days from Global Fishing Watch (AIS, 4Wings heatmap).",
     [("Global Fishing Watch", "https://globalfishingwatch.org/our-apis/")], "GFW_API_TOKEN", premium.GFW_TOKEN,
     tiles=["/api/v1/tiles/gfw/{z}/{x}/{y}.png"], max_zoom=12, refresh=21600, color="#ff7a3d", opacity=0.85)
+keyed("conflicts-live", "Liveuamap conflict events", "News", "Worldwide, last 24 hours",
+    "Conflict events Liveuamap has placed on its maps in the last day, beside GDELT's events. Metered key: at most one read "
+    "every 5 minutes and LIVEUAMAP_DAILY_READS a day (default 300).",
+    [("Liveuamap", "https://liveuamap.com/")], "LIVEUAMAP_API_KEY", premium.LIVEUAMAP_KEY, paid=True,
+    loader=premium.liveuamap, refresh=300, color="#ff4d4f")
 keyed("world-news", "World News API", "News", "Worldwide, near the map center",
     "Recent articles about places within 100 km of the camera, from thousands of outlets in many languages.",
     [("World News API", "https://worldnewsapi.com/docs/")], "WORLDNEWSAPI_KEY", premium.WORLDNEWS_KEY,
