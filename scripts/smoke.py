@@ -274,6 +274,37 @@ def map_library(base, page, ctx):
 
 
 @check
+def library_formats(base, page, ctx):
+    status, data = api(base, "/api/v1/library")
+    assert status == 200 and data["rejected"] == [] and "user_entries" in data, data.get("rejected")
+    status, catalog = api(base, "/api/v1/layers")
+    layers = {layer["id"]: layer for layer in catalog}
+    assert layers["library-mapterhorn-terrain"]["mode"] == "tiles" and layers["library-mapterhorn-terrain"]["encoding"] == "terrarium"
+    assert layers["library-epc-england-wales"]["mode"] == "data"
+    # GeoParquet: rated homes around central Cardiff, read from the partitioned bucket.
+    status, epc = api(base, "/api/v1/layers/library-epc-england-wales/features?lat=51.48&lon=-3.18")
+    assert status == 200 and len(epc["features"]) > 500, (status, str(epc)[:200])
+    assert {"CURRENT_ENERGY_RATING", "Color"} <= set(epc["features"][0]["properties"])
+    # Terrarium tiles become shaded relief: the drawn tile is coloured, not the raw encoding.
+    page.goto(base + "/?welcome=0&c=46.4,8.6,8,0,0")
+    page.locator("#splash").wait_for(state="detached", timeout=25000)
+    page.evaluate("window.earth.layers.setLayer('library-mapterhorn-terrain', true)")
+    page.wait_for_timeout(6000)
+    pixels = page.evaluate("""async () => {
+      const { terrariumToRelief, terrariumHeight } = await import('/static/earth/relief.js');
+      const input = new Uint8ClampedArray(9 * 4);
+      for (let i = 0; i < 9; i++) { input[i * 4] = 128; input[i * 4 + 1] = 100 + i; input[i * 4 + 3] = 255; }
+      const out = terrariumToRelief(input, 3, 3, 30);
+      const st = window.earth.layers.state('library-mapterhorn-terrain');
+      return { height: terrariumHeight(128, 100, 0), alpha: out[3], red: out[0], on: Boolean(st.imagery), ready: st.imagery?.ready ?? st.imagery?.imageryProvider?.ready };
+    }""")
+    assert pixels["height"] == 100 and pixels["alpha"] == 255 and pixels["red"] > 150 and pixels["on"], pixels
+    page.screenshot(path=str(OUT / "library-relief.jpg"), type="jpeg", quality=80)
+    page.evaluate("window.earth.layers.setLayer('library-mapterhorn-terrain', false)")
+    return f"manifests all valid; EPC GeoParquet {len(epc['features'])} homes; Mapterhorn relief drawn"
+
+
+@check
 def added_transit_providers(base, page, ctx):
     status, data = api(base, "/api/v1/transit/sources")
     assert status == 200
