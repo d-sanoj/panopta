@@ -7,7 +7,7 @@ this up next (Claude or Codex) knows exactly where things stand. Rules: `AGENTS.
 
 ## GEV parity brief (December 2026)
 
-Tiers 1 and 2 are done (see HANDOFF "GEV parity"). Tier 3, in order:
+Tiers 1, 2 and 3 are done (see HANDOFF "GEV parity"). Tier 3:
 
 - [x] 9 Languages: 15 locales
 - [x] 10 World clock
@@ -23,15 +23,21 @@ Tiers 1 and 2 are done (see HANDOFF "GEV parity"). Tier 3, in order:
 - [x] 20 Radio tuner
 - [x] 21 CCTV calibration gizmo
 - [x] 22 Pinokio launcher
-- [ ] 23 Realtime voice (key-gated)
-- [ ] 24 Analyst queries
-- [ ] 25 Data Library expansion
-- [ ] 26 Scene data packs (own data only)
-- [ ] 27 Cyber Sonar HUD
-- [ ] 28 GhostMaps (CC BY-NC-SA, attributed)
-- [ ] 29 Performance instrumentation and docs/PERFORMANCE.md
-- [ ] Key-gated: Street View, WebUSB SDR, LiveUAMap
-- [ ] Boot sequence (original design)
+- [x] 23 Realtime voice (key-gated): session cap and idle hang-up
+- [x] 24 Analyst queries
+- [x] 25 Data Library expansion
+- [x] 26 Scene data packs (own data only)
+- [x] 27 Cyber Sonar HUD
+- [x] 28 GhostMaps (CC BY-NC-SA, attributed)
+- [x] 29 Performance instrumentation and docs/PERFORMANCE.md
+- [x] Key-gated: Street View (no spend), WebUSB SDR, LiveUAMap
+- [x] Boot sequence (stages and failures; the look stays the owner's splash)
+
+Follow-ups this tier surfaced:
+- [ ] Shade relief tiles in a worker: they cost about 10 FPS while moving (PERFORMANCE.md).
+- [ ] HackRF One in the browser SDR (GEV has it; only RTL-SDR is supported).
+- [ ] Try the SDR with a real dongle, and Liveuamap and Street View with real keys, when the owner has them.
+- [ ] Owner's design pass over the placeholder panels (SDR, Street View consent, sonar, pack cards).
 
 ## 0. Housekeeping
 

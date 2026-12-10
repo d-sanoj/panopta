@@ -91,6 +91,37 @@ Not verified: Pinokio itself is not installed here (the helper was run directly 
 `start.js`); ISS telemetry stays off on this server (the relay was checked live with a script); new UI strings since
 item 9 are English until `scripts/translate_strings.py` runs again.
 
+## GEV parity, Tier 3 (December 10)
+
+Same rules: one commit per item, author Sanoj D, never pushed, a smoke check each. Nothing here spends money
+unless the owner adds a key; every key path has a daily or per-hour cap and readable errors without the key.
+
+| Item | Commit | What |
+|---|---|---|
+| 24 Analyst queries | d5abcad | `analyst.js`: "how many X near Y", superlatives, "which of those is …" over loaded features, keyless in `commands.js` and as the `analyst_query` tool. |
+| 23 Realtime voice | e418c4b | Spending guards on the existing voice mode: `REALTIME_SESSIONS_PER_HOUR` (default 20), hang-up after 90 s of silence. |
+| 25 Data Library | 7eef2bb, a0756eb | User entries from `MAP_LIBRARY_DIR`, GeoJSONL, GeoParquet (range reads, partition index), terrarium relief (`relief.js`). |
+| 26 Scene data packs | 559c757 | `/packs`, `packs.js`, sha256-checked manifests; bundled Noto 2024 pack from USGS; director shots carry packs. `docs/SCENE-PACKS.md`. |
+| 27 Cyber Sonar | 68f28c2 | `sonar.js`: sweep over up to 900 contacts; S or "sonar on"; still under reduced motion. |
+| 28 GhostMaps | d3730a8 | Six S2 Underground products as `ghostmaps-*` layers, commit-pinned, CC BY-NC-SA on every layer. |
+| 29 Performance | 61271c4 | `scripts/perf.py` and `docs/PERFORMANCE.md` (startup 2.7 s, 60 FPS moving, 0 at rest; relief tiles are the next target). |
+| LiveUAMap | acd0ae4 | `conflicts-live`, only with `LIVEUAMAP_API_KEY`; one read per 5 min, `LIVEUAMAP_DAILY_READS` (300). |
+| WebUSB SDR | d205efe | `adsb.js` + `sdr.worker.js` + `sdr.js`: decode ADS-B from an RTL-SDR dongle in the browser (Air & space drawer); vendored `@jtarrio/webrtlsdr` driver (Apache-2.0). |
+| Street View | a65a945 | Keyless Google Maps link; Maps Embed (free) after consent; nearest panorama via the free metadata lookup (`/streetview/nearest`). |
+| Boot sequence | 3c46478 | `boot.js`: timed stages, slow-stage hints, readable failures; `#splash[data-stage]`, `--boot-progress` for styling. |
+| Translations | 23694ce | 114 new strings; all 14 locales at 851/851 (machine translation). |
+
+Placeholder look for every new panel (SDR panel, Street View consent, sonar, packs cards); the owner decides the
+design. The boot sequence adds no markup or CSS: the owner's own splash and monogram work (uncommitted
+`earth.html`, `earth.css`, `panopta-monogram.webp`) was left as it is and is not in any of these commits.
+
+Not verified, and why:
+- Real hardware and paid services: no RTL-SDR dongle is attached (the decoder was checked on reference
+  messages and synthesized samples); no Liveuamap or Google keys on this server (both checked against mocked
+  answers, and the Street View consent flow with Google stubbed out); no live microphone voice session.
+- A scene pack with real media playback (the bundled pack has GeoJSON and an image only).
+- HackRF support, which GEV has, is not included in the browser SDR.
+
 ## Architecture
 
 ```
@@ -102,6 +133,7 @@ app/controllers/           HTTP routes, all under /api/v1 (pages.py serves the g
   premium.py               keyed tile proxies and the assistant (POST /assistant)
   media.py, tiles3d.py     image/HLS proxy (CORS), Google 3D tiles proxy (key stays on the server)
   annotations.py           small shared pin board used by the MCP server
+  packs.py, streetview.py  scene data packs; Street View nearest panorama (free metadata lookup)
 app/services/feeds/        one module per family of upstream feeds; http.py = FeedClient (httpx, LRU cache,
                            in-flight de-duplication, stale-on-error); catalog.py = the layer registry
 app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
@@ -124,6 +156,8 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   ui.js         left rail, drawers, keys panel, search bar
   info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
   director.js, optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
+  boot.js       boot stages on the splash (timings in window.earth.boot)
+  analyst.js, packs.js, sonar.js, relief.js, adsb.js + sdr.js + sdr.worker.js (browser SDR)
 ```
 
 ### The assistant
@@ -147,8 +181,9 @@ which is why 3D cities outside well-mapped OSM areas look flat.
 
 ## State at handoff
 
-- Last commit on `main`: `ff82a26` (planets, ring fix, 2D/3D toggle, camera outlines).
-- **Uncommitted work**:
+- Last commit on `main`: the Tier 3 docs commit (GEV parity Tiers 1–3 are all committed, none pushed).
+- **Uncommitted**: only the owner's own splash/brand work (`earth.html`, `earth.css`, `panopta-monogram.webp`).
+- Earlier work, since committed:
   - `/places`: Photon and OpenStreetMap Nominatim in parallel (first with results wins, 7 s cap each),
     `near=lat,lon` ranking, 404 JSON when nothing matches; `FeedError` messages kept through the cache.
   - `app/main.py`: catch-all exception handler that answers JSON (no bare text 500s).
