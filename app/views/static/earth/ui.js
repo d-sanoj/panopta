@@ -387,7 +387,7 @@ export function createUI(app) {
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
       cityMesh,
-      switchRow("OpenStreetMap buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); }, { hint: "Keyless · extruded from OSM heights" }),
+      switchRow("3D buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); }, { hint: "Keyless · OSM/Overture footprints with generated facades and windows" }),
       switchRow("Cesium OSM Buildings", Boolean(earth.osmBuildings?.show), async (on) => { await earth.setOsmBuildings(on); if (on) buildings.setEnabled(false); paint(); },
         { disabled: !ion, hint: ion ? "Cesium ion" : "Needs CESIUM_ION_TOKEN" }),
       switchRow("Photorealistic 3D cities", Boolean(earth.photoreal?.show), async (on) => {
@@ -655,7 +655,7 @@ export function createUI(app) {
   if (prefs.lighting === false) earth.setLighting(false);
   if (prefs.nightClose) earth.setNightClose(true);
   if (prefs.bloom) earth.setBloom(true);
-  if (prefs.buildings === false) buildings.setEnabled(false);
+  if (prefs.buildings === true) buildings.setEnabled(true);
   if (prefs.exaggeration) air.setExaggeration(prefs.exaggeration);
   if (prefs.resolution) { earth.viewer.resolutionScale = prefs.resolution; earth.frames?.rebase(); }
   if (prefs.photoreal && earth.photorealSource) earth.setPhotoreal(true).then(() => buildings.sync()).catch(() => {});

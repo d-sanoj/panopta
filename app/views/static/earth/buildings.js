@@ -5,10 +5,17 @@
 // extruded on the terrain, loaded around the camera when it is low enough to see buildings, and
 // dropped when the camera moves away.
 //
-// Kept deliberately light: each tile is ONE merged mesh built here in a single pass (walls and a flat
-// roof per footprint, lighting baked into vertex colours, no normals, no per-building pick ids, no
-// worker round-trips), only a few tiles near the view centre are held, and nothing loads while the
-// camera is high or riding along with a fast aircraft. A click finds its building by footprint.
+// Kept deliberately light: each tile is ONE merged mesh built here in a single pass (walls and a roof
+// per footprint, lighting baked into vertex colours, no normals, no per-building pick ids, no worker
+// round-trips), only a few tiles near the view centre are held, and nothing loads while the camera is
+// high or riding along with a fast aircraft. A click finds its building by footprint.
+//
+// Procedural facades: no free source has photographs of every wall, so the walls are generated, the way
+// game engines and OSM renderers (Streets GL, OSM2World) do it. Each footprint gets a facade style from
+// its type, height and size (house, apartment block, glass tower, industrial shed); every wall gets a
+// whole number of window bays and floors, so windows never cut at a corner; the fragment shader draws
+// floor lines, window glass with a sky reflection, shopfronts on the ground floor and, after sunset,
+// randomly lit windows. Far away the pattern fades to its average colour, so it never shimmers.
 // With a Cesium ion token, Cesium OSM Buildings (scene.js) or Google photoreal tiles replace this.
 
 import { Cesium, sampleGround } from "./scene.js";
@@ -24,21 +31,91 @@ const SLICE = 1200; // footprints meshed per slice, so building a dense tile nev
 // a little darker (a cheap contact shadow).
 const LIGHT = (() => { const a = (220 * Math.PI) / 180; return [Math.sin(a), Math.cos(a)]; })();
 
+// Facade styles: floor height (m), bay width (m), window width and height (fractions of a bay and a
+// floor) and sill (fraction of a floor). Index = style id in the mesh.
+export const FACADES = [
+  { name: "house", floor: 3.0, bay: 3.6 },
+  { name: "apartments", floor: 3.0, bay: 3.2 },
+  { name: "glass tower", floor: 3.8, bay: 1.5 },
+  { name: "industrial", floor: 6.0, bay: 8.0 },
+  { name: "landmark", floor: 4.0, bay: 4.0 }, // plain walls: churches and monuments have no window grid
+];
+
 const VERTEX_SHADER = `
 in vec3 position3DHigh;
 in vec3 position3DLow;
 in vec4 buildingColor;
+in vec4 facade;
 in float batchId;
 out vec4 v_color;
+out vec4 v_facade;
+out float v_night;
 void main() {
   vec4 p = czm_computePosition();
   v_color = buildingColor;
+  v_facade = facade;
+  // Night where the sun is below this point's horizon: windows light up.
+  vec3 world = position3DHigh + position3DLow;
+  v_night = smoothstep(0.03, -0.1, dot(normalize(world), normalize(czm_sunPositionWC)));
   gl_Position = czm_modelViewProjectionRelativeToEye * p;
 }`;
 const FRAGMENT_SHADER = `
 in vec4 v_color;
+in vec4 v_facade;
+in float v_night;
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 void main() {
-  out_FragColor = v_color;
+  vec3 base = v_color.rgb;
+  float shade = v_color.a * 1.3;
+  float dark = 1.0 - 0.62 * v_night;
+  float style = floor(v_facade.z / 1024.0 + 0.001);
+  float seed = mod(v_facade.z, 512.0);
+  if (v_facade.w < 0.5) {
+    // Flat roofs of blocks, towers and sheds are tar, gravel or concrete, not the wall colour (a mapped
+    // roof:colour arrives with style bit 512 set and is kept).
+    bool mappedRoof = mod(v_facade.z, 1024.0) >= 512.0;
+    vec3 roof = style > 0.5 && style < 3.5 && !mappedRoof ? mix(base, vec3(0.47, 0.47, 0.45), 0.6) : base;
+    out_FragColor = vec4(roof * shade * dark, 1.0);
+    return;
+  }
+  if (style > 3.5) {
+    out_FragColor = vec4(base * shade * dark, 1.0);
+    return;
+  }
+  // x: window bays along the wall, y: floors above the ground (both whole numbers per wall).
+  vec2 cell = v_facade.xy;
+  vec2 f = fract(cell);
+  vec2 id = floor(cell);
+  float winW = 0.5, winH = 0.48, sill = 0.3;
+  vec3 wall = base;
+  if (style < 0.5) { winW = 0.42; winH = 0.45; sill = 0.32; }
+  else if (style < 1.5) { winW = 0.55; winH = 0.5; }
+  else if (style < 2.5) { winW = 0.9; winH = 0.74; sill = 0.13; wall = mix(base, vec3(0.5, 0.56, 0.62), 0.55); }
+  else { winW = 0.82; winH = 0.16; sill = 0.7; }
+  // Ground floor of apartment blocks and towers: tall shopfront glass.
+  bool shop = style > 0.5 && style < 2.5 && id.y < 0.5;
+  if (shop) { winW = 0.86; winH = 0.72; sill = 0.06; }
+  float win = step(abs(f.x - 0.5), winW * 0.5) * step(sill, f.y) * step(f.y, sill + winH);
+  if (id.y < -0.5) win = 0.0;
+  // Far away a bay is a few pixels: fade to the average so the grid never shimmers.
+  vec2 w = fwidth(cell);
+  float detail = clamp(1.6 - max(w.x, w.y) * 2.2, 0.0, 1.0);
+  float r = hash12(id + vec2(seed * 7.13, seed * 1.37));
+  vec3 sky = mix(vec3(0.13, 0.16, 0.2), vec3(0.45, 0.53, 0.62), clamp(0.25 + 0.6 * f.y + 0.2 * r, 0.0, 1.0));
+  vec3 glass = sky * shade * dark;
+  float lit = step(shop ? 0.35 : 0.6, r) * v_night;
+  glass = mix(glass, vec3(1.0, 0.8, 0.52) * (0.65 + 0.45 * hash12(id.yx + seed)), lit);
+  vec3 face = wall * shade * dark;
+  face *= 1.0 - 0.1 * step(f.y, 0.05) * detail; // floor line
+  vec3 near = mix(face, glass, win);
+  vec3 far = mix(face, sky * shade * dark, winW * winH * 0.85) + vec3(1.0, 0.8, 0.52) * 0.18 * v_night * winW * winH;
+  vec3 colour = mix(far, near, detail);
+  colour *= mix(0.72, 1.0, clamp(cell.y * 1.4 + 0.3, 0.0, 1.0)); // darker at the foot of the wall
+  out_FragColor = vec4(colour, 1.0);
 }`;
 let appearance = null;
 const buildingAppearance = () => appearance ??= new Cesium.Appearance({
@@ -118,6 +195,20 @@ function guessHeight(p, squareMetres, seed) {
   if (squareMetres < 600) return 8 + jitter * 1.5;
   if (squareMetres < 3000) return 12 + jitter * 2;
   return 15 + jitter * 2;
+}
+
+// The facade style for a footprint: its mapped type first (Overture class/subtype, OSM building=),
+// then its height and size.
+export function facadeStyle(type, height, squareMetres) {
+  const kind = String(type ?? "").toLowerCase();
+  if (/industrial|warehouse|factory|hangar|manufacture|storage|barn|shed|garage|farm_auxiliary|greenhouse/.test(kind)) return 3;
+  if (/church|cathedral|chapel|mosque|temple|shrine|synagogue|monument|religious/.test(kind)) return 4;
+  const residential = /resid|house|apartment|dormitory|detached|terrace|bungalow|cabin|semi/.test(kind);
+  if (height >= 45) return residential ? 1 : 2;
+  if (/office|commercial|retail|hotel|bank/.test(kind) && height >= 18) return 2;
+  if (!residential && squareMetres > 4000 && height < 16) return 3;
+  if (height >= 9) return 1;
+  return 0;
 }
 
 // Ground height on a coarse grid over the tile, interpolated per building: tens of thousands of
@@ -218,15 +309,20 @@ export async function meshOf(parts, groundAt, cancelled) {
   }
   const positions = new Float64Array(vertexCount * 3);
   const colours = new Uint8Array(vertexCount * 4);
+  // Per vertex: bays along the wall, floors above the ground, style * 1024 + seed, 1 on walls.
+  const facades = new Float32Array(vertexCount * 4);
   const indices = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
   const footprints = [];
   const scratch = new Cesium.Cartesian3();
   let v = 0, k = 0;
-  const put = (lon, lat, h, rgb, shade) => {
+  // The colour stays unshaded; the baked light goes in alpha (0..1.3 → 0..255) for the shader.
+  let style = 0;
+  const put = (lon, lat, h, rgb, shade, bays = 0, floors = 0, wall = 0) => {
     Cesium.Cartesian3.fromDegrees(lon, lat, h, Cesium.Ellipsoid.WGS84, scratch);
     positions[v * 3] = scratch.x; positions[v * 3 + 1] = scratch.y; positions[v * 3 + 2] = scratch.z;
-    colours[v * 4] = Math.min(255, rgb[0] * shade); colours[v * 4 + 1] = Math.min(255, rgb[1] * shade);
-    colours[v * 4 + 2] = Math.min(255, rgb[2] * shade); colours[v * 4 + 3] = 255;
+    colours[v * 4] = Math.min(255, rgb[0]); colours[v * 4 + 1] = Math.min(255, rgb[1]);
+    colours[v * 4 + 2] = Math.min(255, rgb[2]); colours[v * 4 + 3] = Math.min(255, (shade / 1.3) * 255);
+    facades[v * 4] = bays; facades[v * 4 + 1] = floors; facades[v * 4 + 2] = style; facades[v * 4 + 3] = wall;
     return v++;
   };
   const tri = (a, b, c) => { if (k + 3 <= indices.length) { indices[k++] = a; indices[k++] = b; indices[k++] = c; } };
@@ -261,6 +357,12 @@ export async function meshOf(parts, groundAt, cancelled) {
     const roofRgb = roofColour ? [roofColour.red * 255, roofColour.green * 255, roofColour.blue * 255] : rgb;
     const cosLat = Math.cos((ring[1] * Math.PI) / 180);
     const frame = roof ? frameOf(ring) : null;
+    const styleId = part.style ?? 0;
+    style = styleId * 1024 + (part.tint % 512) + (part.roofColour ? 512 : 0);
+    const spec = FACADES[styleId];
+    // A whole number of floors from the ground to the eave, so the top floor is never cut.
+    const wallHeight = Math.max(1, eave - ground);
+    const floorHeight = wallHeight / Math.max(1, Math.round(wallHeight / spec.floor));
 
     // A skillion roof slopes one way: each wall corner rises to the roof above it.
     let extra = () => 0;
@@ -278,8 +380,13 @@ export async function meshOf(parts, groundAt, cancelled) {
       const ex = (bx - ax) * cosLat, ey = by - ay, length = Math.hypot(ex, ey) || 1;
       const facing = Math.abs((ey * LIGHT[0] - ex * LIGHT[1]) / length); // |wall normal · light|
       const shade = 0.62 + 0.3 * facing;
-      const a0 = put(ax, ay, bottom, rgb, shade * 0.82), b0 = put(bx, by, bottom, rgb, shade * 0.82);
-      const b1 = put(bx, by, eave + extra(j), rgb, shade), a1 = put(ax, ay, eave + extra(i), rgb, shade);
+      // A whole number of window bays on this wall (none on walls narrower than a bay).
+      const metres = Math.hypot(ex * M_LON, ey * M_LAT);
+      const bays = metres < spec.bay * 0.7 ? 0 : Math.max(1, Math.round(metres / spec.bay));
+      const level = (h) => (h - ground) / floorHeight;
+      const a0 = put(ax, ay, bottom, rgb, shade * 0.82, 0, level(bottom), 1), b0 = put(bx, by, bottom, rgb, shade * 0.82, bays, level(bottom), 1);
+      const b1 = put(bx, by, eave + extra(j), rgb, shade, bays, level(eave + extra(j)), 1);
+      const a1 = put(ax, ay, eave + extra(i), rgb, shade, 0, level(eave + extra(i)), 1);
       tri(a0, b0, b1);
       tri(a0, b1, a1);
     }
@@ -356,7 +463,8 @@ export async function meshOf(parts, groundAt, cancelled) {
       flatRoof(ring, n, cosLat, (i) => eave + extra(i), roofColour ? roofRgb : rgb, kind === "skillion" ? 1.0 : 1.04);
     }
     footprints.push({ ring, west: part.west, south: part.south, east: part.east, north: part.north,
-      name: part.name, height: part.height, measured: part.measured, roof: kind !== "flat" ? (roof.shape ?? kind) : null });
+      name: part.name, height: part.height, measured: part.measured, roof: kind !== "flat" ? (roof.shape ?? kind) : null,
+      facade: FACADES[styleId].name });
   }
   const used = positions.subarray(0, v * 3);
   const geometry = new Cesium.Geometry({
@@ -364,6 +472,8 @@ export async function meshOf(parts, groundAt, cancelled) {
       position: new Cesium.GeometryAttribute({ componentDatatype: Cesium.ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: used }),
       buildingColor: new Cesium.GeometryAttribute({ componentDatatype: Cesium.ComponentDatatype.UNSIGNED_BYTE, componentsPerAttribute: 4,
         normalize: true, values: colours.subarray(0, v * 4) }),
+      facade: new Cesium.GeometryAttribute({ componentDatatype: Cesium.ComponentDatatype.FLOAT, componentsPerAttribute: 4,
+        values: facades.subarray(0, v * 4) }),
     },
     indices: indices.subarray(0, k),
     primitiveType: Cesium.PrimitiveType.TRIANGLES,
@@ -400,8 +510,13 @@ export function landmarkParts(x, y, list) {
       : kind === "dome" || kind === "onion" ? widthM * 0.5 : kind === "flat" ? 0 : Math.min(12, widthM * 0.35);
     const base = Math.max(0, Number(item.min_height) || 0);
     const height = Math.max(base + roofHeight + 2, Number.isFinite(item.height) ? item.height : base + roofHeight + 9);
+    // Domes, spires and onions are churches, mosques and monuments: plain walls. A mapped skyscraper
+    // (Willis Tower's parts are mapped with heights) gets a facade like any other building.
+    const glass = /glass|mirror/.test(String(item.material ?? "").toLowerCase());
+    const style = kind === "dome" || kind === "onion" ? 4
+      : glass ? 2 : facadeStyle(item.type, height, (east - west) * M_LON * Math.cos((cy * Math.PI) / 180) * (north - south) * M_LAT);
     parts.push({
-      height, base, uv: uvOf(x, y, cx, cy), ring, west, south, east, north, tint: hash(item.id ?? parts.length),
+      height, base, style, uv: uvOf(x, y, cx, cy), ring, west, south, east, north, tint: hash(item.id ?? parts.length),
       colour: item.colour, roofColour: item.roof_colour, name: item.name, measured: Number.isFinite(item.height), landmark: true,
       roof: kind === "flat" ? null : { kind, shape: item.roof_shape, height: roofHeight, direction: item.roof_direction, orientation: item.roof_orientation },
     });
@@ -428,7 +543,9 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   const tiles = new Map(); // "x/y" → { primitive, status, used }
   const KEEP = earth.budget?.buildingTiles ?? KEEP_DEFAULT;
   let template = null;
-  let enabled = true;
+  // Off by default: over sharp satellite imagery the photo itself reads as 3D (buildings lean in it,
+  // as in God's Eye View's keyless mode). The switch turns on these generated buildings.
+  let enabled = false;
   let busy = 0;
   let centreTile = [0, 0];
   // Following an aircraft above ~2 km: the ground streams past too fast for buildings to matter.
@@ -546,6 +663,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
           parts.push({
             height: partHeight, base: partBase, uv: [cx / extent, cy / extent], ring: lonlat, west, south, east, north,
             tint: hash(feature.id ?? parts.length),
+            style: facadeStyle(p.class || p.subtype || p.building || p.type, partHeight, squareMetres),
             colour: p.colour || p.facade_color || p.roof_color,
             name: p["@name"] || p.names,
             measured: source === "osm" ? Boolean(p.render_height) : Boolean(p.height || p.num_floors),
@@ -685,7 +803,8 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       if (!best) return { title: "Building", Source: tile.sourceName };
       return { title: typeof best.name === "string" && best.name ? best.name : "Building",
         "Height (m)": `${Math.round(best.height)}${best.measured ? "" : " (estimated)"}`,
-        ...(best.roof ? { Roof: String(best.roof).replace(/_/g, " ") } : {}), Source: tile.sourceName };
+        ...(best.roof ? { Roof: String(best.roof).replace(/_/g, " ") } : {}),
+        ...(best.facade && best.facade !== "landmark" ? { Facade: `${best.facade} (generated)` } : {}), Source: tile.sourceName };
     },
     plan,
     tiles,

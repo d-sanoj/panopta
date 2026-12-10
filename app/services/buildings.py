@@ -90,6 +90,9 @@ def part(element: dict) -> dict | None:
         "material": tags.get("building:material"),
         "roof_material": tags.get("roof:material"),
         "part": "building:part" in tags,
+        # What the building is, for its generated facade (church, office, apartments...).
+        "type": next((value for value in (tags.get("building"), tags.get("building:part"), tags.get("amenity"))
+                      if value and value not in ("yes", "part")), None),
         "name": tags.get("name"),
     }
 

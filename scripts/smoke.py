@@ -671,8 +671,16 @@ def overture_buildings(base, page, ctx):
     clearance = page.evaluate("""() => { const v = window.earth.earth.viewer, c = v.camera.positionCartographic;
       return c.height - (v.scene.globe.getHeight(c) ?? 0); }""")
     assert clearance > 50, f"camera {clearance:.0f} m above the ground"
+    # Off by default (the sharp photo reads as 3D); the switch turns on generated facades.
+    assert page.evaluate("() => window.earth.buildings.enabled") is False
     page.evaluate("() => window.earth.buildings.setEnabled(true)")
     page.wait_for_function("() => window.earth?.buildings?.count > 0", timeout=45000)
+    facades = page.evaluate("""async () => {
+      const b = await import('/static/earth/buildings.js');
+      return [b.facadeStyle('apartments', 60, 900), b.facadeStyle('office', 120, 2000), b.facadeStyle('warehouse', 8, 9000),
+              b.facadeStyle('house', 6, 120), b.facadeStyle('church', 20, 600)];
+    }""")
+    assert facades == [1, 2, 3, 0, 4], facades
     # The light build keeps a 3×3 ring of tiles around the view centre.
     page.wait_for_function("() => window.earth?.buildings?.count >= 6", timeout=60000)
     busy = page.evaluate("() => window.earth.buildings.tiles.size")
