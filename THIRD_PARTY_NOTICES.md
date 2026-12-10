@@ -72,3 +72,10 @@ use, so the relay is off unless the operator sets `ISS_TELEMETRY_ENABLED=1`.
 awareness layer and `src/data/militaryAwarenessEngine.js` (MIT): a fixed 250 km radius around the subject,
 one cohort per source, and a source that cannot answer reported as unknown rather than zero. The code,
 the sources and the panel are Panopta's own.
+
+## First-run missions
+
+`app/views/static/earth/firstrun.js` follows the show policy of God's Eye View's
+`src/firstRunExperience.js` (MIT): never on a share link, `?welcome=0/1`, a session flag for every close and
+a durable flag only for "Don't show this again", and storage failures that fail open. The missions, copy
+and panel are Panopta's own.

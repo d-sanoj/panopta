@@ -1022,6 +1022,37 @@ def sea_marks_and_pistes(base, page, ctx):
 
 
 @check
+def first_run_missions(base, page, ctx):
+    page.goto(f"{base}/?welcome=1", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.firstRun?.isOpen", timeout=60000)
+    rules = page.evaluate("""async () => {
+          const { shouldShow } = await import('/static/earth/firstrun.js');
+          const store = (value) => () => ({ getItem: () => value, setItem() {} });
+          const none = store(null), yes = store('1'), broken = () => { throw new Error('SecurityError'); };
+          return { fresh: shouldShow({ search: '', hash: '', localStore: none, sessionStore: none }),
+            shared: shouldShow({ search: '?c=1,2,3', hash: '', localStore: none, sessionStore: none }),
+            story: shouldShow({ search: '', hash: '#play=ring-of-fire', localStore: none, sessionStore: none }),
+            hidden: shouldShow({ search: '', hash: '', localStore: yes, sessionStore: none }),
+            seen: shouldShow({ search: '', hash: '', localStore: none, sessionStore: yes }),
+            replay: shouldShow({ search: '?welcome=1&c=1,2', hash: '', localStore: yes, sessionStore: yes }),
+            off: shouldShow({ search: '?welcome=0', hash: '', localStore: none, sessionStore: none }),
+            privateMode: shouldShow({ search: '', hash: '', localStore: broken, sessionStore: broken }) };
+        }""")
+    expected = {"fresh": True, "shared": False, "story": False, "hidden": False, "seen": False, "replay": True, "off": False, "privateMode": True}
+    assert rules == expected, rules
+    page.screenshot(path=str(OUT / "first-run.png"))
+    result = page.evaluate("""async () => {
+      document.querySelector('[data-mission="sky"]').click();
+      await new Promise((r) => setTimeout(r, 1500));
+      return { open: window.earth.firstRun.isOpen, on: window.earth.layers.active().map((st) => st.layer.id),
+        seen: sessionStorage.getItem('panopta.firstRun.seen') };
+    }""")
+    assert not result["open"] and {"flights", "military-flights"} <= set(result["on"]) and result["seen"] == "1", result
+    page.evaluate("for (const id of ['flights', 'military-flights']) window.earth.layers.setLayer(id, false)")
+    return "show policy holds (share links, ?welcome, session and durable flags, private mode); Live sky mission turns its layers on"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');
@@ -1135,6 +1166,8 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=chromium(), args=ARGS)
         page = browser.new_page(viewport={"width": 1440, "height": 900})
+        # The first-run missions dialog would cover other checks; first_run_missions replays it with ?welcome=1.
+        page.add_init_script("try { localStorage.setItem('panopta.firstRun.hide', '1'); } catch {}")
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         for fn in CHECKS:

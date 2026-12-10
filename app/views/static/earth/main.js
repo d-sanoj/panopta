@@ -14,6 +14,7 @@ import { createStoryPlayer } from "./storyplayer.js";
 import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
 import { createAwareness } from "./awareness.js";
 import { createDroneCheck } from "./dronecheck.js";
+import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -420,7 +421,10 @@ async function boot() {
     settled = true;
     earth.governor.release("boot");
     finish();
+    // After the splash lifts, a new visitor (not one following a share link) gets the mission choice.
+    setTimeout(() => { if (!storyPlayer.story) firstRun.maybeOpen(); }, 900);
   });
+  const firstRun = createFirstRun({ earth, layers, storyPlayer, Cesium }, { say });
 
   const untouched = earth.cameraHeight() > 2e7;
   const restored = await director.fromHash() || await stories.fromHash() || storyPlayer.fromHash();
@@ -439,7 +443,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, firstRun, Cesium };
 }
 
 boot().catch((error) => {
