@@ -126,6 +126,10 @@ button.chip:hover { border-color: var(--accent); color: var(--text); }
 .chip.is-zoom, .chip.is-stale { color: var(--warn); }
 .chip.is-key { color: var(--warn); border-color: rgba(255, 207, 107, 0.4); }
 .chip.is-muted { opacity: 0.7; }
+.chip.is-auto { color: var(--accent); border-style: dashed; }
+.chips { display: inline-flex; gap: 4px; }
+.smart-switch { padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.smart-switch .drawer-note { margin: 4px 0 0; font-size: 12px; }
 
 /* Controls */
 .button { height: 32px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--line-strong); background: rgba(123, 229, 251, 0.07); cursor: pointer; font-size: 13px; }

@@ -34,7 +34,7 @@ const ICONS = {
 };
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, inspect, stories, tactical } = app;
+  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, inspect, stories, tactical, smart } = app;
   const rail = document.querySelector("#rail");
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
@@ -106,11 +106,26 @@ export function createUI(app) {
       return el("span", { class: "chip is-muted", title: layer.access }, /not built/.test(layer.access) ? "planned" : "info");
     }
     if (!st.selected) return null;
+    // A layer Smart layers turned on says so; clicking the chip keeps it on for the session.
+    const auto = smart?.owns(layer.id) ? el("button", { type: "button", class: "chip is-auto", title: "Turned on by Smart layers for this view. Click to keep it on.",
+      onclick: () => smart.pin(layer.id) }, "auto") : null;
     const label = {
       loading: "loading…", updating: st.count?.toLocaleString() ?? "…", zoom: "zoom in", error: "error", stale: `${st.count?.toLocaleString() ?? 0} · old`,
       ok: st.count === null ? "on" : st.count.toLocaleString(),
     }[st.status] ?? "";
-    return el("span", { class: `chip is-${st.status}`, title: st.error || st.note || "" }, label);
+    const status = el("span", { class: `chip is-${st.status}`, title: st.error || st.note || "" }, label);
+    return auto ? el("span", { class: "chips" }, auto, status) : status;
+  }
+
+  function smartSwitch() {
+    if (!smart) return null;
+    const input = el("input", { type: "checkbox", checked: smart.enabled, onchange: (event) => smart.setEnabled(event.target.checked) });
+    const owned = smart.owned.length;
+    return el("div", { class: "smart-switch" },
+      el("label", { class: "layer-main" }, input, el("span", { class: "layer-name" }, "Smart layers")),
+      el("p", { class: "drawer-note" }, smart.enabled
+        ? `Turns live layers on and off as you zoom. ${smart.bandName ? `${smart.bandName} view` : ""}${owned ? ` · ${owned} on automatically` : ""}. A layer you switch yourself stays as you left it.`
+        : "Turn live layers on and off as you zoom: flights and satellites from space, radar and rail over a region, transit and cameras over a city."));
   }
 
   function row(st) {
@@ -174,6 +189,7 @@ export function createUI(app) {
       } });
     const list = el("ul", { class: "layers" }, ...active.map(row));
     return el("div", {},
+      smartSwitch(),
       filter,
       active.length ? null : el("p", { class: "drawer-note" }, "Nothing is on. Pick a group on the left, or search above."),
       list,
@@ -545,6 +561,7 @@ export function createUI(app) {
   }
 
   let paintTimer;
+  smart?.onChange(() => { if (open === "active" && (!drawer.contains(document.activeElement) || document.activeElement.type === "checkbox")) paint(); });
   layers.onChange(() => {
     refreshBadges();
     if (open && !["director", "imagery", "globe", "keys", "navigate"].includes(open)) {

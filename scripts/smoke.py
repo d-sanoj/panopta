@@ -646,6 +646,40 @@ def fleet_models(base, page, ctx):
 
 
 @check
+def smart_layers(base, page, ctx):
+    # The planner picks layers by camera band and coverage, honours locks, and the switch drives the globe.
+    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.smart && window.earth.layers.states.length > 0", timeout=60000)
+    plan = page.evaluate("""async () => {
+      const s = await import('/static/earth/smart.js');
+      const ids = (r) => r.enable.slice().sort();
+      const helsinki = { lat: 60.17, lon: 24.94 }, denver = { lat: 39.74, lon: -104.99 };
+      return {
+        bands: [s.bandFor(2e7), s.bandFor(1e6), s.bandFor(3000)],
+        hysteresis: s.nextBand(2, 2.5e6),
+        globe: ids(s.plan({ band: 0, lookAt: helsinki })),
+        countryUS: ids(s.plan({ band: 2, lookAt: denver })),
+        district: ids(s.plan({ band: 6, lookAt: helsinki, includeLongDwell: true })),
+        locked: ids(s.plan({ band: 0, lookAt: helsinki, lockedOff: new Set(['flights']) })),
+        retire: s.plan({ band: 6, lookAt: helsinki, auto: new Set(['satellites']) }).retire,
+        capped: s.plan({ band: 6, lookAt: helsinki, includeLongDwell: true, profile: 'constrained' }).enable.length,
+      };
+    }""")
+    assert plan["bands"] == [0, 2, 6] and plan["hysteresis"] == 2, plan
+    assert plan["globe"] == ["active-fires", "cyclone-forecasts", "flights", "military-flights", "satellites"], plan
+    assert "rain-radar" in plan["countryUS"] and "fire-perimeters" in plan["countryUS"] and "baltic-ais" not in plan["countryUS"], plan
+    assert {"finland-cameras", "finland-traffic", "baltic-ais", "bikeshare"} <= set(plan["district"]), plan
+    assert "norway-cameras" not in plan["district"] and "london-cameras" not in plan["district"], plan
+    assert "flights" not in plan["locked"] and plan["retire"] == ["satellites"] and plan["capped"] <= 6, plan
+    page.evaluate("window.earth.smart.setEnabled(true)")
+    page.wait_for_function("window.earth.smart.owned.includes('flights')", timeout=20000)
+    owned = page.evaluate("window.earth.smart.owned")
+    page.evaluate("window.earth.smart.setEnabled(false)")
+    assert page.evaluate("window.earth.layers.active().length") == 0, "turning Smart layers off leaves layers on"
+    return f"bands, coverage, locks, cap and retirement plan right; globe view turned on {len(owned)} layers and off again"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');
