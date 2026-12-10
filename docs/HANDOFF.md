@@ -41,6 +41,26 @@ See `docs/TODO.md` for current parity status.
   board; share links restore searches and the selection; cockpit moving map and weather briefing.
 - `uv run pytest` (about 950 tests, network blocked) and new smoke checks for each of the above.
 
+## GEV parity, Tier 1 (December 9–10)
+
+One commit per item, author Sanoj D, never pushed. Each has a smoke check.
+
+| Item | Commit | What |
+|---|---|---|
+| 1 Fleet models | d8c786b | Transit vehicles (tram, bus, articulated bus, ferry) join aircraft and ships as procedural GLBs adapted from GEV. |
+| 2 MCP tools | f3fe842 | 47 tools in `app/mcp_server.py`; `/aircraft/search`, `/vessels/{id}/track` (in-memory trails, `tracks.py`). |
+| 3 Smart layers | b20c49f | `smart.js`: layers switch on and off by altitude band with hysteresis, coverage boxes and a budget; off by default; "auto" chips pin. |
+| 4 Detection | f114fd3 | `tactical.js`: density stops 0–100 with per-kind budgets, HUD band and track count, FPS meter. |
+| 5 Import, spotlight, roofs | c8646f9, 06abefd | `geoimport.js` (GeoJSON/GPX/KML/KMZ read in the browser, no remote fetches, limits); `spotlight.js` ("highlight Delta flights"); domes, onions, pyramids, gabled, hipped and skillion roofs from `/buildings/landmarks` in `buildings.js`. |
+| 8 Shortcuts | fa949a3 | `shortcuts.js` owns every single key; `?` panel and a status-bar button. |
+
+Items 6 and 7 of the brief (spotlight and import) were folded into item 5's commits. The look of the
+smart switch, density control, import list, spotlight pill and shortcuts panel is a placeholder in
+Panopta's current style; the owner decides the design.
+
+Not verified: first-time landmark fetches (Overpass was busy during testing, cached tiles were used);
+smart layers over a long real flight; KMZ files with ZIP64 or encryption are refused by design.
+
 ## Architecture
 
 ```

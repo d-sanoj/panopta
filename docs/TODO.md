@@ -5,6 +5,34 @@ Ordered by value to the owner. Each task says what "done" means; prove it with a
 this up next (Claude or Codex) knows exactly where things stand. Rules: `AGENTS.md`. Context:
 `docs/HANDOFF.md`.
 
+## GEV parity brief (December 2026)
+
+Tier 1 is done (see HANDOFF "GEV parity, Tier 1"). Tier 2 and 3, in order:
+
+- [ ] 9 Languages: 13 locales (8 today)
+- [ ] 10 World clock
+- [ ] 11 Stories player
+- [ ] 12 Satellite swath
+- [ ] 13 Classified satellites (SeeSat-L elements)
+- [ ] 14 ISS telemetry (opt-in)
+- [ ] 15 Military awareness
+- [ ] 16 Drone airspace
+- [ ] 17 Sea marks and ski runs (verify)
+- [ ] 18 First-run missions
+- [ ] 19 Keyless command bar
+- [ ] 20 Radio tuner
+- [ ] 21 CCTV calibration gizmo
+- [ ] 22 Pinokio launcher
+- [ ] 23 Realtime voice (key-gated)
+- [ ] 24 Analyst queries
+- [ ] 25 Data Library expansion
+- [ ] 26 Scene data packs (own data only)
+- [ ] 27 Cyber Sonar HUD
+- [ ] 28 GhostMaps (CC BY-NC-SA, attributed)
+- [ ] 29 Performance instrumentation and docs/PERFORMANCE.md
+- [ ] Key-gated: Street View, WebUSB SDR, LiveUAMap
+- [ ] Boot sequence (original design)
+
 ## 0. Housekeeping
 
 - [ ] Commit the uncommitted work listed in HANDOFF "State at handoff" (only when the owner asks).
