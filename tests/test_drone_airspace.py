@@ -52,3 +52,34 @@ def test_check_reports_unavailable_services(monkeypatch):
     monkeypatch.setattr(drones, "query", fake_query({"Stadiums": RuntimeError("down")}))
     result = asyncio.run(drones.check(None, 39.5, -105.5))
     assert result["unavailable"] == ["stadiums"]
+
+
+class FlakyClient:
+    """Answers ArcGIS error bodies first, then GeoJSON, as FAA's services do when busy."""
+
+    def __init__(self, errors):
+        self.errors = errors
+        self.calls = 0
+
+    async def read(self, url, params=None):
+        self.calls += 1
+        if self.calls <= self.errors:
+            return b'{"error":{"code":400,"message":"","details":["Unable to perform query."]}}'
+        return b'{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"NAME":"R-1"},"geometry":null}]}'
+
+
+def test_query_retries_arcgis_error_answers(monkeypatch):
+    import asyncio
+
+    import pytest
+
+    from app.services.feeds.http import FeedError
+
+    monkeypatch.setattr(drones, "RETRY_PAUSES", (0, 0, 0, 0))
+    client = FlakyClient(errors=2)
+    data = asyncio.run(drones.query(client, drones.SPECIAL_USE, drones.at_point(40.7, -73.9), "*"))
+    assert client.calls == 3 and data["features"][0]["properties"]["NAME"] == "R-1"
+    always = FlakyClient(errors=99)
+    with pytest.raises(FeedError, match="refused the query several times"):
+        asyncio.run(drones.query(always, drones.SPECIAL_USE, drones.at_point(40.7, -73.9), "*"))
+    assert always.calls == 4

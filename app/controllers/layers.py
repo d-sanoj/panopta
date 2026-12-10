@@ -172,10 +172,15 @@ async def drone_check(request: Request, lat: Annotated[float, Query(ge=-90, le=9
         return {"lat": lat, "lon": lon, "verdict": "unknown", "rules": [], "unavailable": [],
                 "note": "FAA drone airspace covers the United States and its territories only."}
     client = request.app.state.feed_client
+    key = ("drone-check", round(lat, 4), round(lon, 4))
     try:
-        return await client.cached(("drone-check", round(lat, 4), round(lon, 4)), 600, lambda: drones.check(client, lat, lon))
+        result = await client.cached(key, 600, lambda: drones.check(client, lat, lon))
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
+    # Only a complete answer is kept: when an FAA service failed, the next check asks it again.
+    if result.get("unavailable"):
+        client.cache.pop(key, None)
+    return result
 
 
 @router.get("/iss/telemetry", summary="Live ISS telemetry (NASA ISSLive), when the operator enables it")

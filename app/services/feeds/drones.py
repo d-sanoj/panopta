@@ -16,6 +16,7 @@ import math
 from app.services.feeds.geo import collect, json_data, point, shape
 from app.services.feeds.http import FeedError
 
+RETRY_PAUSES = (0.4, 1.0, 2.0, 0)  # pauses after attempts 1-3; four attempts in all
 FAA = "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services"
 FACILITY_MAP = f"{FAA}/FAA_UAS_FacilityMap_Data/FeatureServer/0/query"
 NATIONAL_SECURITY = f"{FAA}/Part_Time_National_Security_UAS_Flight_Restrictions/FeatureServer/0/query"
@@ -48,10 +49,18 @@ async def query(client, endpoint, geometry, fields, where="1=1", limit=2000, off
     params = {"where": where, "outFields": fields, "outSR": 4326, "inSR": 4326, "f": "geojson",
               "spatialRel": "esriSpatialRelIntersects", "resultRecordCount": limit, "resultOffset": offset,
               **geometry, **(extra or {})}
-    data = await json_data(client, endpoint, params)
-    if not isinstance(data, dict) or not isinstance(data.get("features"), list):
-        raise FeedError("The FAA service did not return GeoJSON.")
-    return data
+    # FAA's ArcGIS services sometimes refuse a valid query ("Unable to perform query", answered as HTTP 200
+    # with an error body) and accept the identical one a moment later, so error answers are retried.
+    for attempt, pause in enumerate(RETRY_PAUSES):
+        data = await json_data(client, endpoint, params)
+        if isinstance(data, dict) and isinstance(data.get("features"), list):
+            return data
+        if not (isinstance(data, dict) and "error" in data) or attempt == len(RETRY_PAUSES) - 1:
+            break
+        await asyncio.sleep(pause)
+    if isinstance(data, dict) and "error" in data:
+        raise FeedError("The FAA airspace service refused the query several times; it is having trouble, try again shortly.")
+    raise FeedError("The FAA service did not return GeoJSON.")
 
 
 def envelope(lat, lon, half):
