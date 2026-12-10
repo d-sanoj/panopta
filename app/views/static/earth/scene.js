@@ -56,7 +56,10 @@ export const BASEMAPS = {
   esri: {
     name: "Satellite (seamless)",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    maximumLevel: 19,
+    // Esri's tile info lists levels 0-23: Vantor (Maxar) metro imagery reaches ~7.5-30 cm a pixel in many
+    // cities, where cars and rooftop units are sharp at 70 m. Capping at 19 stretched 60 cm pixels up to 16x
+    // close up. Deeper than an area's real imagery, Esri answers its "no data" tile, discarded below.
+    maximumLevel: 23,
     credit: "Esri, Maxar, Earthstar Geographics",
     // Past the deepest imagery an area has, Esri answers with a grey "Map data not yet available" tile
     // (always the same image). Tiles matching it are dropped, so the sharpest real level stays on screen.
@@ -70,7 +73,10 @@ export const BASEMAPS = {
   esriraw: {
     name: "Esri only",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    maximumLevel: 19,
+    // Esri's tile info lists levels 0-23: Vantor (Maxar) metro imagery reaches ~7.5-30 cm a pixel in many
+    // cities, where cars and rooftop units are sharp at 70 m. Capping at 19 stretched 60 cm pixels up to 16x
+    // close up. Deeper than an area's real imagery, Esri answers its "no data" tile, discarded below.
+    maximumLevel: 23,
     credit: "Esri, Maxar, Earthstar Geographics",
     missingTile: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/19/0/0",
   },
@@ -114,16 +120,18 @@ export function imageryProvider(spec) {
   });
 }
 
-// The layers a basemap is drawn with, bottom first. A blended basemap is the far mosaic under the sharp
-// imagery, which starts at `nearFromLevel`. The far mosaic stays on at every level as the floor: a layer
-// that starts at level 12 has no coarser tiles of its own to stand in while its sharp ones load, so on a
-// fast zoom the screen showed the bare globe (97 % of a Chicago frame for 1.5 s). Cesium stretches the
-// mosaic's deepest tile (level 15) under the sharp layer, which covers it as soon as its tiles land.
+// The layers a basemap is drawn with, bottom first. A blended basemap draws the sharp imagery at every
+// level, with the far mosaic over it up to `nearFromLevel - 1`. Both choices matter:
+// - The sharp layer at every level means a close tile that is still loading shows its own (blurrier)
+//   parent from the same source. When the sharp layer started at level 12, a loading tile showed the far
+//   mosaic instead, whose colours differ (Lake Michigan is navy in Sentinel-2, teal in Esri), so zooming
+//   through ~20 km flashed a patchwork of rectangles; before that it showed the bare globe.
+// - The far mosaic on top far out hides Esri's mid-level patchwork of different satellites and seasons.
 function basemapLayers(spec) {
   if (!spec.far) return [new Cesium.ImageryLayer(imageryProvider(spec))];
   return [
-    new Cesium.ImageryLayer(imageryProvider(BASEMAPS[spec.far])),
-    new Cesium.ImageryLayer(imageryProvider(spec), { minimumTerrainLevel: spec.nearFromLevel }),
+    new Cesium.ImageryLayer(imageryProvider(spec)),
+    new Cesium.ImageryLayer(imageryProvider(BASEMAPS[spec.far]), { maximumTerrainLevel: spec.nearFromLevel - 1 }),
   ];
 }
 
