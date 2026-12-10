@@ -133,6 +133,22 @@ async def read_aircraft_track(request: Request, address: Annotated[str, Path(pat
         raise HTTPException(502, str(error)) from error
 
 
+@router.get("/satellites/rings", summary="The orbits of a whole satellite class as rings (constellation shape)")
+async def satellite_rings(request: Request, layer: Annotated[str, Query(pattern=r"^sat-[a-z]+$")],
+                          t: Annotated[float | None, Query(description="Unix time in seconds; default now")] = None):
+    if layer not in orbits.CLASSES and layer != orbits.CLASSIFIED:
+        raise HTTPException(404, "Unknown satellite class.")
+    if t is not None and abs(t - time()) > orbits.MAX_SHIFT_DAYS * 86400:
+        raise HTTPException(422, f"Orbits are only predicted within {orbits.MAX_SHIFT_DAYS} days of now.")
+    minute = int((t if t is not None else time()) // 600) * 600  # rings change slowly: one set per 10 minutes
+    when = datetime.fromtimestamp(minute, UTC)
+    client = request.app.state.feed_client
+    try:
+        return await client.cached(("class-rings", layer, minute), 600, lambda: orbits.class_rings(client, layer, when))
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error
+
+
 @router.get("/satellites/positions", summary="Every satellite of a layer at another time (the world clock)")
 async def satellite_positions(
     request: Request,

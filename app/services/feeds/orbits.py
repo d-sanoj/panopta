@@ -433,6 +433,49 @@ async def _rows_for(client, layer_id, ids):
     return rows
 
 
+MAX_CLASS_RINGS = 240
+
+
+async def class_rings(client, layer_id, when, steps=96, limit=MAX_CLASS_RINGS):
+    """The orbits of a whole class at once (every GPS satellite, every weather satellite...), as closed rings
+    like `orbit_ring`: Earth's rotation frozen at `when`, so the browser turns them all with one angle.
+    Shows the shape of a constellation: its planes, inclinations and heights. A class larger than `limit`
+    (Starlink, debris) is thinned evenly by NORAD number, and says so."""
+    rows = await _rows_for(client, layer_id, [])
+    seen, models, names = set(), [], []
+    for name, line1, line2 in rows:
+        try:
+            model = _model(line1, line2)
+        except (ValueError, RuntimeError):
+            continue
+        if model.satnum in seen or not model.no_kozai:
+            continue
+        seen.add(model.satnum)
+        models.append(model)
+        names.append(name)
+    if not models:
+        raise FeedError("No usable orbital elements for this class.")
+    order = sorted(range(len(models)), key=lambda i: models[i].satnum)
+    total = len(order)
+    if total > limit:
+        order = [order[round(k * (total - 1) / max(1, limit - 1))] for k in range(limit)]
+    jd0, fraction0 = julian(when)
+    sidereal = gmst(jd0, fraction0)
+    rings = []
+    for index in order:
+        model = models[index]
+        period = min(2 * math.pi / model.no_kozai, 24 * 60) * 60  # seconds
+        offsets = (np.arange(steps + 1) / steps - 0.5) * period / 86400.0
+        errors, positions, _ = model.sgp4_array(np.full(steps + 1, jd0), fraction0 + offsets)
+        good = (errors == 0) & np.isfinite(positions).all(axis=1)
+        if good.sum() < steps * 0.8:
+            continue
+        lat, lon, alt = _geodetic_many(positions[good], sidereal)
+        flat = np.column_stack([np.round(lon, 3), np.round(lat, 3), np.round(alt * 1000)]).ravel().tolist()
+        rings.append({"id": model.satnum, "name": names[index], "alt_km": round(float(np.median(alt)), 1), "points": flat})
+    return {"layer": layer_id, "epoch": when.timestamp(), "total": total, "shown": len(rings), "rings": rings}
+
+
 async def positions_at(client, layer_id, when, ahead=60, ids=()):
     """Every satellite of a layer at `when` (UTC datetime) and `ahead` seconds later, for the world clock.
 

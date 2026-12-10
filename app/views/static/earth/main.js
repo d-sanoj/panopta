@@ -292,6 +292,14 @@ async function boot() {
       return [
         { label: "Orbit", primary: true, run: () => space.showOrbit(feature) },
         { label: "Ride along", run: () => { air.stop(); bridge.stop(); space.ride(feature); } },
+        space.classRings?.layerId === layer.id
+          ? { label: "Hide class orbits", run: () => space.clearClassRings() }
+          : { label: `All ${layer.name ?? "class"} orbits`, run: async () => {
+            try {
+              const shown = await space.showClassRings(layer.id);
+              if (shown) say(shown.shown < shown.total ? `Showing ${shown.shown} of ${shown.total} orbits, evenly spread.` : `Showing all ${shown.total} orbits.`);
+            } catch (error) { if (error?.name !== "AbortError") say(`Class orbits are unavailable: ${error.message}`); }
+          } },
         ...(Number(feature.properties["NORAD ID"]) === ISS_NORAD ? [{ label: "Live telemetry", run: () => { awareness.close(); issTelemetry.open(); } }] : []),
       ];
     }

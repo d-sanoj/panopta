@@ -1478,6 +1478,24 @@ def moving_clouds(base, page, ctx):
 
 
 @check
+def class_rings(base, page, ctx):
+    # A whole class's orbits as rings, with direction chevrons, turning with the Earth like the single ring.
+    status, data = api(base, "/api/v1/satellites/rings?layer=sat-gnss")
+    assert status == 200 and data["shown"] > 50 and len(data["rings"][0]["points"]) % 3 == 0, (status, data.get("shown"))
+    status, big = api(base, "/api/v1/satellites/rings?layer=sat-starlink")
+    assert status == 200 and big["shown"] <= 240 < big["total"], (big.get("shown"), big.get("total"))
+    page.goto(base + "/?welcome=0&c=20,0,0,0,0")
+    page.wait_for_function("() => window.earth?.space", timeout=60000)
+    shown = page.evaluate("() => window.earth.space.showClassRings('sat-gnss')")
+    assert shown["shown"] == data["shown"], shown
+    lines = page.evaluate("() => window.earth.earth.scene.primitives._primitives.filter((p) => p instanceof window.earth.Cesium.PolylineCollection).reduce((n, p) => n + p.length, 0)")
+    assert lines >= shown["shown"] * 3, lines  # each ring plus its chevrons
+    page.evaluate("() => window.earth.space.clearClassRings()")
+    assert page.evaluate("() => window.earth.space.classRings") is None
+    return f"GNSS {data['shown']} rings; Starlink thinned to {big['shown']} of {big['total']}"
+
+
+@check
 def imagery_compare(base, page, ctx):
     # Recent imagery: a start pick, an earlier clear pass of the same kind, and both on a swipe in one step.
     page.goto(base + "/?welcome=0&c=25.2,55.27,12,0,0")
