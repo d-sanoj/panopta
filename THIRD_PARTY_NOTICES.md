@@ -91,3 +91,10 @@ the camera first so layers load for the new view. The vocabulary, actions and co
 `app/views/static/earth/radiotuner.js` takes the dial model (a virtual tape of station ticks around a continuous
 coordinate, snapping to the nearest station on release) and the idea of quiet synthesized static while tuning from
 God's Eye View's `src/ui/radioTunerModel.js` and `src/layers/radio/tuningNoise.js` (MIT). Code and look are Panopta's.
+
+## CCTV calibration gizmo
+
+`app/views/static/earth/cctvgizmo.js` adapts the drag math of God's Eye View's `src/data/cctvGizmo.js` (MIT):
+ray-to-axis closest point, ray-to-plane intersection with a grazing-angle guard, and ring angles, and follows its
+handle set (heading and pitch rings, east/north/up arrows, range and field-of-view handles). Drawing, wiring and
+look are Panopta's own.

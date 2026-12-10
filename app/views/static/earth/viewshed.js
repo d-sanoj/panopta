@@ -35,6 +35,9 @@ function geometryOf(feature, layer) {
     range: Number(p["Range (m)"]) || (mountain ? 9000 : 220),
     mast: mountain ? 25 : 9,
     pitch: -8,
+    // Metres the camera really is from where the source puts it, set with the 3D gizmo.
+    offsetEast: 0,
+    offsetNorth: 0,
   };
 }
 
@@ -47,6 +50,13 @@ export function createViewshed(earth) {
   let projection = null;
   let tether = null;
   let stopVideoFrames = null;
+
+  // The camera's position after any calibration offset.
+  function origin(state) {
+    const [lon, lat] = state.feature.geometry.coordinates;
+    const { offsetEast = 0, offsetNorth = 0 } = state.aim;
+    return [lon + offsetEast / (111320 * Math.cos((lat * Math.PI) / 180)), lat + offsetNorth / 111320];
+  }
 
   const keyOf = (feature, layer) => `${layer.id}|${feature.properties.title ?? feature.geometry.coordinates.join(",")}`;
 
@@ -78,8 +88,8 @@ export function createViewshed(earth) {
 
   async function draw() {
     if (!current) return;
-    const { feature, aim } = current;
-    const [lon, lat] = feature.geometry.coordinates;
+    const { aim } = current;
+    const [lon, lat] = origin(current);
     const ring = wedge(lon, lat, aim);
     const samples = [Cesium.Cartographic.fromDegrees(lon, lat), ...ring.map((v) => Cesium.Cartographic.fromDegrees(...v.ll))];
     await groundHeights(samples);
@@ -109,6 +119,7 @@ export function createViewshed(earth) {
       point: { pixelSize: 9, color: tint, outlineColor: Cesium.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
       polyline: { positions: [apex, Cesium.Cartesian3.fromDegrees(lon, lat, ground(samples[0]))], width: 1.5, material: tint.withAlpha(0.6) },
     });
+    api.onDraw?.();
   }
 
   let footprint = null; // the outline of the covered ground
@@ -216,8 +227,8 @@ export function createViewshed(earth) {
   function saveAim() {
     if (!current) return;
     const aims = loadAims();
-    const { heading, fov, range, pitch } = current.aim;
-    aims[current.key] = { heading, fov, range, pitch };
+    const { heading, fov, range, pitch, mast, offsetEast, offsetNorth } = current.aim;
+    aims[current.key] = { heading, fov, range, pitch, mast, offsetEast, offsetNorth };
     try { localStorage.setItem(AIM_STORE, JSON.stringify(aims)); } catch { /* private mode */ }
   }
 
@@ -225,6 +236,7 @@ export function createViewshed(earth) {
     if (!current) return;
     current.aim = { ...current.aim, ...change };
     saveAim();
+    syncControls();
     clearTimeout(current.redraw);
     current.redraw = setTimeout(draw, 60);
     if (looking) lookThrough();
@@ -246,12 +258,23 @@ export function createViewshed(earth) {
   function controls() {
     const { aim, known } = current;
     const output = (text) => el("output", {}, text);
+    sliders = [];
     const slider = (label, key, min, max, step, unit) => {
       const out = output(`${Math.round(aim[key])}${unit}`);
-      return el("label", { class: "range" }, el("span", {}, label), out,
-        el("input", { type: "range", min, max, step, value: aim[key], "aria-label": label,
-          oninput: (event) => { const value = Number(event.target.value); out.textContent = `${Math.round(value)}${unit}`; setAim({ [key]: value }); } }));
+      const input = el("input", { type: "range", min, max, step, value: aim[key], "aria-label": label,
+        oninput: (event) => { const value = Number(event.target.value); out.textContent = `${Math.round(value)}${unit}`; setAim({ [key]: value }); } });
+      sliders.push({ key, input, out, unit });
+      return el("label", { class: "range" }, el("span", {}, label), out, input);
     };
+    const adjust = el("button", { type: "button", class: "button", "aria-pressed": "false", onclick: () => {
+      const on = api.gizmo?.setActive(!api.gizmo.active);
+      adjust.setAttribute("aria-pressed", String(Boolean(on)));
+      adjust.classList.toggle("is-on", Boolean(on));
+      if (on) {
+        const [lon, lat] = origin(current);
+        earth.flyTo({ lon, lat, range: Math.max(120, current.aim.range * 0.9), heading: current.aim.heading - 140, pitch: -32 });
+      }
+    } }, "✥ Adjust in 3D");
     const toggle = (label, key, refresh) => el("label", { class: "camera-toggle" },
       el("span", {}, label),
       el("input", { type: "checkbox", checked: current[key],
@@ -267,11 +290,31 @@ export function createViewshed(earth) {
       slider("Field of view", "fov", 10, 120, 1, "°"),
       slider("Range", "range", 40, current.layer.id === "alertca-cameras" ? 30000 : 2000, 10, " m"),
       el("div", { class: "actions" },
+        adjust,
+        el("button", { type: "button", class: "button", onclick: () => {
+          setAim(geometryOf(current.feature, current.layer));
+          const aims = loadAims();
+          delete aims[current.key];
+          try { localStorage.setItem(AIM_STORE, JSON.stringify(aims)); } catch { /* private mode */ }
+        } }, "Reset")),
+      el("p", { class: "drawer-note gizmo-note" }, "In 3D: drag the cyan ring to turn, the pink ring to tilt, the arrows to move the camera or raise the mast, the yellow knob for range and the white knobs for the field of view."),
+      el("div", { class: "actions" },
         el("button", { type: "button", class: "button is-primary", onclick: lookThrough }, "👁 Look through"),
         el("button", { type: "button", class: "button", onclick: () => {
           const [lon, lat] = current.feature.geometry.coordinates;
           earth.flyTo({ lon, lat, range: Math.max(300, current.aim.range * 1.6), heading: current.aim.heading - 150, pitch: -38 });
         } }, "🗺 Coverage in 3D")));
+  }
+
+  // Sliders follow changes made with the 3D gizmo.
+  let sliders = [];
+  function syncControls() {
+    for (const { key, input, out, unit } of sliders) {
+      const value = current?.aim[key];
+      if (!Number.isFinite(value) || Number(input.value) === value) continue;
+      input.value = value;
+      out.textContent = `${Math.round(value)}${unit}`;
+    }
   }
 
   function show(feature, layer) {
@@ -289,6 +332,8 @@ export function createViewshed(earth) {
   }
 
   function clear() {
+    api.gizmo?.setActive(false);
+    sliders = [];
     earth.governor.release("viewshed");
     stopVideoFrames?.();
     stopVideoFrames = null;
@@ -301,5 +346,7 @@ export function createViewshed(earth) {
     source.entities.removeAll();
   }
 
-  return { show, clear, lookThrough, get current() { return current; }, get projection() { return projection; } };
+  const api = { show, clear, lookThrough, setAim, gizmo: null, onDraw: null,
+    get current() { return current; }, get projection() { return projection; } };
+  return api;
 }

@@ -649,3 +649,7 @@ body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .sto
 .radio-dial canvas { display: block; }
 .radio-buttons { display: flex; gap: 6px; justify-content: center; margin-top: 8px; }
 .radio-buttons button { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); color: inherit; border-radius: 8px; padding: 4px 12px; cursor: pointer; }
+
+/* CCTV calibration gizmo (placeholder look). */
+.viewshed-controls .button.is-on { background: rgba(53, 216, 255, 0.22); border-color: #35d8ff; }
+body.is-gizmo-drag, body.is-gizmo-drag canvas { cursor: grabbing !important; }

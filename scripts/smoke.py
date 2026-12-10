@@ -1126,6 +1126,58 @@ def radio_tuner(base, page, ctx):
 
 
 @check
+def cctv_gizmo(base, page, ctx):
+    page.goto(f"{base}/?welcome=0&layers=hong-kong-cameras&c=22.2828,114.1575,15,0,50", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.viewshed?.gizmo && window.earth.layers.features('hong-kong-cameras').length > 0", timeout=60000)
+    math = page.evaluate("""async () => {
+      const g = await import('/static/earth/cctvgizmo.js');
+      const o = { x: 0, y: 0, z: 10 }, down = { x: 0, y: 0, z: -1 };
+      return { axis: g.closestParamOnAxis({ x: 5, y: -10, z: 3 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }),
+        hit: g.rayPlaneIntersect(o, down, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }),
+        grazing: g.rayPlaneIntersect(o, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }),
+        behind: g.rayPlaneIntersect(o, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }),
+        bearing: g.bearingOf(-1, 0), wrap: g.bearingDelta(350, 10) };
+    }""")
+    assert math == {"axis": 5, "hit": {"x": 0, "y": 0, "z": 0}, "grazing": None, "behind": None, "bearing": 270, "wrap": 20}, math
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("""() => { localStorage.removeItem('panopta.earth.aim');
+      const st = window.earth.layers.state('hong-kong-cameras'); const f = st.features[0];
+      window.earth.select({ layer: st.layer, feature: f, kind: 'feature', key: f.properties.title }); }""")
+    page.wait_for_function("window.earth.viewshed.current?.apex", timeout=20000)
+    page.locator(".viewshed-controls button", has_text="Adjust in 3D").click()
+    page.wait_for_function("window.earth.viewshed.gizmo.active && window.earth.viewshed.gizmo.parts.length >= 13", timeout=10000)
+    page.wait_for_timeout(3500)  # the camera flies to a three-quarter view of the camera
+
+    def drag(part, dx, dy):
+        at = page.evaluate(f"window.earth.viewshed.gizmo.screenOf('{part}')")
+        assert at and 0 < at["x"] < 1440 and 0 < at["y"] < 900, (part, at)
+        page.mouse.move(at["x"], at["y"])
+        page.wait_for_timeout(150)
+        page.mouse.down()
+        page.mouse.move(at["x"] + dx, at["y"] + dy, steps=10)
+        page.mouse.up()
+        page.wait_for_timeout(400)
+
+    view = "(() => { const c = window.earth.earth.viewer.camera.positionWC; return [c.x, c.y, c.z]; })()"
+    before = page.evaluate(view)
+    drag("heading", -160, -20)
+    after = page.evaluate("({ aim: window.earth.viewshed.current.aim, slider: document.querySelector('.viewshed-controls input[aria-label=\"Heading\"]').value })")
+    moved = max(abs(a - b) for a, b in zip(before, page.evaluate(view)))
+    assert after["aim"]["heading"] != 0 and after["slider"] == str(after["aim"]["heading"]) and moved < 0.5, (after, moved)
+    drag("up", 0, -40)
+    mast = page.evaluate("window.earth.viewshed.current.aim.mast")
+    assert mast > 10, mast
+    saved = page.evaluate("Object.values(JSON.parse(localStorage.getItem('panopta.earth.aim')))[0]")
+    assert saved["heading"] == after["aim"]["heading"] and saved["mast"] == mast, saved
+    page.screenshot(path=str(OUT / "cctv-gizmo.png"))
+    page.locator(".viewshed-controls button", has_text="Reset").click()
+    reset = page.evaluate("window.earth.viewshed.current.aim")
+    assert reset["heading"] == 0 and reset["mast"] == 9 and reset["offsetEast"] == 0, reset
+    page.evaluate("window.earth.info?.close?.(); window.earth.viewshed.clear(); window.earth.layers.setLayer('hong-kong-cameras', false)")
+    return f"heading dragged to {after['aim']['heading']}° (view still), mast raised to {mast} m, saved, Reset restores"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

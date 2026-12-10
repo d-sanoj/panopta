@@ -15,6 +15,7 @@ import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
 import { createAwareness } from "./awareness.js";
 import { createDroneCheck } from "./dronecheck.js";
 import { createRadioTuner } from "./radiotuner.js";
+import { createCctvGizmo } from "./cctvgizmo.js";
 import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
@@ -113,6 +114,7 @@ async function boot() {
   const transitFleet = createTransitFleet(earth, layers);
   const info = createInfo({ api });
   const viewshed = createViewshed(earth);
+  viewshed.gizmo = createCctvGizmo(earth, viewshed);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
   const nav = createNavigation(earth, { api, say });
   const optics = createOptics(earth);
