@@ -114,11 +114,15 @@ export function imageryProvider(spec) {
   });
 }
 
-// The layers a basemap is drawn with, bottom first. A blended basemap is two layers split by tile level.
+// The layers a basemap is drawn with, bottom first. A blended basemap is the far mosaic under the sharp
+// imagery, which starts at `nearFromLevel`. The far mosaic stays on at every level as the floor: a layer
+// that starts at level 12 has no coarser tiles of its own to stand in while its sharp ones load, so on a
+// fast zoom the screen showed the bare globe (97 % of a Chicago frame for 1.5 s). Cesium stretches the
+// mosaic's deepest tile (level 15) under the sharp layer, which covers it as soon as its tiles land.
 function basemapLayers(spec) {
   if (!spec.far) return [new Cesium.ImageryLayer(imageryProvider(spec))];
   return [
-    new Cesium.ImageryLayer(imageryProvider(BASEMAPS[spec.far]), { maximumTerrainLevel: spec.nearFromLevel - 1 }),
+    new Cesium.ImageryLayer(imageryProvider(BASEMAPS[spec.far])),
     new Cesium.ImageryLayer(imageryProvider(spec), { minimumTerrainLevel: spec.nearFromLevel }),
   ];
 }
