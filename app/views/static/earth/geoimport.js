@@ -439,8 +439,13 @@ export function createGeoImport(earth, { say = () => {} } = {}) {
     add(event.dataTransfer.files);
   });
 
+  // A file picker that is not tied to any panel, for the I shortcut and the assistant.
+  const picker = Object.assign(document.createElement("input"), { type: "file", accept: ACCEPT, multiple: true, hidden: true });
+  picker.addEventListener("change", () => { const chosen = [...picker.files]; picker.value = ""; if (chosen.length) add(chosen); });
+  document.body.append(picker);
+
   return {
-    add, fly, toggle, remove,
+    add, fly, toggle, remove, pick: () => picker.click(),
     get files() { return files.map(({ id, name, format, color, shown, count }) => ({ id, name, format, color, shown, count })); },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
   };

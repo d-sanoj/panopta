@@ -417,11 +417,7 @@ export function createWeather(earth, { api, layers, say }) {
   document.addEventListener("visibilitychange", loadField);
   paintPanel();
 
-  document.addEventListener("keydown", (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.target.closest?.("input, textarea, select, [contenteditable]")) return;
-    if (event.key === "w" || event.key === "W") setWind(!windOn);
-  });
+  // W is bound in shortcuts.js.
   if (new URLSearchParams(location.search).get("wind") === "1") setWind(true);
 
   return {

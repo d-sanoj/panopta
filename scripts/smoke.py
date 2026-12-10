@@ -776,6 +776,37 @@ def landmark_roofs(base, page, ctx):
 
 
 @check
+def shortcuts(base, page, ctx):
+    page.goto(f"{base}/?c=51.5,-0.12,11,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.shortcuts", timeout=60000)
+    page.locator("#viewer").click(position={"x": 400, "y": 300})
+    page.keyboard.press("?")
+    page.locator(".shortcut-sheet").wait_for(state="visible")
+    page.screenshot(path=str(OUT / "shortcuts.jpg"), type="jpeg", quality=80)
+    rows = page.locator(".shortcut-grid dd").count()
+    page.keyboard.press("Escape")
+    page.locator(".shortcut-sheet").wait_for(state="hidden")
+    result = page.evaluate("""async () => {
+      const w = window.earth, key = (k, o = {}) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...o }));
+      const ids = () => w.layers.active().map((s) => s.layer.id);
+      const r = {};
+      key('3'); r.style = w.optics.mode; key('1');
+      key('w'); r.wind = w.weather.wind; key('w');
+      key('f'); r.drawer = !document.querySelector('#drawer').hidden; key('f');
+      key('c'); r.cams = ids().filter((i) => i.endsWith('-cameras')); key('c'); r.camsAfter = ids().filter((i) => i.endsWith('-cameras')).length;
+      key('v'); r.clean = document.body.classList.contains('is-clean'); key('v');
+      key('N', { shiftKey: true }); r.lock = w.shortcuts.northLocked; key('N', { shiftKey: true });
+      const input = document.querySelector('#search-input'); input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true })); r.typing = document.body.classList.contains('is-clean'); input.blur();
+      return r;
+    }""")
+    assert rows >= 20 and result["style"] == "nvg" and result["wind"] and result["drawer"], (rows, result)
+    assert result["cams"] == ["london-cameras"] and result["camsAfter"] == 0, result
+    assert result["clean"] and result["lock"] and not result["typing"], result
+    return f"? lists {rows} shortcuts; styles, wind, drawer, London cameras, clean view and north lock all toggle; typing is left alone"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

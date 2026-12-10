@@ -358,7 +358,7 @@ export function createNavigation(earth, { api, say }) {
   return {
     toggle3D,
     set focus(provider) { focus = provider; },
-    panel, navigate, clearRoute, startDrive, stopDrive, zoomIn, zoomOut, zoomBy: (factor) => queue(Math.log(factor), center()), wholeSky, wholeEarth, northUp,
+    panel, navigate, clearRoute, startDrive, stopDrive, zoomIn, zoomOut, zoomBy: (factor) => queue(Math.log(factor), center()), wholeSky, wholeEarth, northUp, toggle3D,
     setRoute(from, to) { fromInput.value = from ?? ""; toInput.value = to ?? ""; },
   };
 }

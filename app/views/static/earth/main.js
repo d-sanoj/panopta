@@ -8,6 +8,7 @@ import { createBridge, VESSEL_LAYERS } from "./bridge.js";
 import { createShipFleet, createTransitFleet } from "./fleet.js";
 import { createSmartLayers } from "./smart.js";
 import { createGeoImport } from "./geoimport.js";
+import { createShortcuts } from "./shortcuts.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -388,8 +389,9 @@ async function boot() {
   const annotations = createAnnotations(earth, { api, onRemove: (feature) => {
     if (info.current?.feature === feature) info.close();
   } });
+  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, Cesium };
 }
 
 boot().catch((error) => {

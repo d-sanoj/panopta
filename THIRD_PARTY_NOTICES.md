@@ -24,3 +24,8 @@ frame-rate readout follows its `src/ui/frameRateMonitor.js`.
 `app/views/static/earth/geoimport.js` adapts the import limits, format sniffing, zip reader and GPX
 reading from God's Eye View's `src/data/geoFileImport.js`. `app/views/static/earth/spotlight.js` follows
 the spotlight idea and colours of its `src/data/spotlight.js`, in a much smaller form.
+
+## God's Eye View keyboard shortcuts (MIT)
+
+`app/views/static/earth/shortcuts.js` follows the key set and the typing and chord rules of God's Eye
+View's `src/ui/applicationShortcuts.js`. The help panel and its look are Panopta's own.

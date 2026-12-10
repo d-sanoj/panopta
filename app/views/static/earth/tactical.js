@@ -358,15 +358,7 @@ export function createTacticalDisplay({ earth, layers, air, space }) {
     // Moving aircraft and satellites need a fresh draw even when the globe itself is idle.
     if (state.detection && now - lastDraw > 1000) scene.requestRender();
   }, 1000);
-  document.addEventListener("keydown", (event) => {
-    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey ||
-        event.target.closest?.("input, textarea, select, [contenteditable]")) return;
-    if (event.key === "`" || event.code === "Backquote") { event.preventDefault(); change({ fps: !state.fps }); return; }
-    switch (event.key.toLowerCase()) {
-      case "h": change({ hud: !state.hud }); break;
-      case "d": change({ detection: !state.detection }); break;
-    }
-  });
+  // H, D and ` are bound in shortcuts.js.
   styleChanged();
   return { get settings() { return state; }, change, get drawn() { return drawn; } };
 }
