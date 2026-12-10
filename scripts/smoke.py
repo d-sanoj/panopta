@@ -1440,6 +1440,9 @@ def boot_sequence(base, page, ctx):
     failure = page.evaluate("({ text: document.querySelector('.splash-step').textContent, stage: document.querySelector('#splash').dataset.stage })")
     page.screenshot(path=str(OUT / "boot-failure.jpg"), type="jpeg", quality=80)
     page.unroute("**/api/v1/globe")
+    # Leave a working globe for the checks that reuse this page.
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
     assert failure["stage"] == "failed-settings" and "could not read its settings" in failure["text"], failure
     return (f"stages settings→engine→layers→view→done in {timings['total']} ms "
             f"({', '.join(f'{k} {v}' for k, v in timings.items() if k != 'total')}); slow hint after 6 s; readable settings failure")
