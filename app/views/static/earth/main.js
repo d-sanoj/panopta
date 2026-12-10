@@ -10,6 +10,7 @@ import { createSmartLayers } from "./smart.js";
 import { createGeoImport } from "./geoimport.js";
 import { createShortcuts } from "./shortcuts.js";
 import { createWorldClock, createClockUI } from "./clock.js";
+import { createStoryPlayer } from "./storyplayer.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -137,7 +138,8 @@ async function boot() {
       if (data.selection) restoreSelection(data.selection).catch(() => say("The selected item in this link is no longer in the data."));
     },
   });
-  const stories = createStories({ director, say });
+  const storyPlayer = createStoryPlayer({ earth, layers, clock, optics, director }, { say });
+  const stories = createStories({ director, say, player: storyPlayer });
   // Smart layers never retire the layer you are following or have open in the info panel.
   const imports = createGeoImport(earth, { say });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
@@ -379,7 +381,7 @@ async function boot() {
   });
 
   const untouched = earth.cameraHeight() > 2e7;
-  const restored = await director.fromHash() || await stories.fromHash();
+  const restored = await director.fromHash() || await stories.fromHash() || storyPlayer.fromHash();
   const mesh = new URLSearchParams(location.search).get("mesh");
   if (!restored && mesh && config.city_meshes?.some((entry) => entry.id === mesh)) {
     earth.setCityMesh(mesh, { fly: !linked }).then(() => { buildings.sync(); ui.paint(); })
@@ -395,7 +397,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, Cesium };
 }
 
 boot().catch((error) => {

@@ -523,3 +523,35 @@ body.is-north-locked .nav-compass { box-shadow: inset 0 0 0 2px var(--accent); }
 body.has-clock-bar .weather-timeline { display: none; }
 #status-clock { cursor: pointer; }
 #status-clock.is-shifted { color: #ffd166; font-weight: 600; }
+
+/* Story player (placeholder look in Panopta's current style; the owner decides the design). */
+.player-bar { position: fixed; left: calc(50% + 40px); bottom: 38px; transform: translateX(-50%); z-index: 35; width: min(860px, calc(100vw - 250px));
+  padding: 10px 14px; background: var(--panel, rgba(10, 17, 24, 0.95)); border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  border-radius: 14px; box-shadow: 0 14px 50px rgba(0, 0, 0, 0.5); }
+.player-bar[hidden], .player-caption[hidden] { display: none; }
+.player-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.player-title { font-size: 14px; }
+.player-chapter { flex: 1; font-size: 12px; color: var(--muted, #8fa3b3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-row { display: flex; align-items: center; gap: 8px; }
+.player-button { font: 600 12px/1 inherit; color: inherit; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px; padding: 7px 10px; cursor: pointer; white-space: nowrap; }
+.player-button.is-main { min-width: 42px; color: #06141c; background: var(--accent, #7be5fb); border-color: transparent; }
+.player-button:disabled { opacity: 0.4; cursor: default; }
+.player-track { position: relative; flex: 1; display: flex; align-items: center; }
+.player-scrub { width: 100%; accent-color: var(--accent, #7be5fb); }
+.player-ticks { position: absolute; inset: 0; pointer-events: none; }
+.player-ticks span { position: absolute; top: 50%; width: 2px; height: 12px; margin-top: -6px; background: rgba(255, 255, 255, 0.55); border-radius: 1px; }
+.player-time { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted, #b6c5d0); white-space: nowrap; }
+.player-caption { position: fixed; left: 116px; bottom: 150px; z-index: 34; width: min(380px, calc(100vw - 120px)); padding: 14px 16px;
+  background: var(--panel, rgba(10, 17, 24, 0.92)); border: 1px solid var(--line, rgba(255, 255, 255, 0.12)); border-radius: 12px; }
+.player-caption h3 { margin: 2px 0 6px; font-size: 16px; }
+.player-caption p { margin: 0 0 6px; font-size: 13px; line-height: 1.45; }
+.player-caption .kicker { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted, #8fa3b3); }
+.player-sources { font-size: 11px !important; color: var(--muted, #8fa3b3); }
+.player-sources a { color: inherit; }
+body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .story-caption { display: none; }
+.story-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.story-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; }
+.story-row strong { font-size: 13px; }
+.story-row p { margin: 2px 0 0; font-size: 12px; color: var(--muted, #8fa3b3); }
+.story-play { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; color: #06141c; background: var(--accent, #7be5fb); }

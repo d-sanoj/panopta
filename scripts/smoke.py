@@ -841,6 +841,38 @@ def world_clock(base, page, ctx):
 
 
 @check
+def story_player(base, page, ctx):
+    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.storyPlayer", timeout=60000)
+    result = page.evaluate("""async () => {
+      const w = window.earth, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const ids = () => w.layers.active().map((s) => s.layer.id).sort();
+      const m = await import('/static/earth/storyplayer.js');
+      const total = m.SHIPPED.map(m.durationOf);
+      const at = m.chapterAt(m.SHIPPED[0], 25);
+      w.layers.setLayer('earthquakes', true); await wait(300);
+      document.querySelector('[data-id="stories"]').click(); await wait(900);
+      const rows = document.querySelectorAll('.story-row').length;
+      w.storyPlayer.open('crowded-sky'); await wait(1200);
+      const first = ids();
+      w.storyPlayer.seek(40); await wait(400);
+      const third = ids(), chapter = w.storyPlayer.chapter;
+      w.storyPlayer.seek(45); w.storyPlayer.play(); await wait(800);
+      const rate = w.clock.rate, t0 = w.storyPlayer.time; await wait(1200); const t1 = w.storyPlayer.time;
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      const paused = !w.storyPlayer.playing;
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(400);
+      return { total, at, rows, first, third, chapter, rate, advanced: t1 - t0, paused, after: ids(), live: w.clock.live, hidden: document.querySelector('.player-bar').hidden };
+    }""")
+    page.screenshot(path=str(OUT / "story_player.jpg"), type="jpeg", quality=80)
+    assert len(result["total"]) == 6 and all(t >= 30 for t in result["total"]) and result["at"]["index"] == 2, result
+    assert result["rows"] >= 6 and result["first"] == ["sat-starlink"] and result["third"] == ["sat-stations"] and result["chapter"] == 3, result
+    assert result["rate"] == 3600 and result["advanced"] > 0.6 and result["paused"], result
+    assert result["after"] == ["earthquakes"] and result["live"] and result["hidden"], result
+    return f"6 stories; layers, chapters, clock and keys follow the story; Esc restores the person's layers and live time"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

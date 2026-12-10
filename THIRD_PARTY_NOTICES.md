@@ -35,3 +35,9 @@ View's `src/ui/applicationShortcuts.js`. The help panel and its look are Panopta
 `app/views/static/earth/clock.js` follows the one-clock model (live, seek, play at a rate, go live) of
 God's Eye View's `src/time/worldClock.js`. The timeline bar and the server-side SGP4 positions at another
 time (`orbits.positions_at`) are Panopta's own.
+
+## God's Eye View stories (MIT)
+
+`app/views/static/earth/storyplayer.js` follows the idea of GEV's `src/stories` (a story browser with a
+pin per story, a scrub-able player, restoring the person's globe on close). The six stories, their
+captions, the player and its look are Panopta's own; GEV's shipped story and its data pack are not used.

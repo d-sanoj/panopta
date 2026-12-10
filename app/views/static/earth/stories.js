@@ -48,7 +48,7 @@ function validate(story) {
   return story;
 }
 
-export function createStories({ director, say }) {
+export function createStories({ director, say, player = null }) {
   const panel = element("section");
   panel.className = "viewport-context";
   const caption = element("aside");
@@ -187,7 +187,8 @@ export function createStories({ director, say }) {
     open.disabled = loading;
     actions.append(add, open);
     if (chapter) actions.append(button("Save story file", download), button("Copy chapter link", share));
-    const nodes = [field("Story title", story.title, 100, (text) => { story.title = text || "Untitled story"; store(); }), actions];
+    const nodes = [...(player ? [player.browser(story), element("h3", "Make your own")] : []),
+      field("Story title", story.title, 100, (text) => { story.title = text || "Untitled story"; store(); }), actions];
     if (pendingImport) {
       nodes.push(element("p", `${pendingImport.title} · ${pendingImport.chapters.length} chapters`),
         button("Use imported story", () => {
@@ -231,5 +232,7 @@ export function createStories({ director, say }) {
   }
 
   render();
-  return { panel, fromHash };
+  // Story pins show on the globe while this panel is open.
+  if (player) setInterval(() => player.showPins(panel.isConnected && !panel.closest("[hidden]")), 700);
+  return { panel, fromHash, render };
 }
