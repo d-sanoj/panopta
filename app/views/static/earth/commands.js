@@ -95,6 +95,7 @@ export function parseClause(clause, catalog, stories = []) {
   if (/^(clear|stop|no|remove) (the )?(spotlight|highlights?)$/.test(clause)) return [{ name: "clear_spotlight", args: {} }];
   let m;
   if ((m = /^(military( context| awareness)?|what military (is|are) (near|around) (here|me)|military (near|around) (here|me))$/.exec(clause))) return [{ name: "military_context", args: {} }];
+  if (/^(radio tuner|(open |show )?(the )?radio tuner|tune (the |a )?radio|tune in|listen to (the )?radio|radio dial)$/.test(clause)) return [{ name: "radio_tuner", args: {} }];
   if (/^(can i fly (a )?drone( here)?|drone (check|rules)( here)?|is it legal to fly (a )?drone here)$/.test(clause)) return [{ name: "drone_check", args: {} }];
   if (/^((show|find|open)( me)?( the)? )?(nearest|closest) (live |traffic )?(camera|webcam|cam)$/.test(clause)) return [{ name: "show_nearest_camera", args: {} }];
   if ((m = /^(wind|wind particles|animated wind) (on|off)$/.exec(clause))) return [{ name: "weather_motion", args: { wind: m[2] === "on" } }];
@@ -142,7 +143,7 @@ export function parseClause(clause, catalog, stories = []) {
 }
 
 const ORDER = { fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
-  clear_spotlight: 7, show_nearest_camera: 8, military_context: 9, drone_check: 10, play_story: 11, follow_satellite: 12, follow_flight: 13 };
+  clear_spotlight: 7, show_nearest_camera: 8, military_context: 9, drone_check: 10, radio_tuner: 10, play_story: 11, follow_satellite: 12, follow_flight: 13 };
 
 /**
  * A whole line as a plan: `{ steps, complete, unparsed }`. `complete` is true when every clause was a

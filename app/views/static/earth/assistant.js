@@ -567,6 +567,7 @@ export function createAssistant(app, { api, say }) {
       case "clear_layers": return t("All layers off.");
       case "military_context": return t("Military context around here.");
       case "drone_check": return t("Checking drone rules here.");
+      case "radio_tuner": return t("Radio tuner open: drag the dial or press [ and ].");
       case "play_story": return t("Playing the story.");
       case "world_clock": return args.live ? t("Back to live time.") : tf("Moved the clock {minutes} minutes.", { minutes: args.shift_minutes });
       default: return `${name.replace(/_/g, " ")}.`;

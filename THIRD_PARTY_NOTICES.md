@@ -85,3 +85,9 @@ and panel are Panopta's own.
 `app/views/static/earth/commands.js` follows the approach of God's Eye View's `src/ui/omnibarIntent.js` (MIT):
 split a typed line into clauses, read each as a camera move, style, layers, follow target or place, and run
 the camera first so layers load for the new view. The vocabulary, actions and code are Panopta's own.
+
+## Radio tuner
+
+`app/views/static/earth/radiotuner.js` takes the dial model (a virtual tape of station ticks around a continuous
+coordinate, snapping to the nearest station on release) and the idea of quiet synthesized static while tuning from
+God's Eye View's `src/ui/radioTunerModel.js` and `src/layers/radio/tuningNoise.js` (MIT). Code and look are Panopta's.

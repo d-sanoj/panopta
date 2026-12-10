@@ -1086,6 +1086,46 @@ def command_bar(base, page, ctx):
 
 
 @check
+def radio_tuner(base, page, ctx):
+    page.goto(f"{base}/?welcome=0&layers=live-radio", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.radioTuner && window.earth.layers.states.length > 0", timeout=60000)
+    rules = page.evaluate("""async () => {
+      const { dialStations, tapeTicks } = await import('/static/earth/radiotuner.js');
+      const f = (lon, lat, audio = true) => ({ geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { title: `${lon}`, ...(audio ? { 'Live audio': 'https://x/' } : {}) } });
+      const list = [f(10, 50), f(9, 50), f(11, 50), f(40, 10), f(10.5, 50, false), f(179, 50), f(-179, 50)];
+      const order = dialStations(list, { west: 0, south: 40, east: 20, north: 60 }, { lat: 50, lon: 10 }).map((x) => x.properties.title);
+      const wrap = dialStations(list, { west: 170, south: 40, east: -170, north: 60 }, { lat: 50, lon: 180 }).map((x) => x.properties.title);
+      const tape = tapeTicks(3.4, 10, 300);
+      return { order, wrap, current: tape.ticks.find((t) => t.current).index };
+    }""")
+    assert rules == {"order": ["9", "10", "11"], "wrap": ["-179", "179"], "current": 3}, rules
+    page.evaluate("window.earth.earth.flyTo({ lon: 13.4, lat: 52.5, height: 400000, pitch: -90, duration: 0 })")
+    page.wait_for_function("window.earth.radioTuner.isOpen && window.earth.radioTuner.stations.length > 20", timeout=120000)
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    box = page.locator(".radio-dial").bounding_box()
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(box["x"] + box["width"] - 20, y)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 120, y, steps=8)
+    page.mouse.up()
+    try:
+        page.wait_for_function("document.querySelector('.is-audio audio') && window.earth.radioTuner.tuned >= 0", timeout=20000)
+    except Exception:
+        raise AssertionError(page.evaluate("""([x, y]) => ({ index: window.earth.radioTuner.index, tuned: window.earth.radioTuner.tuned,
+          audio: !!document.querySelector('.is-audio audio'), hit: document.elementFromPoint(x, y)?.outerHTML.slice(0, 120),
+          rect: JSON.stringify(document.querySelector('.radio-dial').getBoundingClientRect()) })""", [box["x"] + box["width"] - 20, y]))
+    result = page.evaluate("""() => ({ index: window.earth.radioTuner.index, tuned: window.earth.radioTuner.tuned,
+      count: window.earth.radioTuner.stations.length, name: document.querySelector('.radio-name').textContent })""")
+    assert result["index"] >= 4 and result["tuned"] == result["index"], result
+    page.screenshot(path=str(OUT / "radio-tuner.png"))
+    page.keyboard.press("]")
+    page.wait_for_function(f"window.earth.radioTuner.tuned === {result['index'] + 1}", timeout=10000)
+    page.evaluate("window.earth.layers.setLayer('live-radio', false); window.earth.info?.close?.()")
+    page.wait_for_function("!window.earth.radioTuner.isOpen", timeout=5000)
+    return f"{result['count']} stations on the dial; a drag tuned to #{result['index'] + 1} {result['name']!r} and ] stepped on"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

@@ -631,3 +631,21 @@ body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .sto
 .first-run footer label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 .first-run-explore { margin-left: auto; background: none; border: 1px solid rgba(255, 255, 255, 0.18); color: inherit; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; }
 @media (max-width: 520px) { .first-run-missions { grid-template-columns: 1fr; } }
+
+/* Radio tuner (placeholder look; the owner decides the design). */
+.radio-tuner { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 30; width: min(440px, calc(100vw - 140px));
+  padding: 8px 12px 10px; background: var(--panel, rgba(14, 22, 30, 0.94)); border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); font-size: 12px; }
+.radio-tuner[hidden] { display: none; }
+.radio-tuner header { display: flex; align-items: center; gap: 8px; }
+.radio-count { opacity: 0.6; font-family: ui-monospace, monospace; }
+.radio-close { margin-left: auto; background: none; border: 0; color: inherit; font-size: 18px; cursor: pointer; }
+.radio-readout { display: grid; margin: 4px 0; min-height: 32px; }
+.radio-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-meta { opacity: 0.65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-tuner.is-between .radio-readout { opacity: 0.45; }
+.radio-dial { position: relative; height: 46px; border-radius: 6px; background: rgba(0, 0, 0, 0.35); cursor: ew-resize; touch-action: none; overflow: hidden; }
+.radio-dial:focus-visible { outline: 2px solid #e8a4ea; }
+.radio-dial canvas { display: block; }
+.radio-buttons { display: flex; gap: 6px; justify-content: center; margin-top: 8px; }
+.radio-buttons button { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); color: inherit; border-radius: 8px; padding: 4px 12px; cursor: pointer; }
