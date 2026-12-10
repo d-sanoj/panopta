@@ -116,3 +116,11 @@ and code are Panopta's own.
 
 `app/views/static/earth/relief.js` adapts God's Eye View's `src/library/relief.js` (MIT), and the GeoParquet
 partition index in `app/services/library.py` follows its `src/library/parquet.js` (MIT). Uses pyarrow (Apache-2.0).
+
+## Scene data packs
+
+`app/services/packs.py` and `app/views/static/earth/packs.js` follow the design of God's Eye View's Director
+data packs (`src/director/packs/`, `docs/DIRECTOR-DATA-PACKS.md`, MIT): manifest version 1, attribution with a
+licence, size and SHA-256 checks, per-shot pack selection and the same limits. The code is Panopta's own, and
+the bundled `noto-2024` pack is built from the USGS earthquake catalogue (U.S. public domain). GEV's Nepal flood
+pack (non-commercial) is not used.

@@ -1252,6 +1252,39 @@ def analyst_queries(base, page, ctx):
 
 
 @check
+def scene_packs(base, page, ctx):
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    result = page.evaluate("""async () => {
+      const d = window.earth.director;
+      const tour = d.openPack('noto-2024');
+      await new Promise((r) => setTimeout(r, 11000));
+      const both = [...d.packs.active].sort();
+      const cards = [...document.querySelectorAll('.pack-card strong')].map((e) => e.textContent);
+      await tour;
+      const last = [...d.packs.active];
+      const quakes = window.earth.earth.viewer.dataSources.getByName('pack-noto-quakes')[0]?.entities.values.length;
+      const saved = d.snapshot();
+      // A changed file must be refused: same pack, wrong checksum.
+      const { readPack, checkPack } = await import('/static/earth/packs.js');
+      const tampered = { ...saved.packs[0], source: { ...saved.packs[0].source, sha256: '0'.repeat(64) } };
+      let refused = '';
+      try { await readPack(tampered); } catch (e) { refused = e.message; }
+      const inline = { id: 'mine', version: 1, format: 'geojson', title: 'Mine',
+        source: { adapter: 'inline', data: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [137, 37] }, properties: { title: 'x' } }] } },
+        attribution: { text: 'Me', license: 'CC0' }, placement: {} };
+      return { both, cards, last, quakes, savedPacks: saved.packs.length, shotPacks: saved.shots.map((s) => s.packIds),
+               refused, inlineOk: checkPack(inline).length === 0, badUrl: checkPack({ ...inline, attribution: { text: 'a', license: 'b', url: 'javascript:x' } }) };
+    }""")
+    assert result["both"] == ["noto-quakes", "noto-shaking"] and len(result["cards"]) == 2, result
+    assert result["last"] == ["noto-quakes"] and result["quakes"] > 50 and result["savedPacks"] == 2, result
+    assert "checksum" in result["refused"] and result["inlineOk"] and result["badUrl"], result
+    page.screenshot(path=str(OUT / "scene-packs.jpg"), type="jpeg", quality=80)
+    page.evaluate("window.earth.director.packs.clear()")
+    return f"Noto pack tour: {result['quakes']} quakes, heat map, per-shot packs, credits; tampered file refused"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

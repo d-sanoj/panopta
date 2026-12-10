@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.controllers import annotations, globe, health, layers, media, pages, premium, tiles3d
+from app.controllers import annotations, globe, health, layers, media, packs, pages, premium, tiles3d
 from app.core.config import VIEWS_DIR
 from app.services.feeds.http import FeedClient
 
@@ -68,6 +68,7 @@ app.include_router(layers.router)
 app.include_router(premium.router)
 app.include_router(media.router)
 app.include_router(annotations.router)
+app.include_router(packs.router)
 app.include_router(health.router)
 app.include_router(pages.router)
 app.include_router(tiles3d.router)

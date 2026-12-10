@@ -653,3 +653,10 @@ body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .sto
 /* CCTV calibration gizmo (placeholder look). */
 .viewshed-controls .button.is-on { background: rgba(53, 216, 255, 0.22); border-color: #35d8ff; }
 body.is-gizmo-drag, body.is-gizmo-drag canvas { cursor: grabbing !important; }
+
+/* Scene data packs: credits for each pack on screen (placeholder look; the owner decides the design). */
+.pack-cards { position: fixed; right: 12px; bottom: 44px; z-index: 30; display: grid; gap: 6px; max-width: 320px; }
+.pack-card { background: rgba(10, 14, 20, 0.86); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 8px 10px; font-size: 12px; display: grid; gap: 4px; }
+.pack-card a, .pack-card span { color: #b9c4d0; }
+.pack-card video, .pack-card audio { width: 100%; max-height: 180px; }
+.director .packs { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; }

@@ -10,6 +10,8 @@ import { Cesium } from "./scene.js";
 const STORE = "panopta.earth.director";
 const COLORS = ["#ffcf6b", "#7be5fb", "#ff6b8b", "#8bff9a", "#c59bff", "#ffffff"];
 
+import { createPackSession, listPacks } from "./packs.js";
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -46,6 +48,8 @@ export function createDirector(earth, { say, getScene, setScene }) {
   let draft = null;
   let playing = null;
   let focusLast = false; // put the cursor in the new drawing's label field
+  const packs = createPackSession(earth, { say });
+  let packList = null; // bundled and local packs from the server, fetched when the panel first draws
 
   // --- Drawing ---------------------------------------------------------------------------------
   function groundPoint(position) {
@@ -165,10 +169,13 @@ export function createDirector(earth, { say, getScene, setScene }) {
       lon: Cesium.Math.toDegrees(c.longitude), lat: Cesium.Math.toDegrees(c.latitude), height: c.height,
       heading: Cesium.Math.toDegrees(camera.heading), pitch: Cesium.Math.toDegrees(camera.pitch), roll: Cesium.Math.toDegrees(camera.roll),
       duration: 4, hold: 1.5,
+      ...(packs.active.length ? { packIds: packs.active } : {}),
     };
   }
 
   function goTo(item, duration) {
+    // A shot shows exactly its packs: they load during the flight, and the previous shot's go.
+    if (packs.declared.length) packs.show(item.packIds ?? []);
     return new Promise((resolve) => {
       viewer.camera.flyTo({
         destination: Cesium.Cartesian3.fromDegrees(item.lon, item.lat, item.height),
@@ -237,6 +244,7 @@ export function createDirector(earth, { say, getScene, setScene }) {
       camera: shot(),
       drawings: drawings.map(({ entities, ...rest }) => rest),
       shots,
+      ...(packs.declared.length ? { packs: packs.declared, anchors: packs.anchors } : {}),
       ...getScene(),
     };
   }
@@ -245,6 +253,8 @@ export function createDirector(earth, { say, getScene, setScene }) {
     if (!data || !["panopta", "tbd-earth"].includes(data.app)) throw new Error("Not a scene file from this app.");
     drawings = (data.drawings ?? []).filter((item) => Array.isArray(item.points));
     shots = data.shots ?? [];
+    if (data.packs?.length) packs.declare(data.packs, data.anchors ?? [], shots);
+    else packs.clear();
     redraw();
     await setScene(data);
     if (data.camera) await goTo(data.camera, 2.5);
@@ -300,6 +310,19 @@ export function createDirector(earth, { say, getScene, setScene }) {
     redraw();
   }
 
+  // Open a pack from the server: its packs, anchors and tour become the current scene's.
+  async function openPack(id) {
+    const manifest = packList?.packs.find((p) => p.id === id) ?? await getPack(id);
+    packs.declare(manifest.packs, manifest.anchors ?? [], manifest.shots ?? []);
+    shots = (manifest.shots ?? []).map((item) => ({ ...item }));
+    save();
+    render();
+    say?.(manifest.summary ?? manifest.title);
+    if (shots.length) await play(false);
+    else packs.show(manifest.packs.map((p) => p.id));
+  }
+  const getPack = async (id) => { const list = await listPacks(); return list.packs.find((p) => p.id === id) ?? Promise.reject(new Error("There is no pack with that id.")); };
+
   // --- Panel -----------------------------------------------------------------------------------
   const panel = el("div", { class: "director" });
 
@@ -339,6 +362,17 @@ export function createDirector(earth, { say, getScene, setScene }) {
         el("label", {}, "hold ", el("input", { type: "number", min: 0, max: 30, step: 0.5, value: item.hold, onchange: (e) => { item.hold = Number(e.target.value) || 0; save(); } }), " s"),
         el("button", { type: "button", class: "icon-button", "aria-label": `Delete shot ${index + 1}`, onclick: () => { shots.splice(index, 1); save(); render(); } }, "×")))) : null,
 
+      el("h3", { class: "drawer-sub" }, "Data packs"),
+      el("p", { class: "drawer-note" }, "Ready-made data for a tour: points, an image laid on the ground, or a clip. Each shot shows the packs that were on when it was added."),
+      packList ? (packList.packs.length ? el("ul", { class: "packs" }, ...packList.packs.map((manifest) => el("li", {},
+        el("button", { type: "button", class: "link", onclick: () => openPack(manifest.id).catch((error) => say?.(error.message)) }, manifest.title),
+        el("span", { class: "drawer-note" }, ` ${manifest.packs.length} pack${manifest.packs.length === 1 ? "" : "s"}${manifest.origin === "local" ? " · yours" : ""}`)))) : el("p", { class: "drawer-note" }, "No packs on this server."))
+        : el("p", { class: "drawer-note" }, "Loading packs…"),
+      packs.declared.length ? el("div", { class: "actions" },
+        ...packs.declared.map((pack) => el("label", { class: "check" }, el("input", { type: "checkbox", checked: packs.active.includes(pack.id),
+          onchange: (event) => { const next = event.target.checked ? [...packs.active, pack.id] : packs.active.filter((id) => id !== pack.id); packs.show(next).then(render); } }), ` ${pack.title ?? pack.id}`)),
+        el("button", { type: "button", class: "button is-quiet", onclick: () => { packs.clear(); shots.forEach((item) => delete item.packIds); save(); render(); } }, "Remove packs")) : null,
+
       el("h3", { class: "drawer-sub" }, "Scene"),
       el("p", { class: "drawer-note" }, "Camera, layers, basemap, imagery dates, drawings and the tour, in one file or link."),
       el("div", { class: "actions" },
@@ -350,7 +384,9 @@ export function createDirector(earth, { say, getScene, setScene }) {
   }
 
   load();
+  listPacks().then((list) => { packList = list; render(); }).catch(() => { packList = { packs: [] }; render(); });
   return {
+    packs, openPack,
     panel, setTool, play, stop, orbit, fromHash, snapshot, restore, copyLink, download,
     addShot: () => { shots.push(shot()); save(); render(); },
     clearDrawings: () => { drawings = []; redraw(); },
