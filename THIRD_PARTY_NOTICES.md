@@ -130,3 +130,12 @@ pack (non-commercial) is not used.
 `app/views/static/earth/sonar.js` follows the timing and sector maths of God's Eye View's `src/cyberSonar.js`
 (MIT; GEV credits its scanner idea to kk376's tactical sonar visual style). The drawing code is Panopta's own,
 and its look is a placeholder.
+
+## GhostMaps (S2 Underground)
+
+The `ghostmaps-*` layers show map products from S2 Underground's public GhostMaps repository
+(https://github.com/s2underground/GhostMaps): "S2 Underground © 2025 by S2A1 is licensed under CC BY-NC-SA 4.0"
+(https://creativecommons.org/licenses/by-nc-sa/4.0/). **Non-commercial use only**, with attribution; shares must
+keep the same licence. Panopta does not redistribute the files: each server fetches them from the repository at
+a pinned commit. The watcher design (git ref advertisement, commit-pinned raw URLs, blob-sha disk cache) follows
+God's Eye View's `server/providers/ghostMaps.js` and `src/layers/ghostMaps/catalog.js` (MIT).

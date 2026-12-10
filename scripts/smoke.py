@@ -1317,6 +1317,22 @@ def cyber_sonar(base, page, ctx):
 
 
 @check
+def ghostmaps(base, page, ctx):
+    status, catalog = api(base, "/api/v1/layers")
+    ghost = {layer["id"]: layer for layer in catalog if layer["id"].startswith("ghostmaps-")}
+    assert status == 200 and len(ghost) >= 5, ghost.keys()
+    assert all("non-commercial" in layer["access"] and "CC BY-NC-SA" in " ".join(s["name"] for s in layer["sources"]) for layer in ghost.values())
+    status, data = api(base, "/api/v1/layers/ghostmaps-yemen-flot/features")
+    assert status == 200 and data["features"] and "CC BY-NC-SA 4.0" in data["note"], (status, str(data)[:300])
+    assert any(f["geometry"]["type"] in ("Polygon", "MultiPolygon") for f in data["features"])
+    status, kinetic = api(base, "/api/v1/layers/ghostmaps-iran-kinetic/features")
+    assert status == 200 and len(kinetic["features"]) > 100
+    sample = kinetic["features"][-1]["properties"]
+    assert sample["title"] and "Color" in sample and not any(key.endswith("SHAPE") for key in sample), sample
+    return f"{len(ghost)} products; Yemen {len(data['features'])} areas, Iran {len(kinetic['features'])} events; licence on every layer"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

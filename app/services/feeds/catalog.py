@@ -1,7 +1,7 @@
 from functools import partial
 
 from app.models.layers import Layer, Source
-from app.services.feeds import aviation, cameras, drones, expanded, extra, hazards, live, media, more, optional, orbits, premium, surface, world
+from app.services.feeds import aviation, cameras, drones, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
 
 DATA_LOADERS = {}
 LAYERS = {}
@@ -182,7 +182,6 @@ add("gdelt", "GDELT mapped news", "News", "Global media coverage",
 add("google-news", "Local headlines", "News", "Locality search worldwide",
     "Google News RSS headlines for the locality under the map center, with publisher links.", [("Google News", "https://news.google.com/"), ("Photon", "https://photon.komoot.io/")],
     loader=expanded.regional_headlines, local=True, min_zoom=6, refresh=600, color="#eab0f4")
-ref("ghostmaps", "S2 GhostMaps", "News", "Dataset-specific", "Noncommercial source terms", "Source publishes annotated KMZ products and their provenance.", "https://github.com/s2underground/GhostMaps")
 add("wikidata-wrecks", "Wikidata shipwrecks", "Oceans & nature", "Global, uneven",
     "Wikidata coordinates with associated Wikimedia Commons photos where recorded.",
     [("Wikidata", "https://www.wikidata.org/wiki/Q852190"), ("Wikimedia Commons", "https://commons.wikimedia.org/")],
@@ -584,3 +583,13 @@ add("power-plants", "Power plants", "Infrastructure", "Worldwide",
     "About 22,000 power plants of 10 MW and more, colored by fuel.",
     [("WRI Global Power Plant Database (CC BY 4.0)", "https://datasets.wri.org/dataset/globalpowerplantdatabase")],
     loader=extra.power_plants, refresh=30 * 86400, color="#ffd43b")
+
+
+# S2 Underground GhostMaps: CC BY-NC-SA 4.0, so non-commercial use only; the access line says so on every layer.
+for _id, _title, _pattern, _colour in ghostmaps.PRODUCTS:
+    add(f"ghostmaps-{_id}", f"GhostMaps: {_title}", "News", "Regions S2 Underground covers",
+        f"{_title} from S2 Underground's open-source intelligence maps, the newest edition in their public repository. "
+        "Compiled from public reporting; positions and claims are theirs, not verified by Panopta.",
+        [("S2 Underground GhostMaps", ghostmaps.REPO_URL), ("Licence: CC BY-NC-SA 4.0 (non-commercial)", ghostmaps.LICENCE_URL)],
+        loader=partial(ghostmaps.load_product, _id), access="CC BY-NC-SA 4.0 · non-commercial use only",
+        refresh=max(60, ghostmaps.poll_seconds()), color=_colour)
