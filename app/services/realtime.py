@@ -1,6 +1,7 @@
 """Issue short-lived credentials for Panopta's optional local voice session."""
 
 import os
+from collections import deque
 from time import monotonic
 
 import httpx
@@ -31,11 +32,36 @@ class RealtimeBusy(FeedError):
     """A new token was requested too soon."""
 
 
+def _per_hour():
+    try:
+        return max(1, int(os.getenv("REALTIME_SESSIONS_PER_HOUR", "").strip() or 20))
+    except ValueError:
+        return 20
+
+
+# Voice sessions are paid by the minute, so this server starts at most REALTIME_SESSIONS_PER_HOUR of them
+# (both providers together) in any hour. A guard for this app, not a billing cap: provider budgets rule.
+_started = deque()
+
+
+def take_session_slot(now=None):
+    now = monotonic() if now is None else now
+    while _started and now - _started[0] >= 3600:
+        _started.popleft()
+    limit = _per_hour()
+    if len(_started) >= limit:
+        minutes = max(1, round((3600 - (now - _started[0])) / 60))
+        raise RealtimeBusy(f"This server has started {limit} voice sessions in the last hour (REALTIME_SESSIONS_PER_HOUR). "
+                           f"Try again in about {minutes} min, or type your question.")
+    _started.append(now)
+
+
 async def create_secret(client):
     global _last_request
     now = monotonic()
     if now - _last_request < 15:
         raise RealtimeBusy("Wait a few seconds before starting another voice session.")
+    take_session_slot(now)
     _last_request = now
     tools = [{"type": "function", "name": name, "description": description,
               "parameters": {"type": "object", "properties": properties, "required": required}}
@@ -109,6 +135,7 @@ async def create_gemini_token(client):
     now = monotonic()
     if now - _last_gemini < 5:
         raise RealtimeBusy("Wait a few seconds before starting another voice session.")
+    take_session_slot(now)
     _last_gemini = now
     from datetime import UTC, datetime, timedelta
     moment = datetime.now(UTC)

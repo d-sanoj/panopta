@@ -464,6 +464,7 @@ def realtime_voice_contract(base, page, ctx):
     voice_context = page.context.browser.new_context()
     voice = voice_context.new_page()
     voice.add_init_script("""(() => {
+      window.__panoptaVoiceIdleMs = 3000;
       window.voiceEvents = [];
       const track = { stop: () => { window.micStopped = true; } };
       Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => ({
@@ -505,9 +506,15 @@ def realtime_voice_contract(base, page, ctx):
           event.item?.call_id === 'test-call' && JSON.parse(event.item.output).view_centre)""")
         voice.get_by_role("button", name="Stop realtime voice").click()
         assert voice.evaluate("() => window.micStopped && window.testChannel.readyState === 'closed'")
+        # Silence hangs up a paid session (the limit is shortened to 3 s for this test).
+        voice.evaluate("() => { window.micStopped = false; }")
+        voice.get_by_role("button", name="Start realtime voice").click()
+        voice.get_by_text("Realtime voice connected.", exact=False).wait_for()
+        voice.get_by_text("seconds of silence", exact=False).wait_for(timeout=10000)
+        assert voice.evaluate("() => window.micStopped")
     finally:
         voice_context.close()
-    return "mocked SDP negotiation, live map context tool result, microphone and data-channel teardown"
+    return "mocked SDP negotiation, live map context tool result, teardown, and hang-up after silence"
 
 
 @check

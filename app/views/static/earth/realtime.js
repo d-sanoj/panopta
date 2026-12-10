@@ -30,6 +30,8 @@ const toBase64 = (buffer) => {
   return btoa(text);
 };
 const SESSION_MS = 5 * 60_000;
+// Tests may shorten the silence limit before the page loads; nothing in the app sets this.
+const IDLE_MS = Number(globalThis.__panoptaVoiceIdleMs) > 0 ? Number(globalThis.__panoptaVoiceIdleMs) : 90_000;
 
 export function createRealtimeVoice({ api, bar, output, tools, context, beforeStart }) {
   const button = document.createElement("button");
@@ -56,6 +58,7 @@ export function createRealtimeVoice({ api, bar, output, tools, context, beforeSt
     if (!session) return;
     active = null;
     clearTimeout(session.timer);
+    clearTimeout(session.idle);
     session.abort.abort();
     session.stream?.getTracks().forEach((track) => track.stop());
     session.channel?.close();
@@ -103,10 +106,17 @@ export function createRealtimeVoice({ api, bar, output, tools, context, beforeSt
     if (calls.length) send(session, { type: "response.create", response: { tool_choice: "none" } });
   }
 
+  // A session nobody speaks in still costs money, so it hangs up after IDLE_MS of silence both ways.
+  function heard(session) {
+    clearTimeout(session.idle);
+    session.idle = setTimeout(() => { if (active === session) stop(`Voice ended after ${IDLE_MS / 1000} seconds of silence, to save cost.`); }, IDLE_MS);
+  }
+
   function onMessage(session, message) {
     let event;
     try { event = JSON.parse(message.data); } catch { return; }
     if (active !== session || !event) return;
+    if (/speech_started|transcript|response\.(created|done)/.test(String(event.type))) heard(session);
     if (event.type === "input_audio_buffer.speech_started") {
       session.caption = "";
       session.transcript = "";
@@ -170,9 +180,11 @@ export function createRealtimeVoice({ api, bar, output, tools, context, beforeSt
     if (message.setupComplete) {
       clearTimeout(session.timer);
       output.textContent = "Live voice connected. Speak to the globe.";
+      heard(session);
       session.timer = setTimeout(() => stop("The ten-minute voice session ended."), 10 * 60_000);
       return;
     }
+    if (message.toolCall || message.serverContent?.inputTranscription || message.serverContent?.outputTranscription) heard(session);
     if (message.toolCall?.functionCalls?.length) {
       session.actions = session.actions.then(() => runGeminiTools(session, message.toolCall.functionCalls)).catch(() => {});
     }
@@ -284,6 +296,7 @@ export function createRealtimeVoice({ api, bar, output, tools, context, beforeSt
         clearTimeout(session.timer);
         output.textContent = "Realtime voice connected. Speak to the globe.";
         session.timer = setTimeout(() => stop("The five-minute voice session ended."), SESSION_MS);
+        heard(session);
       });
       channel.addEventListener("message", (event) => onMessage(session, event));
       channel.addEventListener("close", () => { if (active === session) stop("The realtime voice session closed."); });
