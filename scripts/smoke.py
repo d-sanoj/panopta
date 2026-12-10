@@ -697,6 +697,55 @@ def smart_layers(base, page, ctx):
 
 
 @check
+def geo_import(base, page, ctx):
+    # GPX, KML (with a network link that must never be fetched) and GeoJSON import in the browser; a bad file is refused.
+    page.goto(f"{base}/?c=48.858,2.30,13,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.imports", timeout=60000)
+    result = page.evaluate("""async () => {
+      const gpx = `<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="48.8584" lon="2.2945"><name>Tower</name></wpt>
+        <trk><name>Walk</name><trkseg><trkpt lat="48.8584" lon="2.2945"/><trkpt lat="48.8606" lon="2.3036"/></trkseg></trk></gpx>`;
+      const kml = `<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+        <NetworkLink><Link><href>https://example.invalid/evil.kml</href></Link></NetworkLink>
+        <Placemark><name>Field</name><ExtendedData><Data name="Area"><value>24 ha</value></Data></ExtendedData>
+        <Polygon><outerBoundaryIs><LinearRing><coordinates>2.2945,48.858 2.301,48.853 2.304,48.8545 2.2945,48.858</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+        </Document></kml>`;
+      const geo = JSON.stringify({ type: "FeatureCollection", features: [{ type: "Feature", properties: { name: "Louvre" }, geometry: { type: "Point", coordinates: [2.3376, 48.8606] } }] });
+      const files = [new File([gpx], "walk.gpx"), new File([kml], "field.kml"), new File([geo], "stops.geojson"), new File(['{"a":1}'], "bad.json")];
+      const added = await window.earth.imports.add(files);
+      const remote = performance.getEntriesByType("resource").some((entry) => entry.name.includes("example.invalid"));
+      const kmlFeature = added.find((entry) => entry.format === "kml");
+      const list = window.earth.imports.files.map((file) => `${file.format}:${file.count}`);
+      for (const file of window.earth.imports.files) window.earth.imports.remove(file.id);
+      return { list, remote, left: window.earth.imports.files.length, toast: document.querySelector("#toasts")?.textContent ?? "" };
+    }""")
+    assert result["list"] == ["gpx:2", "kml:1", "geojson:1"], result
+    assert not result["remote"] and result["left"] == 0 and "not GeoJSON" in result["toast"], result
+    return "GPX, KML and GeoJSON drawn, remote KML link ignored, bad JSON refused, files removed"
+
+
+@check
+def spotlight(base, page, ctx):
+    page.goto(f"{base}/?c=40.6,-73.8,8,0,0&layers=flights", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.layers.features('flights').length > 100", timeout=60000)
+    parsed = page.evaluate("""async () => {
+      const s = await import('/static/earth/spotlight.js');
+      const delta = s.matcherFor({ match: 'delta flights' });
+      return { clear: s.parseSpotlight('clear spotlight'), quake: s.parseSpotlight('highlight earthquakes magnitude > 5'),
+               dal: delta({ properties: { title: 'DAL123' } }), ual: delta({ properties: { title: 'UAL9' } }) };
+    }""")
+    assert parsed["clear"] == {"clear": True} and parsed["quake"]["field"] == "magnitude" and parsed["quake"]["op"] == ">", parsed
+    assert parsed["dal"] and not parsed["ual"], parsed
+    page.evaluate("window.earth.assistant.ask('highlight Delta flights')")
+    page.wait_for_function("window.earth.layers.spotlight?.count > 0", timeout=10000)
+    page.locator(".spotlight-pill").wait_for()
+    page.screenshot(path=str(OUT / "spotlight.jpg"), type="jpeg", quality=80)
+    count = page.evaluate("window.earth.layers.spotlight.count")
+    page.locator(".spotlight-pill button").click()
+    assert page.evaluate("window.earth.layers.spotlight") is None and page.locator(".spotlight-pill").is_hidden()
+    return f"{count} Delta flights lit by a typed command, no model needed; the pill clears it"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

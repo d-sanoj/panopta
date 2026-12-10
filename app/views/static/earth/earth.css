@@ -213,6 +213,12 @@ body.is-touring .rail, body.is-touring .drawer, body.is-touring .topbar, body.is
   background: var(--glass-strong); border: 1px solid var(--line); border-radius: 8px; color: var(--accent);
   font: 11px var(--mono); white-space: nowrap; }
 .tactical-overlay[hidden] { display: none; }
+.spotlight-pill { position: fixed; top: calc(var(--top) + 12px); left: 50%; translate: -50% 0; z-index: 12; display: flex; align-items: center; gap: 8px;
+  padding: 4px 6px 4px 12px; background: var(--glass-strong); border: 1px solid #3bff7a80; border-radius: 16px; color: #3bff7a; font: 12px var(--mono); }
+.spotlight-pill[hidden] { display: none; }
+.import-box { margin-bottom: 10px; }
+body.is-dropping #viewer { outline: 2px dashed var(--accent); outline-offset: -8px; }
+.spotlight-pill .icon-button { width: 22px; height: 22px; }
 .street-view-media iframe { min-height: 260px; }
 .viewport-context h3 { margin: 12px 0 4px; font-size: 13px; }
 .viewport-context ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }

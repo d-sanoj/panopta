@@ -5,6 +5,7 @@
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { getJSON } from "./net.js";
+import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
 
 const CAMERA_CATEGORY = "Cameras";
 const MAX_LABELS = 300;
@@ -113,7 +114,70 @@ export function createLayers(earth, { api, say }) {
     if (st.source) { viewer.dataSources.remove(st.source, true); st.source = null; }
   }
 
+  // --- Spotlight -------------------------------------------------------------------------------
+  // One spotlight at a time: matching icons turn green and grow a little, the rest fade, nothing hides.
+  let spotlight = null; // { spec, match, layerIds: Set | null }
+  const spotGreen = Cesium.Color.fromCssColorString(MATCH_COLOR);
+
+  function collectionsOf(st) {
+    const own = st.billboards ? [st.billboards] : [];
+    const extra = st.renderer?.billboards?.(st);
+    return extra ? [...own, extra] : own;
+  }
+
+  function paintSpotlight(st) {
+    const applies = spotlight && (!spotlight.layerIds || spotlight.layerIds.has(st.layer.id));
+    let matched = 0;
+    for (const collection of collectionsOf(st)) {
+      for (let i = 0; i < collection.length; i++) {
+        const billboard = collection.get(i);
+        const feature = billboard.id?.feature;
+        if (!feature) continue;
+        if (!billboard._spotBase) {
+          if (!applies) continue;
+          billboard._spotBase = { color: Cesium.Color.clone(billboard.color), scale: billboard.scale };
+        }
+        const base = billboard._spotBase;
+        if (!applies) {
+          billboard.color = base.color;
+          billboard.scale = base.scale;
+          billboard._spotBase = null;
+        } else if (spotlight.match(feature)) {
+          billboard.color = spotGreen;
+          billboard.scale = base.scale * MATCH_SCALE;
+          matched += 1;
+        } else {
+          billboard.color = base.color.withAlpha(DIM_ALPHA);
+          billboard.scale = base.scale;
+        }
+      }
+    }
+    st.labels && (st.labels.show = !applies);
+    st.spotlit = applies ? matched : null;
+  }
+
+  function setSpotlight(spec) {
+    const match = spec ? matcherFor(spec) : null;
+    spotlight = match ? { spec, match, layerIds: spec.layers?.length ? new Set(spec.layers) : null } : null;
+    for (const st of states.values()) if (st.selected) paintSpotlight(st);
+    notify();
+    document.dispatchEvent(new CustomEvent("earth:spotlight", { detail: spotlight ? { ...spotlight.spec, count: spotlightCount() } : null }));
+    scene.requestRender();
+    return spotlight ? spotlightCount() : null;
+  }
+
+  function spotlightCount() {
+    let count = 0;
+    for (const st of states.values()) if (st.selected && st.spotlit) count += st.spotlit;
+    return count;
+  }
+
   function drawFeatures(st, features) {
+    draw(st, features);
+    if (spotlight || st.spotlit != null) paintSpotlight(st);
+  }
+
+  function draw(st, features) {
     const { layer } = st;
     // A filter (set by a search such as "wildfires in California") draws only the features it keeps.
     if (st.filter) features = features.filter(st.filter);
@@ -414,6 +478,9 @@ export function createLayers(earth, { api, say }) {
       return null;
     },
     register(renderer) { renderers.push(renderer); },
+    // Light up matching features and dim the rest (spec: { match, field, op, value, layers }); null clears.
+    setSpotlight,
+    get spotlight() { return spotlight ? { ...spotlight.spec, count: spotlightCount() } : null; },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     timedLayers: () => [...states.values()].filter((st) => st.selected && isTimed(st.layer)).map((st) => st.layer),
     get tileTime() { return tileTime; },

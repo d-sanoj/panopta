@@ -7,6 +7,7 @@ import { AIR_LAYERS, createAir } from "./air.js";
 import { createBridge, VESSEL_LAYERS } from "./bridge.js";
 import { createShipFleet, createTransitFleet } from "./fleet.js";
 import { createSmartLayers } from "./smart.js";
+import { createGeoImport } from "./geoimport.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -135,9 +136,10 @@ async function boot() {
   });
   const stories = createStories({ director, say });
   // Smart layers never retire the layer you are following or have open in the info panel.
+  const imports = createGeoImport(earth, { say });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
   ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky,
-    stories, tactical, smart,
+    stories, tactical, smart, imports,
     inspect: (layer, feature) => {
       const kind = AIR_LAYERS.has(layer.id) ? "aircraft"
         : layer.id.startsWith("sat-") || layer.id === "satellites" ? "satellite" : "feature";
@@ -250,6 +252,7 @@ async function boot() {
     }
     if (id.kind === "sky") return id.feature ? { kind: "sky", layer: SKY_LAYER, feature: id.feature, key: id.key } : null;
     if (id.kind === "annotation") return id;
+    if (id.kind === "imported") return { kind: "feature", layer: id.layer, feature: id.feature };
     const st = id.layerId && layers.state(id.layerId);
     if (!st || !id.feature) return null;
     return { kind: id.kind ?? "feature", layer: st.layer, feature: id.feature, key: id.key };
@@ -386,7 +389,7 @@ async function boot() {
     if (info.current?.feature === feature) info.close();
   } });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, Cesium };
 }
 
 boot().catch((error) => {

@@ -90,6 +90,7 @@ export function createAir(earth, layers, { api, say }) {
   // --- Renderer for the aircraft layers --------------------------------------------------------
   layers.register({
     match: (layer) => AIR_LAYERS.has(layer.id),
+    billboards: (st) => byLayer.get(st.layer.id)?.collection,
     render(st, features) {
       let entry = byLayer.get(st.layer.id);
       if (!entry) {
@@ -330,6 +331,14 @@ export function createAir(earth, layers, { api, say }) {
       slot.model.show = true;
       slot.model.id = item.billboard.id;
       item.billboard.show = false;
+      // A spotlight tints the hidden icon; carry it onto the model (green when lit, faint when dimmed).
+      const spot = item.billboard._spotBase ? (item.billboard.color.alpha < 1 ? "dim" : "lit") : "none";
+      if (slot.spot !== spot) {
+        slot.spot = spot;
+        slot.model.color = spot === "dim" ? Cesium.Color.WHITE.withAlpha(0.3) : spot === "lit" ? item.billboard.color : Cesium.Color.WHITE;
+        slot.model.colorBlendMode = Cesium.ColorBlendMode.MIX;
+        slot.model.colorBlendAmount = spot === "lit" ? 0.55 : 0;
+      }
       orient(slot.model, item.plane, now, slot.fleet);
     }
   }

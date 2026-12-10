@@ -35,7 +35,7 @@ const ICONS = {
 };
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, inspect, stories, tactical, smart } = app;
+  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, inspect, stories, tactical, smart, imports } = app;
   const rail = document.querySelector("#rail");
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
@@ -118,6 +118,27 @@ export function createUI(app) {
     return auto ? el("span", { class: "chips" }, auto, status) : status;
   }
 
+  // Your own files: an Import button, a row per file (show or hide, fly to, remove), and a drop hint.
+  function importBox() {
+    if (!imports) return null;
+    const picker = el("input", { type: "file", accept: ".geojson,.json,.kml,.kmz,.gpx", multiple: true, hidden: true,
+      onchange: () => { const chosen = [...picker.files]; picker.value = ""; if (chosen.length) imports.add(chosen); } });
+    const rows = imports.files.map((file) => el("li", { class: `layer${file.shown ? " is-on" : ""}`, style: `--tint:${file.color}` },
+      el("label", { class: "layer-main" },
+        el("input", { type: "checkbox", checked: file.shown, onchange: () => imports.toggle(file.id), "aria-label": `Show ${file.name}` }),
+        el("span", { class: "layer-swatch", "aria-hidden": "true" }), el("span", { class: "layer-name", title: file.name }, file.name)),
+      el("span", { class: "chips" },
+        el("button", { type: "button", class: "chip", title: "Fly to this file", onclick: () => imports.fly(file.id) }, `${file.count.toLocaleString()} · go`),
+        el("button", { type: "button", class: "chip", title: "Remove from the globe", "aria-label": `Remove ${file.name}`, onclick: () => imports.remove(file.id) }, "×"))));
+    return el("div", { class: "import-box" },
+      el("div", { class: "drawer-tools" },
+        el("span", {}, "Your files"),
+        el("button", { type: "button", class: "button is-quiet", onclick: () => picker.click() }, "Import…")),
+      picker,
+      rows.length ? el("ul", { class: "layers" }, ...rows)
+        : el("p", { class: "drawer-note" }, "GeoJSON, GPX, KML or KMZ. Pick a file or drop it on the globe; it stays in this browser."));
+  }
+
   function smartSwitch() {
     if (!smart) return null;
     const input = el("input", { type: "checkbox", checked: smart.enabled, onchange: (event) => smart.setEnabled(event.target.checked) });
@@ -191,6 +212,7 @@ export function createUI(app) {
     const list = el("ul", { class: "layers" }, ...active.map(row));
     return el("div", {},
       smartSwitch(),
+      importBox(),
       filter,
       active.length ? null : el("p", { class: "drawer-note" }, "Nothing is on. Pick a group on the left, or search above."),
       list,
@@ -563,10 +585,28 @@ export function createUI(app) {
     }
   }
 
+  // --- Spotlight pill --------------------------------------------------------------------------
+  // While a spotlight is on, a pill under the search bar says what is lit and clears it.
+  const spot = el("div", { class: "spotlight-pill", role: "status", hidden: true });
+  document.body.append(spot);
+  let spotShown = "";
+  function paintSpot() {
+    const current = layers.spotlight;
+    const text = current ? `Spotlight · ${current.label || current.match || "matches"} · ${current.count.toLocaleString()}` : "";
+    if (text === spotShown) return;
+    spotShown = text;
+    spot.hidden = !current;
+    spot.replaceChildren(...(current ? [el("span", {}, text),
+      el("button", { type: "button", class: "icon-button", "aria-label": "Clear spotlight", onclick: () => layers.setSpotlight(null) }, "×")] : []));
+  }
+  document.addEventListener("earth:spotlight", paintSpot);
+
   let paintTimer;
+  imports?.onChange(() => { if (open === "active") paint(); });
   smart?.onChange(() => { if (open === "active" && (!drawer.contains(document.activeElement) || document.activeElement.type === "checkbox")) paint(); });
   layers.onChange(() => {
     refreshBadges();
+    paintSpot();
     if (open && !["director", "imagery", "globe", "keys", "navigate"].includes(open)) {
       clearTimeout(paintTimer);
       // Repaint the open drawer, but never while the user is typing in it.

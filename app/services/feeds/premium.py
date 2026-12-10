@@ -232,6 +232,14 @@ TOOLS = [
      "that aircraft and its route stay on the globe.",
      {"call_sign": {"type": "string"}, "view": {"type": "string", "enum": ["chase", "cockpit"]}}, ["call_sign"]),
     ("clear_results", "Close the results list and show every feature again.", {}, []),
+    ("spotlight", "Light up the features that match on the layers already on the globe and dim the rest, without hiding "
+     "anything (\"highlight Delta flights\", \"spotlight tankers\", \"highlight earthquakes above magnitude 5\"). Use find_features "
+     "instead when the user wants only the matches or a list.",
+     {"match": {"type": "string", "description": "Words or an airline name the feature must match."},
+      "layer": {"type": "string", "description": "Optional layer id to limit the spotlight to."},
+      "field": {"type": "string", "description": "Optional numeric property to compare, e.g. 'magnitude' or 'speed'."},
+      "op": {"type": "string", "enum": [">", ">=", "<", "<=", "="]}, "value": {"type": "number"}}, []),
+    ("clear_spotlight", "Remove the spotlight so every feature shows normally again.", {}, []),
     ("show_sky_body", "Show the Sun, the Moon or a planet where it really is right now (true positions from an ephemeris) and "
      "fly the camera to look at it; also answers where it is, how far, how bright, and in which constellation.",
      {"body": {"type": "string", "enum": ["moon", "sun", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]}}, ["body"]),

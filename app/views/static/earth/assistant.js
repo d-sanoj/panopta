@@ -8,6 +8,7 @@ import { Cesium } from "./scene.js";
 import { AIR_LAYERS } from "./air.js";
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { createRealtimeVoice } from "./realtime.js";
+import { parseSpotlight } from "./spotlight.js";
 import { currentLocale, t, tf } from "./i18n.js";
 
 const RAD = Math.PI / 180;
@@ -429,6 +430,8 @@ export function createAssistant(app, { api, say }) {
     },
     follow_flight: ({ call_sign, view }) => filterFlights({ call_sign, follow: true, view }),
     find_features: (args) => findFeatures(args),
+    spotlight: (args) => spotlight(args),
+    clear_spotlight: () => { layers.setSpotlight(null); return "Spotlight cleared."; },
     filter_flights: (args) => filterFlights(args),
     clear_results: () => results.close(),
     show_sky_body: ({ body }) => {
@@ -634,9 +637,37 @@ export function createAssistant(app, { api, say }) {
 
   // --- Asking ----------------------------------------------------------------------------------
   let busy = false;
+  // "highlight Delta flights", "spotlight tankers", "clear spotlight": answered here, no model needed.
+  function spotlightFrom(text) {
+    const parsed = parseSpotlight(text);
+    if (!parsed) return null;
+    if (parsed.clear) { layers.setSpotlight(null); return "Spotlight cleared."; }
+    return spotlight(parsed);
+  }
+
+  function spotlight({ match = "", field = null, op = null, value = null, layer = null }) {
+    let words = String(match ?? "");
+    const active = layers.active().filter((st) => st.layer.mode === "data");
+    // A layer named in the words ("earthquakes", "military aircraft") narrows the spotlight to it.
+    let ids = layer ? [layer] : [];
+    if (!ids.length) {
+      const named = active.filter((st) => words.toLowerCase().includes(st.layer.name.toLowerCase()) || words.toLowerCase().includes(st.layer.id));
+      if (named.length) {
+        ids = named.map((st) => st.layer.id);
+        for (const st of named) words = words.replace(new RegExp(st.layer.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ").replace(st.layer.id, " ");
+      }
+    }
+    if (!active.length) throw new Error("Turn a layer on first: the spotlight lights up what is already on the globe.");
+    const count = layers.setSpotlight({ match: words.trim(), field, op, value, layers: ids, label: [match, field && `${field} ${op} ${value}`].filter(Boolean).join(" ") });
+    if (count == null) throw new Error("Tell me what to highlight, for example “highlight Delta flights”.");
+    return count ? `${count.toLocaleString()} highlighted; the rest are dimmed.` : "Nothing on the globe matches; everything is dimmed. Say “clear spotlight” to undo.";
+  }
+
   async function ask(text) {
     text = text.trim();
     if (!text || busy) return;
+    const local = (() => { try { return spotlightFrom(text); } catch (error) { return error.message; } })();
+    if (local) { output.textContent = local; showOrb(local, false); setTimeout(() => { if (!listening) orb.hidden = true; }, 3500); return; }
     busy = true;
     output.textContent = "Thinking…";
     showOrb(`“${text}”`, true);

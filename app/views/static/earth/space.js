@@ -52,6 +52,7 @@ export function createSpace(earth, layers, { api }) {
 
   layers.register({
     match: (_layer, features) => features.some((feature) => Number.isFinite(Number(feature.properties?.["Altitude (km)"]))),
+    billboards: (st) => byLayer.get(st.layer.id)?.collection,
     render(st, features) {
       let entry = byLayer.get(st.layer.id);
       if (entry) scene.primitives.remove(entry.collection);

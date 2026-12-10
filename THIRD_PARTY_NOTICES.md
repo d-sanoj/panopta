@@ -18,3 +18,9 @@ Panopta's own layer ids and coverage boxes.
 The bracket budgets per height and density stop, per-layer weights, elastic sharing and keyhole fade in
 `app/views/static/earth/tactical.js` are adapted from God's Eye View's `src/data/detectionPolicy.js`; the
 frame-rate readout follows its `src/ui/frameRateMonitor.js`.
+
+## God's Eye View geo import and spotlight (MIT)
+
+`app/views/static/earth/geoimport.js` adapts the import limits, format sniffing, zip reader and GPX
+reading from God's Eye View's `src/data/geoFileImport.js`. `app/views/static/earth/spotlight.js` follows
+the spotlight idea and colours of its `src/data/spotlight.js`, in a much smaller form.
