@@ -139,10 +139,14 @@ add("radio", "Internet radio stations", "Oceans & nature", "Worldwide directory"
     loader=surface.radio, refresh=3600, color="#e8a4ea")
 
 add("sea-marks", "Nautical marks", "Maps & imagery", "Worldwide where mapped",
-    "OpenSeaMap marks such as lighthouses, buoys and ports.", [("OpenSeaMap", "https://www.openseamap.org/")],
+    "OpenSeaMap marks such as lighthouses, buoys, beacons and harbour marks. Zoom in along a coast to see them.",
+    [("Sea marks © OpenSeaMap contributors (CC BY-SA 2.0)", "https://www.openseamap.org/"),
+     ("Data © OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")],
     tiles=["https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"], min_zoom=8, max_zoom=18, opacity=0.92)
 add("ski-pistes", "Ski pistes", "Maps & imagery", "Worldwide where mapped",
-    "OpenStreetMap-derived ski runs and lifts.", [("OpenSnowMap", "https://www.opensnowmap.org/")],
+    "Downhill and cross-country runs and lifts from OpenStreetMap. Zoom in on a ski area to see them.",
+    [("Ski pistes © www.opensnowmap.org (CC BY-SA)", "https://www.opensnowmap.org/"),
+     ("Data © OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")],
     tiles=["https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png"], min_zoom=9, max_zoom=18, opacity=0.95)
 add("gibs", "NASA daily true-color imagery", "Maps & imagery", "Global with cloud and acquisition gaps",
     "VIIRS NOAA-20 corrected reflectance from two days ago, which allows time for processing.",

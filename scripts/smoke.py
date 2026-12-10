@@ -998,6 +998,30 @@ def drone_airspace(base, page, ctx):
 
 
 @check
+def sea_marks_and_pistes(base, page, ctx):
+    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.layers?.states?.length > 0", timeout=60000)
+    result = page.evaluate("""async () => {
+      const w = window.earth, C = w.Cesium, out = {};
+      for (const [id, lon, lat] of [['sea-marks', 4.05, 51.97], ['ski-pistes', 7.75, 45.99]]) {
+        w.earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(lon, lat, 15000) });
+        w.layers.setLayer(id, true);
+        await new Promise((r) => setTimeout(r, 6000));
+        const layers = w.earth.viewer.imageryLayers;
+        const mine = [...Array(layers.length).keys()].map((i) => layers.get(i)).find((l) => String(l.imageryProvider?.url ?? l.imageryProvider?._resource?.url ?? '').includes(id === 'sea-marks' ? 'openseamap' : 'opensnowmap'));
+        out[id] = { drawn: !!mine && mine.show, credit: document.body.innerText.includes(id === 'sea-marks' ? 'OpenSeaMap' : 'opensnowmap') };
+        w.layers.setLayer(id, false);
+      }
+      return out;
+    }""")
+    for id_, state in result.items():
+        assert state["drawn"], (id_, result)
+    tiles = page.evaluate("""Promise.all(['https://tiles.openseamap.org/seamark/12/2099/1351.png', 'https://tiles.opensnowmap.org/pistes/12/2136/1464.png']
+      .map((u) => fetch(u).then((r) => r.status).catch(() => 0)))""")
+    return f"both overlays drawn over Rotterdam and Zermatt; tile status {tiles}"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');
