@@ -185,22 +185,59 @@ export function createUI(app) {
         el("ul", { class: "layers" }, ...reference.map(row))) : null);
   }
 
+  // Street View costs nothing here: keyless it is a Google Maps link; with GOOGLE_STREET_VIEW_EMBED_KEY it
+  // opens in the info panel through the free Maps Embed API, after you allow Google (it sees your address
+  // and sets its own cookies). With GOOGLE_MAPS_API_KEY the server first finds the nearest panorama
+  // through Google's free metadata lookup, so the view lands on a real street.
+  const GOOGLE_CONSENT = "panopta.consent.google";
   function streetViewControls() {
     const key = earth.config.street_view_browser_key;
-    const setup = () => {
+    const note = el("p", { class: "drawer-note" });
+    const here = () => {
       const { lat, lon } = earth.center();
       const heading = Math.round(Cesium.Math.toDegrees(earth.viewer.camera.heading));
-      const params = new URLSearchParams({ key, location: `${lat.toFixed(6)},${lon.toFixed(6)}`, heading: String(heading > 180 ? heading - 360 : heading) });
-      const layer = { id: "google-street-view", name: "Google Street View", color: "#7be5fb", sources: [] };
-      inspect(layer, {
-        geometry: { type: "Point", coordinates: [lon, lat] },
-        properties: { title: "Google Street View", subtitle: "Panorama near the map center",
-          "Media type": "Street-level panorama", "Live embed": `https://www.google.com/maps/embed/v1/streetview?${params}` },
-      });
+      return { lat, lon, heading: heading > 180 ? heading - 360 : heading };
     };
-    return el("div", { class: "drawer-tools" },
-      el("button", { type: "button", class: "button", onclick: key ? setup : () => toggle("keys") },
-        key ? "Open Street View here" : "Set up Google Street View"));
+    const mapsLink = ({ lat, lon, heading }, pano) => `https://www.google.com/maps/@?${new URLSearchParams({ api: "1", map_action: "pano",
+      heading: String((heading + 360) % 360), ...(pano ? { pano } : { viewpoint: `${lat.toFixed(6)},${lon.toFixed(6)}` }) })}`;
+    async function open() {
+      const view = here();
+      note.textContent = "Looking for the nearest panorama…";
+      let found = null;
+      try {
+        found = await getJSON(`${api}/streetview/nearest?lat=${view.lat.toFixed(6)}&lon=${view.lon.toFixed(6)}`);
+      } catch (error) {
+        // 503: no server key, so open at the point and let Google pick. 404: nothing nearby.
+        if (error.status === 404) { note.textContent = error.message; return; }
+        if (error.status !== 503) { note.textContent = `${error.message} Opening at the map center instead.`; }
+      }
+      const params = new URLSearchParams({ key, heading: String(view.heading),
+        ...(found ? { pano: found.pano_id } : { location: `${view.lat.toFixed(6)},${view.lon.toFixed(6)}` }) });
+      const point = found ? [found.lon, found.lat] : [view.lon, view.lat];
+      inspect({ id: "google-street-view", name: "Google Street View", color: "#7be5fb",
+        sources: [{ name: "Google Street View", url: "https://www.google.com/streetview/" }] }, {
+        geometry: { type: "Point", coordinates: point },
+        properties: { title: "Google Street View", subtitle: found ? `${found.distance_m} m from the map center` : "Panorama near the map center",
+          "Media type": "Street-level panorama", "Captured": found?.date ?? null, "Imagery": found?.copyright ?? null,
+          "Live embed": `https://www.google.com/maps/embed/v1/streetview?${params}`, url: found?.link ?? mapsLink(view) },
+      });
+      if (!note.textContent.endsWith("instead.")) note.textContent = "";
+    }
+    const consentRow = el("div", { class: "drawer-tools", hidden: true },
+      el("button", { type: "button", class: "button", onclick: () => { localStorage.setItem(GOOGLE_CONSENT, "1"); consentRow.hidden = true; open(); } }, "Allow Google and open"),
+      el("button", { type: "button", class: "link", onclick: () => { consentRow.hidden = true; note.textContent = ""; } }, "Not now"));
+    const start = () => {
+      if (localStorage.getItem(GOOGLE_CONSENT) === "1") return open();
+      note.textContent = "Street View loads from Google, which sees your IP address and may set cookies.";
+      consentRow.hidden = false;
+    };
+    return el("div", {},
+      el("div", { class: "drawer-tools" },
+        key ? el("button", { type: "button", class: "button", onclick: start }, "Open Street View here")
+          : el("a", { class: "button", href: "#", onclick: (event) => { event.currentTarget.href = mapsLink(here()); },
+            target: "_blank", rel: "noopener noreferrer" }, "Street View here (Google Maps) ↗"),
+        key ? null : el("button", { type: "button", class: "link", onclick: () => toggle("keys") }, "Show it inside Panopta")),
+      consentRow, note);
   }
 
   function renderActive() {

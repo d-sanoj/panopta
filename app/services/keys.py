@@ -30,8 +30,8 @@ KEYS: tuple[Key, ...] = (
         "Cesium World Terrain (sharper global terrain), Cesium OSM Buildings (3D buildings worldwide) and Google "
         "Photorealistic 3D Tiles through ion's free allowance.", "https://ion.cesium.com/signup", "3D and imagery", browser=True),
     Key("GOOGLE_MAPS_API_KEY", "Google Maps Platform (Map Tiles API)", METERED,
-        "Google Photorealistic 3D Tiles direct (proxied, key stays on the server); with Street View Static and "
-        "Places enabled also Street View panoramas and Google place search.",
+        "Google Photorealistic 3D Tiles direct (proxied, key stays on the server); with the Street View Static API enabled, "
+        "Street View opens on the nearest panorama (free metadata lookups); with Places, Google place search.",
         "https://console.cloud.google.com/google/maps-apis/", "3D and imagery"),
     Key("GOOGLE_MAPS_BROWSER_KEY", "Google Maps Platform browser key (Map Tiles API)", METERED,
         "The fastest photorealistic 3D: tiles stream straight from Google in the browser. Restrict the key to your "

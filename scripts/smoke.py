@@ -369,9 +369,11 @@ def google_street_view_setup(base, page, ctx):
     try:
         page.goto(base + "/?c=48.8582,2.2945,15,0,0")
         page.locator("#splash").wait_for(state="detached", timeout=20000)
+        page.evaluate("localStorage.removeItem('panopta.consent.google')")
         page.get_by_role("button", name="Cameras", exact=True).click()
+        page.get_by_role("button", name="Open Street View here").click()
         with page.expect_request(lambda request: "/maps/embed/v1/streetview?" in request.url) as request:
-            page.get_by_role("button", name="Open Street View here").click()
+            page.get_by_role("button", name="Allow Google and open").click()
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.value.url).query)
         assert query["key"] == ["local-test-key"]
         assert near(tuple(map(float, query["location"][0].split(","))), 48.8582, 2.2945, 0.2)
@@ -380,7 +382,8 @@ def google_street_view_setup(base, page, ctx):
     finally:
         page.unroute(config_path)
         page.unroute(embed_path)
-    return "referrer-restricted key path opens an interactive panorama in the same page (mocked)"
+    page.evaluate("localStorage.removeItem('panopta.consent.google')")
+    return "referrer-restricted key path asks consent, then opens an interactive panorama in the same page (mocked)"
 
 
 @check
@@ -1366,6 +1369,40 @@ def browser_sdr(base, page, ctx):
     page.evaluate("window.earth.sdr.clear()")
     return (f"reference messages decode (KLM1023, 38,000 ft, 52.266 N 3.939 E, 159 kt); self-test samples -> worker -> 3 tracks, "
             f"1 placed; WebUSB {'available' if state['usb'] else 'absent (button disabled)'}")
+
+
+@check
+def street_view(base, page, ctx):
+    status, body = api(base, "/api/v1/streetview/nearest?lat=51.5&lon=-0.12")
+    assert status in (200, 404, 503) and (status == 200 or "detail" in body), (status, body)
+    page.goto(f"{base}/?welcome=0&c=51.5007,-0.1246,17,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    # Keyless: a Google Maps link, no request to Google from the page.
+    if not page.evaluate("window.earth.earth.config.street_view_browser_key"):
+        page.evaluate("window.earth.ui.show('cameras')")
+        link = page.locator("a.button", has_text="Street View here")
+        link.wait_for(timeout=5000)
+        link.dispatch_event("click")
+        href = link.get_attribute("href")
+        assert href.startswith("https://www.google.com/maps/@?") and "viewpoint=51.5" in href and "map_action=pano" in href, href
+    # Keyed flow with Google stubbed out: consent first, then the nearest panorama in the info panel.
+    google = []
+    page.route("**/maps/embed/**", lambda route: (google.append(route.request.url), route.fulfill(status=200, body="<html>stub</html>", content_type="text/html")))
+    page.route("**/api/v1/streetview/nearest*", lambda route: route.fulfill(status=200, content_type="application/json",
+        body='{"pano_id":"stubPano","lat":51.50072,"lon":-0.12462,"date":"2024-05","copyright":"© Google","distance_m":4,"radius_m":50,"link":"https://www.google.com/maps/@?api=1&map_action=pano&pano=stubPano"}'))
+    page.evaluate("localStorage.removeItem('panopta.consent.google'); window.earth.earth.config.street_view_browser_key = 'stub-key'; window.earth.ui.close(); window.earth.ui.show('cameras')")
+    page.locator("button", has_text="Open Street View here").click()
+    page.locator("button", has_text="Allow Google and open").wait_for(timeout=5000)
+    assert not google, "Google was contacted before consent"
+    page.locator("button", has_text="Allow Google and open").click()
+    page.wait_for_function("document.querySelector('.street-view-media iframe')?.src?.includes('pano=stubPano')", timeout=10000)
+    text = page.evaluate("document.querySelector('.street-view-media').closest('aside, section, .panel, div[id]').innerText")
+    assert "4 m from the map center" in text and "2024-05" in text, text
+    page.screenshot(path=str(OUT / "street-view.jpg"), type="jpeg", quality=80)
+    page.evaluate("localStorage.removeItem('panopta.consent.google')")
+    page.unroute("**/maps/embed/**")
+    page.unroute("**/api/v1/streetview/nearest*")
+    return f"route answers {status}; keyless opens a Google Maps link; keyed asks consent first, then embeds the nearest panorama (stubbed)"
 
 
 @check
