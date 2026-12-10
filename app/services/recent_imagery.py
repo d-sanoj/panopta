@@ -179,6 +179,21 @@ def best_pick(results, max_cloud=20):
     return viirs[0]["id"] if viirs else None
 
 
+def before_pick(results, best_id, min_gap_days=7):
+    """The other half of a before/after pair: the clearest earlier image like the start pick (same kind
+    of sensor, nearly the same coverage), at least a week older so a change has had time to happen."""
+    best = next((r for r in results if r["id"] == best_id), None)
+    if not best:
+        return None
+    family = ("s2",) if best["product"] == "s2" else ("hls-s30", "hls-l30") if best["product"].startswith("hls") else ("viirs",)
+    cutoff = (datetime.fromisoformat(best["day"]) - timedelta(days=min_gap_days)).date().isoformat()
+    older = [r for r in results if r["product"] in family and r["day"] <= cutoff and r["coverage"] >= min(60, best["coverage"])]
+    if not older:
+        return None
+    # Clearest first; among equally clear ones the newest (a fairer comparison).
+    return min(older, key=lambda r: (r["cloud"] if r["cloud"] is not None else 100, -int(r["day"].replace("-", ""))))["id"]
+
+
 async def search(client, bbox, days=30):
     start = (datetime.now(UTC).date() - timedelta(days=days)).isoformat()
     width, height = _km(bbox)
@@ -196,7 +211,9 @@ async def search(client, bbox, days=30):
     results = [r for r in results if r["coverage"] > 0]
     results.sort(key=lambda r: (r["day"], -RANK[r["product"]]), reverse=True)
     notes = [] if sharp else [f"The area is {max(width, height):.0f} km across: zoom in under {S2_MAX_KM} km for 10 m Sentinel-2 scenes."]
-    return {"bbox": bbox, "days": days, "results": results, "best": best_pick(results), "notes": notes, "errors": errors}
+    best = best_pick(results)
+    return {"bbox": bbox, "days": days, "results": results, "best": best, "before": before_pick(results, best),
+            "notes": notes, "errors": errors}
 
 
 # --- Sentinel-2 tiles ---------------------------------------------------------------------------

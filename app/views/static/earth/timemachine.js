@@ -45,7 +45,7 @@ export function createTimeMachine(earth, { api, say }) {
   let releases = [];
   let mosaics = [];
   // Recent imagery search: the area searched, its results (newest first) and the filters.
-  const recent = { bbox: null, results: [], best: null, notes: [], cloud: 100, detail: "all", busy: false, error: null };
+  const recent = { bbox: null, results: [], best: null, before: null, notes: [], cloud: 100, detail: "all", sort: "newest", busy: false, error: null };
   const recentById = (id) => recent.results.find((item) => item.id === id);
   let providersLoaded = false;
   const sides = {
@@ -230,7 +230,7 @@ export function createTimeMachine(earth, { api, say }) {
     try {
       const box = bbox.map((v) => v.toFixed(3)).join(",");
       const data = await getJSON(`${api}/imagery/latest?bbox=${box}`);
-      Object.assign(recent, { bbox: data.bbox, results: data.results, best: data.best, notes: data.notes ?? [] });
+      Object.assign(recent, { bbox: data.bbox, results: data.results, best: data.best, before: data.before ?? null, notes: data.notes ?? [] });
       if (show && data.best) { sides.after = { source: "recent", value: data.best, layer: sides.after.layer }; active = true; }
       return { ...data, pick: recentById(data.best) };
     } catch (error) {
@@ -250,6 +250,76 @@ export function createTimeMachine(earth, { api, say }) {
     } catch (error) {
       say?.(`Imagery search failed: ${error.message}`);
     }
+  }
+
+  // Before/after in one step: the start pick on the right, the clearest earlier pass like it on the left.
+  async function compareRecent(beforeId = recent.before, afterId = recent.best) {
+    if (!recent.results.length) await searchRecent(undefined, { show: false });
+    beforeId ??= recent.before; afterId ??= recent.best;
+    if (!beforeId || !afterId) { say?.("There is no earlier clear image here to compare with."); return false; }
+    sides.after = { source: "recent", value: afterId, layer: sides.after.layer };
+    sides.before = { source: "recent", value: beforeId, layer: sides.before.layer };
+    active = true; compare = true;
+    await apply();
+    return true;
+  }
+
+  // One bar per day of the search window: how clear that day's clearest pass was (taller = clearer),
+  // so the good days stand out at a glance. Click a bar to show that day's clearest image.
+  function dayStrip() {
+    const byDay = new Map();
+    for (const item of recent.results) {
+      if (item.product === "viirs" || item.coverage < 50) continue;
+      const known = byDay.get(item.day);
+      const cloud = item.cloud ?? 100;
+      if (!known || cloud < (known.cloud ?? 100) || (cloud === (known.cloud ?? 100) && item.resolution_m < known.resolution_m)) byDay.set(item.day, item);
+    }
+    const days = [];
+    const today = new Date();
+    for (let back = 29; back >= 0; back--) {
+      const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - back));
+      days.push(d.toISOString().slice(0, 10));
+    }
+    const shown = sides.after.source === "recent" && active ? sides.after.value ?? recent.best : null;
+    const bars = days.map((key) => {
+      const item = byDay.get(key);
+      const clear = item ? Math.max(0.08, 1 - (item.cloud ?? 100) / 100) : 0;
+      const colour = !item ? "transparent" : (item.cloud ?? 100) <= 10 ? "var(--accent, #7ae5ff)" : (item.cloud ?? 100) <= 40 ? "#9fb3c2" : "#56626d";
+      const bar = el("button", {
+        type: "button", class: "day-bar", disabled: !item,
+        title: item ? `${key}: ${item.sensor}, ${item.cloud ?? "?"}% cloud, ${item.resolution_m} m` : `${key}: no pass`,
+        "aria-label": item ? `${key}, ${item.cloud ?? "unknown"} percent cloud` : `${key}, no pass`,
+        onclick: () => item && showRecent(item.id, "after"),
+      });
+      Object.assign(bar.style, { flex: "1 1 0", minWidth: "0", height: "34px", padding: "0", border: "0", background: "none",
+        display: "flex", alignItems: "flex-end", cursor: item ? "pointer" : "default",
+        outline: item && item.id === shown ? "1px solid var(--accent, #7ae5ff)" : "none", outlineOffset: "1px" });
+      const fill = el("span", {});
+      Object.assign(fill.style, { display: "block", width: "100%", height: `${Math.round(clear * 100)}%`, background: colour, borderRadius: "2px 2px 0 0",
+        boxShadow: item && item.id === recent.best ? "0 0 0 1px #fff inset" : "none" });
+      bar.append(fill);
+      return bar;
+    });
+    const strip = el("div", { class: "day-strip", role: "group", "aria-label": "Clearest pass per day, last 30 days" }, ...bars);
+    Object.assign(strip.style, { display: "flex", gap: "2px", alignItems: "flex-end", margin: "8px 0 2px", borderBottom: "1px solid var(--line, #2a3640)" });
+    const scale = el("div", { class: "drawer-fine" }, el("span", {}, new Date(`${days[0]}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" })),
+      el("span", {}, "taller = clearer"), el("span", {}, "today"));
+    Object.assign(scale.style, { display: "flex", justifyContent: "space-between", margin: "0 0 6px" });
+    return [strip, scale];
+  }
+
+  function startHere() {
+    const best = recentById(recent.best);
+    if (!best) return null;
+    const before = recentById(recent.before);
+    const when = (item) => new Date(`${item.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return el("div", { class: "drawer-note start-here" },
+      el("strong", {}, "Start here: "),
+      `${best.sensor}, ${when(best)}${best.cloud != null ? `, ${best.cloud}% cloud` : ""}, ${best.resolution_m} m. `,
+      el("button", { type: "button", class: "chip", onclick: () => showRecent(best.id, "after") }, "Show"),
+      " ",
+      before ? el("button", { type: "button", class: "chip", title: `${before.sensor}, ${when(before)}${before.cloud != null ? `, ${before.cloud}% cloud` : ""}`, onclick: () => compareRecent() },
+        `Compare with ${when(before)}`) : null);
   }
 
   function showRecent(id, sideName = "after") {
@@ -326,6 +396,7 @@ export function createTimeMachine(earth, { api, say }) {
     const shownId = (name) => (sides[name].source === "recent" && (active && (name === "after" || compare)) ? sides[name].value ?? recent.best : null);
     const visible = recent.results.filter((item) => (recent.detail === "all" || String(item.resolution_m) === recent.detail)
       && (recent.cloud >= 100 || (item.cloud != null && item.cloud <= recent.cloud) || (item.cloud == null && item.product === "viirs" && recent.cloud >= 100)));
+    if (recent.sort === "clearest") visible.sort((a, b) => (a.cloud ?? 101) - (b.cloud ?? 101) || a.resolution_m - b.resolution_m || b.day.localeCompare(a.day));
     const chips = (options, value, set) => el("div", { class: "segmented recent-chips" }, ...options.map(([v, label]) =>
       el("button", { type: "button", class: String(v) === String(value) ? "is-on" : "", onclick: () => { set(v); render(); } }, label)));
     const card = (item) => {
@@ -336,14 +407,17 @@ export function createTimeMachine(earth, { api, say }) {
           el("span", { class: "recent-day" }, new Date(`${item.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" })),
           el("span", { class: "recent-meta" }, `${item.sensor} · ${item.resolution_m} m`),
           el("span", { class: "recent-meta" }, [item.cloud != null ? `${item.cloud}% cloud` : "daily mosaic", item.coverage < 100 ? `${item.coverage}% of view` : null].filter(Boolean).join(" · ")),
-          item.id === recent.best ? el("span", { class: "recent-badge" }, "Best") : null),
+          item.id === recent.best ? el("span", { class: "recent-badge" }, "Start here") : item.id === recent.before ? el("span", { class: "recent-badge" }, "Before") : null),
         el("button", { type: "button", class: "recent-ab", title: "Compare: put this on the left of the swipe", onclick: () => showRecent(item.id, "before") }, a ? "A ✓" : "A"));
     };
     return el("section", { class: "recent" },
       el("div", { class: "recent-head" },
         el("h3", {}, "Recent imagery"),
         el("button", { type: "button", class: "button is-primary", onclick: () => findScenes(), disabled: recent.busy }, recent.busy ? "Searching…" : recent.results.length ? "Search this view again" : "Search this view")),
-      el("p", { class: "drawer-fine" }, "Every satellite pass over the view in the last 30 days, newest first. Click one to drape it; A puts it on the left of a before/after swipe."),
+      el("p", { class: "drawer-fine" }, "Every satellite pass over the view in the last 30 days. Click one to drape it; A puts it on the left of a before/after swipe."),
+      ...(recent.results.length ? dayStrip() : []),
+      recent.results.length ? startHere() : null,
+      recent.results.length ? chips([["newest", "Newest"], ["clearest", "Clearest"]], recent.sort, (v) => { recent.sort = v; }) : null,
       recent.results.length ? chips(CLOUDS, recent.cloud, (v) => { recent.cloud = v; }) : null,
       recent.results.length ? chips(DETAILS, recent.detail, (v) => { recent.detail = v; }) : null,
       recent.error ? el("p", { class: "drawer-note" }, recent.error) : null,
@@ -378,6 +452,7 @@ export function createTimeMachine(earth, { api, say }) {
     findScenes,
     searchRecent,
     showRecent,
+    compareRecent,
     get recent() { return recent; },
     viewBox,
     async compareYears(before, after) {

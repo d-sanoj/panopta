@@ -1478,6 +1478,24 @@ def moving_clouds(base, page, ctx):
 
 
 @check
+def imagery_compare(base, page, ctx):
+    # Recent imagery: a start pick, an earlier clear pass of the same kind, and both on a swipe in one step.
+    page.goto(base + "/?welcome=0&c=25.2,55.27,12,0,0")
+    page.wait_for_function("() => window.earth?.timemachine", timeout=60000)
+    page.evaluate("() => window.earth.ui.show('imagery')")
+    found = page.evaluate("async () => { const d = await window.earth.timemachine.searchRecent(); return { n: d.results.length, best: d.best, before: d.before }; }")
+    assert found["n"] and found["best"], found
+    bars = page.locator(".day-strip .day-bar").count()
+    assert bars == 30, bars
+    if not found["before"]:
+        return f"{found['n']} passes; no earlier clear pass to compare (cloudy month)"
+    assert page.evaluate("() => window.earth.timemachine.compareRecent()")
+    state = page.evaluate("() => window.earth.timemachine.snapshot()")
+    assert state["compare"] and state["before"]["value"] == found["before"] and state["after"]["value"] == found["best"], state
+    return f"{found['n']} passes over Dubai; start {found['best'][:28]}…, compared with {found['before'][:28]}…"
+
+
+@check
 def flight_replay(base, page, ctx):
     # The live feed is recorded; moving the clock back replays it with trails, live aircraft step aside.
     page.goto(base + "/?welcome=0&layers=flights&c=41.978,-87.905,9,0,0")
