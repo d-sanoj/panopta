@@ -897,6 +897,32 @@ def satellite_swath(base, page, ctx):
 
 
 @check
+def iss_telemetry(base, page, ctx):
+    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.layers?.states?.length > 0", timeout=60000)
+    answer = page.evaluate("fetch('/api/v1/iss/telemetry').then((r) => r.json())")
+    result = page.evaluate("""async () => {
+      const w = window.earth;
+      const feature = { type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] },
+        properties: { title: 'ISS (ZARYA)', 'NORAD ID': 25544, 'Altitude (km)': 415 } };
+      const layer = w.layers.catalog.find((l) => l.id === 'sat-stations');
+      w.select({ kind: 'satellite', feature, layer, key: '25544' });
+      await new Promise((r) => setTimeout(r, 600));
+      const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Live telemetry');
+      button?.click();
+      await new Promise((r) => setTimeout(r, 1500));
+      const panel = document.querySelector('.iss-telemetry');
+      return { button: !!button, shown: panel && !panel.hidden, text: panel?.innerText ?? '' };
+    }""")
+    assert result["button"] and result["shown"], result
+    if answer.get("configured"):
+        assert answer["status"] in ("live", "no-signal", "connecting", "reconnecting"), answer
+        return f"relay on: {answer['status']}, {sum(len(r) for r in answer.get('groups', {}).values())} items"
+    assert "ISS_TELEMETRY_ENABLED" in result["text"], result
+    return "ISS card offers Live telemetry; relay off by default and the panel says how to enable it"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

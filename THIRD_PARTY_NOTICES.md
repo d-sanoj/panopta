@@ -57,3 +57,11 @@ it merges Mike McCants' `classfd` and `inttles` element-set files (kept from See
 observations, https://www.mmccants.org/), keeps the newest set per object from the last 30 days, asks that
 hobbyist server at most every 12 hours and backs off two hours after a failure. Credit shown in the layer:
 "Amateur Optical Tracking (SeeSat-L)".
+
+## ISS telemetry relay
+
+`app/services/feeds/iss_telemetry.py` follows God's Eye View's `server/providers/space/issTelemetry.js`
+(MIT): the ISSLive adapter set and client id, the joint items, TLCP update decoding, the feed's time
+stamps, the signal rule and the retry ladder. Panopta speaks TLCP over HTTP streaming instead of a
+WebSocket and adds four cabin readings. The data is NASA's public ISSLive feed; it publishes no terms of
+use, so the relay is off unless the operator sets `ISS_TELEMETRY_ENABLED=1`.

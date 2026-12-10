@@ -11,6 +11,7 @@ import { createGeoImport } from "./geoimport.js";
 import { createShortcuts } from "./shortcuts.js";
 import { createWorldClock, createClockUI } from "./clock.js";
 import { createStoryPlayer } from "./storyplayer.js";
+import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -138,6 +139,7 @@ async function boot() {
       if (data.selection) restoreSelection(data.selection).catch(() => say("The selected item in this link is no longer in the data."));
     },
   });
+  const issTelemetry = createIssTelemetry({}, { say });
   const storyPlayer = createStoryPlayer({ earth, layers, clock, optics, director }, { say });
   const stories = createStories({ director, say, player: storyPlayer });
   // Smart layers never retire the layer you are following or have open in the info panel.
@@ -238,6 +240,7 @@ async function boot() {
       return [
         { label: "Orbit", primary: true, run: () => space.showOrbit(feature) },
         { label: "Ride along", run: () => { air.stop(); bridge.stop(); space.ride(feature); } },
+        ...(Number(feature.properties["NORAD ID"]) === ISS_NORAD ? [{ label: "Live telemetry", run: () => issTelemetry.open() }] : []),
       ];
     }
     if (kind === "building") return [];

@@ -17,6 +17,7 @@ from app.services.grid_coordinates import CoordinateError
 import os
 from datetime import UTC, datetime
 
+from app.services.feeds import iss_telemetry
 from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS
 from app.services.feeds.http import FeedError
@@ -155,6 +156,16 @@ async def satellite_positions(
         raise HTTPException(422, str(error)) from error
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
+
+
+@router.get("/iss/telemetry", summary="Live ISS telemetry (NASA ISSLive), when the operator enables it")
+async def iss_telemetry_snapshot():
+    """Joint angles and cabin readings, relayed from one shared feed session. Off unless
+    ISS_TELEMETRY_ENABLED=1: NASA's feed publishes no terms of use."""
+    if not iss_telemetry.enabled():
+        return {"configured": False}
+    iss_telemetry.RELAY.demand()
+    return iss_telemetry.RELAY.snapshot()
 
 
 @router.get("/satellites/{norad}/orbit", summary="Ground track of one orbit from now (or from time t), with its imaging sensor")
