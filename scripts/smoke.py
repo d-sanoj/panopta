@@ -1178,6 +1178,42 @@ def cctv_gizmo(base, page, ctx):
 
 
 @check
+def analyst_queries(base, page, ctx):
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.assistant?.command && window.earth.layers.states.length > 0", timeout=60000)
+    engine = page.evaluate("""async () => {
+      const { runQuery, describe, createAnalyst } = await import('/static/earth/analyst.js');
+      const f = (title, lon, lat, p) => ({ geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { title, ...p } });
+      const list = [f('A', -97, 31, { 'Altitude (ft)': 41000, Airline: 'United' }), f('B', -96, 30, { 'Altitude (ft)': '12,000', Airline: 'Delta' }),
+        f('C', -95, 29, { 'Altitude (ft)': 35000, Airline: 'Delta' }), f('D', 0, 51, { 'Altitude (ft)': 38000, Airline: 'BA' })];
+      const texas = { kind: 'region', test: (x, y) => x < -93 && y < 37 };
+      const r = runQuery(list, { scope: texas, aggregate: { op: 'max', field: 'altitude' }, groupBy: 'airline' });
+      const a = createAnalyst(); a.query(list, { scope: texas });
+      const follow = a.query(null, { followUp: true, filters: [{ field: 'altitude', op: '<', value: '20000' }] });
+      let error = ''; try { runQuery(list, { filters: [{ field: 'depth', op: '>', value: 1 }] }); } catch (e) { error = e.message; }
+      const derived = runQuery(list, { derived: { Carrier: (x) => x.properties.title === 'D' ? 'BA' : 'US' }, groupBy: 'carrier' }).groups.items[0];
+      return { text: describe(r, { noun: 'flights', where: 'in Texas' }), follow: follow.rows.map((x) => x.feature.properties.title), error: error.slice(0, 27), derived };
+    }""")
+    assert engine == {"text": "3 flights in Texas. Highest altitude (ft): A at 41,000. Most by airline: Delta (2), United (1).",
+                      "follow": ["B"], "error": "These features have no dept", "derived": {"value": "US", "count": 3}}, engine
+    result = page.evaluate("""async () => {
+      const w = window.earth, posts = [], real = window.fetch;
+      window.fetch = (u, o) => { if (String(u).includes('/assistant') && o?.method === 'POST') posts.push(u); return real(u, o); };
+      const reply = () => document.querySelector('.ask-reply').textContent;
+      await w.assistant.ask('how many earthquakes'); const all = reply();
+      await w.assistant.ask('which of those is deepest'); const deepest = reply();
+      window.fetch = real;
+      const total = w.layers.features('earthquakes').length;
+      return { all, deepest, total, posts: posts.length, rows: document.querySelectorAll('.results li, .results [role=listitem], .result-row').length };
+    }""")
+    assert result["posts"] == 0 and result["all"].startswith(f"{result['total']:,} earthquake"), result
+    assert "Highest depth" in result["deepest"], result
+    page.screenshot(path=str(OUT / "analyst.png"))
+    page.evaluate("window.earth.assistant.actions.clear_results?.(); window.earth.layers.setLayer('earthquakes', false)")
+    return f"engine sums, groups and follows up; keyless: {result['all']!r} then {result['deepest']!r}"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

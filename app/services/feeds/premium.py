@@ -223,6 +223,31 @@ TOOLS = [
       "region_lat": HINT_LAT, "region_lon": HINT_LON,
       "match": {"type": "string", "description": "Words the feature must contain (name, type, ...)."},
       "minimum": {"type": "number", "description": "Smallest value of the main measure to keep (e.g. magnitude 5)."}}, ["layer"]),
+    ("analyst_query", "Answer a counting or comparing question from the data the layers have loaded, without guessing: how many, "
+     "the biggest/highest/fastest/strongest/closest, an average or total, which value is most common (group_by), with filters on "
+     "any field. Scope it to a named region, a radius around a place, the current view, or anywhere. Set follow_up to narrow the "
+     "previous answer (\"which of those is fastest\"). Examples: \"how many flights over Texas\" (layers [flights], region Texas, "
+     "aggregate count); \"strongest earthquake near Tokyo\" (layers [earthquakes], near Tokyo, aggregate max, field magnitude); "
+     "\"which airline has the most flights here\" (scope view, group_by airline). It turns layers on and shows the matches in a list.",
+     {"layers": {"type": "array", "items": {"type": "string"}, "description": "Layer ids from the list."},
+      "region": {"type": "string", "description": "Named region (country, state, city). Omit for worldwide."},
+      "region_lat": HINT_LAT, "region_lon": HINT_LON,
+      "near": {"type": "string", "description": "A place to measure distance from (with radius_km)."},
+      "near_lat": HINT_LAT, "near_lon": HINT_LON,
+      "radius_km": {"type": "number", "description": "Radius around 'near' in km (default 50)."},
+      "scope": {"type": "string", "enum": ["view", "anywhere"], "description": "When there is no region or near: the current view or anywhere."},
+      "filters": {"type": "array", "items": {"type": "object", "properties": {
+          "field": {"type": "string", "description": "A field in plain words: altitude, speed, magnitude, airline, type, country..."},
+          "op": {"type": "string", "enum": ["=", "!=", ">", ">=", "<", "<=", "contains", "starts"]},
+          "value": {"type": "string", "description": "A number or text, e.g. '30000' or 'Delta'."}}, "required": ["field", "op", "value"]}},
+      "match": {"type": "string", "description": "Words every result must contain."},
+      "aggregate": {"type": "string", "enum": ["count", "max", "min", "avg", "sum"]},
+      "field": {"type": "string", "description": "The field for max, min, avg or sum."},
+      "group_by": {"type": "string", "description": "Count per value of this field (most first)."},
+      "sort_by": {"type": "string", "description": "A field to rank by, or 'distance' for closest first."},
+      "order": {"type": "string", "enum": ["desc", "asc"]},
+      "limit": {"type": "integer", "description": "Rows to list (default 50)."},
+      "follow_up": {"type": "boolean", "description": "Narrow the previous analyst answer instead of the layers."}}, []),
     ("filter_flights", "Show ONLY the aircraft that match, with their route paths and a scrollable list: by flight (call sign or "
      "flight number, e.g. UAL837 or UA 837), airline, origin airport and/or destination airport. Use IATA airport codes (JFK, LHR) "
      "or city names; airline as the 3-letter ICAO code (BAW, UAL, DAL) or its name. Set follow to ride along with the first match.",

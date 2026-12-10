@@ -104,3 +104,10 @@ look are Panopta's own.
 `pinokio/` and `scripts/pinokio.py` follow the design of God's Eye View's `pinokio/` scripts and
 `scripts/pinokio-*.mjs` (MIT): the menu states, an app-scoped ENVIRONMENT template copied on install, and refusing
 to start while Pinokio's tunnel sharing is on. Panopta's helper is its own Python, built around uv and FastAPI.
+
+## Analyst queries
+
+`app/views/static/earth/analyst.js` follows the design of God's Eye View's `src/data/analystEngine.js` (MIT): a pure
+engine over data already loaded in the browser (no fetches), scope kinds (view, region, radius, anywhere), field
+checks that answer which fields exist, and follow-up memory over the last result. The field model, derived fields
+and code are Panopta's own.

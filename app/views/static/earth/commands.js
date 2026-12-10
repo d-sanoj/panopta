@@ -95,6 +95,21 @@ export function parseClause(clause, catalog, stories = []) {
   if (/^(clear|stop|no|remove) (the )?(spotlight|highlights?)$/.test(clause)) return [{ name: "clear_spotlight", args: {} }];
   let m;
   if ((m = /^(military( context| awareness)?|what military (is|are) (near|around) (here|me)|military (near|around) (here|me))$/.exec(clause))) return [{ name: "military_context", args: {} }];
+  // Analyst questions answered from loaded data: counts, superlatives and follow-ups.
+  if (/^(?:how many|count|number of) /.test(clause)) clause = clause.replace(/ (?:are there |is there |are |is )?(here|in view|on (?:the )?screen|in sight)$/, " in view");
+  if ((m = /^(?:how many|count( the)?|number of) (.+?)(?: are there| are| is there)?(?: (in|over|near|around|within 50 km of) (.+?))?( right now| now)?$/.exec(clause))) {
+    const ids = matchLayers(m[2].replace(/ (are|is) (there|flying|active|visible|on the map)$/, ""), catalog);
+    if (ids.length) return [{ name: "analyst_query", args: { layers: ids, aggregate: "count", ...analystScope(m[3], m[4]) } }];
+  }
+  if ((m = /^(?:what is |what's |show me |find )?(?:the )?(strongest|biggest|largest|highest|lowest|fastest|slowest|deepest|closest|nearest) (.+?)(?: (in|over|near|around) (.+?))?$/.exec(clause))) {
+    const ids = matchLayers(m[2], catalog);
+    const pick = superlative(m[1], ids[0]);
+    if (ids.length && pick) return [{ name: "analyst_query", args: { layers: ids, ...pick, ...analystScope(m[3], m[4]) } }];
+  }
+  if ((m = /^which (?:of (?:those|them|these)|one) is (?:the )?(strongest|biggest|largest|highest|lowest|fastest|slowest|deepest|closest|nearest)$/.exec(clause))) {
+    const pick = superlative(m[1], null);
+    if (pick) return [{ name: "analyst_query", args: { follow_up: true, ...(pick.aggregate ? { sort_by: pick.field, order: pick.aggregate === "min" ? "asc" : "desc" } : pick), limit: 5 } }];
+  }
   if (/^(radio tuner|(open |show )?(the )?radio tuner|tune (the |a )?radio|tune in|listen to (the )?radio|radio dial)$/.test(clause)) return [{ name: "radio_tuner", args: {} }];
   if (/^(can i fly (a )?drone( here)?|drone (check|rules)( here)?|is it legal to fly (a )?drone here)$/.test(clause)) return [{ name: "drone_check", args: {} }];
   if (/^((show|find|open)( me)?( the)? )?(nearest|closest) (live |traffic )?(camera|webcam|cam)$/.test(clause)) return [{ name: "show_nearest_camera", args: {} }];
@@ -142,8 +157,28 @@ export function parseClause(clause, catalog, stories = []) {
   return null;
 }
 
+// Where an analyst question looks: "in Texas", "near Tokyo", "here" / "in view".
+function analystScope(preposition, place) {
+  if (!place) return { scope: "anywhere" };
+  if (/^(here|view|the view|sight|this area|the area|this region)$/.test(place)) return { scope: "view" };
+  if (/near|around|within/.test(preposition)) return { near: place, radius_km: 100 };
+  return { region: place };
+}
+
+// What "strongest", "highest", "closest" measure on a layer.
+function superlative(word, layerId) {
+  const low = /lowest|slowest/.test(word);
+  if (/closest|nearest/.test(word)) return { sort_by: "distance", order: "asc", limit: 10 };
+  if (/highest|lowest/.test(word)) return { aggregate: low ? "min" : "max", field: layerId === "earthquakes" ? "magnitude" : "altitude" };
+  if (/fastest|slowest/.test(word)) return { aggregate: low ? "min" : "max", field: "speed" };
+  if (word === "deepest") return { aggregate: "max", field: "depth" };
+  const size = { earthquakes: "magnitude", "active-fires": "power", cyclones: "wind", "volcano-alerts": null }[layerId];
+  if (size === undefined && layerId) return null;
+  return size ? { aggregate: "max", field: size } : null;
+}
+
 const ORDER = { fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
-  clear_spotlight: 7, show_nearest_camera: 8, military_context: 9, drone_check: 10, radio_tuner: 10, play_story: 11, follow_satellite: 12, follow_flight: 13 };
+  clear_spotlight: 7, show_nearest_camera: 8, military_context: 9, analyst_query: 9, drone_check: 10, radio_tuner: 10, play_story: 11, follow_satellite: 12, follow_flight: 13 };
 
 /**
  * A whole line as a plan: `{ steps, complete, unparsed }`. `complete` is true when every clause was a
@@ -174,7 +209,10 @@ export function parseCommand(text, catalog = [], stories = []) {
     const at = String(text).toLowerCase().indexOf(place);
     return at >= 0 ? String(text).slice(at, at + place.length) : place;
   };
-  for (const step of steps) if (step.name === "fly_to_place") step.args.place = restore(step.args.place);
+  for (const step of steps) {
+    if (step.name === "fly_to_place") step.args.place = restore(step.args.place);
+    if (step.name === "analyst_query") for (const key of ["region", "near"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
+  }
   // Two set_layers steps become one, so layers load together.
   const merged = [];
   for (const step of steps.sort((a, b) => (ORDER[a.name] ?? 50) - (ORDER[b.name] ?? 50))) {
