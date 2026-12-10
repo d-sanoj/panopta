@@ -873,6 +873,30 @@ def story_player(base, page, ctx):
 
 
 @check
+def satellite_swath(base, page, ctx):
+    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.space", timeout=60000)
+    result = page.evaluate("""async () => {
+      const s = await import('/static/earth/swath.js');
+      const pushbroom = s.swathBands({ imagingMode: 'continuous_pushbroom', swathKm: 185 }, 705);
+      const agile = s.swathBands({ imagingMode: 'tasked_agile', swathKm: 13, maxOffNadirDeg: 30 }, 617);
+      const radar = s.swathBands({ imagingMode: 'side_looking_sar', type: 'SAR', swathKm: 250, lookSide: 'right',
+        incidenceDeg: [20, 46], standardIncidenceDeg: [29.1, 46] }, 693);
+      const track = Array.from({ length: 20 }, (_, i) => [10 + i * 0.5, 40 + i * 2, 700, i * 30]);
+      const rings = s.bandPolygons(track, { fromKm: -50, toKm: 50 });
+      const data = await fetch('/api/v1/satellites/39084/orbit').then((r) => r.ok ? r.json() : null);
+      return { pushbroom, agileReach: agile.reach[0]?.toKm, radar, rings: rings.length, ringPoints: rings[0]?.length,
+        sensor: data?.sensor?.id ?? null, track: data?.track?.length ?? 0 };
+    }""")
+    assert result["pushbroom"]["swath"] == [{"fromKm": -92.5, "toKm": 92.5}] and 340 < result["agileReach"] < 380, result
+    assert result["radar"]["swath"] and result["radar"]["swath"][0]["fromKm"] > 0 and result["radar"]["reach"][0]["fromKm"] > 0, result
+    assert result["rings"] == 1 and result["ringPoints"] == 41, result
+    if result["track"]:
+        assert result["sensor"] == "landsat-8-9" and result["track"] > 200, result
+    return f"strip, agile and radar bands correct; Landsat orbit {'with' if result['track'] else 'without (no elements offline)'} its sensor"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

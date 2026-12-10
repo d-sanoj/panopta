@@ -41,3 +41,11 @@ time (`orbits.positions_at`) are Panopta's own.
 `app/views/static/earth/storyplayer.js` follows the idea of GEV's `src/stories` (a story browser with a
 pin per story, a scrub-able player, restoring the person's globe on close). The six stories, their
 captions, the player and its look are Panopta's own; GEV's shipped story and its data pack are not used.
+
+## God's Eye View satellite swath and imaging sensor pack
+
+`app/views/static/earth/swath.js` adapts the swath geometry of God's Eye View's `src/cockpitSwath.js`
+(MIT). `app/data/imaging-sensors.json` is adapted from GEV's imaging sensor pack
+(`src/data/local_data/imaging_sensors/`, compiled by hand on 2026-11-04 and extended 2026-12-07): 62
+platforms' specification facts (swath widths, resolution, pointing and radar geometry), each cited in
+its `sources` field to the operator's or agency's pages. Panopta keeps only the fields it draws from.

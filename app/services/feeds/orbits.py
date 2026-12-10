@@ -9,6 +9,7 @@ import numpy as np
 from sgp4.api import WGS72, Satrec, SatrecArray, jday
 
 from app.core.config import APP_DIR
+from app.services import sensors
 from app.services.feeds import satcat
 from app.services.feeds.geo import collect, point
 from app.services.feeds.http import FeedError
@@ -155,6 +156,7 @@ async def satellite_class(client, *_, layer_id):
             **{"NORAD ID": model.satnum, "Class": label, "Altitude (km)": round(altitude, 1),
                "Period (min)": round(period, 1) if period else None,
                "Inclination (°)": round(math.degrees(model.inclo), 1), "Position time": now.isoformat(),
+               **sensors.fields(model.satnum, name.strip()),
                **ahead(model, now), **satcat.fields(model.satnum, name, sizes)},
         )
     features = collect(seen.values())
@@ -189,28 +191,51 @@ def split_antimeridian(points):
     return [line for line in lines if len(line) > 1]
 
 
-async def orbit_track(client, norad):
+def sensor_for_client(entry):
+    """The parts of a sensor entry the globe needs to draw its swath and reach."""
+    if not entry:
+        return None
+    modes = entry.get("modes") or []
+    index = entry.get("standardMode")
+    standard = modes[index] if isinstance(index, int) and 0 <= index < len(modes) else {}
+    return {
+        "id": entry.get("id"), "label": entry.get("label"), "sensor": entry.get("sensor"), "type": entry.get("type"),
+        "imagingMode": entry.get("imagingMode") or ("continuous_pushbroom" if entry.get("type") != "SAR" else None),
+        "swathKm": sensors.standard_swath_km(entry), "maxOffNadirDeg": entry.get("maxOffNadirDeg"),
+        "lookSide": entry.get("lookSide"), "usualLookSide": entry.get("usualLookSide"),
+        "incidenceDeg": entry.get("incidenceDeg"), "standardIncidenceDeg": standard.get("incidenceDeg"),
+        "needsDaylight": entry.get("needsDaylight"), "tasked": entry.get("tasked"),
+    }
+
+
+async def orbit_track(client, norad, start=None):
+    """One orbit (at most a day) from `start` (default now): the ground track for drawing, and the samples
+    with altitude and time for the sensor swath."""
     name, line1, line2 = await elements_for(client, norad)
     model = Satrec.twoline2rv(line1, line2, WGS72)
     period = 2 * math.pi / model.no_kozai if model.no_kozai else 95.0
     span = min(period, 24 * 60)
-    start = datetime.now(UTC)
-    samples = []
+    start = start or datetime.now(UTC)
+    samples, track = [], []
     for step in range(241):
-        moment = start + timedelta(minutes=span * step / 240)
+        seconds = span * 60 * step / 240
+        moment = start + timedelta(seconds=seconds)
         jd, fraction = julian(moment)
         error, position, _ = model.sgp4(jd, fraction)
         if error:
             continue
-        lat, lon, _alt = geodetic(position, gmst(jd, fraction))
+        lat, lon, alt = geodetic(position, gmst(jd, fraction))
         samples.append((lon, lat))
+        track.append([round(lon, 4), round(lat, 4), round(alt, 1), round(seconds, 1)])
     lines = split_antimeridian(samples)
     if not lines:
         raise FeedError("The orbit could not be propagated.")
     return {
         "type": "Feature",
         "geometry": {"type": "MultiLineString", "coordinates": lines},
-        "properties": {"title": name, "NORAD ID": norad, "Period (min)": round(period, 1)},
+        "properties": {"title": name, "NORAD ID": norad, "Period (min)": round(period, 1), "start": start.isoformat()},
+        "track": track,
+        "sensor": sensor_for_client(sensors.match(norad, name)),
     }
 
 

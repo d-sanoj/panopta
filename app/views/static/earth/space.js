@@ -5,6 +5,7 @@ import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { LinePrimitive, rgbOf } from "./sky.js";
 import { getJSON } from "./net.js";
+import { swathBands, bandPolygons } from "./swath.js";
 
 const RAD = Math.PI / 180;
 
@@ -205,7 +206,9 @@ export function createSpace(earth, layers, { api }) {
     const request = new AbortController();
     orbitRequest = request;
     try {
-      const data = await getJSON(`${api}/satellites/${norad}/orbit`, { signal: request.signal });
+      // From the world clock's time when it is not now, so the track and swath match where the satellite is.
+      const at = worldTime == null ? "" : `?t=${Math.floor(clockNow() / 1000)}`;
+      const data = await getJSON(`${api}/satellites/${norad}/orbit${at}`, { signal: request.signal });
       if (orbitRequest !== request) return;
       const km = Number(feature.properties["Altitude (km)"]) || 400;
       const lines = data.geometry?.type === "MultiLineString" ? data.geometry.coordinates : [data.geometry?.coordinates ?? []];
@@ -224,13 +227,39 @@ export function createSpace(earth, layers, { api }) {
           material: new Cesium.PolylineDashMaterialProperty({ color: color.withAlpha(0.7), dashLength: 18 }),
         } });
       }
+      drawSwath(orbit, data, color);
       const tracks = orbit;
       await viewer.dataSources.add(tracks);
       if (orbitRequest !== request) viewer.dataSources.remove(tracks, true);
     } catch { /* orbit is optional */ }
   }
 
+  // An imaging satellite's sensor on the ground along that orbit: its swath (solid) and reach (faint).
+  function drawSwath(source, data, color) {
+    if (!data.sensor || !Array.isArray(data.track) || data.track.length < 3) return;
+    const heights = data.track.map((point) => point[2]).sort((a, b) => a - b);
+    const bands = swathBands(data.sensor, heights[heights.length >> 1]);
+    const add = (band, alpha, outline) => {
+      for (const ring of bandPolygons(data.track, band)) {
+        source.entities.add({ polygon: {
+          hierarchy: Cesium.Cartesian3.fromDegreesArray(ring.flat()),
+          material: color.withAlpha(alpha), arcType: Cesium.ArcType.GEODESIC,
+          classificationType: Cesium.ClassificationType.BOTH,
+        } });
+        source.entities.add({ polyline: {
+          positions: Cesium.Cartesian3.fromDegreesArray(ring.flat()), width: outline, clampToGround: true,
+          material: color.withAlpha(Math.min(0.9, alpha * 3)),
+        } });
+      }
+    };
+    for (const band of bands.reach) add(band, 0.1, 1);
+    for (const band of bands.swath) add(band, 0.26, 1.5);
+    lastSwath = { sensor: data.sensor, bands };
+  }
+  let lastSwath = null;
+
   function clearOrbit() {
+    lastSwath = null;
     orbitRequest?.abort();
     orbitRequest = null;
     if (orbit) viewer.dataSources.remove(orbit, true);
@@ -289,6 +318,7 @@ export function createSpace(earth, layers, { api }) {
   return {
     atTime,
     get worldTime() { return worldTime; },
+    get swath() { return lastSwath; },
     showOrbit,
     clearOrbit,
     stopRide,

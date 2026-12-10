@@ -157,11 +157,16 @@ async def satellite_positions(
         raise HTTPException(502, str(error)) from error
 
 
-@router.get("/satellites/{norad}/orbit", summary="Ground track of one orbit from now")
-async def satellite_orbit(request: Request, norad: Annotated[int, Path(ge=1, le=999999)]):
+@router.get("/satellites/{norad}/orbit", summary="Ground track of one orbit from now (or from time t), with its imaging sensor")
+async def satellite_orbit(request: Request, norad: Annotated[int, Path(ge=1, le=999999)],
+                          t: Annotated[float | None, Query(description="Unix time in seconds; default now")] = None):
+    if t is not None and abs(t - time()) > orbits.MAX_SHIFT_DAYS * 86400:
+        raise HTTPException(422, f"Orbits are only predicted within {orbits.MAX_SHIFT_DAYS} days of now.")
+    start = datetime.fromtimestamp(int(t // 60) * 60, UTC) if t is not None else None
     client = request.app.state.feed_client
     try:
-        return await client.cached(("orbit", norad, int(time() // 60)), 60, lambda: orbits.orbit_track(client, norad))
+        minute = int((t if t is not None else time()) // 60)
+        return await client.cached(("orbit", norad, minute), 60, lambda: orbits.orbit_track(client, norad, start))
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
 
