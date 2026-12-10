@@ -124,3 +124,9 @@ data packs (`src/director/packs/`, `docs/DIRECTOR-DATA-PACKS.md`, MIT): manifest
 licence, size and SHA-256 checks, per-shot pack selection and the same limits. The code is Panopta's own, and
 the bundled `noto-2024` pack is built from the USGS earthquake catalogue (U.S. public domain). GEV's Nepal flood
 pack (non-commercial) is not used.
+
+## Cyber Sonar
+
+`app/views/static/earth/sonar.js` follows the timing and sector maths of God's Eye View's `src/cyberSonar.js`
+(MIT; GEV credits its scanner idea to kk376's tactical sonar visual style). The drawing code is Panopta's own,
+and its look is a placeholder.

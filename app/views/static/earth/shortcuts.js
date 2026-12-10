@@ -36,6 +36,7 @@ export const SHORTCUTS = [
     ["M", "Military context: aircraft, vessels and bases within 250 km"],
     ["U", "Can I fly a drone at the view centre? (US, FAA data)"],
     ["R", "Radio tuner: the stations in view on a dial ([ and ] to tune)"],
+    ["S", "Sonar sweep over the tracked contacts"],
     ["P", "Copy the latitude and longitude under the pointer"],
   ]],
   ["Display", [
@@ -69,6 +70,7 @@ export function actionFor(event) {
     case "m": return "awareness";
     case "u": return "droneCheck";
     case "r": return "radio";
+    case "s": return "sonar";
     case "p": return "copyPoint";
     case "v": return "clean";
     case "h": return "hud";
@@ -80,7 +82,7 @@ export function actionFor(event) {
 const isTyping = (target) => Boolean(target?.closest?.("input, textarea, select, [contenteditable], [contenteditable=true]"));
 
 export function createShortcuts(app, { say = () => {} } = {}) {
-  const { earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness, droneCheck, radioTuner } = app;
+  const { earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness, droneCheck, radioTuner, sonar } = app;
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   let pointer = null;
@@ -229,6 +231,7 @@ export function createShortcuts(app, { say = () => {} } = {}) {
     awareness: () => awareness?.toggle(),
     droneCheck: () => droneCheck?.toggle(),
     radio: () => radioTuner?.toggle(),
+    sonar: () => say(sonar?.toggle() ? "Sonar on." : "Sonar off."),
     copyPoint,
     clean: () => setClean(),
     hud: () => tactical.change({ hud: !tactical.settings.hud }),

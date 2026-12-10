@@ -15,6 +15,7 @@ import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
 import { createAwareness } from "./awareness.js";
 import { createDroneCheck } from "./dronecheck.js";
 import { createRadioTuner } from "./radiotuner.js";
+import { createSonar } from "./sonar.js";
 import { createCctvGizmo } from "./cctvgizmo.js";
 import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
@@ -258,6 +259,7 @@ async function boot() {
   }
 
   const droneCheck = createDroneCheck({ earth });
+  const sonar = createSonar(earth, layers);
   const radioTuner = createRadioTuner({ earth, layers }, { open: (layer, feature) => select({ layer, feature, kind: "feature", key: keyOfFeature(feature) }) });
 
   function actionsFor(target) {
@@ -435,6 +437,7 @@ async function boot() {
     military_context: () => { issTelemetry.close(); awareness.open(awarenessCentre(selected)); },
     drone_check: () => droneCheck.checkAt(),
     radio_tuner: () => radioTuner.open(),
+    sonar: ({ on } = {}) => (sonar.set(on === undefined ? !sonar.on : Boolean(on)) ? "Sonar on: contacts light up as the sweep passes." : "Sonar off."),
     play_story: ({ id }) => storyPlayer.open(id),
     world_clock: ({ live, shift_minutes }) => {
       if (live) { clock.goLive(); return t("Back to live time."); }
@@ -460,9 +463,9 @@ async function boot() {
   } });
   weather.useClock(clock);
   const clockUI = createClockUI(earth, clock, { weather, space });
-  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner }, { say });
+  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, firstRun, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, firstRun, Cesium };
 }
 
 boot().catch((error) => {

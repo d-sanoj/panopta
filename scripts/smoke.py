@@ -1285,6 +1285,38 @@ def scene_packs(base, page, ctx):
 
 
 @check
+def cyber_sonar(base, page, ctx):
+    page.goto(f"{base}/?welcome=0&layers=flights", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("window.earth.layers.state('flights')?.features?.length > 100", timeout=60000)
+    maths = page.evaluate("""async () => {
+      const m = await import('/static/earth/sonar.js');
+      return { period: m.SONAR_PERIOD_MS, quarter: m.sonarAngle(1300), fresh: m.contactGlow(0, -50, 0, 200), later: m.contactGlow(0, -50, 2600, 200), outside: m.contactGlow(0, -500, 0, 200) };
+    }""")
+    assert maths["period"] == 5200 and abs(maths["quarter"] - 90) < 0.01, maths
+    assert maths["fresh"] > 0.95 and maths["later"] < maths["fresh"] and maths["outside"] == 0, maths
+    page.evaluate("window.earth.assistant.command('sonar on')")
+    page.wait_for_timeout(1500)
+    first = page.evaluate("document.querySelector('.sonar-overlay').dataset.angle")
+    page.wait_for_timeout(1300)
+    state = page.evaluate("({ on: window.earth.sonar.on, contacts: window.earth.sonar.contacts, angle: document.querySelector('.sonar-overlay').dataset.angle, visible: !document.querySelector('.sonar-overlay').hidden })")
+    turned = (float(state["angle"]) - float(first)) % 360
+    assert state["on"] and state["visible"] and state["contacts"] > 100 and 60 < turned < 120, (first, state)
+    page.screenshot(path=str(OUT / "cyber-sonar.jpg"), type="jpeg", quality=80)
+    page.keyboard.press("s")
+    assert page.evaluate("!window.earth.sonar.on && document.querySelector('.sonar-overlay').hidden")
+    # Reduced motion: rings and contacts, no turning beam.
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("window.earth.sonar.set(true)")
+    page.wait_for_timeout(600)
+    still = page.evaluate("document.querySelector('.sonar-overlay').dataset.angle")
+    page.evaluate("window.earth.sonar.set(false)")
+    page.emulate_media(reduced_motion="no-preference")
+    assert still == "", still
+    return f"sweep turns {turned:.0f}° in 1.3 s over {state['contacts']} contacts; S toggles; still under reduced motion"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');
