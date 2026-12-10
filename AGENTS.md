@@ -25,12 +25,16 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
 
 ## Rules from the owner
 
-1. **God's Eye View (`github.com/bilawalsidhu/gods-eye-view`, MIT) is the reference.** Keep a read-only
-   clone at `../gev-reference` (next to this repo, never inside it) and never modify it. Read its code
-   before building a matching feature. Its MIT code and the procedural fleet GLBs in `public/models/` may
-   be copied, with credit in `THIRD_PARTY_NOTICES` style. Do not copy its non-commercial data (the
-   Nepal flood pack) or build on its dead or paid services (AISStream, Google Street View, LiveUAMap)
-   without the owner's go-ahead.
+1. **God's Eye View (`github.com/bilawalsidhu/gods-eye-view`, MIT) is a reference, not a template.**
+   Keep a read-only clone at `../gev-reference` (next to this repo, never inside it) and never modify it.
+   - **Features, data handling and performance work:** read its code first; you may copy, adapt or take
+     inspiration from its MIT code and its procedural fleet GLBs (`public/models/`), with credit in
+     `THIRD_PARTY_NOTICES` style. Fit what you take into Panopta's own structure; never copy the project
+     wholesale.
+   - **UI and visual design are the owner's call.** Do not copy GEV's layout, styling, HUD look or
+     animations. Propose a design (or show GEV's for comparison) and build what the owner chooses.
+   - Do not copy its non-commercial data (the Nepal flood pack) or build on its dead or paid services
+     (AISStream, Google Street View, LiveUAMap) without the owner's go-ahead.
 2. **Keyless first.** Every feature must work without an account. A key may only add or upgrade
    (document it in `.env.example` and the in-app keys panel).
 3. **Never print, log or commit key values.** `.env` is git-ignored. Keep the owner's name, email and
