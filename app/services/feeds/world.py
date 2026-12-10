@@ -426,13 +426,13 @@ async def submarine_cables(client, *_):
 
 # OpenStreetMap via Overpass --------------------------------------------------------------------
 
-OVERPASS = [url.strip() for url in os.environ.get(
-    "OVERPASS_URLS", ",".join((
-        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-        "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
-        "https://overpass.private.coffee/api/interpreter",
-    ))).split(",") if url.strip()]
+# An empty OVERPASS_URLS (as .env.example ships it) means the defaults, not "no mirrors".
+OVERPASS = [url.strip() for url in (os.environ.get("OVERPASS_URLS", "").strip() or ",".join((
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+))).split(",") if url.strip()]
 
 
 async def overpass(client, query):
