@@ -594,3 +594,21 @@ body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .sto
 .awareness-range { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted, #b6c5d0); white-space: nowrap; }
 .awareness-reason, .awareness-note { margin: 3px 0 0; font-size: 11px; color: var(--muted, #8fa3b3); }
 .awareness-note { margin-top: 10px; }
+
+/* Drone check panel (dronecheck.js); placeholder look. */
+.drone-check { position: fixed; left: 64px; bottom: 96px; z-index: 31; width: 330px; max-height: 50vh; overflow: auto;
+  padding: 10px 12px; background: var(--panel, rgba(14, 22, 30, 0.94)); border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); font-size: 12px; }
+.drone-check[hidden] { display: none; }
+.drone-check header { display: flex; align-items: center; }
+.drone-check header button { margin-left: auto; background: none; border: 0; color: inherit; font-size: 18px; cursor: pointer; }
+.drone-verdict { margin: 6px 0; font-weight: 600; }
+.drone-verdict[data-level="no"] { color: #ff6b5e; }
+.drone-verdict[data-level="caution"] { color: #ffc24d; }
+.drone-verdict[data-level="ok"] { color: #6fdc8c; }
+.drone-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.drone-rules li { padding-left: 10px; border-left: 3px solid #6fdc8c; }
+.drone-rules li[data-level="no"] { border-color: #ff3b30; }
+.drone-rules li[data-level="caution"] { border-color: #ffb020; }
+.drone-rules li span { display: block; color: var(--muted, #b6c5d0); }
+.drone-note { margin: 8px 0 0; font-size: 11px; color: var(--muted, #8fa3b3); }

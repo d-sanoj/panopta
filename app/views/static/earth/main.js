@@ -13,6 +13,7 @@ import { createWorldClock, createClockUI } from "./clock.js";
 import { createStoryPlayer } from "./storyplayer.js";
 import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
 import { createAwareness } from "./awareness.js";
+import { createDroneCheck } from "./dronecheck.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -252,7 +253,10 @@ async function boot() {
     awareness.open(awarenessCentre(selected));
   }
 
+  const droneCheck = createDroneCheck({ earth });
+
   function actionsFor(target) {
+    if (target.layer?.id === "drone-airspace") return [{ label: "Can I fly here?", primary: true, run: () => droneCheck.checkAt("click") }];
     const base = baseActionsFor(target);
     if (target.kind === "building" || target.kind === "sky" || target.feature?.geometry?.type !== "Point") return base;
     return [...base, { label: "Military context", run: () => { issTelemetry.close(); awareness.open(awarenessCentre(target)); } }];
@@ -433,9 +437,9 @@ async function boot() {
   } });
   weather.useClock(clock);
   const clockUI = createClockUI(earth, clock, { weather, space });
-  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness } }, { say });
+  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, Cesium };
 }
 
 boot().catch((error) => {

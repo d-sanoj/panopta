@@ -1,7 +1,7 @@
 from functools import partial
 
 from app.models.layers import Layer, Source
-from app.services.feeds import aviation, cameras, expanded, extra, hazards, live, media, more, optional, orbits, premium, surface, world
+from app.services.feeds import aviation, cameras, drones, expanded, extra, hazards, live, media, more, optional, orbits, premium, surface, world
 
 DATA_LOADERS = {}
 LAYERS = {}
@@ -61,6 +61,11 @@ add("fire-perimeters", "Wildfire perimeters", "Hazards", "United States",
 add("cyclones", "Active cyclone advisories", "Hazards", "Atlantic and eastern/central Pacific",
     "Latest published storm centers from NHC and CPHC.", [("NOAA NHC", "https://www.nhc.noaa.gov/"), ("CPHC", "https://www.nhc.noaa.gov/?cpac")],
     loader=hazards.cyclones, refresh=300, color="#f686ab")
+add("drone-airspace", "Drone airspace (US)", "Transport", "United States, around the view",
+    "Where and how high a drone may fly: FAA LAANC grid ceilings (red 0 ft to green 400 ft), national security UAS "
+    "restrictions, prohibited and restricted areas, recreational flyer sites and stadiums. Press U to check a point.",
+    [("FAA UAS Data Delivery System", "https://udds-faa.opendata.arcgis.com/"), ("FAA B4UFLY", "https://www.faa.gov/uas/getting_started/b4ufly")],
+    loader=drones.drone_airspace, local=True, min_zoom=8, refresh=3600, color="#ffb020")
 add("restricted-airspace", "Restricted airspace", "Transport", "United States",
     "FAA prohibited and restricted special-use polygons. Informational map.", [("FAA Special Use Airspace", "https://adds-faa.opendata.arcgis.com/")],
     loader=hazards.airspace, refresh=21600, color="#ff9d94")

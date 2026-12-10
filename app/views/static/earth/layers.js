@@ -112,6 +112,7 @@ export function createLayers(earth, { api, say }) {
     if (st.billboards) { scene.primitives.remove(st.billboards); st.billboards = null; }
     if (st.labels) { scene.primitives.remove(st.labels); st.labels = null; }
     if (st.source) { viewer.dataSources.remove(st.source, true); st.source = null; }
+    if (st.ground) { scene.groundPrimitives.remove(st.ground); st.ground = null; }
   }
 
   // --- Spotlight -------------------------------------------------------------------------------
@@ -196,7 +197,7 @@ export function createLayers(earth, { api, say }) {
       const first = Array.isArray(c?.[0]) ? (Array.isArray(c[0][0]) ? c[0][0] : c[0]) : c;
       signature = (signature * 31 + (first?.[0] ?? 0) * 1e5 + (first?.[1] ?? 0) * 7e4 + String(feature.properties?.title ?? "").length) % 1e15;
     }
-    if (st.signature === signature && (st.billboards || st.source)) return;
+    if (st.signature === signature && (st.billboards || st.source || st.ground)) return;
     st.signature = signature;
     clearDrawing(st);
     const isCamera = layer.category === CAMERA_CATEGORY || layer.category === "Street-level imagery";
@@ -269,14 +270,51 @@ export function createLayers(earth, { api, say }) {
       const fill = color(tint, 0.22);
       const width = layer.id === "submarine-cables" ? 1.6 : 2.4;
       const ring = (coordinates) => Cesium.Cartesian3.fromDegreesArray(coordinates.flatMap(([lon, lat]) => [lon, lat]));
+      // A feature may carry its own colour (`_tint`, e.g. a drone ceiling); the rest use the layer's.
+      const tints = new Map();
+      const own = (feature, alpha) => {
+        const css = feature.properties?._tint;
+        if (!css) return alpha === 0.95 ? stroke : fill;
+        const key = `${css}|${alpha}`;
+        if (!tints.has(key)) tints.set(key, color(css, alpha));
+        return tints.get(key);
+      };
+      // Many areas (a drone ceiling grid, thousands of parcels) go into one batched ground primitive:
+      // entities on the ellipsoid would sit under the terrain, and thousands of draped entities are slow.
+      const areas = drape ? [] : shapes.filter((feature) => /Polygon$/.test(feature.geometry.type));
+      if (areas.length) {
+        const instances = [];
+        for (const feature of areas) {
+          const g = feature.geometry;
+          const alpha = feature.properties?._fill ?? 0.3;
+          const css = Cesium.Color.fromCssColorString(feature.properties?._tint || tint || "#7be5fb").withAlpha(alpha);
+          for (const polygon of g.type === "Polygon" ? [g.coordinates] : g.coordinates) {
+            if (!polygon[0] || polygon[0].length < 4) continue;
+            instances.push(new Cesium.GeometryInstance({
+              geometry: new Cesium.PolygonGeometry({
+                polygonHierarchy: new Cesium.PolygonHierarchy(ring(polygon[0]), polygon.slice(1).map((hole) => new Cesium.PolygonHierarchy(ring(hole)))),
+              }),
+              attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(css) },
+              id: { layerId: layer.id, feature },
+            }));
+          }
+        }
+        if (instances.length) {
+          st.ground = scene.groundPrimitives.add(new Cesium.GroundPrimitive({
+            geometryInstances: instances, classificationType: Cesium.ClassificationType.BOTH,
+            appearance: new Cesium.PerInstanceColorAppearance({ flat: true, translucent: true }),
+          }));
+        }
+      }
       for (const feature of shapes) {
         const g = feature.geometry;
+        if (areas.length && /Polygon$/.test(g.type)) continue;
         const lines = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
         const polygons = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
         for (const line of lines) {
           if (line.length < 2) continue;
           const entity = st.source.entities.add({
-            polyline: { positions: ring(line), width, material: stroke, clampToGround: drape },
+            polyline: { positions: ring(line), width, material: own(feature, 0.95), clampToGround: drape },
           });
           entity.pick = { layerId: layer.id, feature };
         }
@@ -285,13 +323,13 @@ export function createLayers(earth, { api, say }) {
           const entity = st.source.entities.add({
             polygon: {
               hierarchy: new Cesium.PolygonHierarchy(ring(polygon[0]), polygon.slice(1).map((hole) => new Cesium.PolygonHierarchy(ring(hole)))),
-              material: fill,
+              material: own(feature, feature.properties?._fill ?? 0.22),
               ...(drape ? { classificationType: Cesium.ClassificationType.BOTH } : { height: 0 }),
             },
           });
           entity.pick = { layerId: layer.id, feature };
           const outline = st.source.entities.add({
-            polyline: { positions: ring(polygon[0]), width: 1.6, material: stroke, clampToGround: drape },
+            polyline: { positions: ring(polygon[0]), width: 1.6, material: own(feature, 0.95), clampToGround: drape },
           });
           outline.pick = entity.pick;
         }

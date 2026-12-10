@@ -974,6 +974,30 @@ def military_context(base, page, ctx):
 
 
 @check
+def drone_airspace(base, page, ctx):
+    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.droneCheck && window.earth.layers.states.length > 0", timeout=60000)
+    check = page.evaluate("fetch('/api/v1/drone-airspace/check?lat=38.8977&lon=-77.0365').then((r) => r.json())")
+    assert check["verdict"] == "no" and any("Washington DC" in r["title"] for r in check["rules"]), check
+    result = page.evaluate("""async () => {
+      const w = window.earth, C = w.Cesium;
+      w.earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(-73.90, 40.76, 26000) });
+      w.layers.setLayer('drone-airspace', true);
+      for (let i = 0; i < 90 && !w.layers.features('drone-airspace').length; i++) await new Promise((r) => setTimeout(r, 1000));
+      await new Promise((r) => setTimeout(r, 1500));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'u', bubbles: true }));
+      for (let i = 0; i < 40 && /Checking|^$/.test(document.querySelector('.drone-verdict').textContent); i++) await new Promise((r) => setTimeout(r, 500));
+      const st = w.layers.state('drone-airspace');
+      return { features: w.layers.features('drone-airspace').length, ground: !!st.ground,
+        verdict: document.querySelector('.drone-verdict').textContent, rules: document.querySelectorAll('.drone-rules li').length };
+    }""")
+    assert result["features"] > 100 and result["ground"], result
+    assert result["rules"] >= 1 and "·" in result["verdict"], result
+    page.screenshot(path=str(OUT / "drone-airspace.png"))
+    return f"DC is a no-fly; NYC grid of {result['features']} cells drawn on the ground; U check: {result['verdict']}"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

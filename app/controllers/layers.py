@@ -18,7 +18,7 @@ import os
 from datetime import UTC, datetime
 
 from app.services import awareness
-from app.services.feeds import iss_telemetry
+from app.services.feeds import drones, iss_telemetry
 from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS
 from app.services.feeds.http import FeedError
@@ -163,6 +163,19 @@ async def satellite_positions(
 async def military_awareness(request: Request, lat: Annotated[float, Query(ge=-85, le=85)], lon: Annotated[float, Query(ge=-180, le=180)],
                              radius_km: Annotated[int, Query(ge=10, le=500)] = awareness.RADIUS_KM):
     return await awareness.context(request.app.state.feed_client, lat, lon, radius_km)
+
+
+@router.get("/drone-airspace/check", summary="What limits a drone at a point in the US (FAA public data)")
+async def drone_check(request: Request, lat: Annotated[float, Query(ge=-90, le=90)], lon: Annotated[float, Query(ge=-180, le=180)]):
+    west, south, east, north = drones.US_BBOX
+    if not (west <= lon <= east and south <= lat <= north):
+        return {"lat": lat, "lon": lon, "verdict": "unknown", "rules": [], "unavailable": [],
+                "note": "FAA drone airspace covers the United States and its territories only."}
+    client = request.app.state.feed_client
+    try:
+        return await client.cached(("drone-check", round(lat, 4), round(lon, 4)), 600, lambda: drones.check(client, lat, lon))
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error
 
 
 @router.get("/iss/telemetry", summary="Live ISS telemetry (NASA ISSLive), when the operator enables it")
