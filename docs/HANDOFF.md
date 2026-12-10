@@ -61,6 +61,36 @@ Panopta's current style; the owner decides the design.
 Not verified: first-time landmark fetches (Overpass was busy during testing, cached tiles were used);
 smart layers over a long real flight; KMZ files with ZIP64 or encryption are refused by design.
 
+## GEV parity, Tier 2 (December 10)
+
+Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke check each.
+
+| Item | Commit | What |
+|---|---|---|
+| 10 World clock | 8459930 | `clock.js`: scrub the time of day for sun, satellites and radar; L opens it; "rewind 3 hours" in the command bar. |
+| 11 Stories player | 3a26957 | `storyplayer.js`: shipped guided tours (Ring of Fire) with chapters; `#play=` links. |
+| 12 Satellite swath | 8a7bd92 | `sensors.py` (62 imaging sensors), `/satellites/{norad}/orbit`, `swath.js` ground bands. |
+| 13 Classified satellites | d8c1258 | `sat-classified` from amateur observers' element sets (mmccants.org), disk cache, 12 h refresh. |
+| 14 ISS telemetry | cf391ef | Lightstreamer relay, off unless `ISS_TELEMETRY_ENABLED=1`; panel from the ISS card. |
+| 9 Languages | ba62613 | 15 interface languages (adds he, it, pt, ru, sv, uk, zh-Hant). |
+| — | 4b6b15c | Fix: an empty `OVERPASS_URLS` in .env no longer disables every Overpass layer. |
+| 15 Military context | 0341fff | `/awareness`: military aircraft, vessels and installations within 250 km; M or a card action. |
+| 16 Drone airspace | c33cd26 | FAA layers and `/drone-airspace/check` ("Can I fly here?", U), DC FRZ and SFRA rules. |
+| 17 Sea marks and pistes | 4493e3c | Verified over Rotterdam and Zermatt; ODbL and CC BY-SA credits. |
+| 18 First-run missions | fda74a5 | `firstrun.js`: "Where to start" card; never on share links; `?welcome=0/1`. |
+| 19 Command bar | 6357402 | `commands.js`: plain commands run without a model (and at no cost with one); questions still go to the model. |
+| 20 Radio tuner | d2d189f | `radiotuner.js`: the Live radio stations in view on a dial with tuning static; R, [ and ]. |
+| — | c8b7cbd | Fix: Live radio skips Radio Browser mirrors that answer with an empty list (it was empty for 12 h). |
+| 21 CCTV gizmo | 4d3cd29 | `cctvgizmo.js`: drag rings, arrows and knobs on a camera to set heading, pitch, position, mast, range and FOV. |
+| 22 Pinokio | 6dc0660 | `pinokio/` + `scripts/pinokio.py`: install, start (127.0.0.1 only, sharing refused), update, repair. |
+
+Placeholder look for every new panel (first-run card, tuner, gizmo, drone check, awareness panel); the owner decides
+the design.
+
+Not verified: Pinokio itself is not installed here (the helper was run directly and its ready line matches
+`start.js`); ISS telemetry stays off on this server (the relay was checked live with a script); new UI strings since
+item 9 are English until `scripts/translate_strings.py` runs again.
+
 ## Architecture
 
 ```
