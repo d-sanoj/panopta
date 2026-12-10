@@ -17,6 +17,7 @@ import { createDroneCheck } from "./dronecheck.js";
 import { createRadioTuner } from "./radiotuner.js";
 import { createSonar } from "./sonar.js";
 import { createSdr } from "./sdr.js";
+import { createBootSequence } from "./boot.js";
 import { createCctvGizmo } from "./cctvgizmo.js";
 import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
@@ -64,7 +65,7 @@ function linkedView(config) {
 startI18n();
 document.querySelector(".top-link")?.before(localePicker());
 const splash = document.querySelector("#splash");
-const step = (text) => { const node = splash?.querySelector(".splash-step"); if (node) node.textContent = text; };
+const bootSequence = createBootSequence(splash);
 
 // Everything the first view needs starts loading at once, in parallel, while the splash shows: the
 // settings, the layer catalog, the video player, and the 3D airliner (built off the main thread's
@@ -80,10 +81,10 @@ function warm() {
 }
 
 async function boot() {
-  step("Reading the globe settings…");
+  bootSequence.stage("settings");
   const warming = warm();
   const config = await getJSON(`${api}/globe`);
-  step("Starting the 3D engine…");
+  bootSequence.stage("engine");
   const earth = await createScene(document.querySelector("#viewer"), config);
   const { viewer, scene } = earth;
   // Anything the user does on the page may change what is drawn: draw at full pace for a moment.
@@ -103,7 +104,7 @@ async function boot() {
     viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY); // free the camera again
   } else viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 2.2e7) });
 
-  step("Loading the data layers…");
+  bootSequence.stage("layers");
   const layers = createLayers(earth, { api, say });
   const air = createAir(earth, layers, { api, say });
   earth.air = air; // the buildings skip loading while the camera rides with a fast aircraft
@@ -410,10 +411,10 @@ async function boot() {
   // --- Opening view -------------------------------------------------------------------------------
   // The splash lifts once the first view's tiles are in (8 s at most) and the first layers have drawn or
   // 1.5 s has passed, whichever is first: a slow feed should not hold the whole globe back.
-  const finish = () => { splash?.classList.add("is-done"); setTimeout(() => splash?.remove(), 700); earth.governor.burst(1500); };
+  const finish = () => { bootSequence.done(); splash?.classList.add("is-done"); setTimeout(() => splash?.remove(), 700); earth.governor.burst(1500); };
   let settled = false;
   earth.governor.hold("boot", 30);
-  step("Drawing the first view…");
+  bootSequence.stage("view");
   const dataReady = Promise.race([
     Promise.all(layers.active().filter((st) => st.layer.mode === "data").map((st) => new Promise((resolve) => {
       const check = () => (st.status !== "loading" ? resolve() : setTimeout(check, 120));
@@ -467,11 +468,10 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {
   console.error(error);
-  step(`The globe could not start: ${error.message}`);
-  splash?.classList.add("is-error");
+  bootSequence.fail(error);
 });

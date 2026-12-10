@@ -97,7 +97,8 @@ def startup(browser, base):
     ready = round((time.perf_counter() - started) * 1000)
     settled = ready + settle(page)
     load = page.evaluate("Math.round(performance.getEntriesByType('navigation')[0]?.loadEventEnd ?? 0)")
-    result = {"ready_ms": ready, "settled_ms": settled, "load_ms": load,
+    stages = page.evaluate("window.earth.boot?.timings ?? {}")
+    result = {"ready_ms": ready, "settled_ms": settled, "load_ms": load, "stages": stages,
               "fps_motion": frames_per_second(page, True), "fps_rest": frames_per_second(page, False), "heap_mib": heap_mib(page)}
     context.close()
     return result
@@ -163,6 +164,10 @@ def tables(results):
     median = lambda key: statistics.median([r[key] for r in results["startup"] if r[key] is not None])  # noqa: E731
     lines.append(f"| Median | {fmt(round(median('ready_ms')), ' ms')} | {fmt(round(median('settled_ms')), ' ms')} | "
                  f"{fmt(round(median('load_ms')), ' ms')} | {fmt(median('fps_motion'))} / {fmt(median('fps_rest'))} | {fmt(median('heap_mib'), ' MiB')} |")
+    stages = results["startup"][-1].get("stages") or {}
+    if stages:
+        lines += ["", "Boot stages in the last sample (`window.earth.boot.timings`): "
+                  + ", ".join(f"{name} {ms:,} ms" for name, ms in stages.items()) + "."]
     lines += ["", "## Cold layer activation", "", "| Layer | Activation | Features | Status | Moving / rest FPS | JS heap |",
               "| --- | ---: | ---: | --- | ---: | ---: |"]
     for name, row in results["layers"]:

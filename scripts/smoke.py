@@ -1406,6 +1406,46 @@ def street_view(base, page, ctx):
 
 
 @check
+def boot_sequence(base, page, ctx):
+    # Record every stage the splash shows, from the very first script.
+    watch = """window.__bootLog = []; new MutationObserver(() => { const s = document.querySelector('#splash');
+      if (s && s.dataset.stage && window.__bootLog.at(-1)?.stage !== s.dataset.stage)
+        window.__bootLog.push({ stage: s.dataset.stage, progress: s.style.getPropertyValue('--boot-progress'), now: s.getAttribute('aria-valuenow'),
+          text: s.querySelector('.splash-step')?.textContent, slow: 'slow' in s.dataset }); })
+      .observe(document, { subtree: true, attributes: true, childList: true });"""
+    page.add_init_script(watch)
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    log = page.evaluate("window.__bootLog")
+    timings = page.evaluate("window.earth.boot.timings")
+    stages = [entry["stage"] for entry in log]
+    assert stages == ["settings", "engine", "layers", "view", "done"], log
+    assert [e["now"] for e in log] == ["0", "1", "2", "3", "4"] and log[-1]["progress"] == "1", log
+    assert all(k in timings for k in ("settings", "engine", "layers", "view", "total")), timings
+    # A slow server: the settings stage says why it is waiting.
+    def slow(route):
+        import time as _t
+        _t.sleep(7)
+        route.continue_()
+    page.route("**/api/v1/globe", slow)
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.wait_for_function("document.querySelector('#splash')?.dataset.slow !== undefined", timeout=12000)
+    hint = page.evaluate("document.querySelector('.splash-step').textContent")
+    page.unroute("**/api/v1/globe")
+    assert "server" in hint and "settings" in hint, hint
+    # A failing server: a readable failure that names the part that failed.
+    page.route("**/api/v1/globe", lambda route: route.fulfill(status=500, content_type="text/html", body="<h1>Internal error</h1>"))
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.wait_for_function("document.querySelector('#splash')?.classList.contains('is-error')", timeout=15000)
+    failure = page.evaluate("({ text: document.querySelector('.splash-step').textContent, stage: document.querySelector('#splash').dataset.stage })")
+    page.screenshot(path=str(OUT / "boot-failure.jpg"), type="jpeg", quality=80)
+    page.unroute("**/api/v1/globe")
+    assert failure["stage"] == "failed-settings" and "could not read its settings" in failure["text"], failure
+    return (f"stages settings→engine→layers→view→done in {timings['total']} ms "
+            f"({', '.join(f'{k} {v}' for k, v in timings.items() if k != 'total')}); slow hint after 6 s; readable settings failure")
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');
