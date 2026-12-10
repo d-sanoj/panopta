@@ -9,6 +9,8 @@ import { AIR_LAYERS } from "./air.js";
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { createRealtimeVoice } from "./realtime.js";
 import { parseSpotlight } from "./spotlight.js";
+import { needsModel, parseCommand } from "./commands.js";
+import { SHIPPED as STORIES } from "./storyplayer.js";
 import { currentLocale, t, tf } from "./i18n.js";
 
 const RAD = Math.PI / 180;
@@ -32,13 +34,13 @@ export function createAssistant(app, { api, say }) {
 
   getJSON(`${api}/assistant`).then((data) => {
     provider = data.provider;
-    button.title = provider ? `Ask the globe (${data.model}) · Ctrl+K · hold Space to talk` : "Ask the globe: needs OPENAI_API_KEY or GEMINI_API_KEY";
+    button.title = provider ? `Ask the globe (${data.model}) · Ctrl+K · hold Space to talk` : "Command the globe (Ctrl+K): plain commands work without an AI key";
   }).catch(() => {});
 
   function openBar() {
     bar.hidden = false;
     input.focus();
-    if (!provider) output.textContent = "The assistant needs OPENAI_API_KEY or GEMINI_API_KEY in .env (see API keys).";
+    if (!provider) output.textContent = t("No AI key is set, so plain commands work here: “earthquakes near Tokyo”, “follow BAW123”, “thermal, north up”, “rewind 3 hours”, “can I fly a drone here”. Add OPENAI_API_KEY or GEMINI_API_KEY for questions.");
   }
   button.addEventListener("click", () => {
     if (bar.hidden) openBar();
@@ -562,6 +564,11 @@ export function createAssistant(app, { api, say }) {
       case "set_optics": return args.mode === "off" ? t("Normal view.") : tf("{mode} mode.", { mode: args.mode.toUpperCase() });
       case "compare_imagery": return tf("Comparing {before} with {after}. Drag the divider.", { before: args.before_year, after: args.after_year });
       case "navigate": return "";
+      case "clear_layers": return t("All layers off.");
+      case "military_context": return t("Military context around here.");
+      case "drone_check": return t("Checking drone rules here.");
+      case "play_story": return t("Playing the story.");
+      case "world_clock": return args.live ? t("Back to live time.") : tf("Moved the clock {minutes} minutes.", { minutes: args.shift_minutes });
       default: return `${name.replace(/_/g, " ")}.`;
     }
   }
@@ -663,11 +670,40 @@ export function createAssistant(app, { api, say }) {
     return count ? `${count.toLocaleString()} highlighted; the rest are dimmed.` : "Nothing on the globe matches; everything is dimmed. Say “clear spotlight” to undo.";
   }
 
+  // The keyless command bar (commands.js): a line made only of plain commands runs here, instantly and at
+  // no cost, with or without a model. Without one, a line that is not a command is tried as a place.
+  async function command(text) {
+    const plan = parseCommand(text, layers.catalog ?? [], STORIES);
+    if (!plan.complete && provider) return null;
+    if (!plan.complete) {
+      if (plan.unparsed.some(needsModel) || plan.unparsed.length > 1) {
+        return t("Without an AI key I understand plain commands: places, layers (“show earthquakes”, “hide flights”), styles (“thermal”), camera (“north up”, “orbit”), “follow BAW123”, “rewind 3 hours”, “military context”, “can I fly a drone here”. Add OPENAI_API_KEY or GEMINI_API_KEY for questions.");
+      }
+      if (!plan.steps.some((step) => step.name === "fly_to_place")) plan.steps.unshift({ name: "fly_to_place", args: { place: plan.unparsed[0], view: "city" } });
+    }
+    const notes = [], problems = [];
+    for (const step of plan.steps) {
+      try {
+        const note = await ACTIONS[step.name]?.(step.args, text);
+        notes.push(typeof note === "string" ? note : describe(step));
+      } catch (error) { problems.push(error.message); }
+    }
+    const reply = [...notes, ...problems].filter(Boolean).join(" ") || t("Done.");
+    history.push({ role: "user", text }, { role: "assistant", text: `${reply} [did: ${plan.steps.map((a) => `${a.name}${JSON.stringify(a.args)}`).join("; ")}]` });
+    if (history.length > 16) history.splice(0, history.length - 16);
+    return reply;
+  }
+
   async function ask(text) {
     text = text.trim();
     if (!text || busy) return;
-    const local = (() => { try { return spotlightFrom(text); } catch (error) { return error.message; } })();
-    if (local) { output.textContent = local; showOrb(local, false); setTimeout(() => { if (!listening) orb.hidden = true; }, 3500); return; }
+    const local = await (async () => { try { return spotlightFrom(text) ?? await command(text); } catch (error) { return error.message; } })();
+    if (local) {
+      output.textContent = local; showOrb(local, false);
+      if (voiceUsed) await speak(local);
+      setTimeout(() => { if (!listening) orb.hidden = true; }, 3500);
+      return;
+    }
     busy = true;
     output.textContent = "Thinking…";
     showOrb(`“${text}”`, true);
@@ -848,5 +884,7 @@ export function createAssistant(app, { api, say }) {
     camera.setView(view);
   }
 
-  return { ask: askOrStop, open: openBar, actions: ACTIONS, restoreFilter };
+  /** Add actions the command bar and the model can call (military context, drone check, stories, clock). */
+  const extend = (more) => Object.assign(ACTIONS, more);
+  return { ask: askOrStop, open: openBar, actions: ACTIONS, restoreFilter, extend, command };
 }

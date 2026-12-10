@@ -79,3 +79,9 @@ the sources and the panel are Panopta's own.
 `src/firstRunExperience.js` (MIT): never on a share link, `?welcome=0/1`, a session flag for every close and
 a durable flag only for "Don't show this again", and storage failures that fail open. The missions, copy
 and panel are Panopta's own.
+
+## Keyless command bar
+
+`app/views/static/earth/commands.js` follows the approach of God's Eye View's `src/ui/omnibarIntent.js` (MIT):
+split a typed line into clauses, read each as a camera move, style, layers, follow target or place, and run
+the camera first so layers load for the new view. The vocabulary, actions and code are Panopta's own.

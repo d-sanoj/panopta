@@ -36,7 +36,7 @@ import { createSky, SKY_LAYER } from "./planets.js";
 import { modelUrl } from "./models.js";
 import * as icons from "./icons.js";
 import { getJSON } from "./net.js";
-import { localePicker, startI18n } from "./i18n.js";
+import { localePicker, startI18n, t, tf } from "./i18n.js";
 
 const api = document.body.dataset.api || "/api/v1";
 
@@ -425,6 +425,20 @@ async function boot() {
     setTimeout(() => { if (!storyPlayer.story) firstRun.maybeOpen(); }, 900);
   });
   const firstRun = createFirstRun({ earth, layers, storyPlayer, Cesium }, { say });
+  // Actions the keyless command bar adds to the assistant's own.
+  assistant.extend({
+    clear_layers: () => { for (const st of layers.active()) layers.setLayer(st.layer.id, false); },
+    military_context: () => { issTelemetry.close(); awareness.open(awarenessCentre(selected)); },
+    drone_check: () => droneCheck.checkAt(),
+    play_story: ({ id }) => storyPlayer.open(id),
+    world_clock: ({ live, shift_minutes }) => {
+      if (live) { clock.goLive(); return t("Back to live time."); }
+      clock.shift(shift_minutes * 60000);
+      clockUI.open?.();
+      return tf("Clock moved {direction} {amount}.", { direction: shift_minutes < 0 ? t("back") : t("ahead"),
+        amount: Math.abs(shift_minutes) >= 60 ? `${+(Math.abs(shift_minutes) / 60).toFixed(1)} h` : `${Math.abs(shift_minutes)} min` });
+    },
+  });
 
   const untouched = earth.cameraHeight() > 2e7;
   const restored = await director.fromHash() || await stories.fromHash() || storyPlayer.fromHash();

@@ -1053,6 +1053,39 @@ def first_run_missions(base, page, ctx):
 
 
 @check
+def command_bar(base, page, ctx):
+    # No AI key: the assistant status route says so, as on a keyless install.
+    page.route("**/api/v1/assistant", lambda route: route.fulfill(json={"provider": None, "model": None})
+               if route.request.method == "GET" else route.continue_())
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.assistant?.command && window.earth.layers.states.length > 0", timeout=60000)
+    result = page.evaluate("""async () => {
+      const { parseCommand } = await import('/static/earth/commands.js');
+      const w = window.earth, posts = [];
+      const real = window.fetch;
+      window.fetch = (u, o) => { if (String(u).includes('/assistant') && o?.method === 'POST') posts.push(u); return real(u, o); };
+      const plan = parseCommand('thermal and earthquakes near Tokyo, north up', w.layers.catalog);
+      await w.assistant.ask('night vision and earthquakes, rewind 2 hours');
+      await new Promise((r) => setTimeout(r, 2500));
+      const after = { optics: w.optics.mode ?? w.optics.current, on: w.layers.active().map((s) => s.layer.id),
+        shifted: Math.round((w.clock.now() - Date.now()) / 60000) };
+      await w.assistant.ask('what is the busiest airport in the world');
+      const question = document.querySelector('.ask-reply')?.textContent ?? '';
+      await w.assistant.ask('back to live, normal view, earthquakes off');
+      await new Promise((r) => setTimeout(r, 800));
+      window.fetch = real;
+      return { plan: plan.steps.map((s) => s.name), complete: plan.complete, after, question, posts: posts.length,
+        live: w.clock.live, optics: w.optics.mode ?? w.optics.current, on: w.layers.active().map((s) => s.layer.id) };
+    }""")
+    page.unroute("**/api/v1/assistant")
+    assert result["complete"] and result["plan"] == ["fly_to_place", "camera", "set_optics", "set_layers"], result
+    assert result["after"]["optics"] == "nvg" and "earthquakes" in result["after"]["on"] and -125 < result["after"]["shifted"] < -115, result
+    assert "Without an AI key" in result["question"] and result["posts"] == 0, result
+    assert result["live"] and result["optics"] == "off" and "earthquakes" not in result["on"], result
+    return "keyless commands ran with no model call: style, layers, clock; a question gets the help text"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');
