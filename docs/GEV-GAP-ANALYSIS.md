@@ -153,3 +153,19 @@ chevrons/sparklines, stories/director polish, and test depth (GEV's 661 k test l
 5. Procedural building facades.
 6. Per-layer audit of the remaining shared layers against GEV, one layer at a time, with a smoke check
    and a GEV side-by-side screenshot for each.
+
+## 10. Status (2026-12-10)
+
+| # | Item | State | Where |
+|---|------|-------|-------|
+| 1 | Colour blocks off by default | Done: "3D buildings everywhere" is opt-in | `buildings.js`, `ui.js` |
+| 2 | Moving clouds, whole planet, every 10 min, on the timeline | Done: NOAA + NASA GIBS + EUMETSAT IR mosaic, 12 km shell, frame blend | `feeds/clouds.py`, `clouds.js` |
+| 3 | Flight history + replay with trails, airport/base filter | Done: 48 h SQLite recorder of every live fix, "Record traffic here" watches, replay on the world clock with fading trails, "Only through here" | `flight_history.py`, `history.js` |
+| 4 | Recent imagery workflow | Done: 30-day clarity strip, "Start here", clearest-earlier "Before" pick, one-click swipe compare, Newest/Clearest sort | `recent_imagery.py`, `timemachine.js` |
+| 5 | Procedural building facades | Done: windows, floors, shopfronts, roofs, lit at night, by building type | `buildings.js` |
+| — | Orbit chevrons + class rings | Done: direction chevrons on the ring; "All <class> orbits" | `orbits.py`, `space.js` |
+| 6 | Per-layer audit | Not started | — |
+
+Limits worth knowing: flight history only exists for what this server has seen (OpenSky's worldwide snapshot
+every few minutes, adsb.lol every 30 s near viewed or watched places), so replays far from anywhere watched
+are sparse. Clouds are infrared, so cold clear ground in high-latitude winter can read as thin haze.
