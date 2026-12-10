@@ -6,3 +6,8 @@ __pycache__/
 .env
 .cache/
 scripts/out/
+
+# Pinokio launcher state and keys (pinokio/_ENVIRONMENT is the template)
+pinokio/ENVIRONMENT
+pinokio/.installed
+pinokio/env/

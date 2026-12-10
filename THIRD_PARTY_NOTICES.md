@@ -98,3 +98,9 @@ God's Eye View's `src/ui/radioTunerModel.js` and `src/layers/radio/tuningNoise.j
 ray-to-axis closest point, ray-to-plane intersection with a grazing-angle guard, and ring angles, and follows its
 handle set (heading and pitch rings, east/north/up arrows, range and field-of-view handles). Drawing, wiring and
 look are Panopta's own.
+
+## Pinokio launcher
+
+`pinokio/` and `scripts/pinokio.py` follow the design of God's Eye View's `pinokio/` scripts and
+`scripts/pinokio-*.mjs` (MIT): the menu states, an app-scoped ENVIRONMENT template copied on install, and refusing
+to start while Pinokio's tunnel sharing is on. Panopta's helper is its own Python, built around uv and FastAPI.

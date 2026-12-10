@@ -1,0 +1,48 @@
+# Panopta works with no keys at all. A key only adds or upgrades a layer or the AI assistant;
+# what each one does is in .env.example and in the app's API keys panel.
+# This copy is pinokio/ENVIRONMENT in the app's folder (Pinokio's Files view shows it). Uncomment only what
+# you need, then Stop and Start.
+# It is plain text on this computer, readable by you only. Panopta never prints these values.
+
+# MAPILLARY_CLIENT_TOKEN=
+# OPENAQ_API_KEY=
+# TOMTOM_API_KEY=
+# YOUTUBE_API_KEY=
+# NPS_API_KEY=
+# WINDY_API_KEY=
+# PURPLEAIR_API_KEY=
+# EBIRD_API_KEY=
+# OPENCHARGEMAP_API_KEY=
+# OPENCELLID_API_KEY=
+# EIA_API_KEY=
+# WI511_API_KEY=
+# GA511_API_KEY=
+# LA511_API_KEY=
+# ON511_API_KEY=
+# TARKTEE_API_KEY=
+# GOOGLE_MAPS_API_KEY=
+# GOOGLE_MAPS_BROWSER_KEY=
+# GOOGLE_STREET_VIEW_EMBED_KEY=
+# CESIUM_ION_TOKEN=
+# OPENSKY_CLIENT_ID=
+# OPENSKY_CLIENT_SECRET=
+# FIRMS_MAP_KEY=
+# LL2_API_TOKEN=
+# WORLDNEWSAPI_KEY=
+# GFW_API_TOKEN=
+# PLANET_API_KEY=
+# SENTINEL_HUB_CLIENT_ID=
+# SENTINEL_HUB_CLIENT_SECRET=
+# OPENAI_API_KEY=
+# OPENAI_REALTIME_API_KEY=
+# GEMINI_API_KEY=
+
+# Optional switches (see .env.example).
+# ISS_TELEMETRY_ENABLED=1
+# MAP_LIBRARY_OPT_IN=1
+
+# Keep sharing off: Pinokio's tunnel sharing can expose the app and logs login passcodes,
+# so Panopta refuses to start under Pinokio while it is on.
+PINOKIO_SHARE_CLOUDFLARE=false
+PINOKIO_SHARE_LOCAL=false
+PINOKIO_SHARE_VAR=__panopta_sharing_disabled__
