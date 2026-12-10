@@ -923,6 +923,32 @@ def iss_telemetry(base, page, ctx):
 
 
 @check
+def languages(base, page, ctx):
+    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.layers?.states?.length > 0", timeout=60000)
+    result = page.evaluate("""async () => {
+      const select = document.querySelector('header select');
+      const options = [...select.options].map((o) => o.value);
+      const seen = {};
+      for (const lang of ['he', 'uk', 'zh-Hant', 'en']) {
+        select.value = lang;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 2500));
+        seen[lang] = { dir: document.documentElement.dir, panel: document.querySelector('nav button')?.getAttribute('aria-label') };
+      }
+      const packs = await Promise.all(options.map((l) => fetch(`/static/earth/i18n/${l}.json`).then((r) => r.ok ? r.json() : null)));
+      const size = (pack) => Object.keys(pack?.strings ?? pack ?? {}).length;
+      return { options, seen, sizes: Object.fromEntries(options.map((l, i) => [l, size(packs[i])])) };
+    }""")
+    assert len(result["options"]) == 15, result["options"]
+    assert result["seen"]["he"]["dir"] == "rtl" and result["seen"]["uk"]["dir"] == "ltr", result["seen"]
+    assert result["seen"]["uk"]["panel"] != "On the map" and result["seen"]["zh-Hant"]["panel"] != "On the map", result["seen"]
+    assert result["seen"]["en"]["panel"] == "On the map", result["seen"]
+    assert not [l for l, n in result["sizes"].items() if n < 2], result["sizes"]
+    return f"15 languages; Hebrew right to left; Ukrainian and Traditional Chinese translated"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

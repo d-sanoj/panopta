@@ -17,7 +17,9 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "app" / "views" / "static" / "earth" / "i18n"
 LOCALES = {"es": "Spanish", "fr": "French", "de": "German", "hi": "Hindi", "ja": "Japanese",
-           "zh-CN": "Simplified Chinese", "ar": "Arabic"}
+           "zh-CN": "Simplified Chinese", "ar": "Arabic", "he": "Hebrew", "it": "Italian",
+           "pt": "Portuguese (Brazil)", "ru": "Russian", "sv": "Swedish", "uk": "Ukrainian",
+           "zh-Hant": "Traditional Chinese (Taiwan)"}
 MODEL = os.getenv("GEMINI_MODEL") or "gemini-flash-lite-latest"
 BATCH = 80
 

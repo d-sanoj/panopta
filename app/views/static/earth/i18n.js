@@ -15,6 +15,13 @@ export const LOCALES = [
   { id: "ja", name: "日本語" },
   { id: "zh-CN", name: "简体中文" },
   { id: "ar", name: "العربية", dir: "rtl" },
+  { id: "he", name: "עברית", dir: "rtl" },
+  { id: "it", name: "Italiano" },
+  { id: "pt", name: "Português" },
+  { id: "ru", name: "Русский" },
+  { id: "sv", name: "Svenska" },
+  { id: "uk", name: "Українська" },
+  { id: "zh-Hant", name: "繁體中文" },
 ];
 const ATTRIBUTES = ["aria-label", "title", "placeholder"];
 const STORE = "panopta.locale";
