@@ -243,12 +243,36 @@ async def orbit_track(client, norad, start=None):
     if not lines:
         raise FeedError("The orbit could not be propagated.")
     return {
+        "ring": orbit_ring(model, start, period),
+        "ring_epoch": start.timestamp(),
         "type": "Feature",
         "geometry": {"type": "MultiLineString", "coordinates": lines},
         "properties": {"title": name, "NORAD ID": norad, "Period (min)": round(period, 1), "start": start.isoformat()},
         "track": track,
         "sensor": sensor_for_client(sensors.match(norad, name)),
     }
+
+
+def orbit_ring(model, epoch, period_min, steps=360):
+    """The orbit itself, as a closed ring in space: one period centred on `epoch`, every sample turned into
+    Earth-fixed coordinates with the Earth's rotation frozen at `epoch`. A ground track turned at each sample's
+    own time drifts west by the Earth's turn during the orbit (about 24 degrees for a low orbit) and never
+    closes; this does, at the satellite's real height all round (an elliptical orbit is not a circle). The
+    browser turns it with the Earth (7.292e-5 rad/s about the pole) as time passes since `epoch`, so the
+    satellite stays on it (as God's Eye View does). The ring drifts only by the slow J2 precession."""
+    jd0, fraction0 = julian(epoch)
+    sidereal = gmst(jd0, fraction0)
+    span = min(period_min, 24 * 60) * 60
+    ring = []
+    for step in range(steps + 1):
+        moment = epoch + timedelta(seconds=span * (step / steps - 0.5))
+        jd, fraction = julian(moment)
+        error, position, _ = model.sgp4(jd, fraction)
+        if error:
+            continue
+        lat, lon, alt = geodetic(position, sidereal)
+        ring.append([round(lon, 4), round(lat, 4), round(alt * 1000)])
+    return ring
 
 
 def sun_vector(jd, fraction):

@@ -214,13 +214,21 @@ export function createSpace(earth, layers, { api }) {
       const lines = data.geometry?.type === "MultiLineString" ? data.geometry.coordinates : [data.geometry?.coordinates ?? []];
       const color = Cesium.Color.fromCssColorString(regimeColor(km));
       orbit = new Cesium.CustomDataSource("orbit");
+      // The orbit in space: a closed ring at the satellite's real height all round, baked with the Earth's
+      // rotation frozen at ring_epoch and turned with the Earth from then on, so the satellite stays on it.
+      // (A ground track lifted to one height never closes: the Earth turns ~24° under a low orbit.)
+      if (Array.isArray(data.ring) && data.ring.length > 2) {
+        ringLines = scene.primitives.add(new Cesium.PolylineCollection());
+        ringLines.add({
+          positions: Cesium.Cartesian3.fromDegreesArrayHeights(data.ring.flat()),
+          width: 2.5,
+          material: Cesium.Material.fromType("PolylineGlow", { color, glowPower: 0.25 }),
+        });
+        ringEpoch = Number(data.ring_epoch) * 1000;
+        turnRing();
+      }
       for (const line of lines) {
         if (line.length < 2) continue;
-        orbit.entities.add({ polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArrayHeights(line.flatMap(([lon, lat]) => [lon, lat, km * 1000])),
-          width: 2.5, arcType: Cesium.ArcType.NONE,
-          material: new Cesium.PolylineGlowMaterialProperty({ glowPower: 0.25, color }),
-        } });
         orbit.entities.add({ polyline: {
           positions: Cesium.Cartesian3.fromDegreesArray(line.flatMap(([lon, lat]) => [lon, lat])),
           width: 1.5, clampToGround: true,
@@ -258,7 +266,20 @@ export function createSpace(earth, layers, { api }) {
   }
   let lastSwath = null;
 
+  // The Earth turns under the ring: an inertially fixed point moves west in Earth-fixed coordinates.
+  const EARTH_RATE = 7.2921159e-5; // rad/s
+  let ringLines = null;
+  let ringEpoch = 0;
+  function turnRing() {
+    if (!ringLines) return;
+    const angle = -EARTH_RATE * ((clockNow() - ringEpoch) / 1000);
+    ringLines.modelMatrix = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.fromRotationZ(angle));
+  }
+  scene.preRender.addEventListener(turnRing);
+
   function clearOrbit() {
+    if (ringLines) scene.primitives.remove(ringLines);
+    ringLines = null;
     lastSwath = null;
     orbitRequest?.abort();
     orbitRequest = null;
