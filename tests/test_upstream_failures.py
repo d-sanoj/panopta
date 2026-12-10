@@ -21,6 +21,9 @@ ROUTES = [
     ("GET", "/api/v1/layers", {}),
     ("GET", "/api/v1/flight/briefing", {"lat": 51.47, "lon": -0.45, "altitude_ft": 35000, "track": 270, "dest_lat": 40.64, "dest_lon": -73.78}),
     ("GET", "/api/v1/annotations", {}),
+    ("GET", "/api/v1/aircraft/search", {"q": "UAL123"}),
+    ("GET", "/api/v1/aircraft/search", {"q": "a1b2c3"}),
+    ("GET", "/api/v1/vessels/230184000/track", {}),
 ]
 
 

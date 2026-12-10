@@ -219,6 +219,41 @@ def aircraft(row):
     )
 
 
+AIRCRAFT_QUERY = re.compile(r"^[A-Z0-9-]{2,10}$")
+
+
+async def find_aircraft(client, query):
+    """Aircraft anywhere by ICAO address (6 hex digits), call sign or registration, from adsb.lol.
+
+    A query can be several of these at once (a short hex string is also a plausible call sign), so the
+    lookups that fit run together; the first answer with aircraft wins, hex before call sign before
+    registration.
+    """
+    text = str(query or "").strip().upper().replace(" ", "")
+    if not AIRCRAFT_QUERY.match(text):
+        raise FeedError("Give a call sign (UAL123), a registration (N123AB) or a 6-digit ICAO address.")
+    lookups = []
+    if re.fullmatch(r"[0-9A-F]{6}", text):
+        lookups.append(("hex", text.lower()))
+    if "-" not in text:
+        lookups.append(("callsign", text))
+    lookups.append(("reg", text))
+    answers = await gather(*(json_data(client, f"https://api.adsb.lol/v2/{kind}/{value}") for kind, value in lookups),
+                           return_exceptions=True)
+    failures = 0
+    for answer in answers:
+        if isinstance(answer, Exception):
+            failures += 1
+            continue
+        rows = answer.get("ac") if isinstance(answer, dict) else None
+        features = [feature for row in rows or [] if isinstance(row, dict) and (feature := aircraft(row))]
+        if features:
+            return collect(features)
+    if failures == len(answers):
+        raise FeedError("adsb.lol did not answer; try again in a minute.")
+    return collect([])
+
+
 async def aircraft_details(client, address):
     requests = [
         json_data(client, f"https://api.adsbdb.com/v0/aircraft/{address}"),

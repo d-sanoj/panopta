@@ -58,7 +58,22 @@ Agents can use the globe through MCP. With the web app running:
 uv run python -m app.mcp_server
 ```
 
-It speaks stdio and offers `list_layers`, `get_layer_features`, `search_places`, `add_annotation`, `clear_annotations`, `satellite_passes`, `flight_route` and `provider_status`. Pins it adds are stored on the server and served at `GET /api/v1/annotations` (the 3D globe does not draw them yet). For Claude Code, register it with:
+It speaks stdio and offers 47 tools. Most take a place name or lat/lon and answer nearest first:
+
+- **Air and space:** `aircraft_in_area` (with `military` and `group_by`), `find_aircraft`, `get_aircraft_track`,
+  `get_aircraft_info`, `flight_route`, `get_flight_briefing`, `next_satellite_pass`, `satellite_passes`,
+  `satellites_overhead`, `get_recent_launches`, `get_gnss_integrity`.
+- **Sea:** `vessels_in_area`, `find_vessel`, `get_vessel_track` (trails are recorded while the app reads AIS).
+- **Hazards and weather:** `get_earthquakes`, `get_active_fires`, `get_fire_perimeters`, `get_cyclones`, `get_alerts`,
+  `get_weather`, `get_wind`, `get_air_quality`.
+- **City:** `find_cctv_cameras`, `find_alpr_cameras`, `get_bike_share`, `get_transit_vehicles`, `get_traffic_flow`,
+  `plan_route`, `places_nearby`, `search_places`, `find_radio_stations`.
+- **Infrastructure:** `find_submarine_cables`, `find_infrastructure`, `find_military_installations`.
+- **Briefs:** `situation_brief`, `military_awareness`, `get_regional_brief`, `get_news`, `get_recent_imagery`.
+- **Globe:** `list_layers`, `get_layer_features`, `add_annotation`, `add_drawing`, `remove_annotation`,
+  `clear_annotations`, `show_in_panopta` (a link to a view), `provider_status`.
+
+Pins and drawings it adds appear on every open globe. For Claude Code, register it with:
 
 ```sh
 claude mcp add panopta -- uv run --directory /path/to/panopta python -m app.mcp_server

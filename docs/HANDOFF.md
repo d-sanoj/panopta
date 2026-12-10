@@ -57,7 +57,8 @@ app/services/feeds/        one module per family of upstream feeds; http.py = Fe
 app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
                            ephemeris (Astronomy Engine), buildings (OSM roofs), keys (key registry)
 app/data/                  bundled data: cities, airports, camera packs, infrastructure, transit sources
-app/mcp_server.py          stdio MCP server (list_layers, get_layer_features, search_places, ...)
+app/mcp_server.py          stdio MCP server, 47 tools (area queries, lookups, briefs, annotations)
+app/services/tracks.py     vessel trails recorded from the AIS layers (for get_vessel_track)
 app/views/templates/earth.html   the only page
 app/views/static/earth/    the browser app (ES modules, no build step)
   main.js       boot, selection (ring, info panel), wiring of every module, window.earth for debugging

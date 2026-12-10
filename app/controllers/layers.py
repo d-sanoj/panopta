@@ -11,7 +11,7 @@ from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import buildings, library, overture, places
 from app.services import recent_imagery as latest
-from app.services import ephemeris
+from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
 from app.services.grid_coordinates import CoordinateError
 import os
@@ -68,6 +68,7 @@ async def read_layer(request: Request, layer_id: str, lat: Annotated[float | Non
     except FeedError as error:
         STATUS[layer_id] = {"ok": False, "checked": started, "error": str(error), "ms": round((time() - started) * 1000)}
         raise HTTPException(502, str(error)) from error
+    tracks.record(layer_id, snapshot.features)
     STATUS[layer_id] = {"ok": True, "checked": started, "count": len(snapshot.features), "stale": snapshot.stale,
                         "fetched_at": snapshot.fetched_at.isoformat(), "ms": round((time() - started) * 1000)}
     return snapshot
@@ -89,6 +90,25 @@ async def provider_status():
                      "sources": [source.name for source in layer.sources], **(entry or {})})
     counts = {state: sum(row["state"] == state for row in rows) for state in ("ok", "stale", "error", "unused")}
     return {"layers": rows, "counts": counts}
+
+
+@router.get("/aircraft/search", summary="Find aircraft anywhere by call sign, registration or ICAO address")
+async def search_aircraft(request: Request, q: Annotated[str, Query(min_length=2, max_length=12)]) -> LayerSnapshot:
+    client = request.app.state.feed_client
+    key = q.strip().upper().replace(" ", "")
+    try:
+        features = await client.cached(("aircraft-search", key), 15, lambda: aviation.find_aircraft(client, key))
+    except FeedError as error:
+        raise HTTPException(422 if "Give a" in str(error) else 502, str(error)) from error
+    return LayerSnapshot(features=features, fetched_at=datetime.now(UTC), note="Live positions from adsb.lol.")
+
+
+@router.get("/vessels/{vessel_id}/track", summary="Recent positions of one ship, recorded from the AIS layers")
+async def vessel_track(vessel_id: Annotated[str, Path(min_length=1, max_length=80)]):
+    trail = tracks.track(vessel_id)
+    if not trail:
+        raise HTTPException(404, "No recorded positions for this ship yet. Open an AIS layer that covers it first.")
+    return trail
 
 
 @router.get("/aircraft/{address}", summary="Look up aircraft metadata and an available photo")
