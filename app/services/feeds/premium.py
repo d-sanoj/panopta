@@ -18,7 +18,7 @@ import json
 import math
 import os
 from datetime import UTC, datetime, timedelta
-from time import monotonic
+from app.core.clock import monotonic
 
 import httpx
 

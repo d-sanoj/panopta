@@ -2,7 +2,7 @@ import asyncio
 import zipfile
 from collections import OrderedDict
 from datetime import UTC, datetime
-from time import monotonic
+from app.core.clock import monotonic
 from xml.etree.ElementTree import ParseError
 
 import httpx

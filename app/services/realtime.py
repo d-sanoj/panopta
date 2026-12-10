@@ -2,7 +2,7 @@
 
 import os
 from collections import deque
-from time import monotonic
+from app.core.clock import monotonic
 
 import httpx
 

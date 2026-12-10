@@ -6,7 +6,7 @@ import ipaddress
 import re
 import socket
 from collections import OrderedDict
-from time import monotonic
+from app.core.clock import monotonic
 from typing import Annotated
 from urllib.parse import quote, urljoin, urlsplit
 

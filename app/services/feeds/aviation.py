@@ -22,14 +22,21 @@ OPENSKY_URL = "https://opensky-network.org/api/states/all"
 OPENSKY_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
 OPENSKY_CLIENT_ID = os.environ.get("OPENSKY_CLIENT_ID", "").strip()
 OPENSKY_CLIENT_SECRET = os.environ.get("OPENSKY_CLIENT_SECRET", "").strip()
-# Anonymous OpenSky allows 400 credits a day and a worldwide call costs 4: about 100 calls, one per
-# 20 minutes. A free account gets 4,000 credits: 1,000 calls, one per 90 seconds with margin.
+# Anonymous OpenSky allows 400 credits a day and a worldwide call costs 4: about 100 calls. A free account
+# gets 4,000. Without a known balance the refresh is one per 20 minutes anonymously, 90 s with an account;
+# once OpenSky reports the balance (X-Rate-Limit-Remaining), the rest of the day's calls are spread evenly
+# until the midnight UTC reset (credit governor after God's Eye View's server/providers/aircraft/opensky.js).
 OPENSKY_ANON_TTL = 1200
 OPENSKY_ACCOUNT_TTL = 90
+OPENSKY_MIN_TTL = {False: 120, True: 30}
+OPENSKY_CREDITS_PER_CALL = 4
 OPENSKY_CACHE = Path(__file__).resolve().parents[3] / ".cache" / "opensky-states.json"
 MAX_REPORT_AGE = 1800
+REGIONAL_NM = 250  # the live ring around the map center: adsb.lol's and adsb.fi's largest radius
 
 _opensky_token = {"value": None, "expires": 0.0}
+# What the last calls taught: the reported balance, a 429 cooldown, and the last answer (for the layer note).
+_opensky = {"remaining": None, "cooldown_until": 0.0, "last_ok": None, "last_error": None}
 _opensky_auth_failed_at = 0.0
 
 
@@ -38,8 +45,25 @@ def opensky_account_active():
     return bool(OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET) and time() - _opensky_auth_failed_at > 3600
 
 
-def opensky_ttl():
-    return OPENSKY_ACCOUNT_TTL if opensky_account_active() else OPENSKY_ANON_TTL
+def opensky_ttl(now=None):
+    """Seconds between worldwide refreshes: the day's remaining credits spread to the UTC reset."""
+    account = opensky_account_active()
+    remaining = _opensky["remaining"]
+    if remaining is None:
+        return OPENSKY_ACCOUNT_TTL if account else OPENSKY_ANON_TTL
+    now = time() if now is None else now
+    until_reset = 86400 - now % 86400
+    calls = max(1, remaining // OPENSKY_CREDITS_PER_CALL - 2)  # two calls kept in hand
+    return round(min(OPENSKY_ANON_TTL, max(OPENSKY_MIN_TTL[account], until_reset / calls)))
+
+
+def opensky_cooldown(response, now=None):
+    """Seconds to wait after a 429: OpenSky's retry-after, bounded to 30 s .. 30 min (2 min without it)."""
+    try:
+        wait = float(response.headers.get("x-rate-limit-retry-after-seconds") or "nan")
+    except ValueError:
+        wait = float("nan")
+    return min(1800.0, max(30.0, wait if math.isfinite(wait) else 120.0))
 
 
 async def opensky_headers(client, renew=False):
@@ -76,24 +100,51 @@ async def opensky_states(client):
     except (OSError, ValueError, KeyError):
         cached = None
 
+    async def fetch(headers):
+        # One retry when an attempt times out or the connection drops (the snapshot normally takes ~1.5 s).
+        for attempt in (1, 2):
+            try:
+                async with client.http.stream("GET", OPENSKY_URL, headers=headers, timeout=httpx.Timeout(25, connect=6)) as response:
+                    if response.status_code == 429:
+                        _opensky["cooldown_until"] = time() + opensky_cooldown(response)
+                        raise FeedError("OpenSky is rate limiting this server; worldwide positions resume after its cooldown.")
+                    response.raise_for_status()
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > 40_000_000:
+                            raise FeedError("OpenSky's answer exceeded its size limit.")
+                    remaining = response.headers.get("x-rate-limit-remaining")
+                    if remaining and remaining.isdigit():
+                        _opensky["remaining"] = int(remaining)
+                    return bytes(body)
+            except (httpx.TimeoutException, httpx.TransportError):
+                if attempt == 2:
+                    raise
+
     async def load():
         headers = await opensky_headers(client)
         try:
-            body = await client.read(OPENSKY_URL, max_bytes=40_000_000, headers=headers)
+            body = await fetch(headers)
         except httpx.HTTPStatusError as error:
             if error.response.status_code != 401 or not headers:
                 raise
             # Token expired early: get a new one and try once more.
-            body = await client.read(OPENSKY_URL, max_bytes=40_000_000, headers=await opensky_headers(client, renew=True))
+            body = await fetch(await opensky_headers(client, renew=True))
         payload = json.loads(body)
         states = [row for row in payload.get("states") or [] if isinstance(row, list) and len(row) >= 11]
         OPENSKY_CACHE.parent.mkdir(parents=True, exist_ok=True)
         OPENSKY_CACHE.write_text(json.dumps({"saved": time(), "states": states}))
+        _opensky.update(last_ok=time(), last_error=None)
         return states
 
+    if time() < _opensky["cooldown_until"] and cached:
+        return cached["states"]
     try:
-        return await client.cached(("opensky-states", ttl), ttl, load)
-    except (FeedError, httpx.HTTPError, ValueError):
+        return await client.cached(("opensky-states",), ttl, load)
+    except (FeedError, httpx.HTTPError, ValueError) as error:
+        _opensky["last_error"] = time()
+        logger.warning("OpenSky worldwide refresh failed (%s); keeping the last snapshot.", type(error).__name__)
         if cached:
             return cached["states"]
         raise
@@ -133,13 +184,13 @@ def estimated_aircraft(row, now):
 
 async def flights(client, lat, lon):
     """Every airborne aircraft OpenSky tracks, plus live adsb.lol positions around the map center."""
-    url = f"https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/150"
+    url = f"https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{REGIONAL_NM}"
     worldwide, regional = await gather(opensky_states(client), json_data(client, url), return_exceptions=True)
     regional_source = "adsb.lol"
     if not isinstance(regional, dict):
         # adsb.lol is down or slow: the adsb.fi community network publishes the same format (max 250 nm).
         try:
-            regional = await json_data(client, f"https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/150")
+            regional = await json_data(client, f"https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{REGIONAL_NM}")
             regional_source = "adsb.fi"
         except Exception as error:
             regional = error
@@ -151,15 +202,24 @@ async def flights(client, lat, lon):
             feature = estimated_aircraft(row, now)
             if feature:
                 features[feature.properties["ICAO address"]] = feature
-        cadence = "every 90 seconds (OpenSky account)" if opensky_account_active() else "every 20 minutes (anonymous OpenSky)"
-        notes.append(f"Worldwide positions are OpenSky reports refreshed {cadence}, moved forward along each track")
+        if features:
+            minutes = max(1, round(opensky_ttl(now) / 60))
+            cadence = f"about every {minutes} min ({'OpenSky account' if opensky_account_active() else 'anonymous OpenSky'})"
+            notes.append(f"Worldwide positions are OpenSky reports refreshed {cadence}, moved forward along each track")
+        else:
+            # Every report in the last snapshot is too old to move forward honestly: say so instead of a bare 0.
+            since = datetime.fromtimestamp(_opensky["last_ok"], UTC).strftime("%H:%M UTC") if _opensky["last_ok"] else None
+            notes.append("worldwide positions are unavailable right now (OpenSky has not answered"
+                         + (f" since {since}" if since else "") + ")")
+    elif worldwide is not None:
+        notes.append("worldwide positions are unavailable right now (OpenSky did not answer)")
     rows = regional.get("ac", regional.get("aircraft")) if isinstance(regional, dict) else None
     if isinstance(rows, list):
         for row in rows[:900]:
             feature = aircraft(row)
             if feature:
                 features[feature.properties["ICAO address"]] = feature
-        notes.append(f"live {regional_source} positions within 150 nautical miles of the map center")
+        notes.append(f"live {regional_source} positions within {REGIONAL_NM} nautical miles of the map center")
     if not features and not notes:
         raise FeedError("Aircraft data was missing.")
     if not isinstance(rows, list):
