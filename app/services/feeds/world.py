@@ -85,7 +85,9 @@ async def flight_route(client, call_sign):
         payload = await json_data(client, f"https://api.adsbdb.com/v0/callsign/{call_sign}")
     except (httpx.HTTPError, ValueError, FeedError):
         return None
-    route = (payload.get("response") or {}).get("flightroute") if isinstance(payload, dict) else None
+    # adsbdb answers an unknown call sign with {"response": "unknown callsign"} (a string, not an object).
+    response = payload.get("response") if isinstance(payload, dict) else None
+    route = response.get("flightroute") if isinstance(response, dict) else None
     if not isinstance(route, dict):
         return None
 
@@ -505,10 +507,17 @@ PLACE_TAGS = {
 }
 
 
+def _singular(word):
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"  # embassies, libraries
+    return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
+
+
 def place_kind(query):
-    query = query.lower().strip().rstrip("s")
+    # Plurals anywhere in the phrase ("places of worship", "fire stations", "embassies").
+    query = " ".join(_singular(word) for word in query.lower().split())
     for kind in sorted(PLACE_TAGS, key=len, reverse=True):
-        if kind in query or kind.rstrip("s") == query:
+        if kind in query:
             return kind
     return None
 

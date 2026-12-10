@@ -17,6 +17,7 @@ import io
 import json
 import math
 import os
+import re
 from datetime import UTC, datetime, timedelta
 from app.core.clock import monotonic
 
@@ -432,6 +433,8 @@ def _price(model):
         except ValueError:
             pass
     name = model.lower()
+    if name.startswith("gemini"):
+        name = re.sub(r"-\d+(?:\.\d+)*(?=-)", "", name)  # versioned names: gemini-2.5-flash-lite is a flash-lite
     for prefix, price in sorted(PRICES.items(), key=lambda item: -len(item[0])):
         if prefix in name:
             return price

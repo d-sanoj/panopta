@@ -402,7 +402,8 @@ async def read_overture_buildings(
         body = await overture.tile(request.app.state.feed_client, x, y)
     except FeedError as error:
         raise HTTPException(503, str(error) or "Overture's building tiles are unavailable.") from error
-    headers = {"Cache-Control": "public, max-age=604800", "X-Attribution": overture.ATTRIBUTION}
+    # Header values must be ASCII: a raw "©" is an invalid byte to strict clients (and broke the test client).
+    headers = {"Cache-Control": "public, max-age=604800", "X-Attribution": overture.ATTRIBUTION.replace("©", "(c)")}
     if not body:
         return Response(status_code=204, headers=headers)
     # The tile stays gzip-compressed end to end; the browser inflates it.

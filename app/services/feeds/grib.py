@@ -87,6 +87,8 @@ def _decode(sec5, sec7, count):
         length_bits = sec5[46]
         order = sec5[47]
         extra = sec5[48]
+        if order not in (1, 2):  # checked before reading, or a wrong order reads as truncated data
+            raise GribError(f"Spatial differencing order {order} is not supported.")
         firsts = [_signed(reader.read(extra * 8), extra) for _ in range(order)]
         minimum = _signed(reader.read(extra * 8), extra)
         group_refs = reader.read_many(groups, bits)
@@ -115,8 +117,6 @@ def _decode(sec5, sec7, count):
             raw[0], raw[1] = firsts
             for index in range(2, count):
                 raw[index] += 2 * raw[index - 1] - raw[index - 2]
-        else:
-            raise GribError(f"Spatial differencing order {order} is not supported.")
     else:
         raise GribError(f"Data template 5.{template} is not supported.")
     return [(reference + value * scale) / divisor for value in raw]

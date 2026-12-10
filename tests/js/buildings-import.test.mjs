@@ -1,0 +1,146 @@
+// Generated building facades and landmark parts (buildings.js), and file import (geoimport.js): format
+// detection, KMZ archives, GeoJSON checks and bounds.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { deflateRawSync } from "node:zlib";
+import { facadeStyle, landmarkParts, roofKind, withoutCovered } from "../../app/views/static/earth/buildings.js";
+import { boundsOf, detectFormat, displayName, ImportError, MAX_FEATURES, readGeoJson, readZip } from "../../app/views/static/earth/geoimport.js";
+
+test("facade styles from type, height and size", () => {
+  assert.equal(facadeStyle("warehouse", 30, 100), 3);
+  assert.equal(facadeStyle("cathedral", 60, 5000), 4);
+  assert.equal(facadeStyle("apartments", 60, 900), 1);
+  assert.equal(facadeStyle("office", 60, 900), 2);
+  assert.equal(facadeStyle("office", 20, 900), 2);
+  assert.equal(facadeStyle(null, 10, 6000), 3); // a big low unknown building reads as a shed
+  assert.equal(facadeStyle("house", 6, 6000), 0);
+  assert.equal(facadeStyle(undefined, 12, 300), 1);
+  assert.equal(facadeStyle(undefined, 5, 300), 0);
+});
+
+test("roof shapes map to the ones the mesh builds", () => {
+  assert.deepEqual(["Dome", "onion", "half dome", "gambrel", "Half-Hipped", "lean_to", "cone", "flat", null, "weird"].map(roofKind),
+    ["dome", "onion", "dome", "gabled", "hipped", "skillion", "pyramid", "flat", "flat", "flat"]);
+});
+
+const square = (lon, lat, size) => [[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size]];
+
+test("landmark parts get sensible heights, styles and roofs", () => {
+  const [dome, glass, plain] = landmarkParts(8186, 5448, [
+    { id: 1, ring: square(0, 51, 0.0005), roof_shape: "dome", type: "church" },
+    { id: 2, ring: square(0.01, 51, 0.0005), material: "Glass", height: 120, min_height: 3 },
+    { id: 3, ring: square(0.02, 51, 0.0002), roof_shape: "flat", height: 1 },
+    { id: 4, ring: [[0, 0], [1, NaN]] },
+  ]);
+  assert.equal(dome.style, 4);
+  assert.ok(dome.roof.kind === "dome" && dome.roof.height > 10 && dome.height >= dome.roof.height + 2);
+  assert.equal(glass.style, 2);
+  assert.equal(glass.base, 3);
+  assert.equal(glass.height, 120);
+  assert.equal(glass.measured, true);
+  assert.equal(plain.roof, null);
+  assert.equal(plain.height, 2); // never lower than the base plus two metres
+  assert.equal(landmarkParts(0, 0, null).length, 0);
+});
+
+test("footprints a landmark already draws are dropped", () => {
+  const [mark] = landmarkParts(0, 0, [{ id: 1, ring: square(0, 51, 0.001), roof_shape: "dome" }]);
+  const part = (lon, lat, size) => {
+    const points = square(lon, lat, size);
+    return { ring: points.flat(), west: lon, east: lon + size, south: lat, north: lat + size };
+  };
+  const same = part(0.0001, 51.0001, 0.0008);
+  const shed = part(0.0004, 51.0004, 0.0001);  // inside the landmark: its mesh already covers it
+  const block = part(-0.001, 50.999, 0.003);   // far bigger than the landmark it contains: kept
+  const elsewhere = part(0.01, 51, 0.001);
+  assert.deepEqual(withoutCovered([same, shed, block, elsewhere], [mark]), [block, elsewhere]);
+  assert.deepEqual(withoutCovered([same], []), [same]);
+});
+
+test("file formats from names and first bytes", () => {
+  const bytes = (text) => new TextEncoder().encode(text);
+  assert.equal(detectFormat("track.GPX"), "gpx");
+  assert.equal(detectFormat("a.geojson"), "geojson");
+  assert.equal(detectFormat("data.json"), "geojson");
+  assert.equal(detectFormat("upload", bytes('﻿  {"type":"FeatureCollection"}')), "geojson");
+  assert.equal(detectFormat("upload", bytes('<?xml version="1.0"?><kml xmlns="x">')), "kml");
+  assert.equal(detectFormat("upload", bytes("<gpx version='1.1'>")), "gpx");
+  assert.equal(detectFormat("upload", Uint8Array.from([0x50, 0x4b, 0x03, 0x04])), "kmz");
+  assert.equal(detectFormat("notes.txt", bytes("hello")), null);
+  assert.equal(displayName("  route\u0007.kml "), "route.kml");
+  assert.equal(displayName(""), "Imported file");
+  assert.equal(displayName("x".repeat(80)).length, 58);
+});
+
+// A minimal zip archive: local headers, central directory and end record, stored or deflated.
+function zip(files) {
+  const parts = [], central = [];
+  let offset = 0;
+  for (const { name, text, method = 8, flags = 0 } of files) {
+    const nameBytes = new TextEncoder().encode(name);
+    const raw = new TextEncoder().encode(text ?? "");
+    const data = method === 8 ? new Uint8Array(deflateRawSync(raw)) : raw;
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true); local.setUint16(6, flags, true); local.setUint16(8, method, true);
+    local.setUint32(18, data.length, true); local.setUint32(22, raw.length, true); local.setUint16(26, nameBytes.length, true);
+    const entry = new DataView(new ArrayBuffer(46));
+    entry.setUint32(0, 0x02014b50, true); entry.setUint16(8, flags, true); entry.setUint16(10, method, true);
+    entry.setUint32(20, data.length, true); entry.setUint32(24, raw.length, true); entry.setUint16(28, nameBytes.length, true);
+    entry.setUint32(42, offset, true);
+    parts.push(new Uint8Array(local.buffer), nameBytes, data);
+    central.push(new Uint8Array(entry.buffer), nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const dirSize = central.reduce((n, p) => n + p.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, dirSize, true); end.setUint32(16, offset, true);
+  const all = [...parts, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of all) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+test("KMZ archives: only KML documents are read, stored or deflated", async () => {
+  const entries = await readZip(zip([{ name: "doc.kml", text: "<kml>main</kml>" }, { name: "files/", text: "" },
+    { name: "files/icon.png", text: "png" }, { name: "extra.KML", text: "<kml/>", method: 0 }]));
+  assert.deepEqual([...entries.keys()], ["doc.kml", "extra.KML"]);
+  assert.equal(new TextDecoder().decode(entries.get("doc.kml")), "<kml>main</kml>");
+});
+
+test("KMZ archives that are damaged, encrypted or too large are refused", async () => {
+  await assert.rejects(readZip(new TextEncoder().encode("not a zip at all, just text.......")), (e) => e instanceof ImportError && /not a readable zip/.test(e.message));
+  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "x", flags: 1 }])), /encrypted/);
+  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "x", method: 12 }])), /compression method/);
+  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "a".repeat(5000) }]), 1000), /more than the import limit/);
+});
+
+test("GeoJSON is checked, cleaned and limited", () => {
+  const collection = readGeoJson(JSON.stringify({ type: "FeatureCollection", features: [
+    { type: "Feature", properties: { name: "A", nested: { x: 1 }, nothing: null, long: "y".repeat(400) }, geometry: { type: "Point", coordinates: [1, 2] } },
+    { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[0, 0], [500, 0], [1, 1]] } },
+    { type: "Feature", geometry: { type: "Point", coordinates: [999, 0] } },
+    { type: "Feature", geometry: null },
+    { type: "Feature", geometry: { type: "GeometryCollection", geometries: [{ type: "Point", coordinates: [5, 5] }] } },
+  ] }));
+  assert.equal(collection.features.length, 3);
+  assert.deepEqual(collection.features[0].properties, { name: "A", long: "y".repeat(300), title: "A" });
+  assert.deepEqual(collection.features[1].geometry.coordinates, [[0, 0], [1, 1]]);
+  assert.equal(collection.features[1].properties.title, "Feature");
+  assert.deepEqual(readGeoJson('{"type":"Point","coordinates":[3,4]}').features[0].geometry, { type: "Point", coordinates: [3, 4] });
+  assert.throws(() => readGeoJson("{nope"), /not valid JSON/);
+  assert.throws(() => readGeoJson('{"type":"Topology"}'), /not GeoJSON/);
+  assert.throws(() => readGeoJson('{"type":"FeatureCollection","features":{}}'), /no features list/);
+  const many = { type: "FeatureCollection", features: Array.from({ length: MAX_FEATURES + 1 }, () => ({})) };
+  assert.throws(() => readGeoJson(JSON.stringify(many)), /import limit/);
+});
+
+test("bounds of what was imported", () => {
+  const geojson = readGeoJson(JSON.stringify({ type: "FeatureCollection", features: [
+    { type: "Feature", geometry: { type: "Point", coordinates: [10, -5] } },
+    { type: "Feature", geometry: { type: "Polygon", coordinates: [[[-20, 30], [0, 30], [0, 40], [-20, 30]]] } },
+  ] }));
+  assert.deepEqual(boundsOf(geojson), { west: -20, south: -5, east: 10, north: 40 });
+  assert.equal(boundsOf({ features: [] }), null);
+});

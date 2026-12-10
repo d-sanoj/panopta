@@ -565,7 +565,9 @@ async def find_submarine_cables(name: str | None = None, place: str | None = Non
 @server.tool(description="Datacenters, dams or power plants near a place. kind: datacenters, dams or power-plants.")
 async def find_infrastructure(kind: str, place: str | None = None, lat: float | None = None, lon: float | None = None,
                               radius_km: float = 50, limit: int = 30) -> dict:
-    layer_id = {"datacenter": "datacenters", "dam": "dams", "power": "power-plants", "power-plant": "power-plants"}.get(kind.lower().rstrip("s"), kind.lower())
+    words = "-".join(kind.lower().replace("_", " ").split())  # "power plants", "power_plants" and "Power-Plants" alike
+    layer_id = {"datacenter": "datacenters", "data-center": "datacenters", "dam": "dams", "power": "power-plants",
+                "power-plant": "power-plants"}.get(words.rstrip("s"), words)
     if layer_id not in ("datacenters", "dams", "power-plants"):
         raise ValueError("kind must be datacenters, dams or power-plants.")
     lat, lon, label = await where(place, lat, lon)

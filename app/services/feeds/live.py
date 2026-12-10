@@ -27,7 +27,9 @@ SEVERITY_COLORS = {"Extreme": "#ff3b6b", "Severe": "#ff7a3d", "Moderate": "#ffc5
 
 
 def _pm25_color(value):
-    """US EPA PM2.5 bands (µg/m³)."""
+    """US EPA PM2.5 bands (µg/m³); grey for a sensor with no current reading (it must not break the layer)."""
+    if value is None:
+        return "#8aa0ad"
     for limit, color in ((9, "#51cf66"), (35.4, "#ffd43b"), (55.4, "#ff9f43"), (125.4, "#ff4d4d"), (225.4, "#b05cff")):
         if value <= limit:
             return color

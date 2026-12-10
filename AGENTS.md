@@ -18,6 +18,10 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
 
 - Python syntax/imports: `uv run python -c "import app.main"`.
 - Every browser module: `for f in app/views/static/earth/*.js; do node --check "$f"; done`.
+- Unit tests, no network needed (upstreams are mocked with respx; sockets are blocked): `uv run pytest -q`.
+  Coverage: `uv run --with pytest-cov pytest -q --cov=app --cov-report=term-missing`.
+- Browser-module unit tests (pure functions; `scene.js` and Cesium are stubbed by the loader hook):
+  `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'`. Add tests there for new pure logic.
 - End to end (server must be running): `uv run --with playwright==1.58.0 python scripts/smoke.py`
   (headless Chromium with GPU flags; prints one line per check and exits non-zero on failure). Add a check
   there for every feature you build. Look at the screenshots it writes to `scripts/out/` before saying a

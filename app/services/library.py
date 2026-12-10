@@ -333,7 +333,10 @@ async def footer_of(client, url, size):
         buffer = bytearray(size)
         buffer[size - tail:] = data
         buffer[:4] = b"PAR1"
-    return pq.read_metadata(BytesIO(bytes(buffer)))
+    try:
+        return pq.read_metadata(BytesIO(bytes(buffer)))
+    except Exception as error:  # noqa: BLE001 - pyarrow's own error types; a non-Parquet file is not worth retrying
+        raise FeedError("A file in this dataset is not Parquet.") from error
 
 
 async def list_partitions(client, source):

@@ -61,3 +61,37 @@ def app_client():
         router.route().mock(side_effect=FAILURES["connect_error"])
         with TestClient(app, raise_server_exceptions=False) as client:
             yield client
+
+
+@pytest.fixture
+async def feed():
+    """A fresh FeedClient (empty cache) for one test; upstreams are mocked with respx in the test."""
+    from app.services.feeds.http import FeedClient
+
+    client = FeedClient()
+    yield client
+    await client.http.aclose()
+
+
+@pytest.fixture
+def app_with():
+    """Start the app with chosen upstreams answering (everything else refused), seen from a local browser:
+    `client = app_with(("GET", r"regex", answer(...)), ...)`. The client's `calls` lists outbound requests."""
+    import contextlib
+
+    from app.main import app
+    from feedkit import add_routes
+
+    stack = contextlib.ExitStack()
+
+    def start(*routes, local=True):
+        router = stack.enter_context(respx.mock(assert_all_called=False))
+        add_routes(router, routes)
+        router.route().mock(side_effect=FAILURES["connect_error"])
+        where = {"base_url": "http://127.0.0.1:4173", "client": ("127.0.0.1", 50000)} if local else {}
+        client = stack.enter_context(TestClient(app, raise_server_exceptions=False, **where))
+        client.calls = router.calls
+        return client
+
+    yield start
+    stack.close()
