@@ -367,6 +367,7 @@ news_tv = live_tv("news")
 # --- Live radio (Radio Browser) -----------------------------------------------------------------
 RADIO_SERVERS = ("de2", "de1", "fi1", "nl1", "at1")
 RADIO_CODECS = {"MP3", "AAC", "AAC+", "OGG", "UNKNOWN"}
+RADIO_MIN_STATIONS = 1000  # the geolocated https directory has about 20,000
 
 
 RADIO_CACHE = pathlib.Path(__file__).resolve().parents[3] / ".cache" / "radio-stations.json"
@@ -384,6 +385,9 @@ async def live_radio(client, *_):
                 saved = json.loads(RADIO_CACHE.read_text())
             except ValueError:
                 saved = None
+        # A saved list is only good if it is a real directory: an empty one came from a broken mirror.
+        if saved and len(saved.get("stations") or []) < RADIO_MIN_STATIONS:
+            saved = None
         if saved and time() - saved["at"] < 12 * 3600:
             return saved["stations"]
         for server in RADIO_SERVERS:
@@ -393,6 +397,9 @@ async def live_radio(client, *_):
                     headers={"User-Agent": "Panopta/1.0"}, timeout=120)
                 response.raise_for_status()
                 stations = [{key: row.get(key) for key in RADIO_FIELDS} for row in response.json()]
+                # Some mirrors answer 200 with an empty or truncated list (fi1 does); try the next one.
+                if len(stations) < RADIO_MIN_STATIONS:
+                    continue
                 RADIO_CACHE.parent.mkdir(exist_ok=True)
                 RADIO_CACHE.write_text(json.dumps({"at": time(), "stations": stations}))
                 return stations
