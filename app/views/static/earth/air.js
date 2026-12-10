@@ -96,6 +96,7 @@ export function createAir(earth, layers, { api, say }) {
       if (!entry) {
         entry = { collection: scene.primitives.add(new Cesium.BillboardCollection({ scene })), planes: new Map(), color: st.layer.color };
         byLayer.set(st.layer.id, entry);
+        entry.collection.show = !replaying;
       }
       const now = performance.now();
       const seen = new Set();
@@ -239,11 +240,21 @@ export function createAir(earth, layers, { api, say }) {
     bows.commit();
   }
 
+  // While the world clock replays recorded traffic (history.js), the live aircraft step aside.
+  let replaying = false;
+  function setReplaying(on) {
+    replaying = on;
+    for (const entry of byLayer.values()) entry.collection.show = !on;
+    for (const slot of models) if (on) slot.model.show = false;
+    tails.show = bows.show = !on;
+    scene.requestRender();
+  }
+
   function moveAll(now) {
     const zoom = earth.zoom();
     const far = earth.cameraHeight() > 4e7;
-    tails.show = bows.show = !far;
-    if (far) return;
+    tails.show = bows.show = !far && !replaying;
+    if (far || replaying) return;
     view = { near: nearness(zoom), tailKm: Math.max(3, Math.min(900, 900 / 2 ** (zoom - 2))) };
     tails.buffer.reset();
     for (const entry of byLayer.values()) for (const item of entry.planes.values()) place(item, now);
@@ -815,6 +826,8 @@ export function createAir(earth, layers, { api, say }) {
     get following() { return follow ? { key: follow.key, layerId: follow.layerId, mode: follow.mode } : null; },
     setMode,
     setExaggeration(value) { exaggeration = value; },
+    setReplaying,
+    get replaying() { return replaying; },
     // Where an aircraft is drawn now, for markers that sit on it.
     // Computed fresh each frame from the same motion as the drawn aircraft (the followed one included,
     // with its smoothing), so a ring on it never lags or wobbles.

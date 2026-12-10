@@ -10,6 +10,7 @@ import { createSmartLayers } from "./smart.js";
 import { createGeoImport } from "./geoimport.js";
 import { createShortcuts } from "./shortcuts.js";
 import { createWorldClock, createClockUI } from "./clock.js";
+import { createHistory } from "./history.js";
 import { createStoryPlayer } from "./storyplayer.js";
 import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
 import { createAwareness } from "./awareness.js";
@@ -467,10 +468,11 @@ async function boot() {
     if (info.current?.feature === feature) info.close();
   } });
   weather.useClock(clock);
-  const clockUI = createClockUI(earth, clock, { weather, space });
+  const flightHistory = createHistory(earth, clock, { api, air, say });
+  const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
+  window.earth = { earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

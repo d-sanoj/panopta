@@ -113,7 +113,7 @@ export function solarTime(ms, lon) {
  * Wire the clock to the globe and draw its timeline. `space` and `weather` follow it; `say` reports.
  * The timeline opens from the status-bar clock (or the L key) and closes with × or by going live.
  */
-export function createClockUI(earth, clock, { weather, space } = {}) {
+export function createClockUI(earth, clock, { weather, space, history } = {}) {
   const { viewer, scene } = earth;
 
   // Cesium's clock drives daylight, the Sun, Moon and planets.
@@ -140,10 +140,19 @@ export function createClockUI(earth, clock, { weather, space } = {}) {
   const slider = make("input", { type: "range", min: String(-RANGE_MS / 60000), max: String(RANGE_MS / 60000), step: "5", value: "0",
     className: "clock-slider", ariaLabel: "World time, minutes from now" });
   const readout = make("output", { className: "clock-readout" });
-  const note = make("p", { className: "clock-note" }, "Daylight, Sun, Moon, planets, satellites and the rain radar follow this time. Aircraft, ships and cameras stay live.");
+  const note = make("p", { className: "clock-note" }, "Daylight, Sun, Moon, planets, satellites, clouds and the rain radar follow this time. In the past, aircraft replay from this server's recordings (48 h); ships and cameras stay live.");
+  // Aircraft replay controls (history.js): trail length, one place's traffic only, and recording a place.
+  const replayInfo = make("span", { className: "clock-note" });
+  const trail = make("select", { className: "clock-speed", title: "Trail length", ariaLabel: "Trail length" },
+    ...(history?.trailChoices ?? []).map((minutes) => new Option(`${minutes} min trails`, String(minutes))));
+  const nearButton = make("button", { type: "button", title: "Only aircraft that passed within 15 km of the map centre (an airport or a base)" }, "Only through here");
+  const recordButton = make("button", { type: "button", title: "Record the traffic around the map centre every 30 s for 6 hours, even when nobody is looking" }, "Record traffic here");
+  const watchList = make("span", { className: "clock-note" });
+  const replayRow = make("div", { className: "clock-row", hidden: !history }, replayInfo, trail, nearButton, recordButton, watchList);
+  replayRow.style.flexWrap = "wrap";
   const close = make("button", { type: "button", className: "icon-button", title: "Hide the timeline", ariaLabel: "Hide the timeline" }, "×");
   const bar = make("div", { className: "clock-bar", hidden: true },
-    make("div", { className: "clock-row" }, liveButton, back, playButton, fwd, speed, slider, readout, close), note);
+    make("div", { className: "clock-row" }, liveButton, back, playButton, fwd, speed, slider, readout, close), replayRow, note);
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", "World clock");
   document.body.append(bar);
@@ -153,7 +162,7 @@ export function createClockUI(earth, clock, { weather, space } = {}) {
   status?.setAttribute("role", "button");
   status?.setAttribute("tabindex", "0");
   status?.setAttribute("title", "World clock: change the time (L)");
-  const open = (show = bar.hidden) => { bar.hidden = !show; document.body.classList.toggle("has-clock-bar", show); paint(); };
+  const open = (show = bar.hidden) => { bar.hidden = !show; document.body.classList.toggle("has-clock-bar", show); paint(); paintReplay?.(); paintWatches?.(); };
   status?.addEventListener("click", () => open());
   status?.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
 
@@ -164,6 +173,53 @@ export function createClockUI(earth, clock, { weather, space } = {}) {
   speed.addEventListener("change", () => clock.setRate(Number(speed.value)));
   slider.addEventListener("input", () => clock.seek(Date.now() + Number(slider.value) * 60000));
   close.addEventListener("click", () => open(false));
+
+  function centre() {
+    const canvas = scene.canvas;
+    const spot = viewer.camera.pickEllipsoid(new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2));
+    if (!spot) return null;
+    const c = Cesium.Cartographic.fromCartesian(spot);
+    return { lat: Cesium.Math.toDegrees(c.latitude), lon: Cesium.Math.toDegrees(c.longitude) };
+  }
+  if (history) {
+    trail.value = String(history.trailMinutes);
+    trail.addEventListener("change", () => history.setTrail(Number(trail.value)));
+    nearButton.addEventListener("click", () => {
+      if (history.near) { history.setNear(null); return; }
+      const here = centre();
+      if (here) history.setNear({ ...here, radius: 15 });
+    });
+    recordButton.addEventListener("click", async () => {
+      const here = centre();
+      if (!here) return;
+      try {
+        await history.watch(here.lat, here.lon, `${here.lat.toFixed(3)}, ${here.lon.toFixed(3)}`);
+        paintWatches();
+      } catch (error) { replayInfo.textContent = error.message; }
+    });
+    history.onChange(() => paintReplay());
+  }
+  async function paintWatches() {
+    if (!history || bar.hidden) return;
+    try {
+      const { watches } = await history.watches();
+      watchList.replaceChildren(...watches.map((item) => {
+        const stop = make("button", { type: "button", title: `Stop recording ${item.name}` }, "×");
+        stop.addEventListener("click", async () => { await history.unwatch(item.id); paintWatches(); });
+        const hours = Math.max(0, item.remaining_s / 3600);
+        return make("span", {}, `● ${item.name} · ${item.fixes.toLocaleString()} fixes · ${hours.toFixed(1)} h left${item.error ? " · retrying" : ""} `, stop);
+      }));
+    } catch { watchList.textContent = ""; }
+  }
+  function paintReplay() {
+    if (!history) return;
+    replayInfo.textContent = history.active
+      ? `Replaying ${history.shown} of ${history.recorded} recorded aircraft${history.near ? " through the map centre" : " in view"}`
+      : "Move the clock back to replay recorded aircraft";
+    nearButton.classList.toggle("is-on", Boolean(history.near));
+    nearButton.textContent = history.near ? "Through here ✓" : "Only through here";
+  }
+  setInterval(() => { if (!bar.hidden) { paintReplay(); paintWatches(); } }, 5000);
 
   function lookLon() {
     const canvas = scene.canvas;

@@ -8,7 +8,9 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.controllers import annotations, clouds, globe, health, layers, media, packs, pages, premium, streetview, tiles3d
+from app.services import flight_history
+from app.services.feeds import aviation
+from app.controllers import annotations, clouds, globe, health, history, layers, media, packs, pages, premium, streetview, tiles3d
 from app.core.config import VIEWS_DIR
 from app.services.feeds.http import FeedClient
 
@@ -29,10 +31,14 @@ async def lifespan(app: FastAPI):
     # Fetch the opening view's aircraft (the worldwide snapshot is the slowest feed, ~4 s) while the
     # server starts, so the first page load reads it from the cache instead of waiting on it.
     warming = create_task(_warm(client))
+    # Places being recorded for flight history carry on after a restart.
+    app.state.flight_watches = flight_history.Watches(client, aviation.regional_rows)
+    app.state.flight_watches.start()
     try:
         yield
     finally:
         warming.cancel()
+        app.state.flight_watches.stop()
         tasks = tuple(client.inflight.values())
         for task in tasks:
             task.cancel()
@@ -74,3 +80,4 @@ app.include_router(health.router)
 app.include_router(pages.router)
 app.include_router(tiles3d.router)
 app.include_router(clouds.router)
+app.include_router(history.router)

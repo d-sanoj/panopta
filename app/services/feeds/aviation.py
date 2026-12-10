@@ -1,3 +1,4 @@
+import asyncio
 from asyncio import gather
 import math
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from sgp4.api import Satrec, WGS72, jday
 
 from app.services.feeds import orbits, route_table, satcat
 from app.services.feeds.geo import collect, json_data, point, safe_link
+from app.services import flight_history
 from app.services.feeds.http import FeedError
 
 
@@ -182,6 +184,33 @@ def estimated_aircraft(row, now):
     )
 
 
+# Flight history: what the live feeds bring in is also recorded (flight_history.py), without extra
+# requests. The worldwide snapshot is stored once per new snapshot, not once per page refresh.
+_recorded = {"snapshot": None}
+
+
+def _remember(rows):
+    async def store():
+        try:
+            await flight_history.record(rows)
+        except Exception as error:  # recording must never break the live feed
+            logging.getLogger(__name__).warning("Flight history could not be stored: %s", error)
+    if rows:
+        asyncio.get_running_loop().create_task(store())
+
+
+async def regional_rows(client, lat, lon, nm=REGIONAL_NM):
+    """adsb.lol aircraft rows around a point, adsb.fi when adsb.lol does not answer."""
+    try:
+        payload = await json_data(client, f"https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{nm}")
+    except Exception:
+        payload = await json_data(client, f"https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{nm}")
+    rows = payload.get("ac", payload.get("aircraft")) if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise FeedError("The aircraft service sent no aircraft list.")
+    return rows
+
+
 async def flights(client, lat, lon):
     """Every airborne aircraft OpenSky tracks, plus live adsb.lol positions around the map center."""
     url = f"https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{REGIONAL_NM}"
@@ -197,6 +226,9 @@ async def flights(client, lat, lon):
     features = {}
     notes = []
     if isinstance(worldwide, list):
+        if worldwide is not _recorded["snapshot"]:
+            _recorded["snapshot"] = worldwide
+            _remember(flight_history.rows_from_opensky(worldwide))
         now = time()
         for row in worldwide:
             feature = estimated_aircraft(row, now)
@@ -215,6 +247,7 @@ async def flights(client, lat, lon):
         notes.append("worldwide positions are unavailable right now (OpenSky did not answer)")
     rows = regional.get("ac", regional.get("aircraft")) if isinstance(regional, dict) else None
     if isinstance(rows, list):
+        _remember(flight_history.rows_from_adsb(rows, time(), regional_source))
         for row in rows[:900]:
             feature = aircraft(row)
             if feature:

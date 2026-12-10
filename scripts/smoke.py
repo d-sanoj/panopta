@@ -10,6 +10,7 @@ Checks that need the assistant's model are skipped when no assistant key is conf
 import argparse
 import glob
 import json
+import time
 import os
 import sys
 import urllib.parse
@@ -1474,6 +1475,25 @@ def moving_clouds(base, page, ctx):
                            timeout=240000)
     page.evaluate("() => { window.earth.weather.setOffset(0); window.earth.layers.setLayer('clouds', false); }")
     return f"{len(data['frames'])} frames, latest from {len(latest['sources'])} sources ({len(body) // 1024} KB); timeline steps back"
+
+
+@check
+def flight_replay(base, page, ctx):
+    # The live feed is recorded; moving the clock back replays it with trails, live aircraft step aside.
+    page.goto(base + "/?welcome=0&layers=flights&c=41.978,-87.905,9,0,0")
+    page.wait_for_function("() => window.earth?.history", timeout=60000)
+    page.wait_for_timeout(8000)  # one live refresh records the area
+    now = int(time.time())
+    status, data = api(base, f"/api/v1/flight-history?bbox=-88.6,41.4,-87.2,42.5&start={now - 1800}&end={now}")
+    assert status == 200 and data["aircraft"], data
+    page.evaluate("() => { window.earth.clock.seek(Date.now() - 3 * 60000); }")
+    page.wait_for_function("() => window.earth.history.active && window.earth.history.shown > 0 && window.earth.air.replaying", timeout=60000)
+    shown = page.evaluate("() => window.earth.history.shown")
+    page.evaluate("() => window.earth.clock.goLive()")
+    page.wait_for_function("() => !window.earth.history.active && !window.earth.air.replaying", timeout=10000)
+    status, watches = api(base, "/api/v1/flight-history/watches")
+    assert status == 200 and "watches" in watches
+    return f"{len(data['aircraft'])} aircraft recorded near O'Hare in 30 min; {shown} replayed 3 min back"
 
 
 @check
