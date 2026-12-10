@@ -1406,6 +1406,51 @@ def street_view(base, page, ctx):
 
 
 @check
+def zoom_floor(base, page, ctx):
+    # A fast zoom into a city must never show the bare globe: the far mosaic stays on under the sharp layer.
+    page.goto(base + "/?welcome=0&c=41.88,-87.63,7,0,0")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_timeout(3000)
+    result = page.evaluate("""async () => {
+      const w = window.earth, C = w.Cesium, v = w.earth.viewer, s = v.scene;
+      const layers = [...Array(v.imageryLayers.length).keys()].map((i) => v.imageryLayers.get(i));
+      const far = layers.find((l) => String(l.imageryProvider?._resource?.url ?? l.imageryProvider?.url ?? '').includes('eox.at'));
+      v.camera.flyTo({ destination: C.Cartesian3.fromDegrees(-87.63, 41.88, 900), orientation: { pitch: C.Math.toRadians(-35) }, duration: 2.5 });
+      let worst = 0;
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        worst = Math.max(worst, await new Promise((resolve) => {
+          s.requestRender();
+          s.postRender.addEventListener(function once() {
+            s.postRender.removeEventListener(once);
+            const gl = s.context._gl, W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(W * H * 4);
+            gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            let bare = 0, total = 0;
+            for (let k = 0; k < px.length; k += 4 * 7) { total++;
+              if (Math.abs(px[k] - 11) < 10 && Math.abs(px[k + 1] - 21) < 10 && Math.abs(px[k + 2] - 32) < 12) bare++; }
+            resolve(bare / total);
+          });
+        }));
+      }
+      return { floorUnlimited: !!far && far.maximumTerrainLevel === undefined, worst };
+    }""")
+    page.screenshot(path=str(OUT / "zoom_floor.png"))
+    assert result["floorUnlimited"], result
+    # Before the fix the bare globe filled 97 % of the frame for 1.5 s. Lake Michigan's dark water matches the
+    # base colour at regional zoom (about half the frame early in the flight), hence the margin.
+    assert result["worst"] < 0.6, result
+    return f"far mosaic under the sharp layer at every level; at most {result['worst']:.0%} bare during a fast zoom"
+
+
+@check
+def google_3d_tiles_budget(base, page, ctx):
+    status, data = api(base, "/api/v1/tiles3d/usage")
+    assert status == 200 and data["limit"] <= data["free_tier"] == 1000 and data["roots"] >= 0, data
+    assert data["session_reused_for_s"] <= 3 * 3600, data
+    return f"{data['roots']}/{data['limit']} Google 3D tiles sessions this month (free tier 1,000), direct tiles {data['direct_tiles']}"
+
+
+@check
 def boot_sequence(base, page, ctx):
     # Record every stage the splash shows, from the very first script.
     watch = """window.__bootLog = []; new MutationObserver(() => { const s = document.querySelector('#splash');
