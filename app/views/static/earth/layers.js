@@ -2,6 +2,7 @@
 // and draws them in Cesium. Raster layers become imagery layers; feature layers become billboards,
 // ground-clamped lines and areas. Specialists (aircraft, satellites) register their own renderers.
 
+import { reliefProvider } from "./relief.js";
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { getJSON } from "./net.js";
@@ -65,7 +66,8 @@ export function createLayers(earth, { api, say }) {
     const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
     let url = (template.startsWith("/") ? location.origin + template : template)
       .replace("{imagery-date}", day)
-      .replace("{bbox-epsg-3857}", "{westProjected},{southProjected},{eastProjected},{northProjected}");
+      .replace("{bbox-epsg-3857}", "{westProjected},{southProjected},{eastProjected},{northProjected}")
+      .replace("{-y}", "{reverseY}");
     if (url.includes("nowcoast.noaa.gov")) {
       url += tileTime ? `&TIME=${encodeURIComponent(tileTime)}` : `&_refresh=${Math.floor(Date.now() / (layer.refresh * 1000))}`;
     }
@@ -91,6 +93,7 @@ export function createLayers(earth, { api, say }) {
       credit: new Cesium.Credit(layer.sources.map((source) => source.name).join(", ")),
     });
     provider.errorEvent.addEventListener((error) => { error.retry = false; });
+    if (layer.encoding === "terrarium") reliefProvider(provider, layer.tile_size || 256);
     st.imagery = viewer.imageryLayers.addImageryProvider(provider);
     st.imagery.alpha = layer.opacity ?? 0.85;
     // Overlays that only make sense up close (sea marks, ski pistes) fade in near their minimum zoom.

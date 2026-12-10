@@ -11,3 +11,6 @@ scripts/out/
 pinokio/ENVIRONMENT
 pinokio/.installed
 pinokio/env/
+
+# Your own Data Library entries (MAP_LIBRARY_DIR)
+/library/

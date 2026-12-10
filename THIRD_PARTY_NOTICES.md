@@ -111,3 +111,8 @@ to start while Pinokio's tunnel sharing is on. Panopta's helper is its own Pytho
 engine over data already loaded in the browser (no fetches), scope kinds (view, region, radius, anywhere), field
 checks that answer which fields exist, and follow-up memory over the last result. The field model, derived fields
 and code are Panopta's own.
+
+## Data Library relief and GeoParquet
+
+`app/views/static/earth/relief.js` adapts God's Eye View's `src/library/relief.js` (MIT), and the GeoParquet
+partition index in `app/services/library.py` follows its `src/library/parquet.js` (MIT). Uses pyarrow (Apache-2.0).

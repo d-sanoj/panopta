@@ -28,6 +28,8 @@ class Layer(BaseModel):
     opacity: float = 0.8
     bbox: tuple[float, float, float, float] | None = None
     library_family: str | None = None
+    # How a tile set's pixels are encoded when they are data, not a picture (terrarium = elevation).
+    encoding: str | None = None
 
 
 class Feature(BaseModel):
