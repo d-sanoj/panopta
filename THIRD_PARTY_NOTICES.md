@@ -12,3 +12,9 @@ resolvers in `app/views/static/earth/fleetset.js` are adapted from its `src/data
 `app/views/static/earth/smart.js` adapts the band ladder, per-band roles, priorities, budget and retry
 rules from God's Eye View's `src/smartLayers/policy.js` and `src/data/viewBands.js`, mapped onto
 Panopta's own layer ids and coverage boxes.
+
+## God's Eye View detection policy (MIT)
+
+The bracket budgets per height and density stop, per-layer weights, elastic sharing and keyhole fade in
+`app/views/static/earth/tactical.js` are adapted from God's Eye View's `src/data/detectionPolicy.js`; the
+frame-rate readout follows its `src/ui/frameRateMonitor.js`.

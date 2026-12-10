@@ -566,10 +566,27 @@ def map_feature_brackets(base, page, ctx):
     page.locator(".tactical-overlay").get_by_text("UTC", exact=False).wait_for()
     page.wait_for_function("() => Number(document.querySelector('.detection-overlay').dataset.contacts) > 0")
     page.screenshot(path=str(OUT / "feature-brackets.jpg"), type="jpeg", quality=80)
+    drawn = page.evaluate("window.earth.tactical.drawn")
+    budget = page.evaluate("""async () => {
+      const t = await import('/static/earth/tactical.js');
+      const size = [innerWidth, innerHeight];
+      return { sparse: t.budgetsFor(window.earth.earth.cameraHeight(), 25, ...size),
+               all: t.budgetsFor(window.earth.earth.cameraHeight(), 100, ...size),
+               orbit: t.weightFor('satellites', 2e7) > t.weightFor('transit', 2e7),
+               street: t.weightFor('transit', 3000) > t.weightFor('satellites', 3000),
+               shared: t.allocate([{ weight: 1, items: [1, 2, 3] }, { weight: 1, items: [4] }], 4).length };
+    }""")
+    assert page.evaluate("window.earth.tactical.settings.density") == 25, "detection density should default to 25%"
+    assert drawn["labels"] <= budget["sparse"]["labels"] and drawn["boxes"] <= budget["sparse"]["boxes"], (drawn, budget)
+    assert budget["all"]["boxes"] > budget["sparse"]["boxes"] and budget["orbit"] and budget["street"] and budget["shared"] == 4, budget
+    page.keyboard.press("`")
+    page.wait_for_function("() => /FPS \\d+/.test(document.querySelector('#status-fps')?.textContent || '')", timeout=5000)
+    page.keyboard.press("`")
     page.keyboard.press("H")
     page.keyboard.press("D")
     assert page.locator(".tactical-overlay").is_hidden() and page.locator(".detection-overlay").is_hidden()
-    return "live camera features get bounded labels, and keyboard toggles clear both overlays"
+    assert page.locator("#status-fps").is_hidden()
+    return f"{drawn['labels']} labels and {drawn['boxes']} brackets within the 25% budget; FPS readout and keyboard toggles work"
 
 
 @check

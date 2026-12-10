@@ -2,6 +2,7 @@
 // machine, director, keys); a search box flies to places, aircraft and layers; a status bar shows
 // where the camera is; toasts report what happened.
 
+import { DENSITY_NAMES, DENSITY_STOPS } from "./tactical.js";
 import { Cesium, BASEMAPS } from "./scene.js";
 import { GROUPS } from "./layers.js";
 import { OPTICS } from "./optics.js";
@@ -351,9 +352,11 @@ export function createUI(app) {
       switchRow("Camera telemetry", tactical.settings.hud, (on) => tactical.change({ hud: on }), { hint: "H shortcut" }),
       switchRow("Feature brackets", tactical.settings.detection, (on) => tactical.change({ detection: on }),
         { hint: "Labels from enabled map feeds · D shortcut" }),
-      el("label", { class: "range" }, el("span", {}, "Maximum labels "), el("output", {}, String(tactical.settings.density)),
-        el("input", { type: "range", min: 4, max: 80, value: tactical.settings.density, "aria-label": "Maximum feature labels",
-          oninput: (event) => { tactical.change({ density: Number(event.target.value) }); event.target.previousElementSibling.value = event.target.value; } })),
+      el("p", { class: "drawer-note" }, "Bracket density"),
+      el("div", { class: "segmented", role: "radiogroup", "aria-label": "Bracket density" }, ...DENSITY_STOPS.map((stop, index) => el("button", {
+        type: "button", role: "radio", "aria-checked": String(tactical.settings.density === stop), class: tactical.settings.density === stop ? "is-on" : "",
+        title: `${stop}%`, onclick: () => { tactical.change({ density: stop }); paint(); } }, DENSITY_NAMES[index]))),
+      switchRow("Frame rate", tactical.settings.fps, (on) => tactical.change({ fps: on }), { hint: "` shortcut" }),
       el("h3", { class: "drawer-sub" }, "Aircraft"),
       el("label", { class: "range" }, el("span", {}, "Altitude exaggeration "), el("output", {}, `${prefs.exaggeration ?? 1}×`),
         el("input", { type: "range", min: 1, max: 10, step: 1, value: prefs.exaggeration ?? 1, "aria-label": "Aircraft altitude exaggeration",
