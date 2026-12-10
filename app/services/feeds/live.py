@@ -13,7 +13,7 @@ from pathlib import Path
 from time import time
 
 from app.services.feeds import route_table
-from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape
+from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape, ais_ship_type
 from app.services.feeds.http import FeedError
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -363,7 +363,10 @@ async def norway_ships(client, *_):
             **{"MMSI": p.get("mmsi"), "Speed (kt)": finite(p.get("speed")),
                "Course (°)": course if course is not None and 0 <= course < 360 and (finite(p.get("speed")) or 0) > 0.5 else None,
                "Destination": (p.get("destination") or "").strip() or None, "Call sign": (p.get("callsign") or "").strip() or None,
-               "Length (m)": p.get("length") or None, "Observed (UTC)": moment.isoformat(timespec="seconds")}))
+               "Length (m)": p.get("length") or None, "Ship type": ais_ship_type(p.get("ship_type")),
+               # 511 means "not available" in AIS.
+               "Heading (°)": p.get("true_heading") if isinstance(p.get("true_heading"), (int, float)) and 0 <= p["true_heading"] < 360 else None,
+               "Observed (UTC)": moment.isoformat(timespec="seconds")}))
     return collect(features), "Ships reporting AIS along the Norwegian coast in the last 30 minutes (Norwegian Coastal Administration, NLOD)."
 
 

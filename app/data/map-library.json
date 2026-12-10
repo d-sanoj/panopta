@@ -1,0 +1,4841 @@
+{
+  "provenance": "God’s Eye View MIT source registry, 68a87085bf0d036b8dd814698fa9ee35254057a9. Provider terms in each entry apply to its data.",
+  "entries": [
+    {
+      "id": "ak-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Alaska Statewide Imagery (2023)",
+      "provider": "Alaska Geospatial Council",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -170,
+          51.2,
+          -129,
+          71.4551
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://apps.geo.fpac.usda.gov/nrcs-imagery/rest/services/ortho_imagery/alaska_vivid_2023_30cm/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "30 cm",
+        "resolutionM": 0.3,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "Periodic statewide refresh",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public Domain (U.S. Government work)",
+        "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
+      },
+      "attribution": {
+        "text": "USDA / Alaska Geospatial Council",
+        "url": "https://gis.data.alaska.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "amsterdam-traffic-cameras",
+      "kind": "dataset",
+      "family": "cameras",
+      "title": "Amsterdam traffic and ANPR camera positions",
+      "provider": "Gemeente Amsterdam",
+      "coverage": {
+        "countries": [
+          "NL"
+        ],
+        "bbox": [
+          4.72,
+          52.27,
+          5.08,
+          52.44
+        ]
+      },
+      "source": {
+        "format": "geojson",
+        "url": "https://api.data.amsterdam.nl/v1/verkeersinformatiesystemen/verkeersinformatiesystemen/",
+        "query": {
+          "objectSoort": "Camera",
+          "_format": "geojson",
+          "_pageSize": "1000"
+        },
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "maxFeatures": 1000
+      },
+      "display": {
+        "color": "#e53e3e",
+        "label": "standplaats",
+        "fields": [
+          "typeGedetailleerd",
+          "objectnummer"
+        ]
+      },
+      "licence": {
+        "name": "Gemeente Amsterdam open data: public unless stated otherwise; no named licence",
+        "url": "https://schemas.data.amsterdam.nl/datasets/verkeersinformatiesystemen/dataset",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Gemeente Amsterdam, verkeersinformatiesystemen register (entry contributed by @Maher-Reven)",
+        "url": "https://api.data.amsterdam.nl/v1/docs/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ar-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Arkansas Statewide Imagery (2023)",
+      "provider": "Arkansas GIS Office (GeoStor)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -94.642,
+          32.9545,
+          -89.584,
+          36.5414
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://gis.arkansas.gov/arcgis/rest/services/ImageServices/IMAGERY_9IN_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "9 in / 6 in urban",
+        "resolutionM": 0.2286,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "Multi-year statewide cycles",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — Arkansas GIS Office open data",
+        "url": "https://gis.arkansas.gov/"
+      },
+      "attribution": {
+        "text": "Arkansas GIS Office",
+        "url": "https://gis.arkansas.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "az-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Arizona Statewide Imagery (2017)",
+      "provider": "AZGeo",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -115.1014,
+          31.2527,
+          -108.8553,
+          37.1065
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://azgeo.az.gov/arcgis/rest/services/imagery/NAIP2017/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "1 m (NAIP)",
+        "resolutionM": 1,
+        "trueOrtho": false,
+        "vintage": "2017–present",
+        "updateCycle": "NAIP 2-year cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://azgeo.az.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "AZGEO",
+        "url": "https://azgeo.az.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "bayern-dop40",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Digitales Orthophoto Bayern (DOP 40 cm, open)",
+      "provider": "LDBV Bayern",
+      "coverage": {
+        "countries": [
+          "DE"
+        ],
+        "bbox": [
+          8.97,
+          47.27,
+          13.84,
+          50.56
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://geoservices.bayern.de/od/wms/dop/v1/dop40?service=WMS&request=GetMap&version=1.3.0&layers=by_dop40c&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 8,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true,
+        "noDataColor": "#ffffff"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "40 cm (20 cm is paid)",
+        "resolutionM": 0.4,
+        "trueOrtho": false,
+        "vintage": "2021–present",
+        "updateCycle": "Biennial (rolling)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "CC BY 4.0",
+        "url": "https://geodaten.bayern.de/opengeodata/"
+      },
+      "attribution": {
+        "text": "© Bayerische Vermessungsverwaltung",
+        "url": "https://geodaten.bayern.de/opengeodata/OpenDataDetail.html?pn=dop40"
+      },
+      "status": "community"
+    },
+    {
+      "id": "bismarck-mandan-nd",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Bismarck–Mandan, North Dakota Aerial Photography",
+      "provider": "North Dakota GIS Hub",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -101.0948,
+          46.6527,
+          -100.5815,
+          46.9844
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://ndgishub.nd.gov/arcgis/rest/services/Imagery/AerialImage_BisMan_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.gis.nd.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "95West Aerial Mapping",
+        "url": "https://www.gis.nd.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "bkg-topplus-open",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "TopPlusOpen basemap (BKG)",
+      "provider": "BKG",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://sgx.geodatenzentrum.de/wmts_topplus_open/tile/1.0.0/web/default/WEBMERCATOR/{z}/{y}/{x}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 0,
+        "maxZoom": 18
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "Datenlizenz Deutschland – Namensnennung 2.0",
+        "url": "https://www.govdata.de/dl-de/by-2-0"
+      },
+      "attribution": {
+        "text": "© BKG, dl-de/by-2-0",
+        "url": "https://gdz.bkg.bund.de/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "cctv-florida-fl511",
+      "kind": "pack",
+      "family": "cameras",
+      "title": "Florida cameras (FL511)",
+      "provider": "FL511",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -87.64,
+          24.4,
+          -79.97,
+          31.0
+        ]
+      },
+      "source": {
+        "format": "host",
+        "url": "https://fl511.com/"
+      },
+      "licence": {
+        "name": "FL511 content: individual personal use only",
+        "url": "https://fl511.com/privacy#disclaimer",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Florida DOT — FL511.com",
+        "url": "https://fl511.com/"
+      },
+      "status": "verified"
+    },
+    {
+      "id": "cctv-lithuania",
+      "kind": "pack",
+      "family": "cameras",
+      "title": "Lithuania road cameras (Via Lietuva)",
+      "provider": "Via Lietuva",
+      "coverage": {
+        "countries": [
+          "LT"
+        ],
+        "bbox": [
+          20.9,
+          53.89,
+          26.84,
+          56.45
+        ]
+      },
+      "source": {
+        "format": "host",
+        "url": "https://eismoinfo.lt/"
+      },
+      "licence": {
+        "name": "Via Lietuva open-data statement; camera photo coverage unconfirmed",
+        "url": "https://eismoinfo.lt/eismoinfo-backend/content?id=44",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Via Lietuva / eismoinfo.lt",
+        "url": "https://eismoinfo.lt/"
+      },
+      "status": "verified"
+    },
+    {
+      "id": "cctv-nyc-dot",
+      "kind": "pack",
+      "family": "cameras",
+      "title": "New York City cameras (NYC DOT TMC)",
+      "provider": "NYC DOT",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -74.26,
+          40.49,
+          -73.69,
+          40.92
+        ]
+      },
+      "source": {
+        "format": "host",
+        "url": "https://webcams.nyctmc.org/api/cameras"
+      },
+      "licence": {
+        "name": "NYC DOT camera feed: data-sharing agreement required",
+        "url": "https://www.nyc.gov/html/dot/html/about/datafeeds.shtml",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "NYC DOT Traffic Management Center"
+      },
+      "status": "verified"
+    },
+    {
+      "id": "ct-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Connecticut Statewide Imagery (2019)",
+      "provider": "CT ECO (UConn / CT DEEP)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -73.7389,
+          40.9738,
+          -71.7784,
+          42.0598
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://cteco.uconn.edu/ctraster/rest/services/images/Ortho_2019_tiled/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "6 in",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2019–present",
+        "updateCycle": "Roughly every 3 years",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://ct-deep-gis-open-data-website-ctdeep.hub.arcgis.com/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "CT ECO — UConn CLEAR / CT DEEP",
+        "url": "https://ct-deep-gis-open-data-website-ctdeep.hub.arcgis.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "dakota-county-mn",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Dakota County, Minnesota Air Photo",
+      "provider": "Dakota County GIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -93.3479,
+          44.4582,
+          -92.7129,
+          44.9358
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://gisimg.co.dakota.mn.us/arcgis/rest/services/AerialPhotography/2025AirPhotoLeafOff6Inch_Spring/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "6 in",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2025–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://gis.co.dakota.mn.us/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Dakota County GIS",
+        "url": "https://gis.co.dakota.mn.us/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "dc-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "District of Columbia Statewide Imagery (2025)",
+      "provider": "DC GIS (OCTO)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -77.1224,
+          38.7855,
+          -76.9007,
+          39.0018
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://imagery.dcgis.dc.gov/dcgis/rest/services/Ortho/Ortho_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "3 in",
+        "resolutionM": 0.0762,
+        "trueOrtho": false,
+        "vintage": "2025–present",
+        "updateCycle": "Annual",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open data — DC public domain terms",
+        "url": "https://opendata.dc.gov/pages/terms-of-use"
+      },
+      "attribution": {
+        "text": "Office of the Chief Technology Officer",
+        "url": "https://opendata.dc.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "de-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Delaware Statewide Imagery (2024)",
+      "provider": "Delaware FirstMap",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -75.8081,
+          38.4498,
+          -75.0334,
+          39.8439
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://imagery.firstmap.delaware.gov/imagery/rest/services/DE_Imagery_SP/DE_Imagery_2024/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "3–6 in",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2024–present",
+        "updateCycle": "Roughly every 2 years",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://firstmap.delaware.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "This data is meant for use by requested parties. This data cannot be used without express consent.This data is meant for use by requested parties. This data cannot be used without express consent.",
+        "url": "https://firstmap.delaware.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ee-maa-amet-ortofoto",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Eesti ortofoto (Maa-amet)",
+      "provider": "Estonian Land Board (Maa-amet)",
+      "coverage": {
+        "countries": [
+          "EE"
+        ],
+        "bbox": [
+          21.76,
+          57.51,
+          28.21,
+          59.68
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.maaamet.ee/tm/tms/1.0.0/foto@GMC/{z}/{x}/{reverseY}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 18,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "coverage",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "10–25 cm",
+        "resolutionM": 0.1,
+        "trueOrtho": false,
+        "vintage": "2021–present",
+        "updateCycle": "Biennial (annual in cities)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Maa-amet open data licence (attribution)",
+        "url": "https://geoportaal.maaamet.ee/eng/Spatial-Data/Orthophotos-p309.html"
+      },
+      "attribution": {
+        "text": "© Maa-amet (Estonian Land Board)",
+        "url": "https://geoportaal.maaamet.ee/eng/Download-p609.html"
+      },
+      "status": "community"
+    },
+    {
+      "id": "eia-power-plants",
+      "kind": "dataset",
+      "family": "infrastructure",
+      "title": "US power plants, 100 MW and up (EIA)",
+      "provider": "EIA",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -180,
+          13,
+          -64,
+          72
+        ]
+      },
+      "source": {
+        "format": "arcgis",
+        "url": "https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/Power_Plants_in_the_US/FeatureServer/0",
+        "query": {
+          "where": "Total_MW >= 100",
+          "outFields": "Plant_Name,Utility_Na,PrimSource,Total_MW,State"
+        },
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "maxFeatures": 4000,
+        "maxPages": 3
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "Plant_Name",
+        "fields": [
+          "PrimSource",
+          "Total_MW"
+        ],
+        "rank": {
+          "field": "Total_MW",
+          "order": "desc"
+        },
+        "colorBy": {
+          "field": "PrimSource",
+          "colors": {
+            "coal": "#d55181",
+            "natural gas": "#d55181",
+            "petroleum": "#d55181",
+            "nuclear": "#c98500",
+            "hydroelectric": "#3987e5",
+            "pumped storage": "#3987e5",
+            "wind": "#008300",
+            "solar": "#008300"
+          },
+          "labels": {
+            "coal": "Fossil (coal, gas, oil)",
+            "natural gas": "Fossil (coal, gas, oil)",
+            "petroleum": "Fossil (coal, gas, oil)",
+            "nuclear": "Nuclear",
+            "hydroelectric": "Hydro",
+            "pumped storage": "Hydro",
+            "wind": "Wind and solar",
+            "solar": "Wind and solar"
+          }
+        }
+      },
+      "licence": {
+        "name": "U.S. Energy Information Administration data: public domain",
+        "url": "https://www.eia.gov/about/copyrights_reuse.php"
+      },
+      "attribution": {
+        "text": "U.S. Energy Information Administration (EIA-860, EIA-860M, EIA-923)",
+        "url": "https://atlas.eia.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "epa-superfund-sites",
+      "kind": "dataset",
+      "family": "environment",
+      "title": "Superfund sites (US EPA)",
+      "provider": "US EPA",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -180,
+          13,
+          -64,
+          72
+        ]
+      },
+      "source": {
+        "format": "arcgis",
+        "url": "https://geopub.epa.gov/arcgis/rest/services/EMEF/efpoints/MapServer/0",
+        "query": {
+          "outFields": "primary_name,city_name,state_code"
+        },
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "maxFeatures": 2000,
+        "maxPages": 1
+      },
+      "display": {
+        "color": "#d69e2e",
+        "label": "primary_name",
+        "fields": [
+          "city_name",
+          "state_code"
+        ]
+      },
+      "licence": {
+        "name": "U.S. EPA data: public domain",
+        "url": "https://www.epa.gov/web-policies-and-procedures/epa-disclaimers"
+      },
+      "attribution": {
+        "text": "U.S. Environmental Protection Agency — Facility Registry Service (EnviroMapper)",
+        "url": "https://www.epa.gov/frs"
+      },
+      "status": "community"
+    },
+    {
+      "id": "epa-toxic-release-facilities",
+      "kind": "dataset",
+      "family": "environment",
+      "title": "Toxic release facilities (US EPA TRI)",
+      "provider": "US EPA",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -180,
+          13,
+          -64,
+          72
+        ]
+      },
+      "source": {
+        "format": "arcgis",
+        "url": "https://geopub.epa.gov/arcgis/rest/services/EMEF/efpoints/MapServer/1",
+        "query": {
+          "outFields": "primary_name,city_name,state_code"
+        },
+        "fetch": "browser-direct",
+        "view": {
+          "maxAltitudeM": 15000,
+          "sample": [
+            -95.2,
+            29.7,
+            -95.1,
+            29.76
+          ]
+        },
+        "cacheSeconds": 86400,
+        "maxBytes": 8388608,
+        "maxFeatures": 2000,
+        "maxPages": 1
+      },
+      "display": {
+        "color": "#ed8936",
+        "label": "primary_name",
+        "fields": [
+          "city_name",
+          "state_code"
+        ]
+      },
+      "licence": {
+        "name": "U.S. EPA data: public domain",
+        "url": "https://www.epa.gov/web-policies-and-procedures/epa-disclaimers"
+      },
+      "attribution": {
+        "text": "U.S. Environmental Protection Agency — Toxics Release Inventory via the Facility Registry Service",
+        "url": "https://www.epa.gov/toxics-release-inventory-tri-program"
+      },
+      "status": "community"
+    },
+    {
+      "id": "epc-england-wales",
+      "kind": "dataset",
+      "family": "infrastructure",
+      "title": "Home energy ratings, England and Wales (EPC)",
+      "provider": "Addresscloud / DLUHC",
+      "coverage": {
+        "countries": [
+          "GB"
+        ],
+        "bbox": [
+          -5.8,
+          49.8,
+          1.8,
+          55.9
+        ]
+      },
+      "source": {
+        "format": "geoparquet",
+        "url": "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/addresscloud/epc/geoparquet-local-authority/",
+        "partitions": {
+          "listUrl": "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop?list-type=2&prefix=addresscloud/epc/geoparquet-local-authority/",
+          "keyBase": "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/"
+        },
+        "fetch": "browser-direct",
+        "view": {
+          "maxAltitudeM": 4000,
+          "sample": [
+            -3.19,
+            51.47,
+            -3.16,
+            51.49
+          ]
+        },
+        "cacheSeconds": 86400,
+        "maxBytes": 8388608,
+        "maxFeatures": 6000
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "UPRN",
+        "fields": [
+          "CURRENT_ENERGY_RATING",
+          "POTENTIAL_ENERGY_RATING"
+        ],
+        "colorBy": {
+          "field": "CURRENT_ENERGY_RATING",
+          "colors": {
+            "A": "#008054",
+            "B": "#19b459",
+            "C": "#8dce46",
+            "D": "#ffd500",
+            "E": "#fcaa65",
+            "F": "#ef8023",
+            "G": "#e9153b"
+          },
+          "labels": {
+            "A": "A · 92–100",
+            "B": "B · 81–91",
+            "C": "C · 69–80",
+            "D": "D · 55–68",
+            "E": "E · 39–54",
+            "F": "F · 21–38",
+            "G": "G · 1–20"
+          }
+        }
+      },
+      "licence": {
+        "name": "Open Government Licence v3.0 (EPC data); OS Open UPRN under OGL",
+        "url": "https://epc.opendatacommunities.org/docs/copyright"
+      },
+      "attribution": {
+        "text": "Energy Performance of Buildings Data, DLUHC; geocoded by Addresscloud with OS Open UPRN — contains OS data © Crown copyright and database right; via Source Cooperative",
+        "url": "https://source.coop/addresscloud/epc"
+      },
+      "status": "community"
+    },
+    {
+      "id": "fema-usa-structures",
+      "kind": "dataset",
+      "family": "infrastructure",
+      "title": "US building footprints (FEMA USA Structures)",
+      "provider": "FEMA / ORNL",
+      "coverage": {
+        "countries": [
+          "US",
+          "PR",
+          "GU",
+          "VI",
+          "AS",
+          "MP"
+        ]
+      },
+      "source": {
+        "format": "arcgis",
+        "url": "https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0",
+        "query": {
+          "outFields": "OCC_CLS,PRIM_OCC,HEIGHT,SQFEET"
+        },
+        "fetch": "browser-direct",
+        "view": {
+          "maxAltitudeM": 4000,
+          "sample": [
+            -77.04,
+            38.885,
+            -77.02,
+            38.9
+          ]
+        },
+        "cacheSeconds": 86400,
+        "maxBytes": 8388608,
+        "maxFeatures": 2000,
+        "maxPages": 1
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "PRIM_OCC",
+        "fields": [
+          "OCC_CLS",
+          "HEIGHT"
+        ],
+        "colorBy": {
+          "field": "OCC_CLS",
+          "colors": {
+            "Residential": "#3987e5",
+            "Commercial": "#c98500",
+            "Industrial": "#d55181",
+            "Utility and Misc": "#d55181",
+            "Government": "#008300",
+            "Education": "#008300",
+            "Assembly": "#008300"
+          },
+          "labels": {
+            "Residential": "Residential",
+            "Commercial": "Commercial",
+            "Industrial": "Industrial and utility",
+            "Utility and Misc": "Industrial and utility",
+            "Government": "Public (government, education, assembly)",
+            "Education": "Public (government, education, assembly)",
+            "Assembly": "Public (government, education, assembly)"
+          }
+        }
+      },
+      "licence": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      },
+      "attribution": {
+        "text": "FEMA Response Geospatial Office and Oak Ridge National Laboratory — USA Structures",
+        "url": "https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24"
+      },
+      "status": "community"
+    },
+    {
+      "id": "gbif-occurrence-density",
+      "kind": "tiles",
+      "family": "environment",
+      "title": "Biodiversity records (GBIF)",
+      "provider": "GBIF",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?style=classic.poly&bin=hex",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 0,
+        "maxZoom": 14
+      },
+      "display": {
+        "opacity": 0.8,
+        "legend": [
+          {
+            "label": "≤ 10 records",
+            "color": "#ffff00"
+          },
+          {
+            "label": "11–100 records",
+            "color": "#ffcc00"
+          },
+          {
+            "label": "101–1,000 records",
+            "color": "#ff9900"
+          },
+          {
+            "label": "1,001–10,000 records",
+            "color": "#ff6600"
+          },
+          {
+            "label": "10,001–100,000 records",
+            "color": "#d60a00"
+          },
+          {
+            "label": "> 100,000 records",
+            "color": "#c2002d"
+          }
+        ]
+      },
+      "licence": {
+        "name": "GBIF data use agreement (records under CC0, CC BY or CC BY-NC)",
+        "url": "https://www.gbif.org/terms"
+      },
+      "attribution": {
+        "text": "GBIF.org — Global Biodiversity Information Facility",
+        "url": "https://www.gbif.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "gdacs-disaster-alerts",
+      "kind": "dataset",
+      "family": "events",
+      "title": "Disaster alerts (GDACS)",
+      "provider": "GDACS",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "geojson",
+        "url": "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH",
+        "query": {
+          "eventlist": "EQ;TC;FL;VO;DR;WF"
+        },
+        "fetch": "browser-direct",
+        "cacheSeconds": 900,
+        "maxBytes": 8388608,
+        "maxFeatures": 2000
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "name",
+        "fields": [
+          "alertlevel",
+          "country"
+        ],
+        "rank": {
+          "field": "fromdate",
+          "order": "desc"
+        },
+        "colorBy": {
+          "field": "alertlevel",
+          "colors": {
+            "Red": "#d03b3b",
+            "Orange": "#ec835a",
+            "Green": "#0ca30c"
+          },
+          "labels": {
+            "Red": "Red alert",
+            "Orange": "Orange alert",
+            "Green": "Green alert"
+          }
+        }
+      },
+      "licence": {
+        "name": "GDACS terms of use (free, attribution required)",
+        "url": "https://www.gdacs.org/About/termofuse.aspx"
+      },
+      "attribution": {
+        "text": "GDACS — Global Disaster Alert and Coordination System (UN, European Commission)",
+        "url": "https://www.gdacs.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "grand-forks-nd",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Grand Forks, North Dakota Aerial Photography",
+      "provider": "North Dakota GIS Hub",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -97.2308,
+          47.8072,
+          -96.92,
+          48.0153
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://ndgishub.nd.gov/arcgis/rest/services/Imagery/AerialImage_GrandForks_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2025–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.gis.nd.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Grand Forks/East Grand Forks Metropolitan Planning Organization (MPO)",
+        "url": "https://www.gis.nd.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "gsi-japan-map",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Japan standard map (GSI)",
+      "provider": "GSI",
+      "coverage": {
+        "countries": [
+          "JP"
+        ],
+        "bbox": [
+          122,
+          20,
+          154,
+          46
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 2,
+        "maxZoom": 18
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "GSI Tiles terms (free use with attribution)",
+        "url": "https://maps.gsi.go.jp/development/ichiran.html"
+      },
+      "attribution": {
+        "text": "Geospatial Information Authority of Japan (GSI Tiles)",
+        "url": "https://maps.gsi.go.jp/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "gsi-japan-photo",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Japan aerial photos (GSI)",
+      "provider": "GSI",
+      "coverage": {
+        "countries": [
+          "JP"
+        ],
+        "bbox": [
+          122,
+          20,
+          154,
+          46
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 2,
+        "maxZoom": 18,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "countries",
+        "aerial": true,
+        "noDataColor": "#343434"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "20 cm (cities) – 40 cm",
+        "resolutionM": 0.2,
+        "trueOrtho": false,
+        "vintage": "2007–present",
+        "updateCycle": "Rolling",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "GSI Tiles terms (free use with attribution)",
+        "url": "https://maps.gsi.go.jp/development/ichiran.html"
+      },
+      "attribution": {
+        "text": "Geospatial Information Authority of Japan (GSI Tiles)",
+        "url": "https://maps.gsi.go.jp/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "gvp-holocene-volcanoes",
+      "kind": "dataset",
+      "family": "environment",
+      "title": "Holocene volcanoes (Smithsonian GVP)",
+      "provider": "Smithsonian GVP",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "geojson",
+        "url": "https://webservices.volcano.si.edu/geoserver/GVP-VOTW/ows",
+        "query": {
+          "service": "WFS",
+          "version": "2.0.0",
+          "request": "GetFeature",
+          "typeName": "GVP-VOTW:Smithsonian_VOTW_Holocene_Volcanoes",
+          "outputFormat": "application/json"
+        },
+        "fetch": "proxied",
+        "cacheSeconds": 86400,
+        "maxBytes": 8388608,
+        "maxFeatures": 2000
+      },
+      "display": {
+        "color": "#ff3d6b",
+        "label": "Volcano_Name",
+        "fields": [
+          "Primary_Volcano_Type",
+          "Last_Eruption_Year"
+        ],
+        "rank": {
+          "field": "Last_Eruption_Year",
+          "order": "desc"
+        }
+      },
+      "licence": {
+        "name": "Smithsonian Terms of Use (personal, educational, non-commercial use; cite the Global Volcanism Program)",
+        "url": "https://www.si.edu/termsofuse"
+      },
+      "attribution": {
+        "text": "Global Volcanism Program, Smithsonian Institution — Volcanoes of the World",
+        "url": "https://volcano.si.edu/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ia-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Iowa Statewide Imagery (2023)",
+      "provider": "Iowa State Univ. GIS / Iowa DNR",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -96.7456,
+          40.3273,
+          -90.0366,
+          43.5847
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://ortho.gis.iastate.edu/arcgis/rest/services/ortho/naip_2023_cir/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "1 m / 60 cm (NAIP)",
+        "resolutionM": 0.6,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "NAIP 2-year cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://geodata.iowa.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "USDA NAIP, Iowa State University GIS Facility",
+        "url": "https://geodata.iowa.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "id-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Idaho Statewide Imagery (2023)",
+      "provider": "INSIDE Idaho",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -117.5533,
+          41.8913,
+          -110.597,
+          49.0918
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://insideidaho.org/arcgis/rest/services/imagery/idaho_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "60 cm (NAIP)",
+        "resolutionM": 0.6,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "NAIP 2-year cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain / open — INSIDE Idaho terms",
+        "url": "https://insideidaho.org/"
+      },
+      "attribution": {
+        "text": "United States Department of Agriculture, Farm Production and Conservation Business Center, Geospatial Enterprise Operations (FPAC-BC-GEO)",
+        "url": "https://insideidaho.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ign-orthophotos-france",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "France aerial photos (IGN)",
+      "provider": "IGN",
+      "coverage": {
+        "countries": [
+          "FR"
+        ],
+        "bbox": [
+          -5.5,
+          41.2,
+          9.8,
+          51.2
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "coverage",
+        "aerial": true,
+        "noDataColor": "#0a3b59"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "20 cm",
+        "resolutionM": 0.2,
+        "trueOrtho": false,
+        "vintage": "2018–present",
+        "updateCycle": "3-year rolling refresh",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Licence Ouverte / Etalab 2.0",
+        "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
+      },
+      "attribution": {
+        "text": "© IGN — Géoplateforme",
+        "url": "https://geoservices.ign.fr/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "il-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Illinois Statewide Imagery",
+      "provider": "ISGS / IDOT",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -91.3996,
+          36.97,
+          -87.469,
+          41.0314
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://data.isgs.illinois.edu/arcgis/rest/services/Imagery/IDOT_2017/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "1 ft",
+        "resolutionM": 0.3048,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Multi-year cycles",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://clearinghouse.isgs.illinois.edu/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Illinois State Geological Survey / IDOT",
+        "url": "https://clearinghouse.isgs.illinois.edu/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "imf-portwatch-chokepoints",
+      "kind": "dataset",
+      "family": "infrastructure",
+      "title": "Maritime chokepoints (IMF PortWatch)",
+      "provider": "IMF PortWatch",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "arcgis",
+        "url": "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/PortWatch_chokepoints_database/FeatureServer/0",
+        "query": {
+          "outFields": "portname,vessel_count_total,vessel_count_tanker,industry_top1"
+        },
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "maxFeatures": 100,
+        "maxPages": 1
+      },
+      "display": {
+        "color": "#4fd1c5",
+        "label": "portname",
+        "fields": [
+          "vessel_count_total",
+          "industry_top1"
+        ],
+        "rank": {
+          "field": "vessel_count_total",
+          "order": "desc"
+        }
+      },
+      "licence": {
+        "name": "IMF PortWatch terms; attribution required (reuse terms under review)",
+        "url": "https://www.imf.org/external/terms.htm",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "IMF PortWatch (portwatch.imf.org)",
+        "url": "https://portwatch.imf.org/"
+      },
+      "status": "incubating"
+    },
+    {
+      "id": "imf-portwatch-disruptions",
+      "kind": "dataset",
+      "family": "events",
+      "title": "Port disruptions (IMF PortWatch)",
+      "provider": "IMF PortWatch",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "arcgis",
+        "url": "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/PortWatch_disruptions_database/FeatureServer/0",
+        "query": {
+          "outFields": "htmlname,alertlevel,country,fromdate,n_affectedports"
+        },
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "maxFeatures": 500,
+        "maxPages": 1
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "htmlname",
+        "fields": [
+          "alertlevel",
+          "n_affectedports"
+        ],
+        "rank": {
+          "field": "fromdate",
+          "order": "desc"
+        },
+        "colorBy": {
+          "field": "alertlevel",
+          "colors": {
+            "RED": "#d03b3b",
+            "ORANGE": "#ec835a",
+            "GREEN": "#0ca30c"
+          },
+          "labels": {
+            "RED": "Red alert",
+            "ORANGE": "Orange alert",
+            "GREEN": "Green alert"
+          }
+        }
+      },
+      "licence": {
+        "name": "IMF PortWatch terms; attribution required (reuse terms under review)",
+        "url": "https://www.imf.org/external/terms.htm",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "IMF PortWatch (portwatch.imf.org), with GDACS event data",
+        "url": "https://portwatch.imf.org/"
+      },
+      "status": "incubating"
+    },
+    {
+      "id": "in-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Indiana Statewide Imagery (2016)",
+      "provider": "IndianaMap",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -88.1,
+          37.77,
+          -84.78,
+          41.76
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_2016_2019_Imagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "6 in – 1 ft",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2016–present",
+        "updateCycle": "4-year statewide cycle (counties in 3 groups)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "CC0 1.0 Universal (public domain dedication)",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode"
+      },
+      "attribution": {
+        "text": "Indiana Geographic Information Office (CC0)",
+        "url": "https://registry.opendata.aws/in-imagery/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "jrc-surface-water",
+      "kind": "tiles",
+      "family": "environment",
+      "title": "Surface water occurrence (JRC)",
+      "provider": "EC JRC",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 0,
+        "maxZoom": 13
+      },
+      "display": {
+        "opacity": 0.85,
+        "legend": [
+          {
+            "label": "Sometimes water (> 0%)",
+            "color": "#ffffff"
+          },
+          {
+            "label": "Half the time (50%)",
+            "color": "#bf7fbf"
+          },
+          {
+            "label": "Always water (100%)",
+            "color": "#0000ff"
+          }
+        ]
+      },
+      "licence": {
+        "name": "Copernicus programme: free, without restriction of use",
+        "url": "https://global-surface-water.appspot.com/download"
+      },
+      "attribution": {
+        "text": "Source: EC JRC/Google — Pekel et al. (2016), Global Surface Water",
+        "url": "https://global-surface-water.appspot.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-admin-units",
+      "kind": "tiles",
+      "family": "infrastructure",
+      "title": "Norway counties and municipalities (Kartverket)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://wms.geonorge.no/skwms1/wms.adm_enheter2?service=WMS&request=GetMap&version=1.3.0&layers=fylker_gjel,kommuner_gjel&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 4,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "legend": [
+          {
+            "label": "County boundary",
+            "color": "#6464ff"
+          },
+          {
+            "label": "Municipality boundary",
+            "color": "#8a3e4e"
+          }
+        ]
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-cadastre",
+      "kind": "tiles",
+      "family": "infrastructure",
+      "title": "Norway cadastral map (Kartverket)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://wms.geonorge.no/skwms1/wms.matrikkelkart?service=WMS&request=GetMap&version=1.3.0&layers=matrikkelkart&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 14,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-depth",
+      "kind": "tiles",
+      "family": "environment",
+      "title": "Norway sea depths (Kartverket)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://wms.geonorge.no/skwms1/wms.dybdedata2?service=WMS&request=GetMap&version=1.3.0&layers=Dybdelag,Dybdekontur&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "legend": [
+          {
+            "label": "Minimum depth 0–5 m",
+            "color": "#e6ffff"
+          },
+          {
+            "label": "Minimum depth 5–10 m",
+            "color": "#dbfaff"
+          },
+          {
+            "label": "Minimum depth 10–20 m",
+            "color": "#d1f5ff"
+          },
+          {
+            "label": "Minimum depth 20–30 m",
+            "color": "#c7f2ff"
+          },
+          {
+            "label": "Minimum depth 30–40 m",
+            "color": "#c3f1ff"
+          },
+          {
+            "label": "Minimum depth 40–50 m",
+            "color": "#bdefff"
+          },
+          {
+            "label": "Minimum depth 50–100 m",
+            "color": "#b8edff"
+          },
+          {
+            "label": "Minimum depth 100–150 m",
+            "color": "#abe8ff"
+          },
+          {
+            "label": "Minimum depth 150–200 m",
+            "color": "#a6e5ff"
+          },
+          {
+            "label": "Minimum depth 200–250 m",
+            "color": "#a1e5ff"
+          },
+          {
+            "label": "Minimum depth 250–300 m",
+            "color": "#9ce3ff"
+          },
+          {
+            "label": "Minimum depth 300–350 m",
+            "color": "#96e3ff"
+          },
+          {
+            "label": "Minimum depth 350–400 m",
+            "color": "#91e0ff"
+          },
+          {
+            "label": "Minimum depth 400–450 m",
+            "color": "#8ce0ff"
+          },
+          {
+            "label": "Minimum depth 450–500 m",
+            "color": "#89deff"
+          },
+          {
+            "label": "Minimum depth 500–2,000 m",
+            "color": "#87dcff"
+          }
+        ]
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-hillshade",
+      "kind": "tiles",
+      "family": "environment",
+      "title": "Norway hillshade (Kartverket)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://wms.geonorge.no/skwms1/wms.fjellskygge?service=WMS&request=GetMap&version=1.3.0&layers=fjellskygge&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 3,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-nautical-charts",
+      "kind": "tiles",
+      "family": "movement",
+      "title": "Norway nautical charts (Kartverket)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://cache.kartverket.no/v1/wmts/1.0.0/sjokartraster/default/webmercator/{z}/{y}/{x}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 3,
+        "maxZoom": 18,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-terrain-relief",
+      "kind": "tiles",
+      "family": "environment",
+      "title": "Norway terrain relief (Kartverket DTM)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://wms.geonorge.no/skwms1/wms.terrengmodell?service=WMS&request=GetMap&version=1.3.0&layers=relieff&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 3,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-topo-grey",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Norway topographic map, greyscale (Kartverket)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://cache.kartverket.no/v1/wmts/1.0.0/topograatone/default/webmercator/{z}/{y}/{x}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 3,
+        "maxZoom": 18,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-topo",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Norway topographic map (Kartverket)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 3,
+        "maxZoom": 18,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "kartverket-toporaster",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Norway topographic raster map (Kartverket)",
+      "provider": "Kartverket",
+      "coverage": {
+        "countries": [
+          "NO"
+        ],
+        "bbox": [
+          3.7,
+          57.6,
+          32,
+          71.6
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://cache.kartverket.no/v1/wmts/1.0.0/toporaster/default/webmercator/{z}/{y}/{x}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 3,
+        "maxZoom": 18,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Kartverket free products)",
+        "url": "https://www.kartverket.no/api-og-data/vilkar-for-bruk"
+      },
+      "attribution": {
+        "text": "© Kartverket",
+        "url": "https://www.kartverket.no/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ks-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Kansas Statewide Imagery (2021)",
+      "provider": "Kansas DASC / KGS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -102.472,
+          36.738,
+          -94.035,
+          40.211
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://services.kgs.ku.edu/arcgis7/rest/services/IMAGERY_STATEWIDE/FSA_NAIP_2021_Color/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "60 cm",
+        "resolutionM": 0.6,
+        "trueOrtho": false,
+        "vintage": "2021–present",
+        "updateCycle": "NAIP 2-year cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://www.kansasgis.org/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "FSA, USDA,",
+        "url": "https://www.kansasgis.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ky-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Kentucky Statewide Imagery",
+      "provider": "KyFromAbove",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -89.7044,
+          36.457,
+          -81.8842,
+          39.1519
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_KYAPED_Phase3_3IN_IR/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "6 in (statewide), 3 in (urban)",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Annual partial; full refresh every 3 years",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain with attribution",
+        "url": "https://kygeonet.ky.gov/"
+      },
+      "attribution": {
+        "text": "KyFromAbove",
+        "url": "https://registry.opendata.aws/kyfromabove/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "lake-county-in",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Lake County, Indiana Aerial Imagery",
+      "provider": "Lake County GIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -87.5421,
+          41.1501,
+          -87.2023,
+          41.7204
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/8CXRnvSfSpwdf0R6/arcgis/rest/services/LakeIN2023Aerial/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.lakecountyin.org/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Lake County Surveyor's Office",
+        "url": "https://www.lakecountyin.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "lawrence-ks",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Lawrence, Kansas Aerial Photos",
+      "provider": "City of Lawrence GIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -95.3997,
+          38.8881,
+          -95.113,
+          39.0507
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/8O9UlSTnqjKptoda/arcgis/rest/services/LAWRENCE_KS_AERIAL_2022/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2022–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://gis-lawrenceks.opendata.arcgis.com/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "City of Lawrence GIS",
+        "url": "https://gis-lawrenceks.opendata.arcgis.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "lee-county-fl",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Lee County, Florida Aerial Imagery",
+      "provider": "Lee County GIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -82.3101,
+          26.3138,
+          -81.5591,
+          26.796
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://gisimageserver.leegov.com/imageserver/rest/services/Aerials/Aerials2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2025–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.leegov.com/gis",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Eagle View, Lee County Property Appraiser, Lee County GIS",
+        "url": "https://www.leegov.com/gis"
+      },
+      "status": "community"
+    },
+    {
+      "id": "loudoun-county-va",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Loudoun County, Virginia Imagery",
+      "provider": "Loudoun County GIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -77.9661,
+          38.823,
+          -77.2907,
+          39.3358
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://logis.loudoun.gov/image/rest/services/Aerial/COLOR_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2025–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://geohub-loudoungis.opendata.arcgis.com/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Loudoun County GIS",
+        "url": "https://geohub-loudoungis.opendata.arcgis.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "louisville-lojic-ky",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Louisville / LOJIC, Kentucky Imagery",
+      "provider": "LOJIC",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -86.5156,
+          37.4289,
+          -84.8574,
+          38.7994
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://services.lojic.org/arcgis/rest/services/Lojic/Imagery/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true,
+        "noDataColor": "#ffffff"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2020–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.lojic.org/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "LOJIC, USDA-NAIP",
+        "url": "https://www.lojic.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ma-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Massachusetts Statewide Imagery",
+      "provider": "MassGIS (EOTSS)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -73.51,
+          41.24,
+          -69.93,
+          42.89
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/hGdibHYSPO59RG1h/arcgis/rest/services/orthos2021/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "15–30 cm",
+        "resolutionM": 0.3,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Roughly every 3 years",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://gis.data.mass.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "MassGIS, Commonwealth of Massachusetts",
+        "url": "https://gis.data.mass.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "macrostrat-geology",
+      "kind": "tiles",
+      "family": "environment",
+      "title": "Geologic map (Macrostrat)",
+      "provider": "Macrostrat",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.macrostrat.org/carto/{z}/{x}/{y}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 0,
+        "maxZoom": 14
+      },
+      "display": {
+        "opacity": 0.7,
+        "legend": [
+          {
+            "label": "Quaternary",
+            "color": "#f9f97f"
+          },
+          {
+            "label": "Neogene",
+            "color": "#ffe619"
+          },
+          {
+            "label": "Paleogene",
+            "color": "#fd9a52"
+          },
+          {
+            "label": "Cretaceous",
+            "color": "#7fc64e"
+          },
+          {
+            "label": "Jurassic",
+            "color": "#34b2c9"
+          },
+          {
+            "label": "Triassic",
+            "color": "#812b92"
+          },
+          {
+            "label": "Permian",
+            "color": "#f04028"
+          },
+          {
+            "label": "Carboniferous",
+            "color": "#67a599"
+          },
+          {
+            "label": "Devonian",
+            "color": "#cb8c37"
+          },
+          {
+            "label": "Silurian",
+            "color": "#b3e1b6"
+          },
+          {
+            "label": "Ordovician",
+            "color": "#009270"
+          },
+          {
+            "label": "Cambrian",
+            "color": "#7fa056"
+          },
+          {
+            "label": "Precambrian",
+            "color": "#f74370"
+          }
+        ]
+      },
+      "licence": {
+        "name": "CC BY 4.0 (Macrostrat; source maps credited by their publishers)",
+        "url": "https://macrostrat.org/about"
+      },
+      "attribution": {
+        "text": "Macrostrat — geologic maps from their original publishers",
+        "url": "https://macrostrat.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "mapterhorn-terrain",
+      "kind": "tiles",
+      "family": "environment",
+      "title": "Global terrain shaded relief (Mapterhorn)",
+      "provider": "Mapterhorn",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "encoding": "terrarium",
+        "tileSize": 512,
+        "minZoom": 0,
+        "maxZoom": 15
+      },
+      "display": {
+        "opacity": 0.85
+      },
+      "licence": {
+        "name": "Open data, per source (mostly CC BY 4.0 and public domain)",
+        "url": "https://mapterhorn.com/attribution"
+      },
+      "attribution": {
+        "text": "© Mapterhorn and its open elevation sources",
+        "url": "https://mapterhorn.com/attribution"
+      },
+      "status": "community"
+    },
+    {
+      "id": "maris-ms",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "MARIS Imagery, Mississippi",
+      "provider": "MARIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -89.5658,
+          34.3427,
+          -89.5141,
+          34.3953
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/EAeOFj04EVkIaWLk/arcgis/rest/services/OleMiss_Basemap_ZL2/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 13,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2020–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.gis.ms.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "MARIS",
+        "url": "https://www.gis.ms.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "md-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Maryland Statewide Imagery",
+      "provider": "Maryland iMAP / MD DoIT",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -79.5157,
+          37.8702,
+          -74.9964,
+          39.778
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://mdgeodata.md.gov/imagery/rest/services/NAIP/MD_NAIPImagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "3 in – 1 m",
+        "resolutionM": 0.0762,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Annual/biennial by region",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://imap.maryland.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Maryland iMAP",
+        "url": "https://imap.maryland.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "me-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Maine Statewide Imagery",
+      "provider": "Maine GeoLibrary / MEGIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -71.08,
+          42.98,
+          -66.95,
+          47.46
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://gis.maine.gov/image/rest/services/NAIP/orthoNaip2006/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "30 cm – 1 m",
+        "resolutionM": 0.3,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Rolling regional",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://www.maine.gov/geolib/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "USDA Aerial Photography Field Office",
+        "url": "https://www.maine.gov/geolib/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "mi-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Michigan Statewide Imagery (2024)",
+      "provider": "MiSAIL / DTMB",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -86.5,
+          41.7,
+          -82.41,
+          45.9
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://imagery.michigan.gov/server/rest/services/Michigan_imagery_2024/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "30 cm – 1 m",
+        "resolutionM": 0.3,
+        "trueOrtho": false,
+        "vintage": "2024–present",
+        "updateCycle": "Rolling",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://gis-michigan.opendata.arcgis.com/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "State of Michigan",
+        "url": "https://gis-michigan.opendata.arcgis.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "mountain-village-co",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Mountain Village, Colorado Orthoimagery",
+      "provider": "Town of Mountain Village",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -107.8864,
+          37.9114,
+          -107.8244,
+          37.9537
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/Nefdxa42x2DnAd5Z/arcgis/rest/services/Mountain_Village_Orthos/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 13,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2024–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.townofmountainvillage.com/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Town of Mountain Village",
+        "url": "https://www.townofmountainvillage.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ms-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Mississippi Statewide Imagery",
+      "provider": "MARIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -91.66,
+          30.17,
+          -88.1,
+          35
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/LLVEmB8Lsae3Um4s/arcgis/rest/services/ms_napp2/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 16,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "1 m (NAPP/NAIP)",
+        "resolutionM": 1,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Periodic",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://www.gis.ms.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "USDA-FSA-APFO",
+        "url": "https://www.gis.ms.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "mt-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Montana Statewide Imagery (2023)",
+      "provider": "Montana State Library (MSDI)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -116.0637,
+          44.3115,
+          -103.9988,
+          49.064
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://gisservice.mt.gov/arcgis/rest/services/MSDI_Framework/NAIP_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "60 cm (NAIP)",
+        "resolutionM": 0.6,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "NAIP 2-year cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — Montana State Library open data",
+        "url": "https://msl.mt.gov/geoinfo/"
+      },
+      "attribution": {
+        "text": "Montana State Library",
+        "url": "https://msl.mt.gov/geoinfo/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "naip",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "NAIP — National Agriculture Imagery Program",
+      "provider": "USDA FSA / USGS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -125,
+          24,
+          -66.9,
+          49.4
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "coverage",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "60 cm (30 cm in some states)",
+        "resolutionM": 0.3,
+        "trueOrtho": false,
+        "vintage": "2003–present",
+        "updateCycle": "2–3 year state cycles",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public Domain (U.S. Government work)",
+        "url": "https://naip-usdaonline.hub.arcgis.com/"
+      },
+      "attribution": {
+        "text": "USDA NAIP",
+        "url": "https://naip-usdaonline.hub.arcgis.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nasa-black-marble",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Earth at night (NASA Black Marble 2016)",
+      "provider": "NASA GIBS",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 0,
+        "maxZoom": 8
+      },
+      "display": {
+        "opacity": 0.85
+      },
+      "licence": {
+        "name": "NASA data: U.S. public domain; no endorsement implied",
+        "url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies"
+      },
+      "attribution": {
+        "text": "NASA Earth Observatory / GIBS — VIIRS Black Marble",
+        "url": "https://earthobservatory.nasa.gov/features/NightLights"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nasa-eonet-events",
+      "kind": "dataset",
+      "family": "events",
+      "title": "NASA EONET open natural events",
+      "provider": "NASA EONET",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "geojson",
+        "url": "https://eonet.gsfc.nasa.gov/api/v3/events/geojson",
+        "query": {
+          "status": "open",
+          "limit": "1000"
+        },
+        "fetch": "browser-direct",
+        "cacheSeconds": 900,
+        "maxFeatures": 2000
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "title",
+        "fields": [
+          "date",
+          "magnitudeValue"
+        ],
+        "rank": {
+          "field": "date",
+          "order": "desc"
+        },
+        "colorBy": {
+          "field": "categories.0.title",
+          "colors": {
+            "Wildfires": "#c98500",
+            "Severe Storms": "#d55181",
+            "Sea and Lake Ice": "#3987e5",
+            "Volcanoes": "#008300"
+          },
+          "labels": {
+            "Wildfires": "Wildfires",
+            "Severe Storms": "Severe storms",
+            "Sea and Lake Ice": "Sea and lake ice",
+            "Volcanoes": "Volcanoes"
+          }
+        }
+      },
+      "licence": {
+        "name": "NASA data: U.S. public domain; no endorsement implied",
+        "url": "https://www.nasa.gov/nasa-brand-center/images-and-media/"
+      },
+      "attribution": {
+        "text": "NASA Earth Observatory Natural Event Tracker (EONET)",
+        "url": "https://eonet.gsfc.nasa.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nc-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "North Carolina Statewide Imagery (2023)",
+      "provider": "NC OneMap",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -84.452,
+          33.6938,
+          -75.4041,
+          36.6379
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://services.nconemap.gov/secure/rest/services/Imagery/Orthoimagery_2020_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "6 in – 1 ft",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "Statewide 4-year cycle (quarterly regions)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — NC OneMap terms of use",
+        "url": "https://www.nconemap.gov/pages/terms"
+      },
+      "attribution": {
+        "text": "NC911, NCCGIA",
+        "url": "https://www.nconemap.gov/pages/imagery"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nctcog-tx",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "North Central Texas (NCTCOG) Ortho",
+      "provider": "NCTCOG",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -97.5865,
+          32.5326,
+          -96.9946,
+          33.0056
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://mapitimage.tarrantcounty.com/arcgis/rest/services/Aerials/2011_NCTCOG_Ortho/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2011–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.nctcog.org/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "North Central Texas Council of Governments",
+        "url": "https://www.nctcog.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nd-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "North Dakota Statewide Imagery (2013)",
+      "provider": "North Dakota GIS Hub",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -104.3616,
+          45.7993,
+          -96.3961,
+          49.1166
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://ndgishub.nd.gov/arcgis/rest/services/Imagery/AerialImage_DES_BaseMap_Cached/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 21,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "1 ft – 1 m",
+        "resolutionM": 0.3048,
+        "trueOrtho": false,
+        "vintage": "2013–present",
+        "updateCycle": "Periodic",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open state geodata — attribution requested",
+        "url": "https://www.gis.nd.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "ND Dept. of Transportation, ND Dept. of Emergency Services, and the ND GIS Hub",
+        "url": "https://www.gis.nd.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "new-orleans-rpc-la",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "New Orleans Regional Planning Commission Imagery",
+      "provider": "New Orleans RPC",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -90.0974,
+          29.8415,
+          -89.9951,
+          29.9701
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/3OuwdDUqRzQS6PA4/arcgis/rest/services/RPC2022imagery/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2020–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.norpc.org/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Regional Planning Commission for Jefferson, Orleans, Plaquemines, St. Bernard, St. Charles, St. John the Baptist, St. Tammany, and Tangipahoa Parishes (RPC)",
+        "url": "https://www.norpc.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nh-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "New Hampshire Statewide Imagery (2022)",
+      "provider": "NH GRANIT",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -72.6173,
+          42.6862,
+          -70.5548,
+          45.3128
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://nhgeodata.unh.edu/image/rest/services/ImageServices/NH_2021_2022_6in_RGB/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "6 in",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2022–present",
+        "updateCycle": "Multi-year cycles",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open — NH GRANIT terms",
+        "url": "https://www.granit.unh.edu/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "NH GRANIT, University of New Hampshire",
+        "url": "https://www.granit.unh.edu/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nj-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "New Jersey Statewide Imagery (2015)",
+      "provider": "NJ Office of GIS (NJOGIS)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -75.56,
+          38.93,
+          -73.89,
+          41.36
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://maps.nj.gov/arcgis/rest/services/Basemap/Orthos_Natural_2015_NJ_WM/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "1 ft",
+        "resolutionM": 0.3048,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Roughly every 3 years",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open — State of New Jersey provides data 'as is'",
+        "url": "https://njgin.nj.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Project definition, funding requests, and data distribution by NJ Office of Information Technology, Office of Geographic Information Systems (NJOIT - OGIS). Funding for the imagery project provided by",
+        "url": "https://registry.opendata.aws/nj-imagery/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "noaa-tide-stations",
+      "kind": "dataset",
+      "family": "environment",
+      "title": "US tide stations (NOAA CO-OPS)",
+      "provider": "NOAA CO-OPS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -180,
+          -15,
+          180,
+          72
+        ]
+      },
+      "source": {
+        "format": "json",
+        "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json",
+        "query": {
+          "type": "waterlevels"
+        },
+        "records": "stations",
+        "columns": {
+          "lat": "lat",
+          "lon": "lng"
+        },
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "maxBytes": 4194304,
+        "maxFeatures": 1000
+      },
+      "display": {
+        "color": "#63b3ed",
+        "label": "name",
+        "fields": [
+          "state",
+          "tideType"
+        ]
+      },
+      "licence": {
+        "name": "NOAA data: U.S. public domain",
+        "url": "https://tidesandcurrents.noaa.gov/disclaimers.html"
+      },
+      "attribution": {
+        "text": "NOAA Center for Operational Oceanographic Products and Services (CO-OPS)",
+        "url": "https://tidesandcurrents.noaa.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nrw-dop",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Digitale Orthophotos NRW (DOP 10 cm)",
+      "provider": "Geobasis NRW",
+      "coverage": {
+        "countries": [
+          "DE"
+        ],
+        "bbox": [
+          5.86,
+          50.32,
+          9.46,
+          52.53
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://www.wms.nrw.de/geobasis/wms_nw_dop?service=WMS&request=GetMap&version=1.3.0&layers=nw_dop_rgb&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 8,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true,
+        "noDataColor": "#ffffff"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "10 cm",
+        "resolutionM": 0.1,
+        "trueOrtho": false,
+        "vintage": "2021–present",
+        "updateCycle": "Biennial per zone (rolling)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Datenlizenz Deutschland – Zero (public-domain-like)",
+        "url": "https://www.govdata.de/dl-de/zero-2-0"
+      },
+      "attribution": {
+        "text": "Geobasis NRW (dl-de/zero-2-0)",
+        "url": "https://www.opengeodata.nrw.de/produkte/geobasis/lusat/akt/dop/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nsw-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "NSW Imagery (Six Maps)",
+      "provider": "Spatial Services NSW (DCS)",
+      "coverage": {
+        "countries": [
+          "AU"
+        ],
+        "bbox": [
+          140.9,
+          -37.6,
+          153.7,
+          -28.1
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 4,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "7.5 cm (metro) – 50 cm",
+        "resolutionM": 0.075,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Rolling (metro yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "CC BY 4.0",
+        "url": "https://www.spatial.nsw.gov.au/products_and_services/web_services"
+      },
+      "attribution": {
+        "text": "© Spatial Services NSW",
+        "url": "https://portal.spatial.nsw.gov.au/portal/home/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ntad-national-bridges",
+      "kind": "dataset",
+      "family": "infrastructure",
+      "title": "US bridges and their condition (NBI)",
+      "provider": "USDOT BTS",
+      "coverage": {
+        "countries": [
+          "US",
+          "PR"
+        ]
+      },
+      "source": {
+        "format": "arcgis",
+        "url": "https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/NTAD_National_Bridge_Inventory/FeatureServer/0",
+        "query": {
+          "outFields": "BRIDGE_CONDITION,FACILITY_CARRIED_007,FEATURES_DESC_006A,YEAR_BUILT_027,ADT_029"
+        },
+        "fetch": "browser-direct",
+        "view": {
+          "maxAltitudeM": 15000,
+          "sample": [
+            -80.02,
+            40.43,
+            -79.98,
+            40.46
+          ]
+        },
+        "cacheSeconds": 86400,
+        "maxBytes": 8388608,
+        "maxFeatures": 2000,
+        "maxPages": 1
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "FACILITY_CARRIED_007",
+        "fields": [
+          "BRIDGE_CONDITION",
+          "YEAR_BUILT_027"
+        ],
+        "colorBy": {
+          "field": "BRIDGE_CONDITION",
+          "colors": {
+            "G": "#0ca30c",
+            "F": "#fab219",
+            "P": "#d03b3b"
+          },
+          "labels": {
+            "G": "Good",
+            "F": "Fair",
+            "P": "Poor"
+          }
+        }
+      },
+      "licence": {
+        "name": "U.S. government work: unrestricted public use",
+        "url": "https://www.bts.gov/ntad"
+      },
+      "attribution": {
+        "text": "USDOT Bureau of Transportation Statistics — National Transportation Atlas Database, National Bridge Inventory",
+        "url": "https://www.bts.gov/ntad"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nwa-benton-washington-ar",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Northwest Arkansas (Benton & Washington County) Imagery",
+      "provider": "Northwest Arkansas regional GIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -94.6282,
+          35.7407,
+          -93.7939,
+          36.5179
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/G4bYaaas92zuKaUR/arcgis/rest/services/BentWashImg2024Pack/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2024–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://www.nwarpc.org/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "NWARPC; Washington County; Benton County",
+        "url": "https://www.nwarpc.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "nws-active-alerts",
+      "kind": "dataset",
+      "family": "weather",
+      "title": "US weather alerts with drawn areas (NWS)",
+      "provider": "NWS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -180,
+          13,
+          -64,
+          72
+        ]
+      },
+      "source": {
+        "format": "geojson",
+        "url": "https://api.weather.gov/alerts/active",
+        "fetch": "browser-direct",
+        "cacheSeconds": 300,
+        "maxBytes": 8388608,
+        "maxFeatures": 2000
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "event",
+        "fields": [
+          "severity",
+          "areaDesc"
+        ],
+        "rank": {
+          "field": "onset",
+          "order": "desc"
+        },
+        "colorBy": {
+          "field": "severity",
+          "colors": {
+            "Extreme": "#d03b3b",
+            "Severe": "#ec835a",
+            "Moderate": "#fab219",
+            "Minor": "#0ca30c"
+          },
+          "labels": {
+            "Extreme": "Extreme",
+            "Severe": "Severe",
+            "Moderate": "Moderate",
+            "Minor": "Minor"
+          }
+        }
+      },
+      "licence": {
+        "name": "NWS data: U.S. public domain",
+        "url": "https://www.weather.gov/disclaimer"
+      },
+      "attribution": {
+        "text": "NOAA National Weather Service",
+        "url": "https://www.weather.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ny-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "New York Statewide Imagery (2019)",
+      "provider": "NYS GIS Program Office (ITS)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -80.1606,
+          40.2704,
+          -71.2889,
+          45.1325
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://orthos.its.ny.gov/arcgis/rest/services/wms/NAIP_2019/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 18,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "3 in – 1 ft",
+        "resolutionM": 0.0762,
+        "trueOrtho": false,
+        "vintage": "2019–present",
+        "updateCycle": "Statewide 3-year cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — NYS open data",
+        "url": "https://data.gis.ny.gov/"
+      },
+      "attribution": {
+        "text": "USDA; NYS ITS Geospatial Services",
+        "url": "https://data.gis.ny.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "oakland-county-mi",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Oakland County, Michigan Ortho Imagery",
+      "provider": "Oakland County GIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -83.7199,
+          42.4077,
+          -83.0521,
+          42.9141
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://gisservices.oakgov.com/arcgis/rest/services/ImageServices/EnterpriseOrthoTC2025ImageService/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2025–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://oakgov.maps.arcgis.com/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Oakland County GIS",
+        "url": "https://oakgov.maps.arcgis.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "oh-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Ohio Statewide Imagery",
+      "provider": "Ohio OGRIP (OSIP)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -84.9418,
+          38.3739,
+          -80.4714,
+          42.0065
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://maps.ohio.gov/image/rest/services/osip_most_current_cache/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "6 in – 1 ft",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Rolling statewide (OSIP)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — Ohio open data",
+        "url": "https://maps.ohio.gov/"
+      },
+      "attribution": {
+        "text": "Ohio Geographically Referenced Information Program (OGRIP)",
+        "url": "https://maps.ohio.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "or-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Oregon Statewide Imagery (2000)",
+      "provider": "Oregon OSIP (DAS GEO)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -124.8956,
+          41.7968,
+          -116.3087,
+          46.4332
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://imagery.oregonexplorer.info/arcgis/rest/services/NAIP_2000/NAIP_2000_SL/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "6 in – 1 ft",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2000–present",
+        "updateCycle": "OSIP cycles (~3 years)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — Oregon open data",
+        "url": "https://www.oregon.gov/geo/"
+      },
+      "attribution": {
+        "text": "Oregon, GEO, DAS",
+        "url": "https://www.oregon.gov/geo/Pages/imagery.aspx"
+      },
+      "status": "community"
+    },
+    {
+      "id": "pa-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Pennsylvania Statewide Imagery",
+      "provider": "PASDA / PAMAP (Penn State)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -80.52,
+          39.72,
+          -74.69,
+          42.27
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://imagery.pasda.psu.edu/arcgis/rest/services/pasda/Aerials0306StateWide/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true,
+        "noDataColor": "#fdfdfd"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "1 ft – 2 ft",
+        "resolutionM": 0.3048,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "PAMAP multi-year cycles",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — PASDA open data",
+        "url": "https://www.pasda.psu.edu/"
+      },
+      "attribution": {
+        "text": "PASDA / PAMAP, Commonwealth of Pennsylvania",
+        "url": "https://www.pasda.psu.edu/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "pl-ortofotomapa",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Ortofotomapa Polski (GUGiK)",
+      "provider": "GUGiK / geoportal.gov.pl",
+      "coverage": {
+        "countries": [
+          "PL"
+        ],
+        "bbox": [
+          14.12,
+          49,
+          24.15,
+          54.84
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution?service=WMS&request=GetMap&version=1.3.0&layers=Raster&styles=default&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 7,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "coverage",
+        "aerial": true,
+        "noDataColor": "#ffffff"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "5–25 cm",
+        "resolutionM": 0.05,
+        "trueOrtho": false,
+        "vintage": "2019–present",
+        "updateCycle": "Rolling (1–3 years per zone)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Polish open geodata (free reuse, Prawo geodezyjne art. 40a)",
+        "url": "https://www.geoportal.gov.pl/"
+      },
+      "attribution": {
+        "text": "© GUGiK / geoportal.gov.pl",
+        "url": "https://mapy.geoportal.gov.pl/imap/Imgp_2.html"
+      },
+      "status": "community"
+    },
+    {
+      "id": "pnoa-ma",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "PNOA Máxima Actualidad",
+      "provider": "IGN España / CNIG",
+      "coverage": {
+        "countries": [
+          "ES"
+        ],
+        "bbox": [
+          -9.3,
+          36,
+          3.35,
+          43.8
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://www.ign.es/wms-inspire/pnoa-ma?service=WMS&request=GetMap&version=1.3.0&layers=OI.OrthoimageCoverage&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "coverage",
+        "aerial": true,
+        "noDataColor": "#ffffff"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "15–25 cm",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2020–present",
+        "updateCycle": "2–3 year refresh per zone",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "CC BY 4.0 (compatible) — Orden FOM/2807/2015",
+        "url": "https://www.scne.es/productos.html"
+      },
+      "attribution": {
+        "text": "PNOA © Instituto Geográfico Nacional de España",
+        "url": "https://centrodedescargas.cnig.es/CentroDescargas/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "portland-metro-or",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Portland Metro (RLIS), Oregon Aerial Photos",
+      "provider": "Oregon Metro RLIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -123.1535,
+          45.234,
+          -122.3675,
+          45.7026
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://utility.arcgis.com/usrsvcs/servers/41cd821260944a668ef228f671b3ff46/rest/services/photo/2023aerialphoto/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://rlisdiscovery.oregonmetro.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Oregon Metro RLIS",
+        "url": "https://rlisdiscovery.oregonmetro.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "pt-dgt-ortos",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Ortofotos de Portugal Continental (DGT)",
+      "provider": "Direção-Geral do Território",
+      "coverage": {
+        "countries": [
+          "PT"
+        ],
+        "bbox": [
+          -9.52,
+          36.96,
+          -6.19,
+          42.15
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://ortos.dgterritorio.gov.pt/wms/ortosat2023?service=WMS&request=GetMap&version=1.3.0&layers=ortoSat2023-CorVerdadeira&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 7,
+        "maxZoom": 18,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "coverage",
+        "aerial": true,
+        "noDataColor": "#ffffff"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "25–30 cm",
+        "resolutionM": 0.25,
+        "trueOrtho": false,
+        "vintage": "2021–present",
+        "updateCycle": "Multi-year campaigns",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "CC BY 4.0",
+        "url": "https://www.dgterritorio.gov.pt/"
+      },
+      "attribution": {
+        "text": "© Direção-Geral do Território",
+        "url": "https://snig.dgterritorio.gov.pt/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "ri-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Rhode Island Statewide Imagery (2019)",
+      "provider": "RIGIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -71.9065,
+          41.1437,
+          -71.1078,
+          42.0276
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://tiles.arcgis.com/tiles/S8zZg9pg23JUEexQ/arcgis/rest/services/RI_201811_RGB_3in_web/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "3–6 in",
+        "resolutionM": 0.1524,
+        "trueOrtho": false,
+        "vintage": "2019–present",
+        "updateCycle": "Periodic",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open — RIGIS terms",
+        "url": "https://www.rigis.org/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "URI EDC, RIGIS",
+        "url": "https://www.rigis.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "swisstopo-swissimage",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Switzerland aerial photos (SWISSIMAGE 10 cm)",
+      "provider": "swisstopo",
+      "coverage": {
+        "countries": [
+          "CH",
+          "LI"
+        ],
+        "bbox": [
+          5.9,
+          45.8,
+          10.5,
+          47.9
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 7,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "countries",
+        "aerial": true,
+        "noDataColor": "#ffffff"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "10 cm (plains) / 25 cm (Alps)",
+        "resolutionM": 0.1,
+        "trueOrtho": false,
+        "vintage": "2021–present",
+        "updateCycle": "3-year rolling refresh",
+        "orthoQuality": "±0.15 m (1σ) plains / ±0.25 m Alps, DTM-orthorectified",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "swisstopo free geodata (OGD): free use, including commercial, with source credit",
+        "url": "https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices"
+      },
+      "attribution": {
+        "text": "©swisstopo — SWISSIMAGE 10 cm",
+        "url": "https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10"
+      },
+      "status": "community"
+    },
+    {
+      "id": "tx-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Texas Statewide Imagery (2022)",
+      "provider": "TxGIO / TNRIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -106.65,
+          25.84,
+          -93.51,
+          36.5
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP22_NCCIR_60cm/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "60 cm",
+        "resolutionM": 0.6,
+        "trueOrtho": false,
+        "vintage": "2022–present",
+        "updateCycle": "NAIP 2-year; StratMap regional",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — TxGIO open data",
+        "url": "https://geographic.texas.gov/"
+      },
+      "attribution": {
+        "text": "Texas Geographic Information Office (TxGIO)",
+        "url": "https://data.geographic.texas.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "union-county-oh",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Union County, Ohio Aerial Imagery",
+      "provider": "Union County GIS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -83.6732,
+          39.9845,
+          -83.0745,
+          40.5493
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://www7.co.union.oh.us/unioncountyohio/rest/services/AerialPhoto2023/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 11,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true,
+        "noDataColor": "#fdfdfd"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "sub-foot to 1 ft (local program)",
+        "resolutionM": 0.15,
+        "trueOrtho": false,
+        "vintage": "2023–present",
+        "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Local government open data — see publisher terms",
+        "url": "https://union-county-auditor-unionco.hub.arcgis.com/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Union County / City of Marysville GIS",
+        "url": "https://union-county-auditor-unionco.hub.arcgis.com/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "usgs-hydrography",
+      "kind": "tiles",
+      "family": "environment",
+      "title": "US rivers and lakes (USGS)",
+      "provider": "USGS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -180,
+          13,
+          -64,
+          72
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 0,
+        "maxZoom": 16
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "USGS The National Map: U.S. public domain",
+        "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
+      },
+      "attribution": {
+        "text": "USGS The National Map — National Hydrography Dataset",
+        "url": "https://www.usgs.gov/national-hydrography"
+      },
+      "status": "community"
+    },
+    {
+      "id": "usgs-topo",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "US topographic map (USGS)",
+      "provider": "USGS",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -180,
+          13,
+          -64,
+          72
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 0,
+        "maxZoom": 16
+      },
+      "display": {
+        "opacity": 1
+      },
+      "licence": {
+        "name": "USGS The National Map: U.S. public domain",
+        "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
+      },
+      "attribution": {
+        "text": "USGS The National Map",
+        "url": "https://www.usgs.gov/programs/national-geospatial-program/national-map"
+      },
+      "status": "community"
+    },
+    {
+      "id": "va-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Virginia Statewide Imagery",
+      "provider": "VGIN / VDEM",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -83.68,
+          36.54,
+          -75.24,
+          39.47
+        ]
+      },
+      "source": {
+        "format": "xyz",
+        "url": "https://vginmaps.vdem.virginia.gov/arcgis/rest/services/VBMP_Imagery/MostRecentImagery_WGS/MapServer/tile/{z}/{y}/{x}",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 22,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "1 ft (VBMP)",
+        "resolutionM": 0.3048,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "VBMP 3-year statewide cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open — VGIN VBMP terms",
+        "url": "https://vgin.vdem.virginia.gov/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "Virginia Geographic Information Network (VGIN)",
+        "url": "https://vgin.vdem.virginia.gov/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "vt-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Vermont Statewide Imagery",
+      "provider": "VCGI",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -73.5011,
+          42.6871,
+          -71.4363,
+          45.0631
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://maps.vcgi.vermont.gov/arcgis/rest/services/EGC_services/IMG_VCGI_CIR_WM_CACHE/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "30 cm",
+        "resolutionM": 0.3,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "Statewide roughly every 2 years",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Public domain — Vermont open data",
+        "url": "https://vcgi.vermont.gov/"
+      },
+      "attribution": {
+        "text": "Vermont Center for Geographic Information (VCGI)",
+        "url": "https://registry.opendata.aws/vt-opendata/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "wallonie-ortho",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Orthophotos de Wallonie",
+      "provider": "Service public de Wallonie (SPW)",
+      "coverage": {
+        "countries": [
+          "BE"
+        ],
+        "bbox": [
+          2.84,
+          49.49,
+          6.41,
+          50.85
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 8,
+        "maxZoom": 20,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true,
+        "noDataColor": "#ffffff"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "25 cm",
+        "resolutionM": 0.25,
+        "trueOrtho": false,
+        "vintage": "2021–present",
+        "updateCycle": "Annual",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Conditions ouvertes SPW (attribution)",
+        "url": "https://geoportail.wallonie.be/catalogue-donnees"
+      },
+      "attribution": {
+        "text": "© Service public de Wallonie",
+        "url": "https://geoportail.wallonie.be/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "wi-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "Wisconsin Statewide Imagery (2020)",
+      "provider": "Wisconsin DOT / WisconsinView",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -93.0454,
+          42.3829,
+          -86.6018,
+          47.1427
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://di-wisdot.img.arcgis.com/arcgis/rest/services/Statewide/WisconsinNAIP20/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "60 cm (NAIP)",
+        "resolutionM": 0.6,
+        "trueOrtho": false,
+        "vintage": "2020–present",
+        "updateCycle": "NAIP 2-year cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open — WisconsinView / state open data",
+        "url": "https://www.wisconsinview.org/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "WisDOT - NAIP 2020",
+        "url": "https://www.wisconsinview.org/"
+      },
+      "status": "community"
+    },
+    {
+      "id": "wri-global-power-plants",
+      "kind": "dataset",
+      "family": "infrastructure",
+      "title": "Global power plants (WRI)",
+      "provider": "WRI",
+      "coverage": {
+        "global": true
+      },
+      "source": {
+        "format": "csv",
+        "url": "https://raw.githubusercontent.com/wri/global-power-plant-database/master/output_database/global_power_plant_database.csv",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "maxBytes": 16777216,
+        "maxFeatures": 10000
+      },
+      "display": {
+        "color": "#a0aec0",
+        "label": "name",
+        "fields": [
+          "primary_fuel",
+          "capacity_mw"
+        ],
+        "rank": {
+          "field": "capacity_mw",
+          "order": "desc"
+        },
+        "colorBy": {
+          "field": "primary_fuel",
+          "colors": {
+            "Coal": "#d55181",
+            "Gas": "#d55181",
+            "Oil": "#d55181",
+            "Petcoke": "#d55181",
+            "Cogeneration": "#d55181",
+            "Nuclear": "#c98500",
+            "Hydro": "#3987e5",
+            "Wind": "#008300",
+            "Solar": "#008300"
+          },
+          "labels": {
+            "Coal": "Fossil (coal, gas, oil)",
+            "Gas": "Fossil (coal, gas, oil)",
+            "Oil": "Fossil (coal, gas, oil)",
+            "Petcoke": "Fossil (coal, gas, oil)",
+            "Cogeneration": "Fossil (coal, gas, oil)",
+            "Nuclear": "Nuclear",
+            "Hydro": "Hydro",
+            "Wind": "Wind and solar",
+            "Solar": "Wind and solar"
+          }
+        }
+      },
+      "licence": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      },
+      "attribution": {
+        "text": "World Resources Institute, Global Power Plant Database (2021)",
+        "url": "https://datasets.wri.org/dataset/globalpowerplantdatabase"
+      },
+      "status": "community"
+    },
+    {
+      "id": "wv-statewide-imagery",
+      "kind": "tiles",
+      "family": "imagery",
+      "title": "West Virginia Statewide Imagery",
+      "provider": "WV GIS Technical Center (WVU)",
+      "coverage": {
+        "countries": [
+          "US"
+        ],
+        "bbox": [
+          -82.6924,
+          37.1844,
+          -77.681,
+          40.6905
+        ]
+      },
+      "source": {
+        "format": "bbox",
+        "url": "https://services.wvgis.wvu.edu/arcgis/rest/services/Imagery_BaseMaps_EarthCover/wv_imagery_NAIP_2018_60cm/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "fetch": "browser-direct",
+        "cacheSeconds": 86400,
+        "minZoom": 6,
+        "maxZoom": 19,
+        "bounded": true
+      },
+      "display": {
+        "opacity": 1,
+        "outline": "bbox",
+        "aerial": true,
+        "noDataColor": "#fdfdfd"
+      },
+      "imagery": {
+        "type": "ortho",
+        "resolution": "60 cm",
+        "resolutionM": 0.6,
+        "trueOrtho": false,
+        "vintage": "2015–present",
+        "updateCycle": "NAIP 2-year cycle",
+        "registry": "https://imagery-registry.netlify.app/"
+      },
+      "licence": {
+        "name": "Open — WV GIS Technical Center terms",
+        "url": "https://wvgis.wvu.edu/",
+        "operatorOptIn": true
+      },
+      "attribution": {
+        "text": "WV GIS Technical Center, West Virginia University",
+        "url": "https://wvgis.wvu.edu/"
+      },
+      "status": "community"
+    }
+  ]
+}

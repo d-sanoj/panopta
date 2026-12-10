@@ -64,6 +64,7 @@ body.is-drawing #viewer canvas { cursor: crosshair !important; }
 .search-results small { color: var(--muted); }
 .quick { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1; mask-image: linear-gradient(to right, #000 85%, transparent); }
 .top-link { color: var(--muted); text-decoration: none; font-size: 13px; }
+#share-view { flex: none; padding-inline: 10px; }
 
 /* --- Rail and drawer ------------------------------------------------------------------------- */
 .rail { position: fixed; top: var(--top); left: 10px; bottom: calc(var(--status) + 10px); z-index: 20; width: var(--rail) ; display: flex; flex-direction: column; gap: 4px; padding: 6px;
@@ -200,6 +201,28 @@ body.is-touring .rail, body.is-touring .drawer, body.is-touring .topbar, body.is
 .info-panel, .flight-hud { background: var(--glass); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(16px); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45); overflow: hidden; animation: rise 0.2s ease; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .info-panel { display: flex; flex-direction: column; min-height: 0; max-height: 100%; }
+.camera-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; font-size: 12px; }
+.camera-toggle input { accent-color: var(--accent); }
+.detection-overlay { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 8; }
+.tactical-overlay { position: fixed; top: calc(var(--top) + 12px); left: 50%; translate: -50% 0; z-index: 9;
+  display: flex; gap: 12px; width: max-content; max-width: 85vw; padding: 7px 10px; pointer-events: none;
+  background: var(--glass-strong); border: 1px solid var(--line); border-radius: 8px; color: var(--accent);
+  font: 11px var(--mono); white-space: nowrap; }
+.tactical-overlay[hidden] { display: none; }
+.street-view-media iframe { min-height: 260px; }
+.viewport-context h3 { margin: 12px 0 4px; font-size: 13px; }
+.viewport-context ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.viewport-context li { display: grid; gap: 2px; padding: 8px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
+.viewport-context small { color: var(--muted); }
+.viewport-context button { justify-self: start; text-align: left; }
+.viewport-context [aria-current="step"] { color: var(--accent); border-color: var(--accent); }
+.story-caption {
+  position: fixed; z-index: 25; bottom: calc(var(--status) + 16px); left: 50%; translate: -50% 0;
+  width: min(480px, calc(100vw - 100px)); padding: 12px 15px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--glass-strong); text-align: center;
+}
+.story-caption p { margin: 6px 0; color: var(--muted); font-size: 13px; }
+.story-caption button { margin: 8px 0 0; }
 .info-head { display: grid; grid-template-columns: 1fr auto; padding: 12px 12px 8px 16px; border-bottom: 1px solid var(--line); }
 .info-head .kicker { grid-column: 1; margin: 0; }
 .info-head h2 { grid-column: 1; margin: 2px 0 0; font-size: 18px; font-weight: 650; line-height: 1.25; }
@@ -251,6 +274,39 @@ body.is-touring .rail, body.is-touring .drawer, body.is-touring .topbar, body.is
 .flight-hud-chart circle { fill: #fff; }
 .flight-hud-axis { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--faint); margin-top: 4px; }
 body.is-following .info-panel { display: none; }
+.cockpit-instruments {
+  position: fixed;
+  z-index: 10;
+  inset: 50% auto auto 50%;
+  width: min(48vw, 540px);
+  translate: -50% -50%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+  color: #a9ffed;
+  font: 11px var(--mono);
+  text-shadow: 0 1px 3px #000, 0 0 8px #001b16;
+}
+.cockpit-heading, .cockpit-detail { grid-column: 1 / -1; justify-self: center; text-align: center; }
+.cockpit-heading, .cockpit-tape, .cockpit-detail { background: #05201ddb; border: 1px solid #6effd693; border-radius: 4px; padding: 6px 10px; }
+.cockpit-instruments output { display: block; margin-top: 4px; font-size: clamp(12px, 1.55vw, 20px); font-weight: 700; }
+.cockpit-horizon { position: relative; height: 124px; overflow: hidden; }
+.cockpit-horizon-lines {
+  width: 100%;
+  height: 48px;
+  position: absolute;
+  inset: 50% auto auto 0;
+  transform: translateY(calc(-50% + var(--cockpit-pitch, 0px)));
+  border-block: 1px dashed #a9ffed8c;
+  background: linear-gradient(transparent calc(50% - 1px), #a9ffed calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px));
+}
+.cockpit-reticle { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 18px; height: 18px; border: 2px solid currentColor; border-radius: 50%; box-shadow: 0 0 6px #001713; }
+@media (max-width: 760px) {
+  .cockpit-instruments { top: 33%; width: min(84vw, 440px); gap: 5px; }
+  .cockpit-heading, .cockpit-tape, .cockpit-detail { padding: 4px 6px; }
+}
 
 /* --- Status bar, toasts ---------------------------------------------------------------------- */
 .statusbar { position: fixed; left: 0; right: 0; bottom: 0; height: var(--status); z-index: 20; display: flex; align-items: center; gap: 18px; padding: 0 14px; font: 11.5px var(--mono); color: var(--muted);
@@ -385,3 +441,36 @@ body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer
 .recent-ab { position: absolute; top: 6px; right: 6px; min-width: 26px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(5, 12, 20, 0.7); color: #fff; font-size: 11px; cursor: pointer; }
 .recent-ab:hover { border-color: #ffd166; color: #ffd166; }
 .nav-3d { font: 700 12px var(--font); letter-spacing: 0.02em; color: var(--accent); }
+
+/* Interface language picker (top bar) */
+.locale-picker { background: rgba(10, 20, 32, 0.72); color: var(--muted); border: 1px solid rgba(123, 229, 251, 0.18);
+  border-radius: 8px; font: inherit; font-size: 12px; padding: 4px 6px; cursor: pointer; }
+.locale-picker:hover, .locale-picker:focus-visible { color: var(--text, #e6f2f8); border-color: rgba(123, 229, 251, 0.5); }
+
+/* Right-to-left languages: the rail and drawer stay on the left (they frame the globe), but text and
+   controls inside panels read right to left. */
+html[dir="rtl"] .drawer-body, html[dir="rtl"] .ask, html[dir="rtl"] .toasts, html[dir="rtl"] .flight-hud,
+html[dir="rtl"] .search-results, html[dir="rtl"] .panels { direction: rtl; text-align: right; }
+html[dir="rtl"] .topbar { direction: rtl; }
+html[dir="rtl"] .statusbar, html[dir="rtl"] #viewer, html[dir="rtl"] .rail { direction: ltr; }
+
+/* Keys panel: paste, test, save */
+.key-edit { display: grid; gap: 6px; margin-top: 6px; }
+.key-input { width: 100%; box-sizing: border-box; background: rgba(4, 10, 18, 0.6); color: inherit; border: 1px solid rgba(123, 229, 251, 0.2);
+  border-radius: 6px; padding: 6px 8px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.key-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.key-actions .button { padding: 4px 10px; font-size: 12px; }
+.key-status { font-size: 12px; color: var(--muted); }
+.key-status.is-good { color: #7be5a1; }
+.key-status.is-bad { color: #ff8f7a; }
+.ask-meter { margin: 4px 0 0; font-size: 11px; color: var(--muted); }
+/* Cockpit moving map and weather briefing, below the instruments */
+.cockpit-nd { position: fixed; z-index: 9; left: 112px; bottom: 34px; width: min(26vw, 330px); display: grid; gap: 6px;
+  pointer-events: none; color: #a9ffed; font: 11px var(--mono); }
+.cockpit-nd[hidden] { display: none; }
+.cockpit-map { width: 100%; aspect-ratio: 44 / 30; border: 1px solid #6effd693; border-radius: 6px; }
+.cockpit-brief { background: #05201ddb; border: 1px solid #6effd693; border-radius: 4px; padding: 6px 10px; font-size: 10px; line-height: 1.45; }
+.cockpit-brief p { margin: 0; overflow-wrap: anywhere; }
+.cockpit-brief:empty { display: none; }
+@media (max-height: 720px) { .cockpit-brief { font-size: 9px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } }
+@media (max-width: 720px) { .cockpit-nd { left: 8px; right: 8px; width: auto; bottom: 30px; } .cockpit-brief { display: none; } }

@@ -4,6 +4,7 @@
 // walking on OpenStreetMap roads, or a great-circle flight for anything farther).
 
 import { Cesium } from "./scene.js";
+import { getJSON, resolvePlace } from "./net.js";
 
 const RAD = Math.PI / 180;
 const MIN_HEIGHT = 20;
@@ -184,20 +185,14 @@ export function createNavigation(earth, { api, say }) {
   let route = null; // { source, data, from, to }
   let drive = null;
 
-  async function geocode(text) {
-    const value = text.trim();
-    const coordinate = /^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/.exec(value);
-    if (coordinate) return { name: value, lat: +coordinate[1], lon: +coordinate[2] };
-    if (!value || /^(here|my view|current view|this place)$/i.test(value)) {
+  async function geocode(text, hint) {
+    const value = String(text ?? "").trim();
+    if (!value || /^(here|my view|current view|this place|the view)$/i.test(value)) {
+      if (!value && hint) return resolvePlace(api, "", hint);
       const { lon, lat } = earth.center();
       return { name: "The view centre", lat, lon };
     }
-    const response = await fetch(`${api}/places?q=${encodeURIComponent(value)}`);
-    const data = await response.json();
-    const feature = (Array.isArray(data) ? data : data.features ?? [])[0];
-    if (!feature) throw new Error(`Could not find “${value}”.`);
-    const [lon, lat] = feature.geometry.coordinates;
-    return { name: feature.properties?.title ?? feature.properties?.name ?? value, lat, lon };
+    return resolvePlace(api, value, hint);
   }
 
   const km = (a, b) => {
@@ -262,10 +257,10 @@ export function createNavigation(earth, { api, say }) {
     return out;
   }
 
-  async function navigate(fromText, toText, mode = "car") {
+  async function navigate(fromText, toText, mode = "car", hints = {}) {
     status.textContent = "Finding the way…";
     try {
-      const [from, to] = await Promise.all([geocode(fromText), geocode(toText)]);
+      const [from, to] = await Promise.all([geocode(fromText, hints.from), geocode(toText, hints.to)]);
       const distance = km(from, to);
       const limits = { car: 600, bike: 200, foot: 60 };
       let effective = mode;
@@ -275,9 +270,7 @@ export function createNavigation(earth, { api, say }) {
         data = { geometry: { type: "LineString", coordinates: greatCircle(from, to) }, distance_km: Math.round(distance), duration_min: Math.round((distance / 820) * 60 + 30), steps: [], source: "Great-circle route" };
       } else {
         const query = `start_lat=${from.lat}&start_lon=${from.lon}&end_lat=${to.lat}&end_lon=${to.lon}`;
-        const response = await fetch(`${api}/routes/${effective}?${query}`);
-        data = await response.json();
-        if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+        data = await getJSON(`${api}/routes/${effective}?${query}`);
       }
       drawRoute(from, to, data, effective);
       const hours = data.duration_min >= 90 ? `${Math.floor(data.duration_min / 60)} h ${data.duration_min % 60} min` : `${data.duration_min} min`;

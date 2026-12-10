@@ -11,6 +11,7 @@
 // Compare mode shows one source/date on the left and another on the right of a draggable divider.
 
 import { Cesium } from "./scene.js";
+import { getJSON } from "./net.js";
 
 const GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
 const day = (offset) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
@@ -189,7 +190,7 @@ export function createTimeMachine(earth, { api, say }) {
     if (providersLoaded) return;
     providersLoaded = true;
     try {
-      const data = await (await fetch(`${api}/imagery/providers`)).json();
+      const data = await getJSON(`${api}/imagery/providers`);
       mosaics = data.planet ?? [];
       if (mosaics.length) SOURCES.planet = { name: "Planet monthly basemap (4.8 m)", kind: "mosaic" };
       if (data.sentinelhub) for (const mode of data.sentinelhub_modes) SOURCES[`sh-${mode}`] = { name: `Sentinel Hub ${SH_NAMES[mode] ?? mode} (10 m)`, kind: "date" };
@@ -200,8 +201,7 @@ export function createTimeMachine(earth, { api, say }) {
     await loadProviders();
     if (releases.length) return;
     try {
-      const response = await fetch(`${api}/imagery/wayback`);
-      if (response.ok) releases = await response.json();
+      releases = (await getJSON(`${api}/imagery/wayback`)) ?? [];
     } catch { /* keep empty */ }
     if (releases.length) {
       sides.after.value ??= releases[0].id;
@@ -229,9 +229,7 @@ export function createTimeMachine(earth, { api, say }) {
     render();
     try {
       const box = bbox.map((v) => v.toFixed(3)).join(",");
-      const response = await fetch(`${api}/imagery/latest?bbox=${box}`);
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+      const data = await getJSON(`${api}/imagery/latest?bbox=${box}`);
       Object.assign(recent, { bbox: data.bbox, results: data.results, best: data.best, notes: data.notes ?? [] });
       if (show && data.best) { sides.after = { source: "recent", value: data.best, layer: sides.after.layer }; active = true; }
       return { ...data, pick: recentById(data.best) };

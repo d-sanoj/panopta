@@ -1,0 +1,53 @@
+# Panopta: instructions for coding agents
+
+Panopta is a live 3D globe (FastAPI + CesiumJS) of aircraft, ships, satellites, weather, hazards, cameras,
+news and imagery, driven by an AI assistant. Repo: `github.com/d-sanoj/panopta` (private), branch `main`.
+Read `docs/HANDOFF.md` for the architecture and current state, and `docs/TODO.md` for the work queue.
+
+## Run
+
+```sh
+uv sync --locked
+env -u GEMINI_API_KEY uv run --env-file .env fastapi dev --port 4173   # the owner's usual command; auto-reloads
+```
+
+Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port 4173: if it is
+"already in use", a copy is running; do not start a second one.
+
+## Check your work
+
+- Python syntax/imports: `uv run python -c "import app.main"`.
+- Every browser module: `for f in app/views/static/earth/*.js; do node --check "$f"; done`.
+- End to end (server must be running): `uv run --with playwright==1.58.0 python scripts/smoke.py`
+  (headless Chromium with GPU flags; prints one line per check and exits non-zero on failure). Add a check
+  there for every feature you build. Look at the screenshots it writes to `scripts/out/` before saying a
+  visual change works.
+
+## Rules from the owner
+
+1. **God's Eye View (`github.com/bilawalsidhu/gods-eye-view`, MIT) is the reference.** Keep a read-only
+   clone at `../gev-reference` (next to this repo, never inside it) and never modify it. Read its code
+   before building a matching feature. Its MIT code and the procedural fleet GLBs in `public/models/` may
+   be copied, with credit in `THIRD_PARTY_NOTICES` style. Do not copy its non-commercial data (the
+   Nepal flood pack) or build on its dead or paid services (AISStream, Google Street View, LiveUAMap)
+   without the owner's go-ahead.
+2. **Keyless first.** Every feature must work without an account. A key may only add or upgrade
+   (document it in `.env.example` and the in-app keys panel).
+3. **Never print, log or commit key values.** `.env` is git-ignored. Keep the owner's name, email and
+   other personal details out of code, commits and requests to outside services.
+4. **Commit or push only when the owner asks.**
+5. **Full builds, not patches.** The owner wants GEV-level depth and robustness: handle failures of every
+   upstream (timeouts, 429s, HTML error pages, empty answers) and give a readable message, never a crash.
+6. Prefer free, documented, public sources; respect their rate limits (cache on the server).
+
+## Code conventions
+
+- Backend: FastAPI routers in `app/controllers/`, logic in `app/services/` (feeds in
+  `app/services/feeds/`). All routes live under `/api/v1`. Upstream calls go through the shared
+  `FeedClient` (`app/services/feeds/http.py`) and its cache (`client.cached`, `client.snapshot`).
+  Raise `FeedError` for upstream trouble; routes turn it into a 4xx/5xx JSON `detail`.
+- Frontend: plain ES modules, no build step, in `app/views/static/earth/`. Cesium is vendored under
+  `app/views/static/vendor/cesium/`. Fetch JSON only through `getJSON` in `net.js`; resolve place names
+  only through `resolvePlace` in `net.js`.
+- Comments explain why, in plain sentences. Match the existing style; keep files cohesive.
+- `sky.js` is the shared GPU line renderer (`LinePrimitive`), not astronomy; planets live in `planets.js`.

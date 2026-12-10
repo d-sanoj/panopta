@@ -1,8 +1,73 @@
+from asyncio import gather
 import json
+import os
 import re
+from xml.etree import ElementTree
 
-from app.services.feeds.geo import collect, json_data, point, safe_link, shape
+from app.services.feeds.geo import ais_ship_type, collect, json_data, point, safe_link, shape
 from app.services.feeds.http import FeedError
+
+HOUSTON_ENABLED = os.getenv("CCTV_HOUSTON_ENABLED", "").strip() == "1"
+KING_COUNTY = "https://www5.kingcounty.gov/sdc/?Layer=trafficcamera_point"
+TARKTEE = "https://tarktee.transpordiamet.ee"
+TARKTEE_KEY = os.getenv("TARKTEE_API_KEY", "").strip()
+TARKTEE_DOCS = f"{TARKTEE}/assets/datex/DATEX_II_Estonian_profile_Tark_Tee.pdf"
+HOUSTON_TERMS = "https://traffic.houstontranstar.org/disclaimer.aspx"
+
+
+async def king_county(client, *_):
+    url = "https://services.arcgis.com/Ej0PsM5Aw677QF1W/arcgis/rest/services/TRAFFICCAMERA_POINT_2029/FeatureServer/0/query"
+    parameters = {"where": "1=1", "outFields": "Location,ImageURL,Live,Owner,CurrentStatus", "f": "geojson", "outSR": 4326}
+    data = json.loads(await client.read(url, parameters, max_bytes=1_000_000))
+    if not isinstance(data.get("features"), list):
+        raise FeedError("King County did not return a camera catalog.")
+    features = []
+    for row in data["features"]:
+        props = row.get("properties") or {}
+        if props.get("Live") != 1 or props.get("CurrentStatus") != "Active" or props.get("Owner") == "WSDOT":
+            continue
+        photo = str(props.get("ImageURL") or "").strip().replace("http://info.kingcounty.gov/", "https://info.kingcounty.gov/", 1)
+        if photo.startswith("https://info.kingcounty.gov/transportation/"):
+            features.append(shape(row.get("geometry"), props.get("Location"), "King County road camera",
+                                  url=KING_COUNTY, photo=photo, Agency=props.get("Owner")))
+    return collect(features), "King County Road Services traffic snapshots."
+
+
+async def estonia(client, *_):
+    headers = {"X-DATEX-API-KEY": TARKTEE_KEY, "Accept": "application/xml"}
+    roots = await gather(*(client.read(f"{TARKTEE}/api/v1/datex/{name}", max_bytes=2_000_000, headers=headers)
+                           for name in ("roadCameraLocations", "roadCameraImages")))
+    locations, images = (ElementTree.fromstring(data) for data in roots)
+    by_id = {item.get("id"): item for item in locations.findall(".//{*}predefinedLocation")
+             if item.find(".//{*}latitude") is not None}
+    features = []
+    for view in images.findall(".//{*}trafficView"):
+        reference = view.find(".//{*}linearPredefinedLocationReference")
+        item = by_id.get(reference.get("id")) if reference is not None else None
+        photo = (view.findtext(".//{*}urlLinkAddress") or "").strip()
+        if item is None or not photo.startswith(f"{TARKTEE}/images/"):
+            continue
+        features.append(point(item.findtext(".//{*}longitude"), item.findtext(".//{*}latitude"),
+                              item.findtext(".//{*}value") or item.get("id"), "Tarktee road weather camera",
+                              url=TARKTEE, photo=photo))
+    features = collect(features)
+    if not features:
+        raise FeedError("Tarktee supplied no camera locations with available frames.")
+    return features, "Transpordiamet road-weather snapshots from Tarktee."
+
+
+async def houston(client, *_):
+    origin = "https://traffic.houstontranstar.org/"
+    data = json.loads(await client.read(f"{origin}data/layers/cctvSnapshots_json.js", max_bytes=2_000_000))
+    if not isinstance(data.get("cameras"), list):
+        raise FeedError("Houston TranStar did not return a camera catalog.")
+    features = []
+    for row in data["cameras"]:
+        id_ = str(row.get("id") or "")
+        if re.fullmatch(r"[1-9][0-9]{2,4}", id_):
+            features.append(point(row.get("lng"), row.get("lat"), row.get("location"), "Houston TranStar",
+                                  url=f"{origin}cctv/transtar/", photo=f"https://www.houstontranstar.org/snapshots/cctv/{id_}.jpg"))
+    return collect(features), "Houston TranStar traffic snapshots."
 
 
 async def drive_bc(client, *_):
@@ -85,11 +150,34 @@ async def finland(client, *_):
     return collect(results), "Fintraffic Digitraffic camera snapshots."
 
 
+async def _baltic_metadata(client):
+    """Name, type and length per MMSI. Ships send these less often than positions, so a stale or
+    missing list only leaves vessels unnamed."""
+    async def load():
+        rows = json.loads(await client.read("https://meri.digitraffic.fi/api/ais/v1/vessels", headers=DIGITRAFFIC_HEADERS,
+                                            max_bytes=40_000_000))
+        table = {}
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or not row.get("mmsi"):
+                continue
+            a, b = row.get("referencePointA"), row.get("referencePointB")
+            length = a + b if isinstance(a, int) and isinstance(b, int) and 0 < a + b < 500 else None
+            table[row["mmsi"]] = ((row.get("name") or "").strip() or None, ais_ship_type(row.get("shipType")), length,
+                                  (row.get("destination") or "").strip() or None)
+        return table
+
+    try:
+        return await client.cached(("baltic-vessel-metadata",), 6 * 3600, load)
+    except FeedError:
+        return {}
+
+
 async def baltic_vessels(client, *_):
     from datetime import UTC, datetime
 
     origin = "https://meri.digitraffic.fi/api/ais/v1/locations"
-    positions = json.loads(await client.read(origin, headers=DIGITRAFFIC_HEADERS))
+    positions, metadata = await gather(client.read(origin, headers=DIGITRAFFIC_HEADERS), _baltic_metadata(client))
+    positions = json.loads(positions)
     cutoff = datetime.now(UTC).timestamp() - 1800
     rows = []
     for item in positions["features"]:
@@ -98,8 +186,12 @@ async def baltic_vessels(client, *_):
         timestamp = props.get("timestampExternal")
         if not isinstance(timestamp, (float, int)) or not cutoff <= timestamp / 1000 <= 4_102_444_800:
             continue
-        rows.append(shape(item.get("geometry"), f"Vessel {mmsi}", "Fintraffic AIS report",
+        name, kind, length, destination = metadata.get(mmsi, (None, None, None, None))
+        heading = props.get("heading")
+        rows.append(shape(item.get("geometry"), name or f"Vessel {mmsi}", f"{kind or 'Vessel'} · Fintraffic AIS report",
             url="https://www.digitraffic.fi/en/marine-traffic/",
-            **{"MMSI": mmsi, "Speed (kt)": props.get("sog"), "Course (°)": props.get("cog"),
+            **{"MMSI": mmsi, "Ship type": kind, "Length (m)": length, "Destination": destination,
+               "Speed (kt)": props.get("sog"), "Course (°)": props.get("cog"),
+               "Heading (°)": heading if isinstance(heading, (int, float)) and 0 <= heading < 360 else None,
                "Observed at": datetime.fromtimestamp(timestamp / 1000, UTC).isoformat()}))
     return collect(rows), "AIS reports from the last 30 minutes in Fintraffic’s receiver area."

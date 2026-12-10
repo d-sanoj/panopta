@@ -682,5 +682,43 @@
     "radius": 25,
     "license_url": "https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha",
     "credit": "富山地方鉄道株式会社, via the GTFS Data Repository (gtfs-data.jp)"
+  },
+  {
+    "id": "entur-norway",
+    "name": "Entur",
+    "region": "Norway",
+    "url": "https://api.entur.io/realtime/v1/gtfs-rt/vehicle-positions",
+    "headers": {"ET-Client-Name": "panopta-transit"},
+    "license": "Norwegian Licence for Open Government Data (NLOD)",
+    "lat": 64.0,
+    "lon": 11.5,
+    "radius": 720,
+    "license_url": "https://developer.entur.org/pages-intro-authentication",
+    "credit": "Entur — data under NLOD"
+  },
+  {
+    "id": "miway-mississauga",
+    "name": "MiWay",
+    "region": "Mississauga, ON",
+    "url": "https://www.miapp.ca/GTFS_RT/Vehicle/VehiclePositions.pb",
+    "license": "City of Mississauga Open Data Terms of Use",
+    "lat": 43.589,
+    "lon": -79.6441,
+    "radius": 30,
+    "license_url": "https://www5.mississauga.ca/research_catalogue/CityofMississauga_TermsofUse.pdf",
+    "credit": "MiWay — City of Mississauga Open Data"
+  },
+  {
+    "id": "adelaide-metro",
+    "name": "Adelaide Metro",
+    "region": "Adelaide, SA",
+    "url": "https://gtfs.adelaidemetro.com.au/v1/realtime/vehicle_positions",
+    "headers": {"Accept": "*/*"},
+    "license": "No licence stated for the realtime feed",
+    "lat": -34.93,
+    "lon": 138.6,
+    "radius": 35,
+    "license_url": "https://mobilitydatabase.org/feeds/gtfs_rt/mdb-1772",
+    "credit": "Adelaide Metro"
   }
 ]

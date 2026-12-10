@@ -1,9 +1,6 @@
-// Camera viewsheds: when a camera is selected, draw what it sees. A glowing frustum runs from the
-// camera's mast to the edge of its view, and the ground it covers is outlined (its video or snapshot
-// plays in the info panel). Cameras that report a heading,
-// field of view and range use them; for the rest you aim it yourself, and the aim is remembered.
+// A selected camera has an estimated coverage outline and a 3D plane that shares the card's media.
 
-import { Cesium } from "./scene.js";
+import { Cesium, sampleGround } from "./scene.js";
 
 const AIM_STORE = "panopta.earth.aim";
 const COMPASS = { north: 0, northeast: 45, east: 90, southeast: 135, south: 180, southwest: 225, west: 270, northwest: 315 };
@@ -24,28 +21,32 @@ function loadAims() { try { return JSON.parse(localStorage.getItem(AIM_STORE) ||
 // Default view geometry from what the source reports.
 function geometryOf(feature, layer) {
   const p = feature.properties;
-  let heading = Number(p["Heading (°)"]);
-  let known = Number.isFinite(heading);
+  let heading = p["Heading (°)"];
+  let known = heading != null && heading !== "" && Number.isFinite(Number(heading));
   if (!known && typeof p.Facing === "string") {
     const word = p.Facing.toLowerCase().replace(/[^a-z]/g, "").replace(/bound$/, "");
     if (word in COMPASS) { heading = COMPASS[word]; known = true; }
   }
   const mountain = layer.id === "alertca-cameras" || layer.id === "volcano-cameras";
   return {
-    heading: known ? heading : 0,
+    heading: known ? Number(heading) : 0,
     known,
     fov: Number(p["Field of view (°)"]) || (mountain ? 50 : 62),
     range: Number(p["Range (m)"]) || (mountain ? 9000 : 220),
     mast: mountain ? 25 : 9,
+    pitch: -8,
   };
 }
 
-export function createViewshed(earth, { api }) {
+export function createViewshed(earth) {
   const { viewer, scene } = earth;
   const source = new Cesium.CustomDataSource("viewshed");
   viewer.dataSources.add(source);
-  let current = null; // { key, feature, layer, aim, ground, media, timer }
+  let current = null;
   let looking = null;
+  let projection = null;
+  let tether = null;
+  let stopVideoFrames = null;
 
   const keyOf = (feature, layer) => `${layer.id}|${feature.properties.title ?? feature.geometry.coordinates.join(",")}`;
 
@@ -70,12 +71,9 @@ export function createViewshed(earth, { api }) {
     return [...nearArc, ...farArc.reverse()];
   }
 
-  // Terrain heights for the wedge. "Most detailed" needs tile availability, which this app's keyless
-  // terrain does not publish, so fall back to a fixed level, then to whatever terrain is loaded.
+  // Terrain heights for the wedge.
   async function groundHeights(samples) {
-    try { await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, samples); if (samples.every((c) => Number.isFinite(c.height))) return; } catch { /* next */ }
-    try { await Cesium.sampleTerrain(viewer.terrainProvider, 13, samples); if (samples.every((c) => Number.isFinite(c.height))) return; } catch { /* next */ }
-    for (const c of samples) if (!Number.isFinite(c.height)) c.height = scene.globe.getHeight(c) ?? 0;
+    await sampleGround(viewer, samples);
   }
 
   async function draw() {
@@ -93,11 +91,11 @@ export function createViewshed(earth, { api }) {
     const tint = Cesium.Color.fromCssColorString(current.layer.color || "#7be5fb");
 
     source.entities.removeAll();
-    // The picture on the ground (or a translucent footprint until a picture arrives). Drawn without a
-    // depth test: from high up, looking straight down, Cesium shows coarser terrain that can rise above
-    // the footprint's finely sampled heights and hide it, so it would only appear in close 3D views.
+    projection = null;
+    tether = null;
     current.wedge = { positions, tint };
     drawFootprint();
+    drawProjection();
     // Frustum: the mast, both side edges, and the far edge.
     const glow = new Cesium.PolylineGlowMaterialProperty({ color: tint, glowPower: 0.25 });
     const far = positions.slice(positions.length / 2);
@@ -121,7 +119,7 @@ export function createViewshed(earth, { api }) {
   // depth test so coarse terrain seen from high up cannot hide it: visible in 2D and in 3D.
   function drawFootprint() {
     removeFootprint();
-    if (!current?.wedge) return;
+    if (!current?.wedge || !current.coverage) return;
     const { positions, tint } = current.wedge;
     footprint = scene.primitives.add(new Cesium.Primitive({
       geometryInstances: new Cesium.GeometryInstance({
@@ -136,10 +134,90 @@ export function createViewshed(earth, { api }) {
     earth.governor.burst(600);
   }
 
+  function drawProjection() {
+    if (projection) source.entities.remove(projection);
+    if (tether) source.entities.remove(tether);
+    projection = null;
+    tether = null;
+    stopVideoFrames?.();
+    stopVideoFrames = null;
+    const state = current;
+    if (!state?.project || !state.media || !state.apex) {
+      earth.governor.kick();
+      return;
+    }
+    const { aim, media, apex } = state;
+    const { Cartesian2, Cartesian3, Matrix3, Matrix4, Transforms, Quaternion } = Cesium;
+    const heading = Cesium.Math.toRadians(aim.heading);
+    const pitch = Cesium.Math.toRadians(aim.pitch);
+    const forward = new Cartesian3(Math.sin(heading) * Math.cos(pitch), Math.cos(heading) * Math.cos(pitch), Math.sin(pitch));
+    const right = new Cartesian3(Math.cos(heading), -Math.sin(heading), 0);
+    const up = Cartesian3.cross(right, forward, new Cartesian3());
+    const frame = Transforms.eastNorthUpToFixedFrame(apex);
+    const axis = (local) => Matrix4.multiplyByPointAsVector(frame, local, new Cartesian3());
+    const worldRight = axis(right);
+    const worldUp = axis(up);
+    const normal = Cartesian3.negate(axis(forward), new Cartesian3());
+    const facing = (x, z) => Quaternion.fromRotationMatrix(Matrix3.fromColumnMajorArray([
+      ...Cartesian3.pack(x, []), ...Cartesian3.pack(worldUp, []), ...Cartesian3.pack(z, []),
+    ]));
+    const front = facing(worldRight, normal);
+    const reverse = facing(Cartesian3.negate(worldRight, new Cartesian3()), Cartesian3.negate(normal, new Cartesian3()));
+    const distance = Cesium.Math.clamp(aim.range * 0.18, 12, 100);
+    const aspect = (media.videoWidth || media.naturalWidth) / (media.videoHeight || media.naturalHeight) || 16 / 9;
+    const width = Cesium.Math.clamp(distance * Math.tan(Cesium.Math.toRadians(aim.fov / 2)) * 2, 8, 72);
+    const height = width / Cesium.Math.clamp(aspect, 0.5, 3);
+    // Put the monitor above the mast so the full picture remains readable from the ground.
+    const offset = Cartesian3.multiplyByScalar(forward, distance, new Cartesian3());
+    offset.z = Math.max(offset.z, height / 2 + 3);
+    const position = Matrix4.multiplyByPoint(frame, offset, new Cartesian3());
+    const eye = new Cartesian3();
+    projection = source.entities.add({
+      position,
+      // Keep the frame readable from either side without rotating the plane toward the viewer.
+      orientation: new Cesium.CallbackProperty(() =>
+        Cartesian3.dot(Cartesian3.subtract(viewer.camera.positionWC, position, eye), normal) >= 0 ? front : reverse, false),
+      plane: {
+        plane: new Cesium.Plane(Cartesian3.UNIT_Z, 0),
+        dimensions: new Cartesian2(width, height),
+        material: new Cesium.ImageMaterialProperty({ image: media }),
+        outline: true,
+        outlineColor: state.wedge.tint,
+      },
+    });
+    const bottom = Cartesian3.subtract(position, Cartesian3.multiplyByScalar(worldUp, height / 2, new Cartesian3()), new Cartesian3());
+    tether = source.entities.add({ polyline: {
+      positions: [apex, bottom], width: 2, arcType: Cesium.ArcType.NONE,
+      material: new Cesium.PolylineGlowMaterialProperty({ color: state.wedge.tint, glowPower: 0.28 }),
+    } });
+    earth.governor.kick();
+    if (!(media instanceof HTMLVideoElement)) return;
+
+    function playback() {
+      if (media.paused || media.ended) earth.governor.release("camera-video");
+      else earth.governor.hold("camera-video", 20);
+    }
+    const events = ["playing", "pause", "ended", "waiting"];
+    for (const name of events) media.addEventListener(name, playback);
+    playback();
+    stopVideoFrames = () => {
+      for (const name of events) media.removeEventListener(name, playback);
+      earth.governor.release("camera-video");
+    };
+  }
+
+  document.addEventListener("earth:media", ({ detail }) => {
+    if (current?.feature !== detail.feature) return;
+    current.media = detail.element;
+    current.mediaStatus.textContent = detail.element ? "" : "The feed is unavailable for 3D projection.";
+    drawProjection();
+  });
+
   function saveAim() {
     if (!current) return;
     const aims = loadAims();
-    aims[current.key] = { heading: current.aim.heading, fov: current.aim.fov, range: current.aim.range };
+    const { heading, fov, range, pitch } = current.aim;
+    aims[current.key] = { heading, fov, range, pitch };
     try { localStorage.setItem(AIM_STORE, JSON.stringify(aims)); } catch { /* private mode */ }
   }
 
@@ -174,10 +252,18 @@ export function createViewshed(earth, { api }) {
         el("input", { type: "range", min, max, step, value: aim[key], "aria-label": label,
           oninput: (event) => { const value = Number(event.target.value); out.textContent = `${Math.round(value)}${unit}`; setAim({ [key]: value }); } }));
     };
+    const toggle = (label, key, refresh) => el("label", { class: "camera-toggle" },
+      el("span", {}, label),
+      el("input", { type: "checkbox", checked: current[key],
+        onchange: (event) => { current[key] = event.target.checked; refresh(); earth.governor.kick(); } }));
     return el("div", { class: "viewshed-controls" },
       el("p", { class: "drawer-note" }, known ? "Viewshed from the direction this source reports. Adjust it if the picture disagrees."
-        : "This source doesn't say which way the camera points: turn the heading until the ground picture matches the video."),
+        : "Estimated coverage. Adjust the heading to match the camera’s view."),
+      toggle("Project feed in 3D", "project", drawProjection),
+      toggle("Coverage outline", "coverage", drawFootprint),
+      current.mediaStatus,
       slider("Heading", "heading", 0, 359, 1, "°"),
+      slider("Projection pitch", "pitch", -40, 25, 1, "°"),
       slider("Field of view", "fov", 10, 120, 1, "°"),
       slider("Range", "range", 40, current.layer.id === "alertca-cameras" ? 30000 : 2000, 10, " m"),
       el("div", { class: "actions" },
@@ -194,19 +280,26 @@ export function createViewshed(earth, { api }) {
     const key = keyOf(feature, layer);
     const base = geometryOf(feature, layer);
     const saved = loadAims()[key];
-    current = { key, feature, layer, known: base.known || Boolean(saved), aim: { ...base, ...(saved ?? {}) } };
+    const mediaStatus = el("p", { class: "drawer-note", role: "status" });
+    if (!feature.properties.photo && !feature.properties["Live HLS"]) mediaStatus.textContent = "This source has no projectable feed.";
+    current = { key, feature, layer, known: base.known || Boolean(saved), project: true, coverage: true,
+      aim: { ...base, ...(saved ?? {}) }, mediaStatus };
     draw();
     return controls();
   }
 
   function clear() {
     earth.governor.release("viewshed");
+    stopVideoFrames?.();
+    stopVideoFrames = null;
     if (current) clearTimeout(current.redraw);
     current = null;
     looking = null;
+    projection = null;
+    tether = null;
     removeFootprint();
     source.entities.removeAll();
   }
 
-  return { show, clear, lookThrough, get current() { return current; } };
+  return { show, clear, lookThrough, get current() { return current; }, get projection() { return projection; } };
 }

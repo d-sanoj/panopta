@@ -8,6 +8,7 @@
 // and imagery keeps sharpening on top.
 
 import * as Cesium from "../vendor/cesium/index.js";
+import { withRetry } from "./robust.js";
 
 const MAX_LEVEL = 13;
 const SIZE = 65;
@@ -81,7 +82,8 @@ export class TerrariumTerrainProvider {
       this._tiles.set(key, tile);
       return tile;
     }
-    tile = this._decode(this.urlFor(z, x, y)).catch((error) => {
+    // Three tries with back-off: a rate-limited or dropped tile should not leave a hole in the ground.
+    tile = withRetry(() => this._decode(this.urlFor(z, x, y)), { attempts: 3, base: 500 }).catch((error) => {
       this._tiles.delete(key); // try again next time it's needed
       throw error;
     });

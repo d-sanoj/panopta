@@ -1,6 +1,8 @@
 // The info panel for whatever is selected: title, live media (camera video or snapshot, TV, radio),
 // actions for its kind, and every property the source reports.
 
+import { getJSON } from "./net.js";
+
 const HIDDEN = new Set(["title", "subtitle", "photo", "Live HLS", "YouTube", "Live embed", "Live audio", "url", "Capture time", "Position time"]);
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
@@ -62,6 +64,11 @@ export function createInfo({ api }) {
     const audio = webUrl(p["Live audio"]);
     const photo = webUrl(p.photo);
     const isCamera = layer.category === "Cameras";
+    const projectionSource = (element) => {
+      if (isCamera && current?.feature === feature) {
+        document.dispatchEvent(new CustomEvent("earth:media", { detail: { feature, element } }));
+      }
+    };
     let badge = null;
 
     function snapshot(message) {
@@ -70,16 +77,32 @@ export function createInfo({ api }) {
       const image = el("img");
       image.alt = `View from ${p.title || layer.name}`;
       image.referrerPolicy = "no-referrer";
-      image.addEventListener("load", () => { status.hidden = true; });
-      image.addEventListener("error", () => { image.remove(); status.hidden = false; status.textContent = "The picture is unavailable right now."; }, { once: true });
+      let useRelay = isCamera;
+      const refresh = () => {
+        image.src = useRelay
+          ? `${api}/media/image?url=${encodeURIComponent(photo)}&frame=${Math.floor(Date.now() / 15000)}`
+          : photo;
+      };
+      image.addEventListener("load", () => {
+        status.hidden = true;
+        if (useRelay) projectionSource(image);
+      });
+      image.addEventListener("error", () => {
+        projectionSource(null);
+        if (useRelay) {
+          useRelay = false;
+          refresh();
+          return;
+        }
+        status.hidden = false;
+        status.textContent = "The picture is unavailable right now.";
+      });
       box.append(image);
-      image.src = photo;
+      refresh();
       // Camera stills refresh every 15 seconds while open.
       if (isCamera) {
         const timer = setInterval(() => {
-          const next = new URL(photo);
-          next.searchParams.set("_t", String(Math.floor(Date.now() / 15000)));
-          image.src = next.href;
+          if (!document.hidden) { useRelay = true; refresh(); }
         }, 15000);
         cleanup.push(() => clearInterval(timer));
       }
@@ -92,39 +115,55 @@ export function createInfo({ api }) {
       Object.assign(node, { controls: true, autoplay: true, muted: true, playsInline: true });
       box.append(node);
       let player;
+      let active = true;
       const failed = () => {
+        if (!active) return;
+        active = false;
         player?.destroy();
+        node.pause();
+        node.removeAttribute("src");
+        node.load();
         node.remove();
+        projectionSource(null);
         status.hidden = false;
         if (photo) { status.textContent = ""; snapshot(); } else status.textContent = "This stream is not playing right now.";
       };
-      cleanup.push(() => { player?.destroy(); node.pause(); node.removeAttribute("src"); node.load(); });
-      // The 3D view paints live camera video onto the ground it covers (viewshed.js).
+      cleanup.push(() => {
+        if (!active) return;
+        active = false;
+        player?.destroy();
+        node.pause();
+        node.removeAttribute("src");
+        node.load();
+      });
       node.crossOrigin = "anonymous";
-      document.dispatchEvent(new CustomEvent("earth:media", { detail: { feature, element: node } }));
-      node.addEventListener("loadeddata", () => { status.hidden = true; }, { once: true });
+      node.addEventListener("loadeddata", () => { status.hidden = true; projectionSource(node); }, { once: true });
       node.addEventListener("error", failed, { once: true });
       try {
         // hls.js wherever Media Source works: some Chromium builds answer "maybe" to native HLS and then
         // fail to parse it. Native playback is the fallback (iPhone Safari has no Media Source).
         const Hls = await loadHls().catch(() => null);
-        if (!Hls?.isSupported()) { node.src = stream; return; }
+        if (!active) return;
+        const relay = `${api}/media/hls?url=${encodeURIComponent(stream)}`;
+        if (!Hls?.isSupported()) { node.src = relay; return; }
         player = new Hls({ lowLatencyMode: true });
         player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) failed(); });
         // Through this server's relay: many camera hosts omit CORS on chunk lists, and the 3D view needs
         // same-origin frames to paint the video onto the ground.
-        player.loadSource(`/api/v1/media/hls?url=${encodeURIComponent(stream)}`);
+        player.loadSource(relay);
         player.attachMedia(node);
       } catch { failed(); }
     }
 
     if (stream) video();
     else if (embed) {
-      badge = "Live";
+      const panorama = p["Media type"] === "Street-level panorama";
+      badge = panorama ? "Street View" : "Live";
       const frame = el("iframe");
       frame.src = embed;
-      frame.title = `Live video: ${p.title || layer.name}`;
-      frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+      frame.title = panorama ? p.title : `Live video: ${p.title || layer.name}`;
+      frame.allow = panorama ? "fullscreen" : "autoplay; encrypted-media; picture-in-picture; fullscreen";
+      if (panorama) { frame.allowFullscreen = true; box.classList.add("street-view-media"); }
       frame.referrerPolicy = "strict-origin-when-cross-origin";
       frame.addEventListener("load", () => { status.hidden = true; }, { once: true });
       box.append(frame);
@@ -213,7 +252,7 @@ export function createInfo({ api }) {
     // Aircraft: registry details and a photo, when the server finds them.
     const hex = p["ICAO address"];
     if (hex && /^[0-9a-f]{6}$/i.test(hex)) {
-      fetch(`${api}/aircraft/${hex}`).then((response) => (response.ok ? response.json() : null)).then((data) => {
+      getJSON(`${api}/aircraft/${hex}`).catch(() => null).then((data) => {
         if (!data || current?.feature !== feature) return;
         if (data.photo) {
           const figure = el("figure", null, "aircraft-photo");

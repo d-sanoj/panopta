@@ -209,6 +209,7 @@ def aircraft(row):
             "ICAO address": address,
             "Registration": row.get("r"),
             "Type": row.get("t"),
+            "Category": row.get("category"),
             "Barometric altitude (ft)": row.get("alt_baro"),
             "Ground speed (kt)": row.get("gs"),
             "Track (°)": row.get("track"),

@@ -5,6 +5,8 @@
 import { Cesium, BASEMAPS } from "./scene.js";
 import { GROUPS } from "./layers.js";
 import { OPTICS } from "./optics.js";
+import { distanceKm, getJSON, isShortPlusCode, placeSearchUrl } from "./net.js";
+import { createWorkflows } from "./workflows.js";
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -28,26 +30,32 @@ export function say(message, { ttl = 4200 } = {}) {
 }
 
 const ICONS = {
-  active: "◈", navigate: "➤", globe: "◐", imagery: "⧗", director: "✎", keys: "⚿",
+  active: "◈", navigate: "➤", globe: "◐", imagery: "⧗", director: "✎", keys: "⚿", library: "▤", context: "⌖",
 };
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky } = app;
+  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, inspect, stories, tactical } = app;
   const rail = document.querySelector("#rail");
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
   const drawerBody = drawer.querySelector(".drawer-body");
+  document.querySelector("#share-view").addEventListener("click", director.copyLink);
   let open = null;
+  const workflows = createWorkflows({ api, earth, layers, inspect });
 
   // --- Rail ------------------------------------------------------------------------------------
   const sections = [
     { id: "active", name: "On the map", icon: ICONS.active, render: renderActive },
+    { id: "context", name: "View context", icon: ICONS.context, render: renderContext },
     ...GROUPS.map((group) => ({ id: group.id, name: group.name, icon: group.icon, render: () => renderGroup(group) })),
     { id: "sep" },
     { id: "navigate", name: "Directions", icon: ICONS.navigate, render: () => nav.panel },
     { id: "globe", name: "Globe & 3D", icon: ICONS.globe, render: renderGlobe },
     { id: "imagery", name: "Imagery time machine", icon: ICONS.imagery, render: () => { timemachine.open(); return timemachine.panel; } },
+    { id: "library", name: "Data Library", icon: ICONS.library, render: renderLibrary },
+    { id: "workflows", name: "Analysis workflows", icon: "≡", render: workflows.open },
     { id: "director", name: "Director", icon: ICONS.director, render: () => director.panel },
+    { id: "stories", name: "Stories", icon: "▱", render: () => stories.panel },
     { id: "keys", name: "API keys", icon: ICONS.keys, render: renderKeys },
   ];
 
@@ -130,12 +138,31 @@ export function createUI(app) {
     const motion = group.id === "weather" ? weather?.panel : group.id === "ground" ? traffic?.panel : group.id === "air" ? sky?.panel : null;
     return el("div", {},
       motion,
+      group.id === "cameras" ? streetViewControls() : null,
       el("div", { class: "drawer-tools" },
         el("span", { class: "drawer-count" }, `${onCount} of ${usable.length} on`),
         onCount ? el("button", { type: "button", class: "link", onclick: () => { for (const st of usable) layers.setLayer(st.layer.id, false); } }, "Turn all off") : null),
       el("ul", { class: "layers" }, ...usable.map(row)),
       reference.length ? el("details", { class: "reference" }, el("summary", {}, `More sources (${reference.length}): keys, licences and plans`),
         el("ul", { class: "layers" }, ...reference.map(row))) : null);
+  }
+
+  function streetViewControls() {
+    const key = earth.config.street_view_browser_key;
+    const setup = () => {
+      const { lat, lon } = earth.center();
+      const heading = Math.round(Cesium.Math.toDegrees(earth.viewer.camera.heading));
+      const params = new URLSearchParams({ key, location: `${lat.toFixed(6)},${lon.toFixed(6)}`, heading: String(heading > 180 ? heading - 360 : heading) });
+      const layer = { id: "google-street-view", name: "Google Street View", color: "#7be5fb", sources: [] };
+      inspect(layer, {
+        geometry: { type: "Point", coordinates: [lon, lat] },
+        properties: { title: "Google Street View", subtitle: "Panorama near the map center",
+          "Media type": "Street-level panorama", "Live embed": `https://www.google.com/maps/embed/v1/streetview?${params}` },
+      });
+    };
+    return el("div", { class: "drawer-tools" },
+      el("button", { type: "button", class: "button", onclick: key ? setup : () => toggle("keys") },
+        key ? "Open Street View here" : "Set up Google Street View"));
   }
 
   function renderActive() {
@@ -153,6 +180,90 @@ export function createUI(app) {
       active.length ? el("button", { type: "button", class: "button is-quiet", onclick: () => { for (const st of active) layers.setLayer(st.layer.id, false); } }, "Turn everything off") : null);
   }
 
+  let libraryQuery = "";
+  let libraryFamily = "";
+  function renderLibrary() {
+    const entries = layers.states.filter(({ layer }) => layer.library_family);
+    const families = [...new Set(entries.map(({ layer }) => layer.library_family))].sort();
+    const search = el("input", { type: "search", class: "filter", placeholder: "Find a map or data source", "aria-label": "Search the data library" });
+    search.value = libraryQuery;
+    const family = el("select", { "aria-label": "Data library category", class: "filter" },
+      el("option", { value: "" }, "All categories"), ...families.map((name) =>
+        el("option", { value: name }, name[0].toUpperCase() + name.slice(1))));
+    family.value = libraryFamily;
+    const count = el("p", { class: "drawer-count", role: "status" });
+    const list = el("ul", { class: "layers" });
+    function updateList() {
+      const query = libraryQuery.trim().toLowerCase();
+      const matches = entries.filter(({ layer }) => (!libraryFamily || layer.library_family === libraryFamily)
+        && [layer.name, layer.coverage, layer.access, ...layer.sources.map(({ name }) => name)]
+          .some((value) => value.toLowerCase().includes(query)));
+      count.textContent = `${matches.length} source${matches.length === 1 ? "" : "s"}`;
+      list.replaceChildren(...matches.map((state) => {
+        const { layer } = state;
+        const item = row(state);
+        if (layer.bbox) {
+          const fly = () => earth.viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(...layer.bbox), duration: 1.8 });
+          item.querySelector(".layer-about").append(el("button", { type: "button", class: "button", onclick: fly }, "Fly to coverage"));
+        }
+        if (layer.access === "Operator opt-in required") {
+          item.querySelector(".layer-about").append(el("p", { class: "layer-meta" },
+            `Review the provider terms, then add ${layer.id.slice(8)} to MAP_LIBRARY_OPT_IN.`));
+        }
+        return item;
+      }));
+    }
+    search.addEventListener("input", () => { libraryQuery = search.value; updateList(); });
+    family.addEventListener("change", () => { libraryFamily = family.value; updateList(); });
+    updateList();
+    return el("div", {}, search, family, count, list);
+  }
+
+  const lastCounts = new Map();
+  document.addEventListener("earth:layerdata", ({ detail }) => {
+    const state = layers.state(detail.id);
+    if (!state.layer.local && state.status === "ok") lastCounts.set(detail.id, state.features.length);
+  });
+  earth.viewer.camera.moveEnd.addEventListener(() => { if (open === "context") paint(); });
+
+  function renderContext() {
+    const center = earth.center();
+    const bounds = earth.viewer.camera.computeViewRectangle(earth.scene.globe.ellipsoid);
+    const position = new Cesium.Cartographic();
+    const nearby = [];
+    const summaries = layers.active().map((state) => {
+      if (!state.features) return el("li", {}, el("span", {}, state.layer.name), chip(state));
+      let inBounds = 0;
+      let nearest = null;
+      for (const feature of state.features) {
+        if (feature.geometry?.type !== "Point" || (state.filter && !state.filter(feature))) continue;
+        const [lon, lat] = feature.geometry.coordinates;
+        Cesium.Cartographic.fromDegrees(lon, lat, 0, position);
+        if (!bounds || !Cesium.Rectangle.contains(bounds, position)) continue;
+        inBounds++;
+        const distance = distanceKm(center, { lon, lat });
+        if (!nearest || distance < nearest.distance) nearest = { distance, layer: state.layer, feature };
+      }
+      if (nearest) nearby.push(nearest);
+      const text = bounds ? `${inBounds.toLocaleString()} points in bounds` : "View bounds unavailable";
+      return el("li", {}, el("span", {}, state.layer.name),
+        el("small", {}, `${text} · ${(state.shown ?? state.count).toLocaleString()} loaded${state.status === "stale" ? " · cached" : ""}`));
+    });
+    const prior = [...lastCounts].filter(([id]) => !layers.state(id)?.selected).slice(-6).reverse();
+    return el("section", { class: "viewport-context" },
+      el("p", { class: "drawer-note" }, `${center.lat.toFixed(3)}°, ${center.lon.toFixed(3)}°`),
+      el("h3", {}, "Active layers"),
+      summaries.length ? el("ul", {}, ...summaries) : el("p", { class: "drawer-note" }, "Turn on a data layer to inspect the current view."),
+      nearby.length ? el("section", {},
+        el("h3", {}, "Nearest in view"),
+        el("ul", {}, ...nearby.sort((a, b) => a.distance - b.distance).slice(0, 8).map(({ distance, layer, feature }) =>
+          el("li", {}, el("button", { class: "link", type: "button", onclick: () => inspect(layer, feature) }, feature.properties.title),
+            el("small", {}, `${layer.name} · ${distance < 10 ? distance.toFixed(1) : Math.round(distance)} km from center`))))) : null,
+      prior.length ? el("section", {}, el("h3", {}, "Last loaded"),
+        el("ul", {}, ...prior.map(([id, count]) =>
+          el("li", {}, el("span", {}, layers.state(id).layer.name), el("small", {}, `${count.toLocaleString()} records`))))) : null);
+  }
+
   // --- Globe drawer ----------------------------------------------------------------------------
   const prefs = JSON.parse(localStorage.getItem("panopta.earth.prefs") || "{}");
   const savePrefs = () => localStorage.setItem("panopta.earth.prefs", JSON.stringify(prefs));
@@ -168,6 +279,27 @@ export function createUI(app) {
     const sunOffset = el("input", { type: "range", min: -12, max: 12, step: 0.25, value: prefs.sunOffset ?? 0, "aria-label": "Sun time offset in hours",
       oninput: (event) => { prefs.sunOffset = Number(event.target.value); applySun(); savePrefs(); sunLabel.textContent = sunText(); } });
     const sunLabel = el("output", {}, sunText());
+    const cityMesh = el("select", { class: "filter", "aria-label": "Public 3D city",
+      onchange: async (event) => {
+        const select = event.target;
+        const id = select.value;
+        select.disabled = true;
+        try {
+          await earth.setCityMesh(id, { fly: Boolean(id) });
+          if (id) { prefs.photoreal = false; savePrefs(); }
+          const url = new URL(location.href);
+          if (id) url.searchParams.set("mesh", id);
+          else url.searchParams.delete("mesh");
+          history.replaceState(history.state, "", url);
+        } catch {
+          say("The public city mesh is temporarily unavailable.");
+        } finally {
+          buildings.sync();
+          paint();
+        }
+      } }, el("option", { value: "" }, "Public 3D cities"), ...(earth.config.city_meshes ?? []).map((city) =>
+      el("option", { value: city.id }, city.name)));
+    cityMesh.value = earth.cityMeshId;
     return el("div", { class: "globe-settings" },
       el("h3", { class: "drawer-sub" }, "Basemap"),
       el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(BASEMAPS).map(([id, spec]) => el("button", {
@@ -175,13 +307,20 @@ export function createUI(app) {
         onclick: () => { earth.setBasemap(id); prefs.basemap = id; savePrefs(); paint(); } }, spec.name))),
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
+      cityMesh,
       switchRow("OpenStreetMap buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); }, { hint: "Keyless · extruded from OSM heights" }),
       switchRow("Cesium OSM Buildings", Boolean(earth.osmBuildings?.show), async (on) => { await earth.setOsmBuildings(on); if (on) buildings.setEnabled(false); paint(); },
         { disabled: !ion, hint: ion ? "Cesium ion" : "Needs CESIUM_ION_TOKEN" }),
       switchRow("Photorealistic 3D cities", Boolean(earth.photoreal?.show), async (on) => {
         try { const ok = await earth.setPhotoreal(on); buildings.sync(); if (on && !ok) say("Photoreal 3D needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN."); }
         catch (error) { say(`Photoreal 3D failed: ${error.message}`); }
-        prefs.photoreal = on; savePrefs(); paint();
+        prefs.photoreal = Boolean(earth.photoreal?.show); savePrefs();
+        if (prefs.photoreal && new URL(location.href).searchParams.has("mesh")) {
+          const url = new URL(location.href);
+          url.searchParams.delete("mesh");
+          history.replaceState(history.state, "", url);
+        }
+        paint();
       }, { disabled: !earth.photorealSource, hint: earth.photorealSource === "google" ? "Google Map Tiles API" : earth.photorealSource === "ion" ? "Google via Cesium ion" : "Needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN" }),
       el("h3", { class: "drawer-sub" }, "Light"),
       switchRow("Sunlight and night side", earth.lighting, (on) => { earth.setLighting(on); prefs.lighting = on; savePrefs(); }, { hint: "From orbit; imagery stays bright below 300 km" }),
@@ -192,6 +331,13 @@ export function createUI(app) {
       el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(OPTICS).map(([id, name]) => el("button", {
         type: "button", role: "radio", "aria-checked": String(optics.mode === id), class: optics.mode === id ? "is-on" : "",
         onclick: () => { optics.set(id); paint(); } }, name))),
+      el("h3", { class: "drawer-sub" }, "Map overlays"),
+      switchRow("Camera telemetry", tactical.settings.hud, (on) => tactical.change({ hud: on }), { hint: "H shortcut" }),
+      switchRow("Feature brackets", tactical.settings.detection, (on) => tactical.change({ detection: on }),
+        { hint: "Labels from enabled map feeds · D shortcut" }),
+      el("label", { class: "range" }, el("span", {}, "Maximum labels "), el("output", {}, String(tactical.settings.density)),
+        el("input", { type: "range", min: 4, max: 80, value: tactical.settings.density, "aria-label": "Maximum feature labels",
+          oninput: (event) => { tactical.change({ density: Number(event.target.value) }); event.target.previousElementSibling.value = event.target.value; } })),
       el("h3", { class: "drawer-sub" }, "Aircraft"),
       el("label", { class: "range" }, el("span", {}, "Altitude exaggeration "), el("output", {}, `${prefs.exaggeration ?? 1}×`),
         el("input", { type: "range", min: 1, max: 10, step: 1, value: prefs.exaggeration ?? 1, "aria-label": "Aircraft altitude exaggeration",
@@ -199,7 +345,7 @@ export function createUI(app) {
       el("h3", { class: "drawer-sub" }, "Quality"),
       el("div", { class: "segmented", role: "radiogroup" }, ...[["Fast", 0.75], ["Balanced", 1], ["Sharp", Math.min(2, devicePixelRatio || 1)]].map(([name, value]) => el("button", {
         type: "button", role: "radio", "aria-checked": String(earth.viewer.resolutionScale === value), class: earth.viewer.resolutionScale === value ? "is-on" : "",
-        onclick: () => { earth.viewer.resolutionScale = value; prefs.resolution = value; savePrefs(); paint(); } }, name))));
+        onclick: () => { earth.viewer.resolutionScale = value; earth.frames?.rebase(); prefs.resolution = value; savePrefs(); paint(); } }, name))));
   }
 
   function sunText() {
@@ -221,7 +367,7 @@ export function createUI(app) {
       const set = keys.filter((key) => key.configured).length;
       const groups = [...new Set(keys.map((key) => key.group))];
       box.replaceChildren(
-        el("p", { class: "drawer-note" }, `${set} of ${keys.length} keys set. Everything else runs keyless. Add a key to .env in the project folder, then restart the server.`),
+        el("p", { class: "drawer-note" }, `${set} of ${keys.length} keys set. Everything else runs keyless. ${keys[0]?.editable ? "Paste a key below to test it and save it to .env on this computer, then restart the server." : "Add a key to .env in the project folder, then restart the server."}`),
         ...groups.map((group) => el("section", {},
           el("h3", { class: "drawer-sub" }, group),
           el("ul", { class: "key-list" }, ...keys.filter((key) => key.group === group).map((key) => el("li", { class: key.configured ? "is-set" : "" },
@@ -230,10 +376,48 @@ export function createUI(app) {
               el("code", { class: "key-env", title: "Copy the variable name", onclick: () => { navigator.clipboard?.writeText(`${key.env}=`); say(`Copied ${key.env}=`); } }, key.env),
               el("span", { class: `tier tier-${key.tier.split(" ")[0].toLowerCase()}` }, key.tier)),
             el("p", {}, key.unlocks),
-            el("p", { class: "key-foot" }, key.provider, " · ", el("a", { href: key.signup, target: "_blank", rel: "noopener noreferrer" }, "Get a key ↗"))))))));
+            el("p", { class: "key-foot" }, key.provider, " · ", el("a", { href: key.signup, target: "_blank", rel: "noopener noreferrer" }, "Get a key ↗")),
+            key.editable ? keyEditor(key) : null))))));
+    };
+    // Paste, test with the provider, save to .env. Only offered when the server says this is its own machine.
+    const keyEditor = (key) => {
+      const input = el("input", { type: "password", class: "key-input", placeholder: key.configured ? "Saved. Paste a new value to replace it" : "Paste the key",
+        autocomplete: "off", spellcheck: "false", "aria-label": `Value for ${key.env}` });
+      const status = el("span", { class: "key-status", role: "status" });
+      const send = async (method, path, value) => getJSON(`${api}/keys/${key.env}${path}`, {
+        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
+      const run = (button, work) => async () => {
+        button.disabled = true;
+        status.textContent = "…";
+        status.className = "key-status";
+        try { await work(); } catch (error) { status.textContent = error.message || "That did not work."; status.className = "key-status is-bad"; }
+        finally { button.disabled = false; }
+      };
+      const test = el("button", { type: "button", class: "button" }, "Test");
+      test.onclick = run(test, async () => {
+        const result = await send("POST", "/test", input.value.trim());
+        status.textContent = result.message;
+        status.className = `key-status ${result.ok === true ? "is-good" : result.ok === false ? "is-bad" : ""}`;
+      });
+      const save = el("button", { type: "button", class: "button is-primary" }, "Save");
+      save.onclick = run(save, async () => {
+        if (!input.value.trim()) throw new Error("Paste the key first.");
+        const result = await send("PUT", "", input.value.trim());
+        input.value = "";
+        key.configured = result.configured;
+        status.textContent = result.message;
+        status.className = "key-status is-good";
+      });
+      const remove = key.configured ? el("button", { type: "button", class: "button is-quiet" }, "Remove") : null;
+      if (remove) remove.onclick = run(remove, async () => {
+        const result = await send("PUT", "", "");
+        key.configured = result.configured;
+        status.textContent = "Removed from .env. Restart the server to apply.";
+      });
+      return el("div", { class: "key-edit" }, input, el("div", { class: "key-actions" }, test, save, remove, status));
     };
     draw();
-    if (!keys) fetch(`${api}/keys`).then((response) => response.json()).then((data) => { keys = data; draw(); }).catch(() => box.replaceChildren(el("p", {}, "Could not read the key list.")));
+    if (!keys) getJSON(`${api}/keys`).then((data) => { keys = data; draw(); }).catch(() => box.replaceChildren(el("p", {}, "Could not read the key list.")));
     return box;
   }
 
@@ -291,9 +475,11 @@ export function createUI(app) {
       searchController?.abort();
       searchController = new AbortController();
       try {
-        const response = await fetch(`${api}/places?q=${encodeURIComponent(q)}`, { signal: searchController.signal });
-        if (!response.ok) return;
-        const data = await response.json();
+        const reference = isShortPlusCode(q) ? earth.center() : null;
+        const data = await getJSON(placeSearchUrl(api, q, reference), { signal: searchController.signal }).catch((error) => {
+          if (error.name === "AbortError") throw error;
+          return []; // no place matched: the layer and call-sign results still show
+        });
         const places = (Array.isArray(data) ? data : data.features ?? []).map((feature) => ({
           kind: "Place", title: feature.properties.title, sub: feature.properties.subtitle,
           run: () => {
@@ -375,7 +561,7 @@ export function createUI(app) {
   if (prefs.bloom) earth.setBloom(true);
   if (prefs.buildings === false) buildings.setEnabled(false);
   if (prefs.exaggeration) air.setExaggeration(prefs.exaggeration);
-  if (prefs.resolution) earth.viewer.resolutionScale = prefs.resolution;
+  if (prefs.resolution) { earth.viewer.resolutionScale = prefs.resolution; earth.frames?.rebase(); }
   if (prefs.photoreal && earth.photorealSource) earth.setPhotoreal(true).then(() => buildings.sync()).catch(() => {});
   applySun();
   refreshBadges();
@@ -385,12 +571,21 @@ export function createUI(app) {
     show(id) { if (open !== id) toggle(id); }, // open a panel, never close it
     prefs,
     // Scene files: the shell's share of the state.
-    snapshot: () => ({ basemap: earth.basemapId, optics: optics.mode, photoreal: Boolean(earth.photoreal?.show), sunOffset: prefs.sunOffset ?? 0 }),
+    snapshot: () => ({ basemap: earth.basemapId, optics: optics.mode, photoreal: Boolean(earth.photoreal?.show),
+      cityMesh: earth.cityMeshId, sunOffset: prefs.sunOffset ?? 0 }),
     async restore(data) {
       if (data.basemap) earth.setBasemap(data.basemap);
       if (data.optics) optics.set(data.optics);
       if (typeof data.sunOffset === "number") { prefs.sunOffset = data.sunOffset; applySun(); }
-      if (data.photoreal && earth.photorealSource) { await earth.setPhotoreal(true); buildings.sync(); }
+      try {
+        if (data.cityMesh && earth.config.city_meshes?.some((entry) => entry.id === data.cityMesh)) {
+          await earth.setCityMesh(data.cityMesh);
+        } else {
+          if (data.cityMesh === "") await earth.setCityMesh("");
+          if (typeof data.photoreal === "boolean") await earth.setPhotoreal(data.photoreal);
+        }
+      } catch { say("The scene's 3D tiles are temporarily unavailable."); }
+      buildings.sync();
       paint();
     },
   };

@@ -150,26 +150,38 @@ async def transit(client, lat, lon):
     providers = transit_sources(lat, lon)
     if not providers:
         return [], "No registered vehicle-position feed near this view. Try a city listed in the transit catalog."
-    results = await gather(*(load_transit(client, provider) for provider in providers), return_exceptions=True)
-    features, names, failures = [], [], []
+    async def fetch_provider(provider):
+        async def fresh():
+            return await load_transit(client, provider), False
+
+        return await client.cached(("transit-positions", provider["id"]), 25, fresh,
+                                   lambda previous: (previous[0], True))
+
+    results = await gather(*(fetch_provider(provider) for provider in providers), return_exceptions=True)
+    features, names, failures, stale = [], [], [], []
     for provider, result in zip(providers, results, strict=True):
         if isinstance(result, Exception):
             failures.append(provider["name"])
         else:
-            features.extend(result)
+            rows, cached = result
+            features.extend(rows)
             names.append(provider["name"])
+            if cached:
+                stale.append(provider["name"])
     if not names:
         raise FeedError("The nearby transit sources could not be reached.")
     note = "Sources: " + ", ".join(names) + "."
     if failures:
         note += " Temporarily unavailable: " + ", ".join(failures) + "."
+    if stale:
+        note += " Showing cached positions: " + ", ".join(stale) + "."
     return features, note
 
 
 async def load_transit(client, provider):
     feed = gtfs_realtime_pb2.FeedMessage()
     try:
-        feed.ParseFromString(await client.read(provider["url"], max_bytes=5_000_000))
+        feed.ParseFromString(await client.read(provider["url"], max_bytes=5_000_000, headers=provider.get("headers")))
     except DecodeError as error:
         raise FeedError("Transit source did not return GTFS-Realtime.") from error
     if not feed.IsInitialized():
@@ -180,9 +192,16 @@ async def load_transit(client, provider):
         if not vehicle.HasField("position"):
             continue
         coords = vehicle.position
+        if coords.longitude == 0 and coords.latitude == 0:
+            continue
         route = vehicle.trip.route_id
+        if provider["id"] == "entur-norway" and route.split(":")[0] in {"VYG", "GJB", "SJN", "FLT", "GOA", "NSB", "VYT", "FLB"}:
+            continue  # Mainline rail is already covered by the separate Rail layer.
         rows.append(point(coords.longitude, coords.latitude, f"{provider['name']} · {route or 'Vehicle'}", provider["region"],
             url=provider["license_url"], **{"Operator": provider["credit"], "Route": route, "Vehicle": vehicle.vehicle.label,
+             "Vehicle ID": f"{provider['id']}:{vehicle.vehicle.id or entity.id}" if vehicle.vehicle.id or entity.id else None,
+             "Speed (km/h)": round(coords.speed * 3.6, 1) if coords.HasField("speed") and 0 <= coords.speed <= 150 else None,
+             "Heading (°)": round(coords.bearing) % 360 if coords.HasField("bearing") and 0 <= coords.bearing <= 360 else None,
              "Position time": datetime.fromtimestamp(vehicle.timestamp, UTC).isoformat() if 0 < vehicle.timestamp < 4_102_444_800 else None}))
     return collect(rows)
 

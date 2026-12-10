@@ -10,8 +10,45 @@
 
 import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
+import { createFrameMonitor, deviceBudget, retryingResource } from "./robust.js";
+
+const BUDGET = deviceBudget();
 
 export { Cesium };
+
+// Ground heights for a list of Cartographics, filled in place. "Most detailed" needs tile availability,
+// which the keyless Terrarium terrain does not publish (it throws), so fall back to a fixed level, then
+// to whatever terrain the globe has loaded. Never leaves a height unset.
+// Real ground lies between the Dead Sea shore and Everest (sea floor is not modelled by the terrain).
+// Anything outside comes from a tile that failed to decode (a blank Terrarium tile reads as tens of
+// kilometres below sea level) and must not be trusted.
+const plausible = (height) => Number.isFinite(height) && height > -500 && height < 9000;
+
+export async function sampleGround(viewer, points, level = 13) {
+  const clean = () => { for (const point of points) if (!plausible(point.height)) point.height = undefined; };
+  const done = () => points.every((point) => plausible(point.height));
+  try { await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, points); if (done()) return points; } catch { /* next */ }
+  clean();
+  try { await Cesium.sampleTerrain(viewer.terrainProvider, level, points); if (done()) return points; } catch { /* next */ }
+  clean();
+  for (const point of points) {
+    if (plausible(point.height)) continue;
+    const loaded = viewer.scene.globe.getHeight(point);
+    point.height = plausible(loaded) ? loaded : 0;
+  }
+  return points;
+}
+
+/** Ground height (metres above the ellipsoid) at a point: the loaded globe when it has the tile, else
+ * the terrain service, else 0. Bounded in time so a slow terrain host never stalls a camera move. */
+export async function groundHeight(viewer, lon, lat, wait = 2500) {
+  const spot = Cesium.Cartographic.fromDegrees(lon, lat);
+  const loaded = viewer.scene.globe.getHeight(spot);
+  if (plausible(loaded)) return loaded;
+  const sampled = sampleGround(viewer, [spot]).then(([point]) => point.height);
+  const height = await Promise.race([sampled, new Promise((resolve) => setTimeout(() => resolve(null), wait))]);
+  return plausible(height) ? height : 0;
+}
 
 const REEARTH_TERRAIN = "https://terrain.reearth.land/cesium-mesh/ellipsoid";
 
@@ -28,7 +65,7 @@ export const BASEMAPS = {
     // tiles shows rectangular patches that jump as tiles change level. Far and mid-distance tiles come
     // from one cloudless Sentinel-2 mosaic instead; Esri's sharp imagery takes over close up.
     far: "sentinel",
-    nearFromLevel: 14,
+    nearFromLevel: 12,
   },
   esriraw: {
     name: "Esri only",
@@ -67,7 +104,8 @@ export function imageryProvider(spec) {
   const pixels = [];
   for (const x of [16, 64, 128, 192, 240]) for (const y of [16, 128, 240]) pixels.push(new Cesium.Cartesian2(x, y));
   return new Cesium.UrlTemplateImageryProvider({
-    url: spec.url,
+    // Failed tiles are asked again with back-off (429s, 5xx, dropped connections) instead of leaving holes.
+    url: typeof spec.url === "string" ? retryingResource(spec.url) : spec.url,
     maximumLevel: spec.maximumLevel,
     credit: new Cesium.Credit(spec.credit),
     tileDiscardPolicy: spec.missingTile
@@ -108,6 +146,9 @@ export async function createScene(container, config) {
     // Speed: no multisampling (FXAA instead), no order-independent translucency, and draw a frame only
     // when something changed: the camera moved, tiles arrived, or a layer asked (see the render governor).
     msaaSamples: 1,
+    // The 2D button only tilts the camera; the scene never changes mode, so primitives need not keep
+    // a second, flat-map copy of every vertex.
+    scene3DOnly: true,
     useBrowserRecommendedResolution: false,
     orderIndependentTranslucency: false,
     requestRenderMode: true,
@@ -132,7 +173,7 @@ export async function createScene(container, config) {
   globe.maximumScreenSpaceError = 2;
   // Tiles kept ready to draw after they leave the screen: coming back to them is instant (~60 ms).
   // Phones and small-memory devices keep fewer.
-  globe.tileCacheSize = (navigator.deviceMemory && navigator.deviceMemory <= 4) || matchMedia("(pointer: coarse)").matches ? 600 : 1800;
+  globe.tileCacheSize = BUDGET.globeTiles;
   // Siblings off: preloading every off-screen neighbour roughly doubled the requests for a new view and
   // made the visible tiles wait behind them. Look-ahead below is aimed where the camera is going instead.
   globe.preloadSiblings = false;
@@ -197,10 +238,15 @@ export async function createScene(container, config) {
     console.warn("Terrain unavailable, using a flat globe:", error);
   }
 
+  let cityRequest = 0;
+  let photoRequest = 0;
+  let pendingPhoto;
   const earth = {
     viewer, scene, globe, config, terrainName,
     basemapId: "esri",
     photoreal: null, // Cesium3DTileset when on
+    cityMesh: null,
+    cityMeshId: "",
     osmBuildings: null,
     setBasemap(id) {
       const spec = BASEMAPS[id];
@@ -222,17 +268,19 @@ export async function createScene(container, config) {
     // Which photoreal source this server can offer: "google" (proxied key), "ion" (Cesium ion), or null.
     photorealSource: config.photorealistic === "google" ? "google" : config.cesium_ion_token ? "ion" : null,
     async setPhotoreal(on) {
+      const request = ++photoRequest;
       if (!on) {
         if (earth.photoreal) earth.photoreal.show = false;
         globe.show = true;
         return false;
       }
       if (!earth.photorealSource) return false;
+      cityRequest++;
       if (!earth.photoreal) {
         // Streaming as God's Eye View does it: Cesium loads a fly-to's destination while the camera is
         // still in the air, sharpens the centre of the screen first and settles for less detail far away,
         // with a cache big enough that coming back to a place is instant.
-        const lowMemory = (navigator.deviceMemory && navigator.deviceMemory <= 4) || matchMedia("(pointer: coarse)").matches;
+        const lowMemory = BUDGET.tier !== "high";
         const streaming = {
           preloadFlightDestinations: true,
           foveatedScreenSpaceError: true,
@@ -240,23 +288,66 @@ export async function createScene(container, config) {
           foveatedTimeDelay: 0.15,
           dynamicScreenSpaceError: true,
           maximumScreenSpaceError: 8,
-          cacheBytes: (lowMemory ? 384 : 1536) * 1024 * 1024,
+          cacheBytes: BUDGET.photorealMB * 1024 * 1024,
           maximumCacheOverflowBytes: (lowMemory ? 128 : 1024) * 1024 * 1024,
           showCreditsOnScreen: true,
         };
-        earth.photoreal = config.google_browser_key
-          // Straight from Google: HTTP/2, dozens of tiles at once.
-          ? await Cesium.createGooglePhotorealistic3DTileset({ key: config.google_browser_key, onlyUsingWithGoogleGeocoder: true }, streaming)
-          : earth.photorealSource === "google"
-            // Through this server, so the key stays private (slower: one hop more per tile).
-            ? await Cesium.Cesium3DTileset.fromUrl(new URL("/v1/3dtiles/root.json", location.href).href, streaming)
-            : await Cesium.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true }, streaming);
-        scene.primitives.add(earth.photoreal);
+        pendingPhoto ??= (async () => {
+          const tileset = config.google_browser_key
+            ? await Cesium.createGooglePhotorealistic3DTileset({ key: config.google_browser_key, onlyUsingWithGoogleGeocoder: true }, streaming)
+            : earth.photorealSource === "google"
+              ? await Cesium.Cesium3DTileset.fromUrl(new URL("/v1/3dtiles/root.json", location.href).href, streaming)
+              : await Cesium.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true }, streaming);
+          tileset.show = false;
+          earth.photoreal = scene.primitives.add(tileset);
+        })().finally(() => { pendingPhoto = null; });
+        await pendingPhoto;
       }
+      if (request !== photoRequest) return Boolean(earth.photoreal?.show);
+      await earth.setCityMesh("");
+      if (request !== photoRequest) return Boolean(earth.photoreal?.show);
       earth.photoreal.show = true;
       // The tiles carry their own ground, so the terrain globe would only z-fight underneath.
       globe.show = false;
       return true;
+    },
+    async setCityMesh(id, { fly = false } = {}) {
+      const request = ++cityRequest;
+      const entry = config.city_meshes?.find((item) => item.id === id);
+      if (!entry) {
+        if (earth.cityMesh) scene.primitives.remove(earth.cityMesh);
+        earth.cityMesh = null;
+        earth.cityMeshId = "";
+        scene.requestRender();
+        return false;
+      }
+      photoRequest++;
+      if (earth.cityMeshId !== id) {
+        const tileset = await Cesium.Cesium3DTileset.fromUrl(entry.tileset, {
+          credit: new Cesium.Credit(`<a href="${entry.terms}" target="_blank" rel="noopener">${entry.attribution}</a>`, true),
+          preloadFlightDestinations: true,
+          // These aerial textures already contain lighting. Relighting them at night obscures the buildings.
+          lightColor: new Cesium.Cartesian3(1, 1, 1),
+          maximumScreenSpaceError: 4,
+          cacheBytes: BUDGET.cityMeshMB * 1024 * 1024,
+          maximumCacheOverflowBytes: (BUDGET.cityMeshMB / 3) * 1024 * 1024,
+        });
+        if (request !== cityRequest) { tileset.destroy(); return false; }
+        await earth.setPhotoreal(false);
+        if (request !== cityRequest) { tileset.destroy(); return false; }
+        if (earth.cityMesh) scene.primitives.remove(earth.cityMesh);
+        earth.cityMesh = scene.primitives.add(tileset);
+        earth.cityMeshId = id;
+      }
+      if (fly) earth.flyTo({ lon: entry.longitude, lat: entry.latitude, range: entry.range_m, heading: entry.bearing, pitch: -36 });
+      scene.requestRender();
+      return true;
+    },
+    cityMeshInView() {
+      const entry = config.city_meshes?.find((item) => item.id === earth.cityMeshId);
+      if (!entry) return false;
+      const { lat, lon } = earth.center();
+      return Math.abs(lat - entry.latitude) < 0.32 && Math.abs(lon - entry.longitude) < 0.38;
     },
     async setOsmBuildings(on) {
       if (!config.cesium_ion_token) return false;
@@ -281,9 +372,12 @@ export async function createScene(container, config) {
       const height = Math.max(1, viewer.camera.positionCartographic.height);
       return Math.max(0, Math.min(22, Math.log2(40075016.686 / (height * 1.2)) - 1));
     },
-    flyTo({ lon, lat, height = 15000, heading = 0, pitch = -45, duration = 2.2, range }) {
+    async flyTo({ lon, lat, height = 15000, heading = 0, pitch = -45, duration = 2.2, range }) {
       if (range) {
-        viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat), 10), {
+        // Aim at the ground, not sea level: in a high city (Hyderabad is ~500 m up) a short range
+        // measured from sea level would put the camera inside the terrain.
+        const ground = range < 2e5 ? await groundHeight(viewer, lon, lat) : 0;
+        viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, ground), 10), {
           offset: new Cesium.HeadingPitchRange(Cesium.Math.toRadians(heading), Cesium.Math.toRadians(pitch), range),
           duration,
         });
@@ -306,6 +400,8 @@ export async function createScene(container, config) {
   viewer.camera.changed.addEventListener(applyLighting);
   applyLighting();
   earth.governor = createGovernor(viewer);
+  earth.budget = BUDGET;
+  earth.frames = createFrameMonitor(earth);
   earth.prefetch = createPrefetch(earth);
   return earth;
 }

@@ -1,4 +1,4 @@
-from app.models.globe import CityViewpoint, GlobeConfiguration, Viewpoint
+from app.models.globe import CityMesh, CityViewpoint, GlobeConfiguration, Viewpoint
 from app.services.feeds import optional
 
 
@@ -24,6 +24,22 @@ def get_globe_configuration(countries_url: str) -> GlobeConfiguration:
             CityViewpoint(id="mumbai", name="Mumbai", longitude=72.8278, latitude=19.0079, bearing=-21),
             CityViewpoint(id="singapore", name="Singapore", longitude=103.853, latitude=1.2812, bearing=-26),
             CityViewpoint(id="tokyo", name="Tokyo", longitude=139.6925, latitude=35.6902, bearing=-29),
+            CityViewpoint(id="helsinki", name="Helsinki", longitude=24.9545, latitude=60.1696, bearing=28),
+            CityViewpoint(id="lyon", name="Lyon", longitude=4.829, latitude=45.763, bearing=23),
+        ],
+        city_meshes=[
+            CityMesh(id="hong-kong", name="Hong Kong", longitude=114.1575, latitude=22.2828, bearing=23,
+                     tileset="https://data.map.gov.hk/api/3d-data/3dtiles/f2/tileset.json",
+                     attribution="3D Visualisation Map © Lands Department, Government of the Hong Kong SAR",
+                     terms="https://p1hosting.csdi.gov.hk/csdi-webpage/apidoc/3d-visualisation-map-api"),
+            CityMesh(id="helsinki", name="Helsinki", longitude=24.9545, latitude=60.1696, bearing=28,
+                     tileset="https://kartta.hel.fi/3d/mesh/Helsinki_2024/tileset.json",
+                     attribution="Helsinki 3D Mesh © City of Helsinki (CC BY 4.0)",
+                     terms="https://www.hel.fi/en/decision-making/information-on-helsinki/maps-and-geospatial-data/helsinki-3d"),
+            CityMesh(id="lyon", name="Lyon", longitude=4.829, latitude=45.763, bearing=23,
+                     tileset="https://data.grandlyon.com/files/grandlyon/2023/mesh/tileset.json",
+                     attribution="Photomaillage 3D 2023 © Métropole de Lyon (Open Licence 2.0)",
+                     terms="https://www.data.gouv.fr/datasets/photomaillage-3d-de-la-metropole-de-lyon"),
         ],
         street_tiles_url="https://tiles.openfreemap.org/planet",
         street_glyphs_url="https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
@@ -36,4 +52,5 @@ def get_globe_configuration(countries_url: str) -> GlobeConfiguration:
         photorealistic="google" if (optional.GOOGLE_MAPS_KEY or optional.GOOGLE_MAPS_BROWSER_KEY) else "cesium" if optional.CESIUM_ION_TOKEN else None,
         cesium_ion_token=None if (optional.GOOGLE_MAPS_KEY or optional.GOOGLE_MAPS_BROWSER_KEY) else (optional.CESIUM_ION_TOKEN or None),
         google_browser_key=optional.GOOGLE_MAPS_BROWSER_KEY or None,
+        street_view_browser_key=optional.GOOGLE_STREET_VIEW_EMBED_KEY or None,
     )

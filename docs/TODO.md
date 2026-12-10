@@ -1,0 +1,172 @@
+# Panopta work queue
+
+Ordered by value to the owner. Each task says what "done" means; prove it with a check in
+`scripts/smoke.py` and screenshots. Keep `[ ]` / `[x]` and the notes current as you go, so whoever picks
+this up next (Claude or Codex) knows exactly where things stand. Rules: `AGENTS.md`. Context:
+`docs/HANDOFF.md`.
+
+## 0. Housekeeping
+
+- [ ] Commit the uncommitted work listed in HANDOFF "State at handoff" (only when the owner asks).
+- [ ] Re-audit `FEATURES.md` against the 3D globe (its rows predate removing the 2D page); mark what is
+      really in the globe now.
+
+## 1. Offline landmark search (GEV: `src/search`, `src/data/local_data/wikidata_places`)
+
+Famous places must resolve with no web request, so the assistant and the search bar never depend on
+Photon or Nominatim being up.
+- [x] Build a bundled gazetteer of notable landmarks, campuses, airports, stadiums, parks, monuments,
+      bridges, universities, from Wikidata (CC0) via its SPARQL endpoint or the QLever mirror: label, English
+      aliases, coordinates, type, country, and a notability score (sitelink count). A script in `scripts/`
+      regenerates it; the output ships in `app/data/places/`.
+- [x] `services/places.local_places` searches it (accent- and case-folded, aliases, prefix matches), ranked by
+      notability and closeness to a `near` point; answers before any remote geocoder.
+- [x] Parse Open Location Codes (plus codes) and MGRS/WGS84 UTM grid references. Short plus codes use
+      a named locality or the map center.
+- Verified: Apple Park, Googleplex, Taj Mahal, Golden Gate Bridge, Burj Khalifa, Wembley Stadium,
+  Charminar, DFW and JFK all resolve with geocoder calls blocked. Pack: 150,633 places, 5.3 MB; the build
+  drops settlements by type name (but keeps anything with a landmark type such as "urban park"), and the
+  search drops Wikidata copies of a bundled city or airport, so "Paris" frames the city and "DFW" lists once.
+  `scripts/build_landmarks.py` retries QLever 429s; rerun it if the pack needs refreshing. The `landmark_search` smoke check
+  also covers the search box and the assistant's fly-to action.
+
+## 2. Keyless 3D buildings where OSM is thin (India, Africa, South America)
+
+OSM has few buildings in many Indian cities, so the keyless 3D city looks flat there.
+- [x] Add footprints from Overture Maps buildings (which merge OSM, Microsoft and Google Open Buildings,
+      with heights where known) as a second keyless source in `buildings.js`, used where OSM is empty.
+      Find a keyless tiled form (Overture's PMTiles releases, or a server-side reader of its GeoParquet on
+      AWS Open Data cut into z14 tiles and cached). Heights: Overture height, else floors × 3 m, else a
+      modest default by footprint area.
+- Done when: Hyderabad (17.4440, 78.4493) at 700 m shows extruded buildings over most built-up blocks.
+- Done: `app/services/pmtiles.py` reads Overture's public PMTiles over HTTP ranges; `overture.py` finds the
+  latest release from the STAC catalog daily and keeps z14 tiles on disk 30 days (a stale copy is served
+  while the host is down). `GET /buildings/overture/14/{x}/{y}`. The browser tries Overture first and falls
+  back to OpenFreeMap for 60 s after a failure. Ground heights come from `scene.sampleGround`
+  (sampleTerrainMostDetailed throws on the keyless terrain, which had left buildings under the ground).
+
+## 3. Photoreal 3D (key exists in code; owner action)
+
+- [x] Add keyless textured municipal 3D meshes for Hong Kong, Helsinki and Lyon in the same scene as
+      cameras and other layers. Hong Kong passed the integrated browser check.
+- [x] Bound Google tileset memory and preload destinations. Reuse a concurrent Google tileset load.
+- [ ] Owner: create a free Cesium ion account, put the token in `.env` as `CESIUM_ION_TOKEN`.
+- [ ] Then verify Photoreal in "Globe & 3D" at Hyderabad and Apple Park, and that the assistant's
+      `toggle_photoreal` turns it on. Add bounded retries for failed tiles.
+
+## 4. Annotations drawn on the globe (GEV: `src/annotations`)
+
+- [x] Poll the shared pin board while the app is visible. Draw selectable, labeled Cesium pins and
+      reflect deletions.
+- [x] Render shared drawings through the same annotation interface and add push updates. Lines and
+      areas (`kind`, `points`), single delete, and `GET /annotations/stream` (server-sent events; the
+      browser polls only while the stream is down). MCP tools `add_drawing` and `remove_annotation`.
+      Streams end on SIGINT/SIGTERM so `fastapi dev` reloads do not wait on open pages.
+
+## 5. Share links, scenes and stories (GEV: `src/share`, `src/scenes`, `src/stories`, `src/director`)
+
+- [x] Top bar Share action uses the Director's existing scene links. Restore camera, layers, city mesh,
+      optics, imagery dates and drawings.
+- [x] Extend the scene codec to restore feature selection and layer filters. Searches are saved as specs
+      (`layers.setFilter(id, keep, spec)`) and re-run by `assistant.restoreFilter`; the selection is matched
+      by ICAO/NORAD/MMSI/id/title, then by nearest same-titled feature.
+- [x] Stories with ordered scenes, captions, timed playback, local save, JSON import/export and links to
+      individual chapters.
+- [ ] Add media and narrative timelines, published episodes, and assistant authoring.
+
+## 6. Map library (GEV: `src/library`, 96 entries)
+
+- [x] Search and filter 96 catalog entries, with attribution, terms and coverage. Enable 54 entries
+      by default through imagery and feature adapters. Verify GSI imagery, EPA, NOAA and Smithsonian data.
+- [ ] Add specialized renderers for the remaining eligible datasets and terrain packs. Verify per-source
+      legends, regional coverage, date options, and eligibility before promoting entries.
+
+## 7. Realtime voice (GEV: `src/voice`, about 50 modules)
+
+- [x] Optional OpenAI Realtime WebRTC, short-lived session credentials, captions and local map actions.
+      Browser contract tested with a simulated provider.
+- [x] Gemini Live over a WebSocket with a single-use, one-minute token (`POST /assistant/realtime/gemini`;
+      the key never reaches the browser), 16 kHz PCM capture in an AudioWorklet, 24 kHz playback with
+      barge-in, captions both ways, every assistant tool. Gemini is preferred when both keys are set.
+      Typing during a live session joins that conversation. Verified the protocol and tool calls from Python.
+- [ ] Live microphone test in a real browser (needs a person and a microphone).
+- [x] Pointing ("what's this?", "fly there"): the pointer's ground position and picked feature go into the
+      context.
+- [x] A cost meter: tokens and a list-price estimate per answer, totalled for the browser session
+      (`ASSISTANT_PRICE` overrides). Narration of results was already done by the action notes.
+
+## 8. Cockpit mode (GEV: `src/ui/cockpit*`, about 40 files)
+
+- [x] Cockpit attitude and instruments, vessel bridge, persistent satellite ride and nadir view.
+- [x] Cockpit moving map (track up, range rings, trail, route to destination, traffic with relative
+      altitude) and weather briefing (`GET /flight/briefing`: Open-Meteo winds aloft at the flight's
+      pressure level with head/crosswind, nearest and destination METARs).
+- [ ] Persistent orbital sensor footprints, launch replay, fully integrated ISS telemetry and media scenes.
+
+## 9. Vehicle model fleet (GEV: `public/models/fleet`)
+
+- [x] Procedural glTF models by type (narrow-body, wide-body, regional jet, turboprop, helicopter, light
+      aircraft, military; cargo ship, tanker, container ship, ferry, sailboat), chosen from the feed's type
+      fields, built in `models.js` (no downloaded assets unless licence-clean).
+
+## 10. Languages (GEV: `src/i18n`, 14 locales)
+
+- [x] Move every interface string to `app/views/static/earth/i18n/en.json`, add a locale picker, and ship at
+      least es, fr, de, hi, ja, zh-CN, ar (right-to-left). The assistant answers in the interface language.
+      `scripts/extract_strings.py` rebuilds the catalogue and reports coverage;
+      `scripts/translate_strings.py` fills gaps with Gemini and caches them in `i18n/<locale>.json`.
+
+## 11. Rendering robustness (GEV: `src/render`)
+
+- [x] Memory budgets for tilesets by `navigator.deviceMemory`, retry of failed imagery/terrain tiles with
+      back-off on 429, a frame-rate monitor that lowers detail (`robust.js`).
+- [ ] Horizon culling for large point layers.
+
+## 12. Tests (GEV: about 1,840 test files)
+
+- [x] `pytest` for the backend: every data layer and upstream-backed route under seven failure modes
+      (timeout, refused connection, 429, HTML 502, HTML 200, empty body, empty JSON), plus unit tests for
+      places, PMTiles, key saving, annotations, the briefing and the ephemeris. `uv run pytest` (about
+      15 s; no test can reach the network).
+- [x] Browser checks in `scripts/smoke.py` for each feature above; run both before every commit.
+
+## 13. Packaging and keys
+
+- [x] An in-app "Power up" panel that writes keys to `.env` (local machine only, never over the network to
+      other hosts), with a test button per key. `PUT /keys/{name}` and `POST /keys/{name}/test` accept only
+      loopback clients with a localhost Host and Origin; values are never echoed. Restart to apply.
+- [ ] A packaged desktop build (optional).
+
+## 14. Live data and globe tools
+
+- [x] Project camera stills and live video on the globe, with heading, pitch, range and independent
+      coverage. Add King County cameras and optional Google Street View in the map's camera panel.
+- [x] Add Houston with a permission gate and Tark Tee with registered API-key support.
+- [x] Add Entur, MiWay and Adelaide Metro for 60 registered vehicle-position feeds. Record a trail
+      from incoming fixes for the selected vehicle.
+- [x] Render global NOAA GFS and ECMWF IFS wind, pressure and temperature. Add view context,
+      camera and satellite-pass workflows, camera telemetry and feature brackets.
+- [ ] Add camera grouping, alignment presets, terrain-aware reprojection, and additional worldwide
+      camera packs. Verify configured Houston, Tark Tee and Google Street View with authorized access.
+- [ ] Expand transit coverage and add per-mode filters, route shapes, historical playback and broader rail.
+- [ ] Expand regional tracking, weather timelines, air quality, satellite imagery and open-data overlays.
+- [ ] Extend SSE/HTTP MCP integration, workflow composition, SDR controls and rendering presets.
+
+## Done (for reference)
+
+- [x] Assistant place lookups with model coordinate hints; Photon + Nominatim in parallel; JSON errors only.
+- [x] Sun, Moon and planets at true positions (Astronomy Engine).
+- [x] Selection ring stays on its icon; 2D/3D toggle; camera coverage outlines in 2D and 3D.
+- [x] Scoped assistant searches with a results box; recent satellite imagery (Sentinel-2, HLS, VIIRS).
+
+## Done: sharp ground and light buildings (2026-12-09)
+
+- The frame monitor no longer coarsens globe terrain or imagery. It sheds photoreal/city-mesh detail,
+  the 3D building ring and at most 10% of pixels, and restores them after a few seconds of rest.
+- Esri's sharp imagery now starts at terrain level 12 (was 14), so chase and flying views at 3–9 km stay crisp.
+- 3D buildings: one merged mesh per tile with baked shading (no shadows, no per-building pick ids), a 3×3
+  tile ring (5×5 only looking down from low), 16 tiles kept, 2 builds at a time, hidden while following an
+  aircraft above 2 km. With 65,000 buildings on screen, frames cost about 0.5 ms more than with none.
+  Clicks find the building by footprint.
+- Fixed: tiles queued but not yet started were lost when the camera moved and stayed "loading" forever.
+  Fetches, terrain sampling and the whole tile build are now bounded in time.

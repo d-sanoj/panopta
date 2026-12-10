@@ -99,14 +99,20 @@ Turn feeds on from the layer groups in the left rail, or search for a layer by n
 - [Wikipedia and photos around the Eiffel Tower](http://127.0.0.1:4173/?c=48.8584,2.2945,14,0,0&layers=wikipedia,commons-photos)
 - [See Boston transit vehicles](http://127.0.0.1:4173/?city=boston&layers=transit)
 - [See Panoramax and KartaView in Paris](http://127.0.0.1:4173/?city=paris&layers=panoramax,kartaview)
+- [Explore textured Hong Kong with public cameras](http://127.0.0.1:4173/?mesh=hong-kong&layers=hong-kong-cameras)
+- [Open Delaware's live road cameras](http://127.0.0.1:4173/?c=39.16,-75.52,9,0,0&layers=delaware-cameras) and select a camera to project its feed onto the globe.
 
 The tap/click inspector links each record to its source. A feature's observation time appears when the feed supplies it. A layer's **fetched** time reports when the app read the provider. An empty valid response, stale cached data, and a provider error have different status messages.
 
 The [source inventory](DATA_SOURCES.md) includes API endpoints and coverage. All default adapters use keyless access. Optional keyed layers (Mapillary, OpenAQ, TomTom, YouTube, NPS, Windy, PurpleAir, eBird, Open Charge Map, OpenCelliD, 511 cameras) become live when their free keys are set in `.env`; see [FEATURES.md](FEATURES.md) for the full feature list. Open-Meteo-based layers use its free noncommercial endpoint. Public-source links can require a separate key, permission, or provider agreement. Each layer's ⓘ lists those conditions.
 
+**Globe tools.** Data Library searches 96 maps and datasets, with terms and coverage for each one. Weather lets you switch between NOAA GFS and ECMWF IFS and color the globe by wind speed, pressure or temperature. Analysis Workflows finds cameras near the center and computes upcoming satellite passes. Stories captures reusable scenes with captions and chapter links. In Globe & 3D, `H` toggles camera telemetry and `D` toggles brackets on enabled map features.
+
 ## Configuration
 
 Copy `.env.example` to `.env` to set optional keys, then start the server with `uv run --env-file .env fastapi dev --port 4173`.
+
+**Interactive Street View and realtime voice.** Set `GOOGLE_STREET_VIEW_EMBED_KEY` for the Cameras drawer's panorama. Use a Google Cloud browser key restricted to your application's HTTP referrers and the Maps Embed API. Set `OPENAI_REALTIME_API_KEY` to enable live voice in a loopback browser session. The server keeps the long-lived OpenAI key and supplies short-lived session credentials.
 
 **More live cameras.** Wisconsin, Georgia, Louisiana and Ontario publish live camera video through their 511 sites, which need a free developer key. Register on each site's developer page (for example [511wi.gov/developers/doc](https://511wi.gov/developers/doc)), put the key in `.env` as `WI511_API_KEY`, `GA511_API_KEY`, `LA511_API_KEY` or `ON511_API_KEY`, and restart. Until then each one is listed under **More sources** with the key it needs.
 

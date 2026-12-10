@@ -12,8 +12,10 @@ templates = Jinja2Templates(directory=VIEWS_DIR / "templates")
 def _revision() -> str:
     assets = VIEWS_DIR / "static"
     revision = sha256()
-    for path in sorted([*assets.glob("*.js"), *assets.glob("earth/*")]):
-        revision.update(path.read_bytes())
+    # Files only (earth/ has folders such as i18n/), and the language tables count too.
+    for path in sorted([*assets.glob("*.js"), *assets.glob("earth/*"), *assets.glob("earth/i18n/*.json")]):
+        if path.is_file():
+            revision.update(path.read_bytes())
     return revision.hexdigest()[:16]
 
 

@@ -1,7 +1,10 @@
 from asyncio import create_task, gather
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -22,6 +25,7 @@ async def _warm(client):
 async def lifespan(app: FastAPI):
     client = FeedClient()
     app.state.feed_client = client
+    annotations.watch_shutdown()
     # Fetch the opening view's aircraft (the worldwide snapshot is the slowest feed, ~4 s) while the
     # server starts, so the first page load reads it from the cache instead of waiting on it.
     warming = create_task(_warm(client))
@@ -37,6 +41,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Globe API", version="0.1.0", lifespan=lifespan)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, error: Exception):
+    """Anything unhandled still answers in JSON with a readable message, never a bare text 500."""
+    logging.getLogger("panopta").exception("Unhandled error on %s", request.url.path)
+    slow = isinstance(error, TimeoutError)
+    return JSONResponse({"detail": "An upstream service took too long to answer. Try again in a moment." if slow
+                         else "Something went wrong on the server while answering that."}, status_code=504 if slow else 500)
 app.add_middleware(GZipMiddleware, minimum_size=2048)
 
 

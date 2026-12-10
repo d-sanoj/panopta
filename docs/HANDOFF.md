@@ -1,0 +1,140 @@
+# Panopta handoff
+
+Written December 2026 so another agent (Codex) can continue without the earlier conversations.
+Start with `AGENTS.md` (rules and commands), then this file, then `docs/TODO.md` (the work queue).
+
+## What the product is
+
+A browser globe at `/` (CesiumJS, real terrain and imagery) showing live public data: about 160 layers
+(aircraft, ships, satellites, weather, quakes, fires, cameras, news, TV, radio, infrastructure, transit),
+plus tools: an AI assistant, recent satellite imagery, an imagery time machine with a swipe compare,
+directions, a director (drawings, camera shots, tours), traffic simulation, weather animation, camera
+viewsheds and the Sun, Moon and planets at true positions. The owner's goal is parity with God's Eye View
+(GEV). Panopta keeps its FastAPI and Cesium architecture. The Data Library adapts the upstream catalog
+under its MIT notice and preserves provider terms. `FEATURES.md` predates the removal of the old 2D page.
+See `docs/TODO.md` for current parity status.
+
+## December 9 integration
+
+- Camera stills and HLS video can project in the Cesium scene. King County has live snapshots.
+  Houston needs permission and an opt-in. Estonia's Tark Tee needs a registered key. Google Street View
+  uses the optional Maps Embed browser key. See `.env.example` for the variables.
+- The Data Library has 96 entries and 54 renderable by default. `MAP_LIBRARY_OPT_IN` enables supported
+  restricted entries by ID when their terms are satisfied. City mesh choices are Hong Kong, Helsinki and Lyon.
+- Weather supports global GFS and IFS wind with temperature and surface-pressure fields. Transit has 60
+  registered providers and a trail for the selected vehicle.
+- View context, shared annotations, camera-radius and satellite-pass workflows, cockpit, vessel bridge,
+  satellite ride, local Stories and feature labels are wired into the globe. Realtime voice is optional
+  and loopback-only. `scripts/smoke.py` contains individual checks and writes screenshots to `scripts/out/`.
+
+## December 9 second pass (GEV gaps)
+
+- Overture buildings (keyless PMTiles reader, disk cache) where OSM is thin; procedural aircraft
+  (9 kinds) and ship (7 kinds) glTF models chosen from ICAO type, ADS-B category and AIS ship type;
+  ships near the camera become models at the sea surface (`fleet.js`).
+- `robust.js`: device budget (tile caches and model counts by memory/cores), retrying imagery and terrain
+  requests, and a frame-rate monitor that steps detail down and back up.
+- Eight interface languages with a picker (`i18n.js`, `i18n/*.json`), right-to-left Arabic, and the
+  assistant replies in the interface language.
+- Keys panel can test and save keys to `.env` from this machine only (`key_store.py`).
+- Gemini Live voice, pointer context, cost meter; shared drawings and an event stream on the annotation
+  board; share links restore searches and the selection; cockpit moving map and weather briefing.
+- `uv run pytest` (about 950 tests, network blocked) and new smoke checks for each of the above.
+
+## Architecture
+
+```
+app/main.py                FastAPI app, lifespan (shared FeedClient, startup prefetch), JSON error handler
+app/controllers/           HTTP routes, all under /api/v1 (pages.py serves the globe page at /)
+  layers.py                layer catalog and features, aircraft, satellites, wind, routes, imagery,
+                           sky, places (geocoding), regions (outlines), tiles proxies
+  globe.py                 globe config (/globe), keys list, country facts, Esri Wayback releases
+  premium.py               keyed tile proxies and the assistant (POST /assistant)
+  media.py, tiles3d.py     image/HLS proxy (CORS), Google 3D tiles proxy (key stays on the server)
+  annotations.py           small shared pin board used by the MCP server
+app/services/feeds/        one module per family of upstream feeds; http.py = FeedClient (httpx, LRU cache,
+                           in-flight de-duplication, stale-on-error); catalog.py = the layer registry
+app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
+                           ephemeris (Astronomy Engine), buildings (OSM roofs), keys (key registry)
+app/data/                  bundled data: cities, airports, camera packs, infrastructure, transit sources
+app/mcp_server.py          stdio MCP server (list_layers, get_layer_features, search_places, ...)
+app/views/templates/earth.html   the only page
+app/views/static/earth/    the browser app (ES modules, no build step)
+  main.js       boot, selection (ring, info panel), wiring of every module, window.earth for debugging
+  scene.js      Cesium viewer, imagery, terrain, lighting, photoreal 3D tiles, flyTo helpers
+  layers.js     layer engine (fetch, refresh, draw billboards/lines/polygons, filters, lift to terrain)
+  air.js        aircraft (billboards, 3D models near the camera, follow cam, route bows)
+  space.js      satellites (SGP4 positions from the server, orbits, ride-along)
+  planets.js    Sun, Moon, planets from /sky
+  assistant.js  assistant bar: sends text + view context to POST /assistant, runs returned tool calls
+                (ACTIONS table); results.js shows search results in the right-hand box
+  net.js        getJSON (safe JSON fetch) and resolvePlace (geocode with model coordinate hints)
+  nav.js        zoom/tilt controls, 2D/3D toggle, directions
+  ui.js         left rail, drawers, keys panel, search bar
+  info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
+  director.js, optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
+```
+
+### The assistant
+
+`app/services/feeds/premium.py` holds the system prompt and `TOOLS` (name, description, JSON schema).
+`ASSISTANT_PROVIDER` picks Gemini (default model `gemini-flash-lite-latest`, `GEMINI_MODEL` overrides) or
+OpenAI; one retry on 429/5xx, and the preferred provider's error is the one reported. The server only
+returns tool calls; the browser executes them in `ACTIONS` (assistant.js). Action notes (what really
+happened) take precedence over the model's own reply text. Place arguments carry the model's own
+coordinates (`lat`/`lon`, `from_lat`...), which `resolvePlace` uses to choose among same-named places.
+Gemini rejects integer enums in schemas: use strings or a description.
+
+### Keys
+
+All optional; see `.env.example` and `app/services/keys.py`. Important ones: `GEMINI_API_KEY` or
+`OPENAI_API_KEY` (assistant), `CESIUM_ION_TOKEN` (free for personal non-commercial use: photoreal Google
+3D tiles via ion, Cesium World Terrain, OSM Buildings), `GOOGLE_MAPS_API_KEY` (metered photoreal tiles and
+geocoding), `OPENSKY_*`, `TOMTOM_API_KEY`, `FIRMS_MAP_KEY`, `PLANET_API_KEY`, `SENTINEL_HUB_*`.
+The owner's `.env` currently has the Gemini key and `ASSISTANT_PROVIDER=gemini`; photoreal keys are empty,
+which is why 3D cities outside well-mapped OSM areas look flat.
+
+## State at handoff
+
+- Last commit on `main`: `ff82a26` (planets, ring fix, 2D/3D toggle, camera outlines).
+- **Uncommitted work**:
+  - `/places`: Photon and OpenStreetMap Nominatim in parallel (first with results wins, 7 s cap each),
+    `near=lat,lon` ranking, 404 JSON when nothing matches; `FeedError` messages kept through the cache.
+  - `app/main.py`: catch-all exception handler that answers JSON (no bare text 500s).
+  - `net.js` (new): `getJSON` used by every module; `resolvePlace` with model hints.
+  - Assistant tools take coordinate hints; regions are checked against them and fall back to a box;
+    photoreal without a key falls back to OSM buildings; leaked `[did: …]` text stripped from replies.
+  - `AGENTS.md`, `docs/HANDOFF.md`, `docs/TODO.md`, `scripts/smoke.py`.
+  - Offline place search indexes 211,976 bundled Wikidata landmark records from
+    `app/data/places/landmarks.json.gz`. It matches names and aliases, ranks ambiguous matches using
+    proximity and notability, and uses the remote geocoders only when the bundled data has no match.
+    Full and short plus codes, MGRS, and WGS84 UTM work locally. The `landmark_search` smoke check
+    covers the API, the search box, and the assistant's fly-to action.
+- Verified (headless Chromium): "show the apple park" → Cupertino, "show me DFW", Taj Mahal,
+  Springfield IL, earthquakes in Japan (3, framed), DFW→Apple Park flight route, recent imagery of Apple
+  Park, nonsense place → readable "couldn't find" message, no page errors.
+
+## Traps already hit (do not repeat)
+
+- `sky.js` is imported by air.js, space.js and weather.js for `LinePrimitive`: never overwrite it.
+- Cesium cannot place geometry at the Earth's centre: never show an entity before its position is set
+  (the Moon crashed rendering this way).
+- `Feature.geometry` (app/models/layers.py) is a dict, not an object.
+- WebKit reports a JSON parse of an HTML/text error page as "The string did not match the expected
+  pattern": always use `getJSON`.
+- Two separately ground-clamped markers settle at different moments and drift apart while zooming: draw
+  the selection ring in the icon's own billboard collection (main.js `ringAt`).
+- Layers with more than 1500 points are not clamped to terrain for speed; `layers.js liftNearView` lifts
+  the visible ones when the camera is low.
+- Nominatim needs `accept-language=en`, at most one request a second, and caching (done in /regions).
+- The STAC datetime must be RFC3339 (`…T00:00:00Z/..`).
+- Planet/sky positions update in `scene.preRender`; with request-render mode, force a render when testing.
+- The intro flight overrides `camera.setView` for about 5 s after load: wait or `cancelFlight()` in tests.
+- A module named like a route function shadows it (`recent_imagery` was imported `as latest`).
+
+## How GEV compares (December 2026 snapshot)
+
+GEV: about 1,960 source files, 1,840 test files, 1,360 assets (TypeScript/JS, Vue panels, Node server).
+Panopta: 73 code files (about 14,700 lines), 162 layers, 1 test file. Breadth of data is comparable;
+GEV's size is depth. Its photoreal 3D is Google Photorealistic 3D Tiles through a Cesium ion token or a
+Google key, exactly like ours. The gaps are the tasks in `docs/TODO.md`.

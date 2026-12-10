@@ -67,3 +67,17 @@ def collect(features):
 
 async def json_data(client, url, params=None):
     return json.loads(await client.read(url, params))
+
+
+def ais_ship_type(code):
+    """Readable AIS ship and cargo type (ITU-R M.1371 table 53), or None when not reported."""
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        return None
+    special = {30: "Fishing", 31: "Towing", 32: "Towing (large)", 33: "Dredging", 34: "Diving operations",
+               35: "Military", 36: "Sailing", 37: "Pleasure craft", 50: "Pilot vessel", 51: "Search and rescue",
+               52: "Tug", 53: "Port tender", 54: "Anti-pollution", 55: "Law enforcement", 58: "Medical transport"}
+    if code in special:
+        return special[code]
+    return {2: "Wing in ground", 4: "High-speed craft", 6: "Passenger", 7: "Cargo", 8: "Tanker", 9: "Other"}.get(code // 10)

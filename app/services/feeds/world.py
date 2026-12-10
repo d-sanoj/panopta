@@ -41,6 +41,7 @@ def aircraft_point(row, subtitle, **extra):
             "Call sign": call_sign or None,
             "Registration": row.get("r"),
             "Type": row.get("t"),
+            "Category": row.get("category"),
             "Description": row.get("desc"),
             "Barometric altitude (ft)": altitude,
             "Ground speed (kt)": row.get("gs"),

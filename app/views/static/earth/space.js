@@ -4,6 +4,7 @@
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { LinePrimitive, rgbOf } from "./sky.js";
+import { getJSON } from "./net.js";
 
 const RAD = Math.PI / 180;
 
@@ -26,6 +27,17 @@ export function createSpace(earth, layers, { api }) {
   const { viewer, scene } = earth;
   const byLayer = new Map();
   let orbit = null;
+  let orbitRequest = null;
+  let riding = null;
+  const orbitalPanel = document.createElement("section");
+  orbitalPanel.className = "flight-hud";
+  orbitalPanel.hidden = true;
+  orbitalPanel.innerHTML = `<header><p class="kicker">Orbital view</p>
+    <button type="button" class="icon-button" aria-label="Leave orbital view">×</button></header>
+    <h2 class="flight-hud-title"></h2><p class="flight-hud-route"></p>
+    <div class="actions"><button type="button" class="button" data-view="orbit">Orbit</button>
+    <button type="button" class="button" data-view="ground">Look down</button></div>`;
+  document.querySelector("#panels").append(orbitalPanel);
   // Each satellite trails a short fading line along its path (the last four minutes in low orbit).
   const trails = scene.primitives.add(new LinePrimitive({ radius: 5e7 }));
   const rgbCache = new Map();
@@ -43,7 +55,7 @@ export function createSpace(earth, layers, { api }) {
     render(st, features) {
       let entry = byLayer.get(st.layer.id);
       if (entry) scene.primitives.remove(entry.collection);
-      entry = { collection: scene.primitives.add(new Cesium.BillboardCollection({ scene })), items: [] };
+      entry = { collection: scene.primitives.add(new Cesium.BillboardCollection({ scene })), items: [], byFeature: new Map(), byNorad: new Map() };
       byLayer.set(st.layer.id, entry);
       for (const feature of features) {
         if (feature.geometry?.type !== "Point") continue;
@@ -71,6 +83,8 @@ export function createSpace(earth, layers, { api }) {
         // Geostationary satellites hold still over the Earth; only moving ones get a trail.
         item.tail = km < 30000 ? (km < 2000 ? 240 : 1800) : 0;
         entry.items.push(item);
+        entry.byFeature.set(feature, item);
+        if (p["NORAD ID"] != null) entry.byNorad.set(p["NORAD ID"], item);
       }
       moveAll();
       pace();
@@ -134,10 +148,11 @@ export function createSpace(earth, layers, { api }) {
     clearOrbit();
     const norad = feature.properties["NORAD ID"];
     if (!norad) return;
+    const request = new AbortController();
+    orbitRequest = request;
     try {
-      const response = await fetch(`${api}/satellites/${norad}/orbit`);
-      if (!response.ok) return;
-      const data = await response.json();
+      const data = await getJSON(`${api}/satellites/${norad}/orbit`, { signal: request.signal });
+      if (orbitRequest !== request) return;
       const km = Number(feature.properties["Altitude (km)"]) || 400;
       const lines = data.geometry?.type === "MultiLineString" ? data.geometry.coordinates : [data.geometry?.coordinates ?? []];
       const color = Cesium.Color.fromCssColorString(regimeColor(km));
@@ -155,32 +170,86 @@ export function createSpace(earth, layers, { api }) {
           material: new Cesium.PolylineDashMaterialProperty({ color: color.withAlpha(0.7), dashLength: 18 }),
         } });
       }
-      await viewer.dataSources.add(orbit);
+      const tracks = orbit;
+      await viewer.dataSources.add(tracks);
+      if (orbitRequest !== request) viewer.dataSources.remove(tracks, true);
     } catch { /* orbit is optional */ }
   }
 
   function clearOrbit() {
+    orbitRequest?.abort();
+    orbitRequest = null;
     if (orbit) viewer.dataSources.remove(orbit, true);
     orbit = null;
   }
 
+  function find(feature) {
+    const id = feature.properties["NORAD ID"];
+    for (const [layerId, entry] of byLayer) {
+      const item = entry.byFeature.get(feature) ?? entry.byNorad.get(id);
+      if (item?.now) return { item, layerId };
+    }
+    return null;
+  }
+
+  function stopRide() {
+    if (!riding) return;
+    riding = null;
+    orbitalPanel.hidden = true;
+    scene.screenSpaceCameraController.enableInputs = true;
+    viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    governor.release("orbital-view");
+  }
+
+  function cameraMode(mode) {
+    if (!riding) return;
+    riding.mode = mode;
+    for (const button of orbitalPanel.querySelectorAll("[data-view]")) button.setAttribute("aria-pressed", String(button.dataset.view === mode));
+  }
+
+  let lastRideFrame = 0;
+  let lastReading = 0;
+  scene.preRender.addEventListener(() => {
+    const now = performance.now();
+    if (!riding || now - lastRideFrame < 65) return;
+    lastRideFrame = now;
+    const current = find(riding.feature);
+    if (!current) { stopRide(); return; }
+    const [lon, lat, altitude] = current.item.now;
+    const down = riding.mode === "ground";
+    const target = Cesium.Cartesian3.fromDegrees(lon, lat, down ? 0 : altitude);
+    const range = down ? Math.max(2000, altitude) : Cesium.Math.clamp(altitude * 0.065, 2500, 1e6);
+    viewer.camera.lookAt(target, new Cesium.HeadingPitchRange(0, down ? -Math.PI / 2 : -25 * RAD, range));
+    if (now - lastReading > 400) {
+      lastReading = now;
+      orbitalPanel.querySelector(".flight-hud-route").textContent =
+        `${Math.round(altitude / 1000).toLocaleString()} km altitude · Subpoint ${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+    }
+  });
+  orbitalPanel.querySelector("[aria-label]").addEventListener("click", stopRide);
+  for (const button of orbitalPanel.querySelectorAll("[data-view]")) button.addEventListener("click", () => cameraMode(button.dataset.view));
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") stopRide(); });
+  document.addEventListener("earth:follow", ({ detail }) => { if (detail) stopRide(); });
+  document.addEventListener("earth:layeroff", ({ detail }) => { if (detail.id === riding?.layerId) stopRide(); });
+
   return {
     showOrbit,
     clearOrbit,
+    stopRide,
     positionOf(feature) {
-      for (const entry of byLayer.values()) {
-        const item = entry.items.find((candidate) => candidate.feature === feature);
-        if (item?.now) return Cesium.Cartesian3.fromDegrees(...item.now);
-      }
-      return null;
+      const current = find(feature);
+      return current ? Cesium.Cartesian3.fromDegrees(...current.item.now) : null;
     },
-    // Ride along: lock the camera a little behind the satellite.
     ride(feature) {
-      const target = this.positionOf(feature);
-      if (!target) return;
-      viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 50), {
-        offset: new Cesium.HeadingPitchRange(0, -20 * RAD, 2500), duration: 2.5,
-      });
+      const current = find(feature);
+      if (!current) return;
+      riding = { feature, layerId: current.layerId };
+      viewer.camera.cancelFlight();
+      scene.screenSpaceCameraController.enableInputs = false;
+      orbitalPanel.querySelector("h2").textContent = feature.properties.title || "Satellite";
+      orbitalPanel.hidden = false;
+      cameraMode("orbit");
+      governor.hold("orbital-view", 15);
     },
   };
 }

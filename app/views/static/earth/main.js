@@ -1,9 +1,11 @@
 // Boot the 3D Earth: scene, data layers, aircraft, satellites, buildings, time machine, director, UI,
 // and clicking on things.
 
-import { Cesium, createScene } from "./scene.js";
+import { Cesium, createScene, groundHeight } from "./scene.js";
 import { createLayers } from "./layers.js";
-import { createAir } from "./air.js";
+import { AIR_LAYERS, createAir } from "./air.js";
+import { createBridge, VESSEL_LAYERS } from "./bridge.js";
+import { createShipFleet } from "./fleet.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -14,12 +16,18 @@ import { createUI, say } from "./ui.js";
 import { createAssistant } from "./assistant.js";
 import { createResults } from "./results.js";
 import { createViewshed } from "./viewshed.js";
+import { createAnnotations } from "./annotations.js";
+import { createStories } from "./stories.js";
+import { createTacticalDisplay } from "./tactical.js";
+import { createTransitTrail } from "./transit-trail.js";
 import { createNavigation } from "./nav.js";
 import { createWeather } from "./weather.js";
 import { createTraffic } from "./traffic.js";
 import { createSky, SKY_LAYER } from "./planets.js";
-import { airlinerUrlOnce } from "./models.js";
+import { modelUrl } from "./models.js";
 import * as icons from "./icons.js";
+import { getJSON } from "./net.js";
+import { localePicker, startI18n } from "./i18n.js";
 
 const api = document.body.dataset.api || "/api/v1";
 
@@ -37,8 +45,11 @@ function linkedView(config) {
   const tilt = Math.min(80, Math.max(0, Number.isFinite(pitch) ? pitch : 0)) * (Math.PI / 180);
   const heading = (Number.isFinite(bearing) ? bearing : 0) * (Math.PI / 180);
   // Look at the point from `range` away, tilted back from straight down.
-  return { target: Cesium.Cartesian3.fromDegrees(lon, lat, 0), offset: new Cesium.HeadingPitchRange(heading, -(Math.PI / 2 - tilt), range) };
+  return { lon, lat, offset: new Cesium.HeadingPitchRange(heading, -(Math.PI / 2 - tilt), range) };
 }
+// Interface language first, so the splash and panels appear in it; the picker sits in the top bar.
+startI18n();
+document.querySelector(".top-link")?.before(localePicker());
 const splash = document.querySelector("#splash");
 const step = (text) => { const node = splash?.querySelector(".splash-step"); if (node) node.textContent = text; };
 
@@ -46,9 +57,9 @@ const step = (text) => { const node = splash?.querySelector(".splash-step"); if 
 // settings, the layer catalog, the video player, and the 3D airliner (built off the main thread's
 // critical path). The splash stays up until the first tiles and data have been drawn.
 function warm() {
-  const catalog = fetch(`${api}/layers`).then((response) => response.json());
+  const catalog = getJSON(`${api}/layers`);
   const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 200));
-  idle(() => { try { airlinerUrlOnce(); } catch { /* built again on first use */ } });
+  idle(() => { try { modelUrl("narrowbody"); } catch { /* built again on first use */ } });
   const hls = document.createElement("link");
   Object.assign(hls, { rel: "preload", as: "script", href: "/static/vendor/hls-1.7.4.light.min.js" });
   document.head.append(hls);
@@ -58,7 +69,7 @@ function warm() {
 async function boot() {
   step("Reading the globe settings…");
   const warming = warm();
-  const config = await (await fetch(`${api}/globe`)).json();
+  const config = await getJSON(`${api}/globe`);
   step("Starting the 3D engine…");
   const earth = await createScene(document.querySelector("#viewer"), config);
   const { viewer, scene } = earth;
@@ -73,17 +84,24 @@ async function boot() {
   const home = config.home ?? { longitude: 7, latitude: 24 };
   const linked = linkedView(config);
   if (linked) {
-    viewer.camera.lookAt(linked.target, linked.offset);
+    // Aim at the ground's real height so close views of high places do not start underground.
+    const ground = linked.offset.range < 2e5 ? await groundHeight(viewer, linked.lon, linked.lat, 4000) : 0;
+    viewer.camera.lookAt(Cesium.Cartesian3.fromDegrees(linked.lon, linked.lat, ground), linked.offset);
     viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY); // free the camera again
   } else viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 2.2e7) });
 
   step("Loading the data layers…");
   const layers = createLayers(earth, { api, say });
   const air = createAir(earth, layers, { api, say });
+  earth.air = air; // the buildings skip loading while the camera rides with a fast aircraft
+  const bridge = createBridge(earth, { layers, air });
   const space = createSpace(earth, layers, { api });
+  const tactical = createTacticalDisplay({ earth, layers, air, space });
+  const transitTrail = createTransitTrail(earth, layers);
+  const fleet = createShipFleet(earth, layers);
   const info = createInfo({ api });
-  const viewshed = createViewshed(earth, { api });
-  const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url });
+  const viewshed = createViewshed(earth);
+  const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
   const nav = createNavigation(earth, { api, say });
   const optics = createOptics(earth);
   const timemachine = createTimeMachine(earth, { api, say });
@@ -93,7 +111,11 @@ async function boot() {
   let ui;
   const director = createDirector(earth, {
     say,
-    getScene: () => ({ layers: layers.active().map((st) => st.layer.id), timemachine: timemachine.snapshot(), ...ui.snapshot() }),
+    getScene: () => ({
+      layers: layers.active().map((st) => st.layer.id), timemachine: timemachine.snapshot(), ...ui.snapshot(),
+      filters: layers.filtered().filter((st) => st.filterSpec).map((st) => ({ id: st.layer.id, ...st.filterSpec })),
+      selection: selectionSpec(),
+    }),
     setScene: async (data) => {
       if (Array.isArray(data.layers)) {
         const wanted = new Set(data.layers);
@@ -101,9 +123,23 @@ async function boot() {
       }
       await ui.restore(data);
       await timemachine.restore(data.timemachine);
+      // Searches and the selection need their layers' data, so they come back once it has loaded.
+      for (const spec of Array.isArray(data.filters) ? data.filters.slice(0, 12) : []) {
+        if (typeof spec?.id !== "string") continue;
+        try { await assistant.restoreFilter(spec); } catch (error) { say(`A saved search could not be restored: ${error.message}`); }
+      }
+      if (data.selection) restoreSelection(data.selection).catch(() => say("The selected item in this link is no longer in the data."));
     },
   });
-  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky });
+  const stories = createStories({ director, say });
+  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky,
+    stories, tactical,
+    inspect: (layer, feature) => {
+      const kind = AIR_LAYERS.has(layer.id) ? "aircraft"
+        : layer.id.startsWith("sat-") || layer.id === "satellites" ? "satellite" : "feature";
+      const key = String(feature.properties["ICAO address"] ?? feature.properties.title ?? "");
+      select({ layer, feature, kind, key });
+    } });
   const results = createResults(earth, { layers, air, select: (target) => select(target) });
   const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say });
   await layers.load(warming.catalog);
@@ -183,32 +219,79 @@ async function boot() {
       ];
     }
     if (kind === "sky") return [{ label: "Look at it", primary: true, run: () => sky.lookAt(feature.sky) }];
+    if (VESSEL_LAYERS.has(layer.id)) return [
+      { label: "Bridge view", primary: true, run: () => bridge.start(layer, feature) },
+      { label: "Fly here", run: () => flyToFeature(feature, layer) },
+    ];
     if (kind === "satellite") {
       return [
         { label: "Orbit", primary: true, run: () => space.showOrbit(feature) },
-        { label: "Ride along", run: () => space.ride(feature) },
+        { label: "Ride along", run: () => { air.stop(); bridge.stop(); space.ride(feature); } },
       ];
     }
     if (kind === "building") return [];
     return [{ label: layer.category === "Cameras" ? "Fly to the camera" : "Fly here", primary: true, run: () => flyToFeature(feature, layer) }];
   }
 
-  function resolve(picked) {
+  function resolve(picked, at) {
     if (!Cesium.defined(picked)) return null;
     let id = picked.id;
     if (id instanceof Cesium.Entity) id = id.pick;
     if (!id || id.kind === "drawing") return null;
     if (id.kind === "building") {
-      return { kind: "building", feature: { properties: id.properties, geometry: null },
-        layer: { id: "buildings", name: "OpenStreetMap building", color: "#d9d4c7", sources: [{ name: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright" }] } };
+      // A building tile is one mesh: find the footprint under the click.
+      const properties = id.properties ?? buildings.describe(id.tile, at && scene.pickPositionSupported ? scene.pickPosition(at) : null);
+      return { kind: "building", feature: { properties, geometry: null },
+        layer: { id: "buildings", name: "3D building", color: "#d9d4c7", sources: [{ name: "Overture Maps", url: "https://overturemaps.org/" }, { name: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright" }] } };
     }
     if (id.kind === "sky") return id.feature ? { kind: "sky", layer: SKY_LAYER, feature: id.feature, key: id.key } : null;
+    if (id.kind === "annotation") return id;
     const st = id.layerId && layers.state(id.layerId);
     if (!st || !id.feature) return null;
     return { kind: id.kind ?? "feature", layer: st.layer, feature: id.feature, key: id.key };
   }
 
+  // What is selected, described well enough to find it again in fresh data: its layer, its stable key
+  // (ICAO address, NORAD id, feature id or title) and where it was.
+  let selected = null;
+  const keyOfFeature = (feature) => {
+    const p = feature?.properties ?? {};
+    return String(p["ICAO address"] ?? p["NORAD id"] ?? p.MMSI ?? feature?.id ?? p.id ?? p.title ?? "");
+  };
+  function selectionSpec() {
+    if (!selected?.layer?.id || !selected.feature) return null;
+    const point = selected.feature.geometry?.type === "Point" ? selected.feature.geometry.coordinates.slice(0, 2) : null;
+    return { layer: selected.layer.id, kind: selected.kind ?? "feature", key: keyOfFeature(selected.feature),
+      title: String(selected.feature.properties?.title ?? "").slice(0, 120), point };
+  }
+  async function restoreSelection(spec) {
+    if (typeof spec?.layer !== "string" || !spec.key) return;
+    const st = layers.state(spec.layer);
+    if (!st) return;
+    if (!st.selected) layers.setLayer(spec.layer, true);
+    // Wait (up to 20 s) for the layer's first data, then match by key, falling back to the nearest
+    // feature with the same title (positions move between refreshes).
+    for (let waited = 0; waited < 20000 && !(st.features?.length) && st.status !== "error"; waited += 250) await new Promise((r) => setTimeout(r, 250));
+    const features = st.features ?? [];
+    let feature = features.find((item) => keyOfFeature(item) === spec.key);
+    if (!feature && spec.title) {
+      const near = (item) => {
+        const c = item.geometry?.type === "Point" ? item.geometry.coordinates : null;
+        return c && spec.point ? Math.hypot(c[0] - spec.point[0], c[1] - spec.point[1]) : 0;
+      };
+      feature = features.filter((item) => String(item.properties?.title ?? "") === spec.title).sort((a, b) => near(a) - near(b))[0];
+    }
+    if (!feature) throw new Error("not found");
+    const kind = AIR_LAYERS.has(spec.layer) ? "aircraft" : spec.layer.startsWith("sat-") || spec.layer === "satellites" ? "satellite" : "feature";
+    select({ layer: st.layer, feature, kind, key: kind === "aircraft" ? String(feature.properties["ICAO address"] ?? "") : keyOfFeature(feature) });
+  }
+
   function select(target) {
+    selected = target;
+    transitTrail.stop();
+    if (target.layer.id === "transit" && target.feature.geometry?.type === "Point") transitTrail.start(target.feature);
+    bridge.stop();
+    space.stopRide();
     space.clearOrbit();
     viewshed.clear();
     const isCamera = target.layer.category === "Cameras" && target.feature.geometry?.type === "Point";
@@ -228,7 +311,7 @@ async function boot() {
   handler.setInputAction((click) => {
     if (document.body.classList.contains("is-drawing")) return;
     // A forgiving 15-pixel pick box: aircraft and satellites are small and moving.
-    const target = resolve(scene.pick(click.position, 15, 15));
+    const target = resolve(scene.pick(click.position, 15, 15), click.position);
     if (!target) return;
     // In flight view, clicking another aircraft hops straight into its flight view.
     const following = air.following;
@@ -254,7 +337,9 @@ async function boot() {
     }, 90);
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
-  document.addEventListener("earth:deselect", () => { clearRing(); space.clearOrbit(); viewshed.clear(); nav.focus = null; });
+  document.addEventListener("earth:deselect", () => {
+    selected = null; clearRing(); space.clearOrbit(); viewshed.clear(); transitTrail.stop(); nav.focus = null;
+  });
   document.addEventListener("earth:layeroff", (event) => {
     if (info.current?.layerId === event.detail.id) info.close();
   });
@@ -284,12 +369,20 @@ async function boot() {
   });
 
   const untouched = earth.cameraHeight() > 2e7;
-  if (!(await director.fromHash()) && untouched) {
+  const restored = await director.fromHash() || await stories.fromHash();
+  const mesh = new URLSearchParams(location.search).get("mesh");
+  if (!restored && mesh && config.city_meshes?.some((entry) => entry.id === mesh)) {
+    earth.setCityMesh(mesh, { fly: !linked }).then(() => { buildings.sync(); ui.paint(); })
+      .catch(() => say("The public city mesh is temporarily unavailable."));
+  } else if (!restored && untouched) {
     viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 1.6e7), duration: 2.4 });
   }
 
+  const annotations = createAnnotations(earth, { api, onRemove: (feature) => {
+    if (info.current?.feature === feature) info.close();
+  } });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, Cesium };
 }
 
 boot().catch((error) => {

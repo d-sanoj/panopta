@@ -12,6 +12,7 @@
 
 import { Cesium } from "./scene.js";
 import { terrariumUrl } from "./terrain.js";
+import { getJSON } from "./net.js";
 
 const ZOOM = 14;
 const DEM_ZOOM = 13;
@@ -105,7 +106,7 @@ export function createTraffic(earth, { config, say }) {
   // --- Roads ------------------------------------------------------------------------------------
   async function tileUrl() {
     if (roadsUrl) return roadsUrl;
-    const tilejson = await fetch(config.street_tiles_url).then((r) => r.json());
+    const tilejson = await getJSON(config.street_tiles_url);
     roadsUrl = tilejson.tiles[0];
     return roadsUrl;
   }

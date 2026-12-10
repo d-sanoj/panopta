@@ -1,0 +1,760 @@
+"""End-to-end checks against a running server (default http://localhost:4173).
+
+    uv run --with playwright==1.58.0 python scripts/smoke.py [--base URL] [--only NAME ...]
+
+Runs headless Chromium with GPU flags, drives the globe through `window.earth`, prints one line per check
+and exits non-zero if any fails. Screenshots go to scripts/out/. Add a check for every feature you build.
+Checks that need the assistant's model are skipped when no assistant key is configured.
+"""
+
+import argparse
+import glob
+import json
+import os
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+OUT = Path(__file__).parent / "out"
+ARGS = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+
+
+def chromium():
+    found = glob.glob(os.path.expanduser("~/Library/Caches/ms-playwright/chromium-*/chrome-*/*.app/Contents/MacOS/*"))
+    return found[0] if found else None
+
+
+def api(base, path, body=None):
+    request = urllib.request.Request(base + path, data=json.dumps(body).encode() if body else None,
+                                     headers={"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.status, json.loads(response.read() or b"null")
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read() or b"null")
+
+
+def center(page):
+    return page.evaluate("() => { const c = window.earth.earth.center(); return [c.lat, c.lon]; }")
+
+
+def near(point, lat, lon, km):
+    import math
+    dlat, dlon = math.radians(point[0] - lat), math.radians(point[1] - lon)
+    h = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat)) * math.cos(math.radians(point[0])) * math.sin(dlon / 2) ** 2
+    return 12742 * math.asin(min(1, math.sqrt(h))) <= km
+
+
+CHECKS = []
+
+
+def check(fn):
+    CHECKS.append(fn)
+    return fn
+
+
+@check
+def places_api(base, page, ctx):
+    status, data = api(base, "/api/v1/places?q=DFW")
+    assert status == 200 and data and near((data[0]["geometry"]["coordinates"][1], data[0]["geometry"]["coordinates"][0]), 32.9, -97.04, 10), data
+    status, data = api(base, "/api/v1/places?q=Hogwarts%20xyzzy%20nowhere")
+    assert status in (404, 502) and isinstance(data, dict) and data.get("detail"), (status, data)
+    return "DFW found; nonsense gives a JSON message"
+
+
+@check
+def landmark_search(base, page, ctx):
+    expected = {
+        "Apple Park": (37.3348, -122.009), "Googleplex": (37.4221, -122.0844),
+        "Taj Mahal": (27.1750, 78.0419), "Golden Gate Bridge": (37.8197, -122.4786),
+        "Burj Khalifa": (25.1972, 55.2742), "Wembley Stadium": (51.5556, -0.2794),
+        "Charminar": (17.3616, 78.4747), "DFW": (32.8968, -97.0380), "JFK": (40.6394, -73.7793),
+        "Taj Mah": (27.1750, 78.0419), "taj mahál": (27.1750, 78.0419), "Cupertino Doughnut": (37.3348, -122.009),
+        "849VCWC8+R9": (37.42206, -122.08406), "CWC8+R9 Mountain View, CA": (37.42206, -122.08406),
+        "31U DQ 48251 11932": (48.8582, 2.2945), "31N 448252 5411933": (48.8582, 2.2945),
+    }
+    for query, (lat, lon) in expected.items():
+        status, data = api(base, "/api/v1/places?" + urllib.parse.urlencode({"q": query}))
+        assert status == 200 and data, (query, status, data)
+        x, y = data[0]["geometry"]["coordinates"]
+        assert near((y, x), lat, lon, 0.2), (query, data[0])
+
+    status, data = api(base, "/api/v1/places?q=Springfield&near=39.7817,-89.6501")
+    assert status == 200 and data and near(data[0]["geometry"]["coordinates"][::-1], 39.7817, -89.6501, 3), data
+    status, data = api(base, "/api/v1/places?q=CWC8%2BR9")
+    assert status == 422 and "short plus code" in data["detail"], (status, data)
+
+    page.goto(base)
+    page.wait_for_function("() => window.earth?.assistant", timeout=90000)
+    page.locator("#search-input").fill("Apple Park")
+    page.locator("#search-results button").filter(has_text="Apple Park").first.click(timeout=10000)
+    page.wait_for_function("""() => { const c = window.earth.earth.center();
+      return Math.abs(c.lat - 37.3348) < .06 && Math.abs(c.lon + 122.009) < .06; }""", timeout=20000)
+    page.evaluate("""() => window.earth.assistant.actions.fly_to_place({place: 'Charminar', view: 'street'})""")
+    page.wait_for_function("""() => { const c = window.earth.earth.center();
+      return Math.abs(c.lat - 17.3616) < .02 && Math.abs(c.lon - 78.4747) < .02; }""", timeout=15000)
+    return "16 place and grid lookups, proximity ranking, search and assistant navigation"
+
+
+@check
+def sky_api(base, page, ctx):
+    status, data = api(base, "/api/v1/sky")
+    assert status == 200 and len(data["bodies"]) == 9, data
+    return "9 bodies"
+
+
+@check
+def page_loads(base, page, ctx):
+    page.goto(base + "/")
+    page.wait_for_function("() => window.earth?.assistant && window.earth?.sky?.data", timeout=90000)
+    page.wait_for_timeout(6000)  # the intro flight
+    page.screenshot(path=str(OUT / "home.jpg"), type="jpeg", quality=60)
+    return "globe, assistant and planets ready"
+
+
+@check
+def moon_matches_cesium(base, page, ctx):
+    angle = page.evaluate("""() => { const E = window.earth, C = E.Cesium, t = E.earth.viewer.clock.currentTime;
+      const m = C.Transforms.computeIcrfToFixedMatrix(t) ?? C.Transforms.computeTemeToPseudoFixedMatrix(t);
+      const theirs = C.Matrix3.multiplyByVector(m, C.Simon1994PlanetaryPositions.computeMoonPositionInEarthInertialFrame(t), new C.Cartesian3());
+      return C.Cartesian3.angleBetween(E.sky.positionOf('moon'), theirs) * 180 / Math.PI; }""")
+    assert angle < 0.3, angle
+    return f"Moon within {angle:.3f}° of Cesium's model"
+
+
+def ask(page, text, wait=6000):
+    page.evaluate("(q) => window.earth.assistant.ask(q)", text)
+    page.wait_for_function("() => !document.querySelector('.is-busy')", timeout=60000)
+    page.wait_for_timeout(wait)
+    return page.evaluate("() => document.querySelector('.ask-reply')?.textContent ?? ''")
+
+
+def assistant_place(text, lat, lon, km):
+    def run(base, page, ctx):
+        if not ctx["assistant"]:
+            return "SKIP (no assistant key)"
+        said = ask(page, text)
+        where = center(page)
+        assert near(where, lat, lon, km), (said, where)
+        return f"{said[:70]!r}"
+    run.__name__ = "assistant: " + text
+    return run
+
+
+for prompt, lat, lon in [("show the apple park", 37.3349, -122.009), ("show me DFW", 32.8998, -97.0403),
+                         ("show me the Taj Mahal", 27.1751, 78.0421), ("take me to Springfield, Illinois", 39.7817, -89.6501)]:
+    CHECKS.append(assistant_place(prompt, lat, lon, 25))
+
+
+@check
+def assistant_unknown_place(base, page, ctx):
+    if not ctx["assistant"]:
+        return "SKIP (no assistant key)"
+    said = ask(page, "fly to asdkjhqwe zzz", 2500)
+    assert said and "pattern" not in said.lower(), said
+    return f"{said[:70]!r}"
+
+
+@check
+def camera_ring_and_outline(base, page, ctx):
+    page.goto(base + "/?layers=caltrans-cameras&c=34.1155,-117.5266,12,0,0")
+    page.wait_for_function("() => window.earth?.layers?.state('caltrans-cameras')?.status === 'ok'", timeout=90000)
+    page.wait_for_timeout(2500)
+    result = page.evaluate("""async () => {
+      const E = window.earth, C = E.Cesium, v = E.earth.viewer, st = E.layers.state('caltrans-cameras');
+      const f = st.features.find(f => /Baseline/.test(f.properties.title) && /I-15/.test(f.properties.title)) ?? st.features[0];
+      const [x, y] = f.geometry.coordinates;
+      v.camera.setView({ destination: C.Cartesian3.fromDegrees(x, y, 3000), orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } });
+      E.select({ kind: 'feature', layer: st.layer, feature: f, key: '' });
+      await new Promise(r => setTimeout(r, 6000));
+      let icon = null, ring = null;
+      for (let i = 0; i < st.billboards.length; i++) { const b = st.billboards.get(i);
+        if (b.id?.feature?.properties?.title === f.properties.title) { const p = b.computeScreenSpacePosition(v.scene); if (b.id.marker) ring = p; else icon = p; } }
+      return { gap: icon && ring ? Math.hypot(icon.x - ring.x, icon.y - ring.y) : null, wedge: !!E.viewshed.current?.wedge };
+    }""")
+    page.screenshot(path=str(OUT / "camera.jpg"), type="jpeg", quality=60)
+    assert result["gap"] is not None and result["gap"] < 1 and result["wedge"], result
+    return f"ring on icon ({result['gap']:.1f} px), coverage outline drawn"
+
+
+@check
+def camera_projection(base, page, ctx):
+    page.goto(base + "/?layers=hong-kong-cameras&c=22.2828,114.1575,15,0,50")
+    page.wait_for_function("() => window.earth?.layers?.state('hong-kong-cameras')?.status === 'ok'", timeout=45000)
+    page.evaluate("""() => {
+      const E = window.earth, state = E.layers.state('hong-kong-cameras');
+      const feature = state.features.find(f => f.properties.title.includes('TDSIEC10001')) ?? state.features.find(f => f.properties.photo);
+      E.select({kind: 'feature', layer: state.layer, feature, key: ''});
+    }""")
+    page.wait_for_function("() => window.earth.viewshed.projection?.plane && window.earth.viewshed.current.media.naturalWidth > 0",
+                           timeout=45000)
+    page.locator("#splash").wait_for(state="detached", timeout=20000)
+    page.get_by_role("button", name="Coverage in 3D").click()
+    page.wait_for_timeout(2600)
+    page.screenshot(path=str(OUT / "camera-projection.jpg"), type="jpeg", quality=80)
+    page.get_by_label("Project feed in 3D").uncheck()
+    page.wait_for_function("() => !window.earth.viewshed.projection")
+    assert page.evaluate("() => Boolean(window.earth.viewshed.current.wedge)")
+    page.get_by_label("Project feed in 3D").check()
+    page.wait_for_function("() => Boolean(window.earth.viewshed.projection)")
+    page.get_by_role("button", name="Close", exact=True).click()
+    assert len(page.context.pages) == 1 and page.evaluate("() => !window.earth.viewshed.projection")
+    return "same-origin snapshot on the 3D plane, independent toggle, selection cleanup"
+
+
+@check
+def camera_video_projection(base, page, ctx):
+    page.goto(base + "/?layers=delaware-cameras&c=39.161,-75.517,12,0,40")
+    page.wait_for_function("() => window.earth?.layers?.state('delaware-cameras')?.status === 'ok'", timeout=45000)
+    page.evaluate("""() => {
+      const E = window.earth, state = E.layers.state('delaware-cameras');
+      const feature = state.features.find(f => f.properties['Live HLS']?.includes('KCAM001.stream'))
+        ?? state.features.find(f => f.properties['Live HLS']);
+      E.select({kind: 'feature', layer: state.layer, feature, key: ''});
+    }""")
+    page.wait_for_function("""() => {
+      const view = window.earth.viewshed;
+      return view.projection?.plane.material.image.getValue() === view.current?.media
+        && view.current.media instanceof HTMLVideoElement && view.current.media.currentTime > .5;
+    }""", timeout=50000)
+    return "live HLS advances and the selected camera plane uses the same video element"
+
+
+@check
+def shared_annotation_board(base, page, ctx):
+    board = {"annotations": [{"id": 3, "lat": 22.2828, "lon": 114.1575, "label": "Browser smoke pin",
+                              "note": "Annotation from the board", "author": "smoke", "color": "#72ebe2",
+                              "created": "2026-01-01T00:00:00Z", "fly": False, "zoom": 14}], "cleared": 0}
+    page.route("**/api/v1/annotations", lambda route: route.fulfill(json=board))
+    # This check drives the polling path: the mocked board changes without a server event.
+    page.route("**/api/v1/annotations/stream", lambda route: route.abort())
+    try:
+        page.goto(base + "/?c=22.2828,114.1575,15,0,30")
+        page.wait_for_function("() => window.earth?.annotations?.data.entities.getById('3')")
+        page.evaluate("() => window.earth.select(window.earth.annotations.data.entities.getById('3').pick)")
+        page.get_by_role("heading", name="Browser smoke pin").wait_for()
+        page.locator("#splash").wait_for(state="detached", timeout=20000)
+        page.screenshot(path=str(OUT / "shared-annotation.jpg"), type="jpeg", quality=80)
+        board["annotations"] = []
+        board["cleared"] = 4
+        page.wait_for_function("() => !window.earth.annotations.data.entities.getById('3')", timeout=9000)
+        page.get_by_role("heading", name="Browser smoke pin").wait_for(state="detached")
+    finally:
+        page.unroute("**/api/v1/annotations")
+        page.unroute("**/api/v1/annotations/stream")
+    return "pin renders and opens its details, a clear removes it from the globe and inspector"
+
+
+@check
+def map_library(base, page, ctx):
+    status, data = api(base, "/api/v1/library")
+    assert status == 200 and len(data["entries"]) == 96
+    status, catalog = api(base, "/api/v1/layers")
+    library = {layer["id"]: layer for layer in catalog if layer["library_family"]}
+    assert status == 200 and library["library-cctv-florida-fl511"]["mode"] == "reference"
+    assert library["library-gsi-japan-photo"]["mode"] == "tiles"
+    assert library["library-epa-superfund-sites"]["mode"] == "data"
+
+    page.goto(base + "/?c=35.68,139.76,10,0,0")
+    page.locator("#splash").wait_for(state="detached", timeout=25000)
+    page.get_by_role("button", name="Data Library", exact=True).click()
+    page.get_by_role("searchbox", name="Search the data library").fill("Japan aerial")
+    with page.expect_response(lambda response: "cyberjapandata.gsi.go.jp/xyz/seamlessphoto" in response.url
+                              and response.ok, timeout=30000):
+        page.get_by_label("Japan aerial photos (GSI)", exact=True).check()
+    assert page.evaluate("() => window.earth.layers.state('library-gsi-japan-photo').imagery.ready")
+    page.locator('summary[aria-label="About Japan aerial photos (GSI)"]').click()
+    page.screenshot(path=str(OUT / "map-library.jpg"), type="jpeg", quality=80)
+    page.get_by_label("Japan aerial photos (GSI)", exact=True).uncheck()
+    assert page.evaluate("() => !window.earth.layers.state('library-gsi-japan-photo').imagery")
+    return "96 entries, acknowledgement gates, and live GSI tiles in Cesium"
+
+
+@check
+def added_transit_providers(base, page, ctx):
+    status, data = api(base, "/api/v1/transit/sources")
+    assert status == 200
+    ids = {entry["id"] for entry in data}
+    assert {"entur-norway", "miway-mississauga", "adelaide-metro"} <= ids
+    return f"{len(ids)} feeds including Entur, MiWay and Adelaide Metro"
+
+
+@check
+def view_context(base, page, ctx):
+    page.goto(base + "/?layers=hong-kong-cameras&c=22.2828,114.1575,13,0,0")
+    page.wait_for_function("() => window.earth?.layers.state('hong-kong-cameras')?.status === 'ok'", timeout=45000)
+    page.locator("#splash").wait_for(state="detached", timeout=20000)
+    page.get_by_role("button", name="View context", exact=True).click()
+    panel = page.locator(".viewport-context")
+    panel.get_by_text("Hong Kong traffic snapshots", exact=True).wait_for()
+    panel.get_by_text("Nearest in view").wait_for()
+    panel.locator("button").first.click()
+    page.locator(".info-panel h2").wait_for(state="visible")
+    page.screenshot(path=str(OUT / "view-context.jpg"), type="jpeg", quality=80)
+    return "counts follow the current view and nearest records open the common inspector"
+
+
+@check
+def analysis_workflows(base, page, ctx):
+    path = "**/api/v1/satellites/25544/passes?*"
+    fixture = {"name": "ISS (ZARYA)", "note": "Example forecast", "passes": [{
+        "rise": "2026-12-09T20:10:00Z", "peak": "2026-12-09T20:15:00Z", "set": "2026-12-09T20:20:00Z",
+        "peak_elevation": 27, "peak_direction": "NE", "visible": True,
+    }]}
+    page.route(path, lambda route: route.fulfill(json=fixture))
+    try:
+        page.goto(base + "/?c=22.2828,114.1575,12,0,0")
+        page.locator("#splash").wait_for(state="detached", timeout=20000)
+        page.get_by_role("button", name="Analysis workflows").click()
+        page.get_by_role("button", name="Run at map center").click()
+        page.get_by_text("Potentially visible", exact=False).wait_for()
+        page.get_by_role("combobox", name="Workflow", exact=True).select_option("cameras")
+        page.get_by_role("combobox", name="Camera source").select_option("hong-kong-cameras")
+        page.get_by_role("button", name="Run at map center").click()
+        page.get_by_text("cameras within 25 km", exact=False).wait_for(timeout=25000)
+        page.locator(".viewport-context ul").first.get_by_role("button").first.click()
+        page.locator(".info-panel h2").wait_for(state="visible")
+        assert len(page.context.pages) == 1
+        page.get_by_role("button", name="ISS (ZARYA)", exact=True).click()
+        page.get_by_text("Potentially visible", exact=False).wait_for()
+    finally:
+        page.unroute(path)
+    return "camera results open in place, satellite forecasts can be reopened from run history"
+
+
+@check
+def google_street_view_setup(base, page, ctx):
+    def config(route):
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), "street_view_browser_key": "local-test-key"})
+
+    config_path = "**/api/v1/globe"
+    embed_path = "https://www.google.com/maps/embed/v1/streetview?*"
+    page.route(config_path, config)
+    page.route(embed_path, lambda route: route.fulfill(body="Panorama fixture", content_type="text/html"))
+    try:
+        page.goto(base + "/?c=48.8582,2.2945,15,0,0")
+        page.locator("#splash").wait_for(state="detached", timeout=20000)
+        page.get_by_role("button", name="Cameras", exact=True).click()
+        with page.expect_request(lambda request: "/maps/embed/v1/streetview?" in request.url) as request:
+            page.get_by_role("button", name="Open Street View here").click()
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.value.url).query)
+        assert query["key"] == ["local-test-key"]
+        assert near(tuple(map(float, query["location"][0].split(","))), 48.8582, 2.2945, 0.2)
+        page.locator(".street-view-media iframe").wait_for()
+        assert page.locator(".media-badge").text_content().strip() == "Street View"
+    finally:
+        page.unroute(config_path)
+        page.unroute(embed_path)
+    return "referrer-restricted key path opens an interactive panorama in the same page (mocked)"
+
+
+@check
+def ifs_wind_overlay(base, page, ctx):
+    status, field = api(base, "/api/v1/wind-global?model=ifs&overlay=pressure")
+    assert status == 200 and len(field["scalar"]) == 360 * 181 and 800 < max(field["scalar"]) < 1200, field.get("detail")
+    page.goto(base + "/?c=48.86,2.35,3,0,0")
+    page.locator("#splash").wait_for(state="detached", timeout=20000)
+    page.get_by_role("button", name="Weather", exact=True).click()
+    page.get_by_role("combobox", name="Wind forecast model").select_option("ifs")
+    page.get_by_role("combobox", name="Wind colour field").select_option("pressure")
+    page.get_by_label("Animated wind", exact=False).check()
+    page.get_by_text("Colour scale 975–1040 hPa", exact=False).wait_for(timeout=35000)
+    page.wait_for_function("""() => Array.from({length: window.earth.earth.viewer.imageryLayers.length}, (_, i) =>
+        window.earth.earth.viewer.imageryLayers.get(i)).some(l => l.imageryProvider instanceof window.earth.Cesium.SingleTileImageryProvider)""")
+    page.screenshot(path=str(OUT / "ifs-wind.jpg"), type="jpeg", quality=80)
+    return "live ECMWF pressure and winds decoded, draped, and labelled at the center"
+
+
+@check
+def public_city_mesh(base, page, ctx):
+    page.goto(base + "/?mesh=hong-kong&layers=hong-kong-cameras")
+    page.wait_for_function("""() => {
+        const E = window.earth;
+        return E?.earth.cityMeshId === 'hong-kong' && E.earth.cityMesh?.statistics?.numberOfTilesWithContentReady > 0
+          && E.layers.state('hong-kong-cameras')?.status === 'ok';
+    }""", timeout=55000)
+    page.locator("#splash").wait_for(state="detached", timeout=20000)
+    page.wait_for_timeout(1400)
+    page.screenshot(path=str(OUT / "public-city-mesh.jpg"), type="jpeg", quality=80)
+    page.get_by_role("button", name="Globe & 3D", exact=True).click()
+    assert page.get_by_role("combobox", name="Public 3D city").input_value() == "hong-kong"
+    page.get_by_role("combobox", name="Public 3D city").select_option("")
+    page.wait_for_function("""() => !window.earth.earth.cityMesh && window.earth.layers.state('hong-kong-cameras').selected""")
+    return "Hong Kong mesh streams in the same scene as its public camera layer"
+
+
+@check
+def share_current_view(base, page, ctx):
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { configurable: true,
+        value: { writeText: async value => { window.shareUrl = value; } } });""")
+    page.goto(base + "/?mesh=hong-kong&layers=hong-kong-cameras&c=22.2828,114.1575,14,23,54")
+    page.wait_for_function("() => window.earth?.earth.cityMeshId === 'hong-kong'", timeout=35000)
+    page.locator("#splash").wait_for(state="detached", timeout=20000)
+    page.get_by_role("button", name="Share current view").click()
+    url = page.evaluate("() => window.shareUrl")
+    assert "#scene=" in url
+    page.goto(url)
+    page.wait_for_function("""() => {
+      const E = window.earth;
+      return E?.earth.cityMeshId === 'hong-kong' && E.layers.state('hong-kong-cameras')?.selected;
+    }""", timeout=35000)
+    return "a shared view restores the municipal mesh and active camera feed"
+
+
+@check
+def cockpit_instruments(base, page, ctx):
+    path = "**/api/v1/aircraft/abc123/track"
+    page.route(path, lambda route: route.fulfill(json={"path": []}))
+    try:
+        page.goto(base + "/?c=22.28,114.17,8,0,0")
+        page.locator("#splash").wait_for(state="detached", timeout=20000)
+        page.evaluate("""() => window.earth.air.follow('flights', {
+          geometry: {type: 'Point', coordinates: [114.17, 22.28]},
+          properties: {title: 'SMOKE123', 'ICAO address': 'abc123', 'Track (°)': 90,
+            'Barometric altitude (ft)': 12000, 'Vertical rate (ft/min)': 800, 'Ground speed (kt)': 260}
+        }, 'cockpit')""")
+        hud = page.get_by_role("group", name="Cockpit instruments")
+        hud.get_by_text("090°").wait_for()
+        hud.get_by_text("260 kt").wait_for()
+        assert page.evaluate("() => window.earth.air.following.mode") == "cockpit"
+        page.screenshot(path=str(OUT / "cockpit-instruments.jpg"), type="jpeg", quality=80)
+        page.get_by_role("button", name="Chase", exact=True).click()
+        hud.wait_for(state="hidden")
+        page.get_by_role("button", name="Leave flight view").click()
+        assert page.evaluate("() => !window.earth.air.following")
+    finally:
+        page.unroute(path)
+    return "cockpit readouts appear, switching mode and exiting clean up the visor"
+
+
+@check
+def story_chapters(base, page, ctx):
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { configurable: true,
+      value: { writeText: async value => { window.testStoryUrl = value; } } });""")
+    page.goto(base + "/?c=22.2828,114.1575,12,0,0")
+    page.locator("#splash").wait_for(state="detached", timeout=20000)
+    page.get_by_role("button", name="Stories", exact=True).click()
+    page.get_by_label("Story title").fill("Two cities")
+    page.get_by_role("button", name="Capture chapter").click()
+    page.get_by_label("Chapter title").fill("Hong Kong waterfront")
+    page.get_by_label("Caption", exact=True).fill("Chapter one")
+    page.evaluate("""() => { const E = window.earth;
+      E.earth.viewer.camera.setView({ destination: E.Cesium.Cartesian3.fromDegrees(2.35, 48.86, 5000),
+        orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } }); }""")
+    page.get_by_role("button", name="Capture chapter").click()
+    page.get_by_label("Chapter title").fill("Paris")
+    page.get_by_label("Caption", exact=True).fill("Chapter two")
+    page.get_by_role("button", name="Copy chapter link").click()
+    target = page.evaluate("() => window.testStoryUrl")
+    assert "#story=" in target and "&chapter=2" in target
+    page.goto(target)
+    page.locator(".story-caption").get_by_text("Chapter two").wait_for(timeout=20000)
+    page.locator("#splash").wait_for(state="detached", timeout=20000)
+    assert near(center(page), 48.86, 2.35, 5)
+    page.screenshot(path=str(OUT / "story-chapter.jpg"), type="jpeg", quality=80)
+    return "author two chapters and restore the selected chapter from its share link"
+
+
+@check
+def realtime_voice_contract(base, page, ctx):
+    voice_context = page.context.browser.new_context()
+    voice = voice_context.new_page()
+    voice.add_init_script("""(() => {
+      window.voiceEvents = [];
+      const track = { stop: () => { window.micStopped = true; } };
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => ({
+        getTracks: () => [track], getAudioTracks: () => [track],
+      }) });
+      window.RTCPeerConnection = class extends EventTarget {
+        createDataChannel() {
+          const channel = new EventTarget();
+          channel.readyState = 'open';
+          channel.send = text => window.voiceEvents.push(JSON.parse(text));
+          channel.close = () => { channel.readyState = 'closed'; };
+          this.channel = window.testChannel = channel;
+          return channel;
+        }
+        addTrack() {}
+        async createOffer() { return { type: 'offer', sdp: 'test-offer' }; }
+        async setLocalDescription() {}
+        async setRemoteDescription() { this.channel.dispatchEvent(new Event('open')); }
+        close() {}
+      };
+    })()""")
+    voice.route("**/api/v1/assistant/realtime", lambda route: route.fulfill(
+        json={"secret": "test-session-token"} if route.request.method == "POST" else {"available": True}))
+    voice.route("https://api.openai.com/v1/realtime/calls", lambda route: route.fulfill(
+        body="test-answer", headers={"access-control-allow-origin": "*", "content-type": "application/sdp",
+                                     "access-control-allow-methods": "POST, OPTIONS",
+                                     "access-control-allow-headers": "authorization, content-type"}))
+    try:
+        voice.goto(base + "/?c=22.2828,114.1575,12,0,0")
+        voice.locator("#splash").wait_for(state="detached", timeout=20000)
+        voice.locator("#ask-button").click()
+        voice.get_by_role("button", name="Start realtime voice").click()
+        voice.get_by_text("Realtime voice connected.", exact=False).wait_for()
+        voice.evaluate("""() => window.testChannel.dispatchEvent(new MessageEvent('message', {data: JSON.stringify({
+          type: 'response.done', response: {status: 'completed',
+            output: [{type: 'function_call', call_id: 'test-call', name: 'read_map_state', arguments: '{}'}]}
+        })}))""")
+        voice.wait_for_function("""() => window.voiceEvents.some(event =>
+          event.item?.call_id === 'test-call' && JSON.parse(event.item.output).view_centre)""")
+        voice.get_by_role("button", name="Stop realtime voice").click()
+        assert voice.evaluate("() => window.micStopped && window.testChannel.readyState === 'closed'")
+    finally:
+        voice_context.close()
+    return "mocked SDP negotiation, live map context tool result, microphone and data-channel teardown"
+
+
+@check
+def bridge_and_orbital_views(base, page, ctx):
+    path = "**/api/v1/layers/iss/features"
+    fixture = {"type": "FeatureCollection", "fetched_at": "2026-12-09T20:00:00Z", "features": [{
+        "type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.5, 47.6]},
+        "properties": {"title": "ISS test", "NORAD ID": 25544, "Altitude (km)": 412},
+    }]}
+    page.route(path, lambda route: route.fulfill(json=fixture))
+    try:
+        page.goto(base + "/?layers=iss&c=47.6,-122.5,10,0,0")
+        page.locator("#splash").wait_for(state="detached", timeout=20000)
+        page.evaluate("""() => {
+          const E = window.earth;
+          E.bridge.start({ id: 'wa-ferries' }, {
+            geometry: { type: 'Point', coordinates: [-122.5, 47.6] },
+            properties: { title: 'Test ferry', 'Speed (kn)': 12, 'Course (°)': 270 }
+          });
+        }""")
+        page.get_by_role("heading", name="Test ferry").wait_for()
+        page.get_by_text("12.0 kt", exact=True).wait_for()
+        page.get_by_role("button", name="Leave bridge view").click()
+        page.wait_for_function("() => window.earth.layers.features('iss').length === 1")
+        page.evaluate("() => window.earth.space.ride(window.earth.layers.features('iss')[0])")
+        page.get_by_role("heading", name="ISS test").wait_for()
+        page.get_by_role("button", name="Look down").click()
+        assert page.get_by_role("button", name="Look down").get_attribute("aria-pressed") == "true"
+        page.get_by_text("412 km altitude", exact=False).wait_for()
+        page.screenshot(path=str(OUT / "orbital-view.jpg"), type="jpeg", quality=80)
+        page.get_by_role("button", name="Leave orbital view").click()
+        assert page.evaluate("() => window.earth.earth.scene.screenSpaceCameraController.enableInputs")
+    finally:
+        page.unroute(path)
+    return "AIS bridge, sustained satellite view, look-down mode and camera release"
+
+
+@check
+def king_county_cameras(base, page, ctx):
+    status, data = api(base, "/api/v1/layers/king-county-cameras/features")
+    assert status == 200 and data["features"]
+    assert all(item["properties"]["photo"].startswith("https://info.kingcounty.gov/") for item in data["features"])
+    status, catalog = api(base, "/api/v1/layers")
+    houston = next(layer for layer in catalog if layer["id"] == "houston-cameras")
+    assert "permission" in houston["access"].lower()
+    return f"{len(data['features'])} active King County cameras with approved image origin; Houston licence gate"
+
+
+@check
+def map_feature_brackets(base, page, ctx):
+    page.goto(base + "/?layers=hong-kong-cameras&c=22.2828,114.1575,13,0,0")
+    page.locator("#splash").wait_for(state="detached", timeout=20000)
+    page.wait_for_function("() => window.earth.layers.features('hong-kong-cameras').length > 0")
+    page.keyboard.press("H")
+    page.keyboard.press("D")
+    page.locator(".tactical-overlay").get_by_text("UTC", exact=False).wait_for()
+    page.wait_for_function("() => Number(document.querySelector('.detection-overlay').dataset.contacts) > 0")
+    page.screenshot(path=str(OUT / "feature-brackets.jpg"), type="jpeg", quality=80)
+    page.keyboard.press("H")
+    page.keyboard.press("D")
+    assert page.locator(".tactical-overlay").is_hidden() and page.locator(".detection-overlay").is_hidden()
+    return "live camera features get bounded labels, and keyboard toggles clear both overlays"
+
+
+@check
+def transit_vehicle_trail(base, page, ctx):
+    path = "**/api/v1/layers/transit/features?*"
+    position = {"lon": -71.05, "time": "20:03:00"}
+    def transit(route):
+        route.fulfill(json={"features": [{"type": "Feature", "geometry": {"type": "Point",
+            "coordinates": [position["lon"], 42.36]}, "properties": {"title": "Test bus",
+            "Vehicle ID": "mbta:42", "Position time": f"2026-12-09T{position['time']}Z"}}]})
+    page.route(path, transit)
+    try:
+        page.goto(base + "/?layers=transit&c=42.36,-71.05,13,0,0")
+        page.locator("#splash").wait_for(state="detached", timeout=20000)
+        page.wait_for_function("() => window.earth.layers.features('transit').length === 1")
+        page.evaluate("""() => { const E = window.earth, id = 'transit';
+          E.select({ layer: E.layers.state(id).layer, feature: E.layers.features(id)[0], kind: 'feature' });
+        }""")
+        assert page.evaluate("() => window.earth.transitTrail.count") == 1
+        position.update(lon=-71.047, time="20:03:30")
+        page.evaluate("() => window.earth.layers.refresh('transit')")
+        page.wait_for_function("() => window.earth.transitTrail.count === 2")
+        page.get_by_role("button", name="Close", exact=True).click()
+        assert page.evaluate("() => window.earth.transitTrail.count") == 0
+    finally:
+        page.unroute(path)
+    return "new fixes extend the selected vehicle's trail and closing the inspector clears it"
+
+
+@check
+def overture_buildings(base, page, ctx):
+    # Hyderabad, where OpenStreetMap footprints are thin and Overture fills in.
+    request = urllib.request.Request(base + "/api/v1/buildings/overture/14/11761/7493")
+    with urllib.request.urlopen(request, timeout=90) as response:
+        body = response.read()
+        assert response.status in (200, 204), response.status
+        assert "Overture" in (response.headers.get("X-Attribution") or ""), dict(response.headers)
+    page.goto(base + "/?c=17.4440,78.4493,16,0,55")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    # Hyderabad's ground is ~540 m up: a view link must start above it, not under the terrain.
+    clearance = page.evaluate("""() => { const v = window.earth.earth.viewer, c = v.camera.positionCartographic;
+      return c.height - (v.scene.globe.getHeight(c) ?? 0); }""")
+    assert clearance > 50, f"camera {clearance:.0f} m above the ground"
+    page.evaluate("() => window.earth.buildings.setEnabled(true)")
+    page.wait_for_function("() => window.earth?.buildings?.count > 0", timeout=45000)
+    # The light build keeps a 3×3 ring of tiles around the view centre.
+    page.wait_for_function("() => window.earth?.buildings?.count >= 6", timeout=60000)
+    busy = page.evaluate("() => window.earth.buildings.tiles.size")
+    assert busy <= 25, f"{busy} building tiles held: the light build should keep at most 25"
+    page.wait_for_timeout(4000)
+    page.screenshot(path=str(OUT / "overture-buildings.jpg"), type="jpeg", quality=70)
+    return f"Overture tile answered ({len(body):,} bytes) and buildings draw over Hyderabad"
+
+
+@check
+def vehicle_models(base, page, ctx):
+    kinds = page.evaluate("""async () => {
+      const m = await import('/static/earth/models.js');
+      return { a320: m.aircraftKind('A320'), b744: m.aircraftKind('B744'), c172: m.aircraftKind('C172'), r44: m.aircraftKind('R44'),
+               heli: m.aircraftKind('', 'A7'), tanker: m.shipKind('Tanker'), sail: m.shipKind('Sailing'),
+               url: (await m.modelUrl('widebody')).slice(0, 5) };
+    }""")
+    assert kinds["a320"] == "narrowbody" and kinds["b744"] == "jumbo" and kinds["c172"] == "light", kinds
+    assert kinds["r44"] == "helicopter" and kinds["heli"] == "helicopter", kinds
+    assert kinds["tanker"] == "tanker" and kinds["sail"] == "sailboat" and kinds["url"] in ("blob:", "data:"), kinds
+    return "aircraft and ship types map to their procedural models"
+
+
+@check
+def device_budget(base, page, ctx):
+    budget = page.evaluate("() => ({ tier: window.earth.earth.budget?.tier, level: window.earth.earth.frames?.level, fps: window.earth.earth.frames?.fps })")
+    assert budget["tier"] in ("low", "medium", "high"), budget
+    assert budget["level"] is not None, budget
+    return f"budget tier {budget['tier']}, detail level {budget['level']}"
+
+
+@check
+def interface_language(base, page, ctx):
+    page.goto(base + "/")
+    page.wait_for_function("() => window.earth?.assistant", timeout=90000)
+    page.select_option("select.locale-picker", "es")
+    page.wait_for_function("() => document.documentElement.lang === 'es'", timeout=10000)
+    page.wait_for_timeout(800)
+    label = page.locator("#ask-button").inner_text()
+    page.screenshot(path=str(OUT / "spanish.jpg"), type="jpeg", quality=60)
+    page.select_option("select.locale-picker", "ar")
+    page.wait_for_function("() => document.documentElement.dir === 'rtl'", timeout=10000)
+    page.select_option("select.locale-picker", "en")
+    page.wait_for_function("() => document.documentElement.lang === 'en' && document.documentElement.dir !== 'rtl'", timeout=10000)
+    assert label.strip() and label.strip() != "Ask", label
+    return f"Spanish ({label.strip()!r}), Arabic right-to-left, and back to English"
+
+
+@check
+def keys_panel(base, page, ctx):
+    status, keys = api(base, "/api/v1/keys")
+    keys = keys["keys"] if isinstance(keys, dict) else keys
+    assert status == 200 and keys and all("configured" in key for key in keys), keys
+    for key in keys:
+        assert "value" not in key, key
+    status, data = api(base, "/api/v1/keys/NOT_A_KEY/test", {"value": "x"})
+    assert status in (403, 404, 422), (status, data)
+    return f"{len(keys)} keys listed without values; unknown names refused"
+
+
+@check
+def annotation_shapes(base, page, ctx):
+    page.goto(base + "/?c=48.85,2.35,9,-60,0")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    status, line = api(base, "/api/v1/annotations", {"lat": 48.86, "lon": 2.33, "label": "Smoke line", "kind": "line",
+                                                     "points": [[2.29, 48.858], [2.337, 48.861], [2.35, 48.853]], "fly": False})
+    assert status == 201, line
+    # The push stream should deliver it well inside the 5-second poll.
+    page.wait_for_function("(id) => !!window.earth.annotations.data.entities.getById(String(id))", arg=line["id"], timeout=4000)
+    request = urllib.request.Request(f"{base}/api/v1/annotations/{line['id']}", method="DELETE")
+    urllib.request.urlopen(request, timeout=10).read()
+    page.wait_for_function("(id) => !window.earth.annotations.data.entities.getById(String(id))", arg=line["id"], timeout=4000)
+    return "a shared line appears within seconds over the event stream and disappears when deleted"
+
+
+@check
+def share_link_restores_search(base, page, ctx):
+    page.goto(base + "/")
+    page.wait_for_function("() => window.earth?.assistant", timeout=90000)
+    page.evaluate("() => window.earth.assistant.actions.find_features({layer: 'earthquakes', minimum: 4})")
+    page.wait_for_function("() => window.earth.layers.state('earthquakes').filterSpec?.minimum === 4", timeout=30000)
+    title = page.evaluate("""() => { const E = window.earth, st = E.layers.state('earthquakes');
+      const f = st.features.filter(st.filter)[0]; E.select({ layer: st.layer, feature: f, kind: 'feature' }); return f.properties.title; }""")
+    link = page.evaluate(r"""() => { const d = window.earth.director.snapshot();
+      return btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }""")
+    page.goto(base + "/#scene=" + link)
+    page.reload()
+    page.wait_for_function("() => window.earth?.layers?.state('earthquakes')?.filterSpec?.minimum === 4", timeout=60000)
+    page.wait_for_function("(t) => window.earth?.director?.snapshot().selection?.title === t", arg=title, timeout=30000)
+    return f"the link brought back the magnitude 4+ search and the selected quake ({title})"
+
+
+@check
+def cockpit_map_and_briefing(base, page, ctx):
+    status, data = api(base, "/api/v1/flight/briefing?lat=51.47&lon=-0.45&altitude_ft=35000&track=270")
+    assert status in (200, 503), (status, data)
+    if status == 200:
+        assert data["aloft"] is None or data["aloft"]["level_hpa"] == 250, data
+    page.goto(base + "/?layers=flights")
+    page.wait_for_function("() => window.earth?.layers?.features('flights').length > 50", timeout=90000)
+    page.evaluate("""() => { const E = window.earth, list = E.layers.features('flights');
+      const f = list.find((x) => Number(x.properties['Barometric altitude (ft)']) > 25000) ?? list[0];
+      E.air.follow('flights', f, 'cockpit'); }""")
+    page.wait_for_function("() => !document.querySelector('.cockpit-nd').hidden", timeout=30000)
+    page.wait_for_function("() => (document.querySelector('.cockpit-brief')?.textContent ?? '').length > 20", timeout=30000)
+    page.wait_for_timeout(2000)
+    page.screenshot(path=str(OUT / "cockpit.jpg"), type="jpeg", quality=70)
+    page.evaluate("() => window.earth.air.stop()")
+    return "moving map drawn and weather briefing loaded in the cockpit"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", default="http://localhost:4173")
+    parser.add_argument("--only", nargs="*", help="substrings of check names to run")
+    options = parser.parse_args()
+    OUT.mkdir(exist_ok=True)
+    status, info = api(options.base, "/api/v1/assistant")
+    ctx = {"assistant": status == 200 and bool((info or {}).get("available", (info or {}).get("provider")))}
+    failures = 0
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, executable_path=chromium(), args=ARGS)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        for fn in CHECKS:
+            if options.only and not any(word in fn.__name__ for word in options.only):
+                continue
+            try:
+                note = fn(options.base, page, ctx)
+                print(f"PASS  {fn.__name__}: {note}")
+            except Exception as error:  # noqa: BLE001 - report every failure and carry on
+                failures += 1
+                print(f"FAIL  {fn.__name__}: {str(error)[:300]}")
+        if errors:
+            failures += 1
+            print(f"FAIL  page errors: {errors[:3]}")
+        browser.close()
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

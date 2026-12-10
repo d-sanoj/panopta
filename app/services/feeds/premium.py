@@ -189,9 +189,18 @@ async def sentinelhub_tile(client, mode, date, z, x, y):
 
 # --- Assistant (OpenAI or Gemini) ----------------------------------------------------------------
 
+# Many places share a name ("Apple Park", "Springfield"), and the geocoders' first match is often the wrong
+# one; the model knows roughly where well-known places are, so every place argument comes with its own
+# coordinates, which the browser uses to pick the right match (or to go there when no geocoder answers).
+HINT_LAT = {"type": "number", "description": "Approximate latitude of that place from your own knowledge (decimal degrees)."}
+HINT_LON = {"type": "number", "description": "Approximate longitude of that place from your own knowledge (decimal degrees)."}
+
 TOOLS = [
     ("fly_to_place", "Fly the camera to a named place (city, landmark, country, address).",
-     {"place": {"type": "string"}, "view": {"type": "string", "enum": ["overview", "city", "street"]}}, ["place"]),
+     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON,
+      "view": {"type": "string", "enum": ["overview", "city", "street"],
+               "description": "overview: a country or region; city: a city or a large site such as an airport or campus; street: one building."}},
+     ["place"]),
     ("fly_to_coordinates", "Fly to a latitude/longitude.",
      {"lat": {"type": "number"}, "lon": {"type": "number"}, "altitude_m": {"type": "number"}}, ["lat", "lon"]),
     ("camera", "Move the camera: zoom in or out, see the whole Earth, zoom far out to see every satellite at once, "
@@ -201,7 +210,8 @@ TOOLS = [
      {"on": {"type": "array", "items": {"type": "string"}}, "off": {"type": "array", "items": {"type": "string"}}}, []),
     ("navigate", "Show a route between two places with turn-by-turn steps (driving, cycling, walking, or a flight arc for long trips). "
      "Always pass 'from' when the user names a start; leave it empty only to start at the current view.",
-     {"from": {"type": "string"}, "to": {"type": "string"}, "mode": {"type": "string", "enum": ["car", "bike", "foot", "flight"]},
+     {"from": {"type": "string"}, "to": {"type": "string"}, "from_lat": HINT_LAT, "from_lon": HINT_LON, "to_lat": HINT_LAT, "to_lon": HINT_LON,
+      "mode": {"type": "string", "enum": ["car", "bike", "foot", "flight"]},
       "drive": {"type": "boolean", "description": "Also fly the camera along the route."}}, ["to"]),
     ("find_features", "Search one data layer and show ONLY what matches, with a scrollable results list: within a named region "
      "(country, state, county, city, park), and/or containing words, and/or at least a minimum value of the layer's main measure "
@@ -210,6 +220,7 @@ TOOLS = [
      "\"cameras in Paris\"). It turns the layer on and flies there by itself.",
      {"layer": {"type": "string", "description": "A layer id from the list."},
       "region": {"type": "string", "description": "Place name, e.g. 'California' or 'Los Angeles County'. Omit for worldwide."},
+      "region_lat": HINT_LAT, "region_lon": HINT_LON,
       "match": {"type": "string", "description": "Words the feature must contain (name, type, ...)."},
       "minimum": {"type": "number", "description": "Smallest value of the main measure to keep (e.g. magnitude 5)."}}, ["layer"]),
     ("filter_flights", "Show ONLY the aircraft that match, with their route paths and a scrollable list: by flight (call sign or "
@@ -230,7 +241,7 @@ TOOLS = [
     ("select_feature", "Find something already loaded on the globe by name or words in its title (an earthquake, a camera, a ship, "
      "a news story, a fire) and open it.", {"query": {"type": "string"}}, ["query"]),
     ("show_nearest_camera", "Open the live camera closest to the centre of the view (or to a place) and project its picture into 3D.",
-     {"place": {"type": "string"}}, []),
+     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON}, []),
     ("set_basemap", "Change the base imagery.", {"id": {"type": "string", "enum": ["esri", "sentinel", "osm", "dark", "bluemarble"]}}, ["id"]),
     ("set_optics", "Change the optical mode.", {"mode": {"type": "string", "enum": ["off", "nvg", "flir", "crt", "mono"]}}, ["mode"]),
     ("set_lighting", "Sunlight and time of day: turn day/night shading on or off, shade night close to the ground, shift the sun by hours.",
@@ -248,7 +259,7 @@ TOOLS = [
     ("recent_imagery", "Show the most recent satellite image of a place (or the current view): searches the last 30 days of "
      "Sentinel-2 (10 m), NASA HLS Sentinel-2/Landsat (30 m) and VIIRS (250 m), drapes the newest clear one and lists every pass "
      "in the Imagery panel. Use for 'latest satellite image of X', 'what does X look like now', 'recent imagery here'.",
-     {"place": {"type": "string", "description": "Place name; omit for the current view."},
+     {"place": {"type": "string", "description": "Place name; omit for the current view."}, "lat": HINT_LAT, "lon": HINT_LON,
       "max_cloud": {"type": "number", "description": "Highest cloud cover in percent, e.g. 10."},
       "detail": {"type": "string", "enum": ["10", "30", "250"], "description": "Only this resolution in metres."}}, []),
     ("director", "Director tools: save the scene, add the current view as a tour shot, play the tour, or clear drawings.",
@@ -275,9 +286,19 @@ def assistant_provider():
     return providers[0] if providers else None
 
 
+# Interface languages (earth/i18n.js) and the language the assistant should then answer in.
+LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "hi": "Hindi", "ja": "Japanese",
+             "zh-CN": "Simplified Chinese", "ar": "Arabic"}
+
+
 def _instructions(layers, context):
     catalog = "; ".join(f"{layer['id']}={layer['name']}" for layer in layers)
+    language = LANGUAGES.get(str(context.get("locale") or "en"), "English")
+    speak = "" if language == "English" else (
+        f"The interface is in {language}: write your reply in {language}, whatever language the request uses "
+        "(tool arguments such as place names and layer ids stay as the tools expect them). ")
     return (
+        speak +
         "You are the voice of a live 3D globe (like a mission-control operator). It shows live aircraft, ships, satellites, "
         "earthquakes, fires, weather, traffic cameras, news and more, and can fly anywhere, route between places, follow flights "
         "and satellites, compare dated satellite imagery and change how the globe looks. "
@@ -286,12 +307,42 @@ def _instructions(layers, context):
         "(\"wildfires in California\", \"strong earthquakes in Chile\"), call find_features, never set_layers plus fly_to_place: only "
         "the matches should show. For aircraft by flight, airline, origin or destination, call filter_flights (follow_flight for one "
         "flight to ride along). Translate flight numbers and airline names yourself when you know them (United 837 is UAL837). "
+        "The state's pointer is the ground point (and feature, if any) under the user's mouse: \"this\", \"here\" and \"there\" "
+        "mean it, so \"what's this?\" describes that feature or place and \"fly there\" uses fly_to_coordinates with its lat and lon. "
         "For wildfires use active-fires (satellite detections) unless the user means named fires or perimeters (fire-perimeters). When the user asks a question, answer it from the "
         "context below and general knowledge, and still move the globe when that helps. Your reply is spoken aloud: one or two short "
         "plain sentences, no lists or markdown. "
         "Only use layer ids from this list: " + catalog + ". "
         f"Current state: {json.dumps(context)[:2500]}."
     )
+
+
+# Approximate list prices in US dollars per million tokens (input, output), for the cost meter only.
+# Override with ASSISTANT_PRICE="input,output" when a model's price differs.
+PRICES = {"gemini-flash-lite": (0.10, 0.40), "gemini-flash": (0.30, 2.50), "gemini-pro": (1.25, 10.0),
+          "gpt-5-mini": (0.25, 2.0), "gpt-5-nano": (0.05, 0.40), "gpt-5": (1.25, 10.0), "gpt-4o-mini": (0.15, 0.60)}
+
+
+def _price(model):
+    override = env("ASSISTANT_PRICE")
+    if override:
+        try:
+            first, second = (float(part) for part in override.split(","))
+            return first, second
+        except ValueError:
+            pass
+    name = model.lower()
+    for prefix, price in sorted(PRICES.items(), key=lambda item: -len(item[0])):
+        if prefix in name:
+            return price
+    return None
+
+
+def _usage(provider, model, prompt, completion):
+    prompt, completion = int(prompt or 0), int(completion or 0)
+    price = _price(model)
+    cost = round((prompt * price[0] + completion * price[1]) / 1e6, 6) if price else None
+    return {"input_tokens": prompt, "output_tokens": completion, "cost_usd": cost}
 
 
 async def assistant(client, text, context, layers, history=()):
@@ -340,10 +391,13 @@ async def _ask(client, provider, text, context, layers, history=()):
         response = await client.http.post("https://api.openai.com/v1/chat/completions", json=body,
                                           headers={"Authorization": f"Bearer {OPENAI_KEY}"}, timeout=60)
         response.raise_for_status()
-        message = response.json()["choices"][0]["message"]
+        data = response.json()
+        message = data["choices"][0]["message"]
         actions = [{"name": call["function"]["name"], "args": json.loads(call["function"].get("arguments") or "{}")}
                    for call in message.get("tool_calls") or []]
-        return {"reply": message.get("content") or "", "actions": actions, "provider": f"OpenAI {OPENAI_MODEL}"}
+        usage = data.get("usage") or {}
+        return {"reply": message.get("content") or "", "actions": actions, "provider": f"OpenAI {OPENAI_MODEL}",
+                "usage": _usage("openai", OPENAI_MODEL, usage.get("prompt_tokens"), usage.get("completion_tokens"))}
     if provider == "gemini":
         def schema(props, required):
             fixed = {key: {**value, "type": value["type"].upper()} | ({"items": {"type": "STRING"}} if value["type"] == "array" else {})
@@ -365,8 +419,11 @@ async def _ask(client, provider, text, context, layers, history=()):
             f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
             json=body, headers={"x-goog-api-key": GEMINI_KEY}, timeout=60)
         response.raise_for_status()
-        parts = ((response.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        data = response.json()
+        parts = ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
         actions = [{"name": part["functionCall"]["name"], "args": part["functionCall"].get("args") or {}} for part in parts if "functionCall" in part]
         reply = " ".join(part["text"] for part in parts if "text" in part).strip()
-        return {"reply": reply, "actions": actions, "provider": f"Gemini {GEMINI_MODEL}"}
+        usage = data.get("usageMetadata") or {}
+        return {"reply": reply, "actions": actions, "provider": f"Gemini {GEMINI_MODEL}",
+                "usage": _usage("gemini", GEMINI_MODEL, usage.get("promptTokenCount"), usage.get("candidatesTokenCount"))}
     raise LookupError("Add OPENAI_API_KEY or GEMINI_API_KEY to .env to use the assistant.")

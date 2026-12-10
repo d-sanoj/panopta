@@ -89,11 +89,11 @@ export function createResults(earth, { layers, air, select }) {
 
   // Show results and filter the globe to them. `keep` per layer id decides what stays drawn.
   // `owned`: layers this search turned on itself; they go off again with its results.
-  function show({ kicker = "Results", title, summary, items, filters = {}, region = null, empty, owned = [] }) {
+  function show({ kicker = "Results", title, summary, items, filters = {}, specs = {}, region = null, empty, owned = [] }) {
     const keep = new Set(owned.filter((id) => current?.owned.includes(id)));
     close({ keepPanel: true, keep });
     current = { title, summary, items, layerIds: Object.keys(filters), region, empty, owned };
-    for (const [id, keep] of Object.entries(filters)) layers.setFilter(id, keep);
+    for (const [id, keep] of Object.entries(filters)) layers.setFilter(id, keep, specs[id] ?? null);
     const search = el("input", { type: "search", class: "results-filter", placeholder: `Filter ${items.length.toLocaleString()} results…`, "aria-label": "Filter the results",
       oninput: (event) => paint(event.target.value) });
     panel.replaceChildren(...[

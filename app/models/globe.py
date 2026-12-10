@@ -14,10 +14,18 @@ class CityViewpoint(Viewpoint):
     bearing: float = Field(ge=-180, le=180)
 
 
+class CityMesh(CityViewpoint):
+    tileset: str
+    attribution: str
+    terms: str
+    range_m: int = 2200
+
+
 class GlobeConfiguration(BaseModel):
     home: Viewpoint
     viewpoints: list[Viewpoint]
     cities: list[CityViewpoint]
+    city_meshes: list[CityMesh] = Field(default_factory=list)
     street_tiles_url: str
     street_glyphs_url: str
     elevation_tile_url: str
@@ -38,6 +46,7 @@ class GlobeConfiguration(BaseModel):
     # A referrer-restricted Google key for the browser: with it the 3D tiles load straight from Google
     # (HTTP/2, many at once) instead of one by one through this server.
     google_browser_key: str | None = None
+    street_view_browser_key: str | None = None
 
 
 class Health(BaseModel):

@@ -4,8 +4,9 @@
 
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
-import { airlinerUrlOnce } from "./models.js";
+import { aircraftKind, modelUrl } from "./models.js";
 import { LinePrimitive, rgbOf } from "./sky.js";
+import { getJSON } from "./net.js";
 
 export const AIR_LAYERS = new Set(["flights", "military-flights", "emergency-squawks", "sdr"]);
 const KNOTS = 0.514444;
@@ -13,7 +14,7 @@ const FEET = 0.3048;
 const R = 6371008.8;
 const RAD = Math.PI / 180;
 const MODEL_RANGE = 90000; // meters from the camera within which aircraft become 3D models
-const MAX_MODELS = 40;
+const MAX_MODELS_DEFAULT = 40;
 
 function travel(lon, lat, bearing, meters) {
   const d = meters / R, p1 = lat * RAD, b = bearing * RAD;
@@ -75,10 +76,10 @@ export function createAir(earth, layers, { api, say }) {
   const { viewer, scene } = earth;
   const byLayer = new Map(); // layerId → { collection, planes: Map key → { plane, billboard, feature } }
   const models = []; // pool of { model, key }
-  let modelUrl = null;
   let exaggeration = 1;
   let follow = null; // flight view state
   const governor = earth.governor;
+  const MAX_MODELS = earth.budget?.aircraftModels ?? MAX_MODELS_DEFAULT;
   // Lifted-view extras: faint route bows (rebuilt with the data) and comet tails (every move).
   const bows = scene.primitives.add(new LinePrimitive({ radius: 9e6 }));
   const tails = scene.primitives.add(new LinePrimitive({ radius: 9e6 }));
@@ -290,19 +291,30 @@ export function createAir(earth, layers, { api, say }) {
         slot.key = null; slot.item = null; slot.model.show = false;
       }
     }
-    modelUrl ??= airlinerUrlOnce();
     for (const [key, item] of wanted) {
+      const p = item.feature?.properties ?? {};
+      const kind = aircraftKind(p.Type, p.Category);
       let slot = models.find((entry) => entry.key === key);
+      if (slot && slot.kind !== kind) { slot.model.show = false; slot.key = null; slot.item = null; slot = null; }
       if (!slot) {
-        slot = models.find((entry) => !entry.key && entry.model);
+        slot = models.find((entry) => !entry.key && entry.model && entry.kind === kind);
         if (!slot) {
-          if (models.length >= MAX_MODELS) continue;
-          slot = { model: null, key: null, item: null, loading: true };
+          // Reuse a free slot of another shape when the pool is full.
+          let spare = models.length >= MAX_MODELS ? models.find((entry) => !entry.key && entry.model && !entry.loading) : null;
+          if (models.length >= MAX_MODELS && !spare) continue;
+          if (spare) { scene.primitives.remove(spare.model); models.splice(models.indexOf(spare), 1); }
+          slot = { model: null, key: null, item: null, kind, loading: true };
           models.push(slot);
-          slot.model = scene.primitives.add(await Cesium.Model.fromGltfAsync({
-            url: modelUrl, minimumPixelSize: 34, maximumScale: 600, show: false,
-            silhouetteColor: Cesium.Color.fromCssColorString("#7be5fb").withAlpha(0.5), silhouetteSize: 0,
-          }));
+          try {
+            slot.model = scene.primitives.add(await Cesium.Model.fromGltfAsync({
+              url: modelUrl(kind), minimumPixelSize: kind === "light" || kind === "helicopter" ? 26 : 34, maximumScale: 600, show: false,
+              silhouetteColor: Cesium.Color.fromCssColorString("#7be5fb").withAlpha(0.5), silhouetteSize: 0,
+            }));
+          } catch (error) {
+            console.warn("Aircraft model failed", kind, error);
+            models.splice(models.indexOf(slot), 1);
+            continue;
+          }
           slot.loading = false;
         }
         slot.key = key;
@@ -317,7 +329,13 @@ export function createAir(earth, layers, { api, say }) {
 
   function orient(model, plane, now) {
     const [lon, lat, alt] = positionAt(plane, now);
-    const position = Cesium.Cartesian3.fromDegrees(lon, lat, alt * exaggeration);
+    // Taxiing aircraft report no altitude: stand them on the airport's ground, not at sea level.
+    let height = alt * exaggeration;
+    if (plane.onGround || alt < 1) {
+      const ground = scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
+      if (Number.isFinite(ground)) height = Math.max(height, ground);
+    }
+    const position = Cesium.Cartesian3.fromDegrees(lon, lat, height);
     const pitch = Math.atan2(((Number.isFinite(plane.vs) ? plane.vs : 0) * FEET) / 60, Math.max(40, plane.speed));
     const hpr = new Cesium.HeadingPitchRoll((Number.isFinite(plane.track) ? plane.track : 0) * RAD, pitch, 0);
     model.modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(position, hpr);
@@ -355,6 +373,149 @@ export function createAir(earth, layers, { api, say }) {
   document.querySelector("#panels").append(hud);
   hud.querySelector(".flight-hud-close").addEventListener("click", () => stopFollow());
   for (const button of hud.querySelectorAll("[data-mode]")) button.addEventListener("click", () => setMode(button.dataset.mode));
+  const instruments = document.createElement("div");
+  instruments.className = "cockpit-instruments";
+  instruments.hidden = true;
+  instruments.setAttribute("role", "group");
+  instruments.setAttribute("aria-label", "Cockpit instruments");
+  instruments.innerHTML = `<div class="cockpit-heading"><span>GROUND TRACK</span><output></output></div>
+    <div class="cockpit-tape cockpit-speed"><span>GROUND SPEED</span><output></output></div>
+    <div class="cockpit-horizon"><div class="cockpit-horizon-lines"></div><div class="cockpit-reticle"></div></div>
+    <div class="cockpit-tape cockpit-altitude"><span>ALTITUDE</span><output></output></div>
+    <div class="cockpit-detail"></div>`;
+  document.body.append(instruments);
+  // The moving map and briefing sit in a corner so the windscreen stays clear.
+  const navDisplay = document.createElement("div");
+  navDisplay.className = "cockpit-nd";
+  navDisplay.hidden = true;
+  navDisplay.innerHTML = `<canvas class="cockpit-map" width="440" height="300" role="img" aria-label="Moving map, track up"></canvas>
+    <div class="cockpit-brief" aria-live="polite"></div>`;
+  document.body.append(navDisplay);
+  const mapCanvas = navDisplay.querySelector(".cockpit-map");
+  // Sit just right of the rail and zoom buttons, whatever their size.
+  function placeNavDisplay() {
+    if (navDisplay.hidden || innerWidth <= 720) { navDisplay.style.left = ""; return; }
+    const edge = Math.max(...[...document.querySelectorAll('#rail, [role="group"][aria-label="Zoom"]')]
+      .map((node) => node.getBoundingClientRect()).filter((box) => box.width && box.bottom > innerHeight / 2).map((box) => box.right), 0);
+    navDisplay.style.left = `${Math.round(edge + 12)}px`;
+  }
+  addEventListener("resize", placeNavDisplay);
+  const briefBox = navDisplay.querySelector(".cockpit-brief");
+  let briefFor = null;
+
+  // --- Weather briefing: winds aloft at this altitude, and the nearest airport reports --------------
+  async function loadBriefing() {
+    if (!follow || instruments.hidden) return;
+    const here = now3();
+    if (!here) return;
+    const token = briefFor = {};
+    const to = follow.plane.route?.to ? lonLatOf(follow.plane.route.to) : null;
+    const query = new URLSearchParams({ lat: here[1].toFixed(3), lon: here[0].toFixed(3), altitude_ft: Math.max(0, Math.round(here[2] / FEET)) });
+    if (Number.isFinite(follow.plane.track)) query.set("track", String(Math.round(follow.plane.track) % 360));
+    if (to) { query.set("dest_lat", to[1].toFixed(3)); query.set("dest_lon", to[0].toFixed(3)); }
+    briefBox.textContent = "Loading weather briefing…";
+    try {
+      const data = await getJSON(`${api}/flight/briefing?${query}`, { signal: AbortSignal.timeout(20000) });
+      if (briefFor !== token) return;
+      const lines = [];
+      const a = data.aloft;
+      if (a) {
+        const wind = `${String(a.from_deg).padStart(3, "0")}°/${a.speed_kt} kt`;
+        const component = a.headwind_kt == null ? "" : a.headwind_kt >= 0 ? ` · headwind ${a.headwind_kt} kt` : ` · tailwind ${-a.headwind_kt} kt`;
+        lines.push(`ALOFT ${a.level_hpa} hPa: wind ${wind}${component} · ${Math.round(a.temperature_c)} °C (model)`);
+      }
+      if (data.here) lines.push(`${data.here.category ? `${data.here.category} ` : ""}${data.here.raw}${data.here.distance_km > 5 ? ` (${data.here.distance_km} km away)` : ""}`);
+      if (data.destination && data.destination.station !== data.here?.station) lines.push(`DEST ${data.destination.category ? `${data.destination.category} ` : ""}${data.destination.raw}`);
+      for (const note of data.notes ?? []) lines.push(note);
+      briefBox.replaceChildren(...lines.map((line) => Object.assign(document.createElement("p"), { textContent: line })));
+    } catch (error) {
+      if (briefFor === token) briefBox.textContent = `Weather briefing unavailable: ${error.message}`;
+    }
+  }
+  setInterval(loadBriefing, 5 * 60_000);
+
+  // --- Moving map: track up, own aircraft low in the frame, traffic within range ---------------------
+  function drawMap(here) {
+    const ctx = mapCanvas.getContext("2d");
+    const w = mapCanvas.width, h = mapCanvas.height;
+    const ox = w / 2, oy = h * 0.78;
+    const track = Number.isFinite(follow.plane.track) ? follow.plane.track : 0;
+    const speedKt = follow.plane.speed / KNOTS;
+    // Range: about eight minutes ahead, in steps a pilot would pick.
+    const range = [5, 10, 20, 40, 80, 160].find((nm) => nm >= speedKt * 8 / 60) ?? 160;
+    const scale = (oy - 14) / range; // pixels per nautical mile
+    const cosLat = Math.cos(here[1] * RAD), turn = track * RAD; // rotate the track onto screen up
+    const project = (lon, lat) => {
+      let dlon = lon - here[0];
+      if (dlon > 180) dlon -= 360; else if (dlon < -180) dlon += 360;
+      const x = dlon * 60 * cosLat, y = (lat - here[1]) * 60;
+      return [ox + (x * Math.cos(turn) - y * Math.sin(turn)) * scale, oy - (x * Math.sin(turn) + y * Math.cos(turn)) * scale];
+    };
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#03140fd9";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#6effd655";
+    ctx.fillStyle = "#a9ffed";
+    ctx.font = "10px ui-monospace, Menlo, monospace";
+    ctx.lineWidth = 1;
+    for (const ring of [0.5, 1]) {
+      ctx.beginPath();
+      ctx.arc(ox, oy, range * ring * scale, Math.PI, 2 * Math.PI);
+      ctx.stroke();
+      ctx.fillText(`${range * ring} NM`, ox + 4, oy - range * ring * scale + 11);
+    }
+    // Compass marks on the outer ring, rotated so the track is up.
+    for (let deg = 0; deg < 360; deg += 30) {
+      const a = (deg - track) * RAD;
+      const r = range * scale;
+      const x = ox + Math.sin(a) * r, y = oy - Math.cos(a) * r;
+      if (y > oy) continue;
+      ctx.fillText(deg === 0 ? "N" : deg === 90 ? "E" : deg === 180 ? "S" : deg === 270 ? "W" : String(deg / 10).padStart(2, "0"), x - 5, y + 4);
+    }
+    ctx.fillText(`TRK ${String(Math.round(track) % 360).padStart(3, "0")}°`, 8, 14);
+    // Where it has been.
+    const trail = trailPoints();
+    if (trail.length > 1) {
+      ctx.strokeStyle = "#a9ffed88";
+      ctx.beginPath();
+      trail.forEach((row, i) => { const [x, y] = project(row[1], row[2]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke();
+    }
+    // Where it is going.
+    const to = follow.plane.route?.to ? lonLatOf(follow.plane.route.to) : null;
+    if (to) {
+      const [x, y] = project(to[0], to[1]);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = "#ff6bd6";
+      ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(x, y); ctx.stroke();
+      ctx.setLineDash([]);
+      const remain = Math.round(angle(unit(here[0], here[1]), follow.plane.route.to) * R / 1852);
+      ctx.fillStyle = "#ff6bd6";
+      ctx.fillText(`DEST ${remain.toLocaleString()} NM`, w - 118, 14);
+    }
+    // Traffic: chevrons pointing along each aircraft's own track, with relative altitude in hundreds of feet.
+    const t = performance.now();
+    for (const entry of byLayer.values()) for (const [key, item] of entry.planes) {
+      if (key === follow.key) continue;
+      const [lon, lat, alt] = positionAt(item.plane, t);
+      const [x, y] = project(lon, lat);
+      if (x < 0 || x > w || y < 0 || y > h) continue;
+      const relative = Math.round((alt - here[2]) / FEET / 100);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(((item.plane.track ?? 0) - track) * RAD);
+      ctx.fillStyle = Math.abs(relative) <= 20 ? "#ffd166" : "#8fd3ff";
+      ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(4, 5); ctx.lineTo(-4, 5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = Math.abs(relative) <= 20 ? "#ffd166" : "#8fd3ff";
+      if (!item.plane.onGround) ctx.fillText(`${relative >= 0 ? "+" : "−"}${String(Math.abs(relative)).padStart(2, "0")}`, x + 6, y + 3);
+    }
+    // Own aircraft.
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.moveTo(ox, oy - 9); ctx.lineTo(ox + 7, oy + 7); ctx.lineTo(ox, oy + 3); ctx.lineTo(ox - 7, oy + 7); ctx.closePath(); ctx.fill();
+  }
+  const [trackReadout, speedReadout, altitudeReadout] = instruments.querySelectorAll("output");
+  const instrumentDetail = instruments.querySelector(".cockpit-detail");
 
   function now3() {
     if (!follow) return null;
@@ -394,6 +555,19 @@ export function createAir(earth, layers, { api, say }) {
     node.className = vs > 150 ? "is-up" : vs < -150 ? "is-down" : "";
     set("vs", vs === null ? "—" : `${vs > 0 ? "+" : ""}${Math.round(vs).toLocaleString()}<small>ft/min</small>`);
     set("hdg", Number.isFinite(follow.plane.track) ? `${Math.round(follow.plane.track)}<small>°</small>` : "—");
+    if (!instruments.hidden) {
+      const track = Number.isFinite(follow.plane.track) ? String(Math.round(follow.plane.track) % 360).padStart(3, "0") : "—";
+      trackReadout.textContent = `${track}°`;
+      speedReadout.textContent = `${Math.round(follow.plane.speed / KNOTS)} kt`;
+      altitudeReadout.textContent = follow.plane.onGround ? "Ground" : `${Math.round(here[2] / FEET).toLocaleString()} ft`;
+      const pitch = Math.atan2((vs ?? 0) * FEET / 60, Math.max(40, follow.plane.speed)) / RAD;
+      instruments.style.setProperty("--cockpit-pitch", `${Cesium.Math.clamp(pitch * 4, -55, 55)}px`);
+      const to = follow.plane.route?.to;
+      const remain = to ? Math.round(angle(unit(here[0], here[1]), to) * R / 1000) : null;
+      const vertical = vs == null ? "Vertical speed unavailable" : `${Math.round(vs).toLocaleString()} ft/min`;
+      instrumentDetail.textContent = `${vertical}${remain == null ? "" : ` · ${remain.toLocaleString()} km to destination`}`;
+      drawMap(here);
+    }
     const svg = hud.querySelector("svg");
     const axis = hud.querySelector(".flight-hud-axis");
     const list = trailPoints();
@@ -433,9 +607,7 @@ export function createAir(earth, layers, { api, say }) {
 
   async function loadPath(hex) {
     try {
-      const response = await fetch(`${api}/aircraft/${hex}/track`);
-      if (!response.ok) return;
-      const data = await response.json();
+      const data = await getJSON(`${api}/aircraft/${hex}/track`);
       if (!follow || follow.hex !== hex) return;
       follow.path = (data.path ?? []).filter((row) => Number.isFinite(row[1]) && Number.isFinite(row[2]));
       drawTrail();
@@ -443,9 +615,18 @@ export function createAir(earth, layers, { api, say }) {
     } catch { /* live samples still draw */ }
   }
 
-  function setMode(mode) {
+  function setMode(mode, cancelFlight = true) {
     if (!follow) return;
+    const wasFlying = !follow.engaged;
+    follow.engaged = true;
+    if (wasFlying && cancelFlight) viewer.camera.cancelFlight();
     follow.mode = mode;
+    const entering = instruments.hidden && mode === "cockpit";
+    instruments.hidden = mode !== "cockpit";
+    navDisplay.hidden = mode !== "cockpit";
+    placeNavDisplay();
+    follow.entity.show = mode !== "cockpit";
+    if (entering) loadBriefing();
     for (const button of hud.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
     const controller = scene.screenSpaceCameraController;
     controller.enableInputs = mode !== "cockpit";
@@ -458,6 +639,7 @@ export function createAir(earth, layers, { api, say }) {
       viewer.trackedEntity = undefined;
       if (mode === "free") viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
     }
+    renderHud();
   }
 
   function startFollow(layerId, feature, mode = "chase") {
@@ -467,7 +649,7 @@ export function createAir(earth, layers, { api, say }) {
     const key = keyOf(feature);
     const p = feature.properties;
     follow = {
-      key, hex, layerId, feature, plane: planeFrom(feature), path: null, live: [], correction: null, mode,
+      key, hex, layerId, feature, plane: planeFrom(feature), path: null, live: [], correction: null, mode, engaged: false,
       update(next) {
         const t = performance.now();
         const before = now3();
@@ -495,7 +677,7 @@ export function createAir(earth, layers, { api, say }) {
     }, false);
     follow.entity = viewer.entities.add({
       position, orientation,
-      model: { uri: airlinerUrlOnce(), minimumPixelSize: 72, maximumScale: 200, silhouetteColor: Cesium.Color.fromCssColorString("#5fd8ff"), silhouetteSize: 1.2 },
+      model: { uri: modelUrl(aircraftKind(feature.properties?.Type, feature.properties?.Category)), minimumPixelSize: 72, maximumScale: 200, silhouetteColor: Cesium.Color.fromCssColorString("#5fd8ff"), silhouetteSize: 1.2 },
     });
     follow.entity.pick = { layerId, feature, kind: "aircraft", key };
     follow.trail = viewer.entities.add({
@@ -535,10 +717,12 @@ export function createAir(earth, layers, { api, say }) {
     // Fly in close first, then lock on.
     const here = now3();
     const track = Number.isFinite(follow.plane.track) ? follow.plane.track : 0;
+    const started = follow;
     viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration), 30), {
       offset: new Cesium.HeadingPitchRange(track * RAD, -12 * RAD, 600),
       duration: 2.4,
-      complete: () => setMode(follow?.mode ?? mode),
+      complete: () => { if (follow === started && !started.engaged) setMode(started.mode, false); },
+      cancel: () => { if (follow === started && !started.engaged) setMode(started.mode, false); },
     });
     document.dispatchEvent(new CustomEvent("earth:follow", { detail: { key, layerId } }));
   }
@@ -546,6 +730,7 @@ export function createAir(earth, layers, { api, say }) {
   function stopFollow({ quiet = false } = {}) {
     if (!follow) return;
     const { layerId, key } = follow;
+    const flying = !follow.engaged;
     viewer.trackedEntity = undefined;
     scene.screenSpaceCameraController.enableInputs = true;
     viewer.entities.remove(follow.entity);
@@ -554,8 +739,12 @@ export function createAir(earth, layers, { api, say }) {
     const item = byLayer.get(layerId)?.planes.get(key);
     if (item) item.billboard.show = true;
     follow = null;
+    briefFor = null;
+    if (flying) viewer.camera.cancelFlight();
     pace();
     hud.hidden = true;
+    instruments.hidden = true;
+    navDisplay.hidden = true;
     document.body.classList.remove("is-following");
     if (!quiet) viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
     document.dispatchEvent(new CustomEvent("earth:follow", { detail: null }));
@@ -568,13 +757,31 @@ export function createAir(earth, layers, { api, say }) {
     const t = performance.now();
     if (t - trailAt > 1000) { trailAt = t; drawTrail(); }
     if (t - hudAt > 500) { hudAt = t; renderHud(); }
-    if (follow.mode === "cockpit") {
+    if (follow.mode === "cockpit" && follow.engaged) {
       const here = now3();
       const track = Number.isFinite(follow.plane.track) ? follow.plane.track : 0;
       const [lon, lat] = travel(here[0], here[1], track, 26);
       const vs = verticalSpeed() ?? 0;
+      let altitude = here[2] * exaggeration + 2.2;
+      if (altitude < 5000) {
+        const sample = Cesium.Cartographic.fromDegrees(lon, lat);
+        let floor = earth.globe.getHeight(sample);
+        if (earth.photoreal?.show || earth.cityMeshInView()) {
+          const key = `${lon.toFixed(3)},${lat.toFixed(3)}`;
+          if (follow.floor?.key !== key || t - follow.floor.time > 1200) {
+            let meshHeight;
+            if (scene.sampleHeightSupported) {
+              try { meshHeight = scene.sampleHeight(sample, [follow.entity]); } catch { /* Terrain still supplies the floor. */ }
+            }
+            follow.floor = { key, time: t, height: meshHeight };
+          }
+          floor = Math.max(floor ?? -Infinity, follow.floor.height ?? -Infinity);
+        }
+        if (Number.isFinite(floor)) altitude = Math.max(altitude, floor + 12);
+        else if (follow.plane.onGround) return;
+      }
       viewer.camera.setView({
-        destination: Cesium.Cartesian3.fromDegrees(lon, lat, here[2] * exaggeration + 2.2),
+        destination: Cesium.Cartesian3.fromDegrees(lon, lat, altitude),
         orientation: { heading: track * RAD, pitch: Math.atan2((vs * FEET) / 60, Math.max(40, follow.plane.speed)) - 4 * RAD, roll: 0 },
       });
     }

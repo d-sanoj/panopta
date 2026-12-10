@@ -5,16 +5,19 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
-from app.services import buildings, places
+from app.services import buildings, library, overture, places
 from app.services import recent_imagery as latest
 from app.services import ephemeris
+from app.services import briefing as flight_briefing
+from app.services.grid_coordinates import CoordinateError
 import os
 from datetime import UTC, datetime
 
-from app.services.feeds import aviation, expanded, extra, optional, orbits, surface, tools, wind, world
+from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS
 from app.services.feeds.http import FeedError
 
@@ -25,7 +28,12 @@ Longitude = Annotated[float, Query(ge=-180, le=180)]
 
 @router.get("/layers", summary="List map layers and source terms")
 async def list_layers() -> list[Layer]:
-    return list(LAYERS.values())
+    return [*LAYERS.values(), *library.LAYERS.values()]
+
+
+@router.get("/library", summary="Browse the bundled map library and provider terms")
+async def list_library():
+    return library.REGISTER
 
 
 @router.get("/transit/sources", summary="List registered transit operators")
@@ -35,23 +43,28 @@ async def list_transit_sources():
 
 @router.get("/layers/{layer_id}/features", summary="Read a cached provider snapshot")
 async def read_layer(request: Request, layer_id: str, lat: Annotated[float | None, Query(ge=-85, le=85)] = None, lon: Annotated[float | None, Query(ge=-180, le=180)] = None) -> LayerSnapshot:
-    info = LAYERS.get(layer_id)
-    if not info or layer_id not in DATA_LOADERS:
+    info = LAYERS.get(layer_id) or library.LAYERS.get(layer_id)
+    loader = DATA_LOADERS.get(layer_id) or library.LOADERS.get(layer_id)
+    if not info or not loader:
         raise HTTPException(404, "No feature feed for this layer.")
     if info.local and (lat is None or lon is None):
         raise HTTPException(422, "Latitude and longitude are required for this layer.")
+    if info.local and info.bbox:
+        west, south, east, north = info.bbox
+        if not west <= lon <= east or not south <= lat <= north:
+            return LayerSnapshot(features=[], fetched_at=datetime.now(UTC), note="The view is outside this source's coverage.")
     if info.local:
         precision = {"transit": 2, "kartaview": 400, "panoramax": 25, "google-news": 25, "alpr": 20,
                      "installations": 5, "bikeshare": 10, "uk-crime": 100, "gps-traces": 50, "scooters": 20,
                      "birds": 20, "ev-chargers": 20, "cell-towers": 400, "purpleair": 10, "windy-webcams": 10,
-                     "tides": 4, "youtube-live": 4, "wikipedia": 50, "commons-photos": 200}.get(layer_id, 4)
+                     "tides": 4, "youtube-live": 4, "wikipedia": 50, "commons-photos": 200}.get(layer_id, 20 if info.library_family else 4)
         location = (round(lat * precision) / precision, round(lon * precision) / precision)
     else:
         location = (None, None)
     client = request.app.state.feed_client
     started = time()
     try:
-        snapshot = await client.snapshot((layer_id, *location), info.refresh, lambda: DATA_LOADERS[layer_id](client, *location))
+        snapshot = await client.snapshot((layer_id, *location), info.refresh, lambda: loader(client, *location))
     except FeedError as error:
         STATUS[layer_id] = {"ok": False, "checked": started, "error": str(error), "ms": round((time() - started) * 1000)}
         raise HTTPException(502, str(error)) from error
@@ -67,8 +80,8 @@ STATUS: dict[str, dict] = {}
 @router.get("/status", summary="Last fetch result for each data layer since the server started")
 async def provider_status():
     rows = []
-    for layer_id, layer in LAYERS.items():
-        if layer_id not in DATA_LOADERS:
+    for layer_id, layer in {**LAYERS, **library.LAYERS}.items():
+        if layer_id not in DATA_LOADERS and layer_id not in library.LOADERS:
             continue
         entry = STATUS.get(layer_id)
         state = "unused" if not entry else "stale" if entry.get("stale") else "ok" if entry["ok"] else "error"
@@ -127,11 +140,12 @@ async def flight_route(request: Request, call_sign: Annotated[str, Path(pattern=
     return route
 
 
-@router.get("/wind-global", summary="Current 10 m wind on a global 1° grid (NOAA GFS)")
-async def wind_global(request: Request):
+@router.get("/wind-global", summary="Current 10 m wind on a global 1° grid")
+async def wind_global(request: Request, model: Literal["gfs", "ifs"] = "gfs",
+                      overlay: Literal["none", "speed", "temperature", "pressure"] = "none"):
     client = request.app.state.feed_client
     try:
-        return await wind.global_wind(client)
+        return await (ifs.global_wind(client, overlay) if model == "ifs" else wind.global_wind(client, overlay))
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
 
@@ -274,6 +288,24 @@ async def tomtom_flow_vector(request: Request, z: Annotated[int, Path(ge=0, le=2
     return Response(bytes(body), media_type="application/x-protobuf", headers={"Cache-Control": "public, max-age=120"})
 
 
+@router.get("/buildings/overture/14/{x}/{y}", summary="Overture Maps building footprints (OSM, Microsoft, Google) in one z14 vector tile",
+            responses={200: {"content": {"application/x-protobuf": {}}}, 204: {"description": "No buildings in this tile"}})
+async def read_overture_buildings(
+    request: Request,
+    x: Annotated[int, Path(ge=0, lt=2**14)],
+    y: Annotated[int, Path(ge=0, lt=2**14)],
+) -> Response:
+    try:
+        body = await overture.tile(request.app.state.feed_client, x, y)
+    except FeedError as error:
+        raise HTTPException(503, str(error) or "Overture's building tiles are unavailable.") from error
+    headers = {"Cache-Control": "public, max-age=604800", "X-Attribution": overture.ATTRIBUTION}
+    if not body:
+        return Response(status_code=204, headers=headers)
+    # The tile stays gzip-compressed end to end; the browser inflates it.
+    return Response(body, media_type="application/x-protobuf", headers={**headers, "Content-Encoding": "gzip"})
+
+
 @router.get("/buildings/landmarks/14/{x}/{y}", summary="OpenStreetMap buildings with roof shapes and colours in one z14 tile")
 async def read_landmarks(
     request: Request,
@@ -302,17 +334,36 @@ async def find_osm_places(request: Request, q: Annotated[str, Query(min_length=3
 
 
 @router.get("/places", summary="Search public place names")
-async def search_places(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)]) -> list[Feature]:
+async def search_places(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)],
+                        near: Annotated[str | None, Query(description="lat,lon: rank matches by distance from here "
+                                                          "(many places share a name)")] = None) -> list[Feature]:
     q = q.strip()
     if len(q) < 2:
         raise HTTPException(422, "Enter at least two characters.")
+    point_near = places.parse_coordinates(near) if near else None
+    try:
+        local = await run_in_threadpool(places.local_places, q, near=point_near)
+    except CoordinateError as error:
+        raise HTTPException(422, str(error)) from error
+    if local:
+        return local
     client = request.app.state.feed_client
     try:
         snapshot = await client.snapshot(("place", q.casefold()), 300,
-            lambda: place_results(client, q))
+            lambda: remote_place_results(client, q))
     except FeedError as error:
-        raise HTTPException(502, str(error)) from error
-    return snapshot.features
+        raise HTTPException(404 if "No place" in str(error) else 502, str(error)) from error
+    features = list(snapshot.features)
+    if point_near:
+        lat, lon = point_near
+        def away(feature):
+            geometry = feature.geometry or {}
+            if geometry.get("type") != "Point":
+                return 1e9
+            x, y = geometry["coordinates"][:2]
+            return surface.distance_km(lat, lon, y, x)
+        features.sort(key=away)
+    return features
 
 
 @router.get("/regions", summary="Outline of a named region (country, state, county, city, park, airport)")
@@ -344,21 +395,50 @@ async def region_outline(request: Request, q: Annotated[str, Query(min_length=2,
         raise HTTPException(502, "The region lookup (OpenStreetMap Nominatim) did not answer.") from error
 
 
-async def place_results(client, q):
-    local = places.local_places(q)
-    if local and local[0].properties.get("Kind") == "coordinates":
-        return local, "Coordinates."
-    # An exact city name ("Dallas", "New York City") needs no remote geocoder.
-    if local and local[0].properties.get("Kind") == "city" and places.fold(local[0].properties["title"]) == places.fold(q):
-        return local, "Bundled cities."
+async def remote_place_results(client, q):
+    remote, note = await remote_places(client, q)
+    if not remote:
+        raise FeedError(f"No place called {q} was found." if note is None else note)
+    return remote, "Photon or OpenStreetMap Nominatim."
+
+
+async def nominatim_places(client, q):
+    params = {"q": q, "format": "jsonv2", "limit": 6, "accept-language": "en"}
+    rows = json.loads(await client.read("https://nominatim.openstreetmap.org/search", params, max_bytes=2_000_000))
+    features = []
+    for row in rows:
+        try:
+            lon, lat = float(row["lon"]), float(row["lat"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        name = row.get("name") or row.get("display_name", q).split(",")[0]
+        rest = ", ".join(part.strip() for part in row.get("display_name", "").split(",")[1:4])
+        features.append(surface.point(lon, lat, name, rest or row.get("type", "Place"), Kind=row.get("addresstype") or row.get("type") or "place", Zoom=15))
+    return features
+
+
+async def remote_places(client, q):
+    """Photon and OpenStreetMap Nominatim at once; the first one with results answers. Either can be
+    slow or down, so neither is waited on for more than 7 s, and a failure is never an error by itself:
+    returns (features, note); note says why nothing came back when both failed."""
+    tasks = {asyncio.create_task(asyncio.wait_for(surface.place_search(client, q), 7)): "Photon",
+             asyncio.create_task(asyncio.wait_for(nominatim_places(client, q), 7)): "Nominatim"}
+    failures = []
     try:
-        # Photon can hang or time out; bundled results answer on their own when it does.
-        remote = await asyncio.wait_for(surface.place_search(client, q), 6)
-    except (FeedError, TimeoutError, httpx.HTTPError):
-        if local:
-            return local, "Bundled cities and airports (the remote geocoder was unavailable)."
-        raise
-    return local + remote, "Bundled cities and airports first, then Photon and OpenStreetMap."
+        for finished in asyncio.as_completed(tasks):
+            try:
+                features = await finished
+            except (FeedError, TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+                failures.append(type(error).__name__)
+                continue
+            if features:
+                return features, None
+    finally:
+        for task in tasks:
+            task.cancel()
+    if len(failures) == len(tasks):
+        return [], "The place search services (Photon and OpenStreetMap) did not answer. Try again in a moment."
+    return [], None
 
 
 @router.get("/directions", summary="Get driving directions between two points")
@@ -411,3 +491,19 @@ async def rainviewer_tile(request: Request, z: Annotated[int, Path(ge=0, le=7)],
     except Exception as error:
         raise HTTPException(502, "RainViewer did not return a tile.") from error
     return Response(bytes(body), media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+
+
+@router.get("/flight/briefing", summary="Weather for a flight: winds aloft at its altitude and the nearest METARs")
+async def flight_weather(
+    request: Request,
+    lat: Annotated[float, Query(ge=-90, le=90)],
+    lon: Annotated[float, Query(ge=-180, le=180)],
+    altitude_ft: Annotated[float, Query(ge=-1500, le=60000)] = 0,
+    track: Annotated[float | None, Query(ge=0, le=360)] = None,
+    dest_lat: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    dest_lon: Annotated[float | None, Query(ge=-180, le=180)] = None,
+):
+    try:
+        return await flight_briefing.briefing(request.app.state.feed_client, lat, lon, altitude_ft, track, dest_lat, dest_lon)
+    except FeedError as error:
+        raise HTTPException(503, str(error)) from error

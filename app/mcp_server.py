@@ -88,6 +88,21 @@ async def add_annotation(lat: float, lon: float, label: str, note: str = "", col
                                                      "color": color, "fly": fly, "zoom": zoom, "author": "mcp"})
 
 
+@server.tool(description="Draw a line (kind='line', 2+ points) or a filled area (kind='area', 3+ points) on every open "
+                         "globe. points are [lon, lat] pairs. lat/lon is where the label sits (for example the centre).")
+async def add_drawing(kind: str, points: list[list[float]], label: str, note: str = "", color: str = "#ff6bd6",
+                      fly: bool = True, zoom: float = 8) -> dict:
+    lon = sum(point[0] for point in points) / max(1, len(points))
+    lat = sum(point[1] for point in points) / max(1, len(points))
+    return await call("POST", "/annotations", json={"kind": kind, "points": points, "lat": lat, "lon": lon, "label": label,
+                                                     "note": note, "color": color, "fly": fly, "zoom": zoom, "author": "mcp"})
+
+
+@server.tool(description="Remove one annotation by its id.")
+async def remove_annotation(annotation_id: int) -> dict:
+    return await call("DELETE", f"/annotations/{annotation_id}")
+
+
 @server.tool(description="Remove every annotation from the shared board.")
 async def clear_annotations() -> dict:
     return await call("DELETE", "/annotations")

@@ -13,6 +13,7 @@ GOOGLE_MAPS_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
 # A second, browser-facing key (restricted by HTTP referrer in Google Cloud): 3D tiles load straight from
 # Google in the browser, which is much faster than through this server.
 GOOGLE_MAPS_BROWSER_KEY = os.environ.get("GOOGLE_MAPS_BROWSER_KEY", "").strip()
+GOOGLE_STREET_VIEW_EMBED_KEY = os.environ.get("GOOGLE_STREET_VIEW_EMBED_KEY", "").strip()
 # Cesium ion token for the same Google tiles through Cesium ion (asset 2275207). Sent to the browser.
 CESIUM_ION_TOKEN = os.environ.get("CESIUM_ION_TOKEN", "").strip()
 

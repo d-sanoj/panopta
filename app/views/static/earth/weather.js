@@ -3,12 +3,13 @@
 // Timeline: steps the nowCOAST layers (radar, lightning, infrared) back through the last three hours
 // in 10-minute frames and loops them. Each new frame is laid over the old one, so it never flashes.
 //
-// Wind: thousands of streaks drifting with NOAA GFS 10 m wind (/wind-global, one 1° grid for the world,
+// Wind: streaks drifting with GFS or IFS 10 m wind (/wind-global, one 1° grid for the world,
 // refreshed hourly). They are drawn as one batch of lines a little above the ground, hidden behind the
 // Earth, colored from calm blue to storm red, and move the same distance on screen at every zoom.
 
 import { Cesium } from "./scene.js";
 import { LinePrimitive } from "./sky.js";
+import { getJSON } from "./net.js";
 
 const STEP_MIN = 10;
 const HISTORY_MIN = 180;
@@ -103,29 +104,53 @@ export function createWeather(earth, { api, layers, say }) {
   // --- Wind --------------------------------------------------------------------------------------
   const lines = scene.primitives.add(new LinePrimitive({ radius: 7e6 }));
   let field = null;
-  let loadedAt = 0;
   let fetching = null;
+  let model = "gfs";
+  let colorField = "none";
+  let imagery = null;
+  let imageryRevision = 0;
+  const forecasts = new Map();
+  const models = { gfs: "NOAA GFS", ifs: "ECMWF IFS" };
+  const fields = {
+    speed: { lo: 0, hi: 35, unit: "m/s" },
+    temperature: { lo: -25, hi: 40, unit: "°C" },
+    pressure: { lo: 975, hi: 1040, unit: "hPa" },
+  };
   let windOn = false;
   let particles = [];
   let last = 0;
   let refreshTimer = 0;
 
   async function loadField() {
-    if (fetching || (field && Date.now() - loadedAt < 3600_000)) return;
-    fetching = (async () => {
-      try {
-        const response = await fetch(`${api}/wind-global`);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        field = await response.json();
-        loadedAt = Date.now();
-        if (windOn) say(`Global wind from NOAA GFS, valid ${field.valid.slice(11, 16)} UTC.`);
-      } catch {
-        if (windOn) say("Wind data is unavailable right now.");
-      } finally {
-        fetching = null;
-        notify();
-      }
-    })();
+    if (!windOn || document.hidden) return;
+    const selectedModel = model;
+    const overlay = ["temperature", "pressure"].includes(colorField) ? colorField : "none";
+    const key = `${selectedModel}:${overlay}`;
+    const retained = forecasts.get(key);
+    if (retained && Date.now() - retained.time < 3600_000) {
+      field = retained.data;
+      drawField();
+      notify();
+      return;
+    }
+    if (fetching?.key === key) return;
+    fetching?.controller.abort();
+    const request = { key, controller: new AbortController() };
+    fetching = request;
+    notify();
+    try {
+      const data = await getJSON(`${api}/wind-global?model=${selectedModel}&overlay=${overlay}`, { signal: request.controller.signal });
+      if (fetching !== request || !windOn) return;
+      forecasts.set(key, { time: Date.now(), data });
+      field = data;
+      drawField();
+      say(`Global wind from ${models[model]}, valid ${data.valid.slice(11, 16)} UTC.`);
+    } catch (error) {
+      if (error.name !== "AbortError" && windOn && fetching === request) say(`${models[model]} wind is unavailable right now.`);
+    } finally {
+      if (fetching === request) fetching = null;
+      notify();
+    }
   }
 
   // Bilinear (u, v) in m/s anywhere; the grid wraps in longitude.
@@ -143,6 +168,50 @@ export function createWeather(earth, { api, layers, say }) {
       return top * (1 - ty) + bottom * ty;
     };
     return [mix(u), mix(v)];
+  }
+
+  async function drawField() {
+    const revision = ++imageryRevision;
+    if (imagery) earth.viewer.imageryLayers.remove(imagery, true);
+    imagery = null;
+    const scale = fields[colorField];
+    if (!windOn || !field || !scale) return;
+    const { nx, ny, lo1, dx, scalar, u, v } = field;
+    const speed = colorField === "speed";
+    if (!speed && (!scalar || field.overlay !== colorField)) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = nx;
+    canvas.height = ny;
+    const context = canvas.getContext("2d");
+    const pixels = context.createImageData(nx, ny);
+    const start = ((Math.round((-180 - lo1) / dx) % nx) + nx) % nx;
+    // Blue, green, then orange. Each pixel comes from one forecast grid cell.
+    const stops = [[44, 104, 234], [72, 192, 149], [248, 125, 49]];
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const i = y * nx + (x + start) % nx;
+        const value = speed ? Math.hypot(u[i], v[i]) : scalar[i];
+        const fraction = Cesium.Math.clamp((value - scale.lo) / (scale.hi - scale.lo), 0, 1) * 2;
+        const left = Math.min(1, Math.floor(fraction));
+        const offset = 4 * (y * nx + x);
+        for (let channel = 0; channel < 3; channel++) {
+          pixels.data[offset + channel] = Cesium.Math.lerp(stops[left][channel], stops[left + 1][channel], fraction - left);
+        }
+        pixels.data[offset + 3] = 255;
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    try {
+      const provider = await Cesium.SingleTileImageryProvider.fromUrl(canvas.toDataURL(), {
+        credit: new Cesium.Credit(field.source),
+      });
+      if (revision !== imageryRevision) return;
+      imagery = earth.viewer.imageryLayers.addImageryProvider(provider);
+      imagery.alpha = 0.46;
+      scene.requestRender();
+    } catch {
+      if (revision === imageryRevision) say("The forecast field could not be drawn.");
+    }
   }
 
   // The streaks live on the screen, not in a fixed area: each frame, a streak that has left the view
@@ -289,6 +358,8 @@ export function createWeather(earth, { api, layers, say }) {
       if (reduceMotion.matches) say("Animated wind is on. Your system asks for reduced motion, so it runs slowly.");
     } else {
       clearInterval(refreshTimer);
+      fetching?.controller.abort();
+      drawField();
       earth.governor.release("wind");
       lines.buffer.reset();
       lines.commit();
@@ -305,18 +376,45 @@ export function createWeather(earth, { api, layers, say }) {
   const windInput = el("input", { type: "checkbox" });
   windInput.addEventListener("change", () => setWind(windInput.checked));
   const windHint = el("small", {});
+  const modelSelect = el("select", { className: "filter" });
+  modelSelect.setAttribute("aria-label", "Wind forecast model");
+  for (const [id, name] of Object.entries(models)) modelSelect.add(new Option(name, id));
+  const fieldSelect = el("select", { className: "filter" });
+  fieldSelect.setAttribute("aria-label", "Wind colour field");
+  for (const [id, name] of [["none", "No colour field"], ["speed", "Wind speed"], ["temperature", "Temperature"], ["pressure", "Pressure"]]) {
+    fieldSelect.add(new Option(name, id));
+  }
+  function windSettings() {
+    fetching?.controller.abort();
+    fetching = null;
+    model = modelSelect.value;
+    colorField = fieldSelect.value;
+    field = null;
+    drawField();
+    if (windOn) loadField(); else notify();
+  }
+  modelSelect.addEventListener("change", windSettings);
+  fieldSelect.addEventListener("change", windSettings);
+  const reading = el("p", { className: "drawer-note" });
   const loopButton = el("button", { type: "button", className: "button is-quiet" });
   loopButton.addEventListener("click", () => (playTimer ? pause() : start()));
   const panel = el("div", { className: "motion-box" },
     el("h3", { className: "drawer-sub", textContent: "Motion" }),
     el("label", { className: "switch" }, windInput, el("span", { textContent: "Animated wind" }), windHint),
-    loopButton);
+    modelSelect, fieldSelect, reading, loopButton);
   function paintPanel() {
     windInput.checked = windOn;
-    windHint.textContent = windOn && field ? `NOAA GFS 10 m wind, valid ${field.valid.slice(11, 16)} UTC · press W` : "Streaks drift with the 10 m wind worldwide · press W";
+    windHint.textContent = windOn && field ? `${models[model]} 10 m wind, valid ${field.valid.slice(11, 16)} UTC · press W` : "Streaks drift with the 10 m wind worldwide · press W";
+    const center = earth.center();
+    const vector = windOn && field && sample(center.lon, center.lat);
+    const colours = fields[colorField];
+    reading.textContent = vector ? `Map center ${Math.hypot(...vector).toFixed(1)} m/s${colours ? ` · Colour scale ${colours.lo}–${colours.hi} ${colours.unit}` : ""}`
+      : fetching ? `Loading ${models[model]}…` : "";
     loopButton.textContent = playTimer ? "❚❚ Pause the radar loop" : "▶ Loop the last 3 hours of radar";
   }
   listeners.add(paintPanel);
+  camera.moveEnd.addEventListener(paintPanel);
+  document.addEventListener("visibilitychange", loadField);
   paintPanel();
 
   document.addEventListener("keydown", (event) => {

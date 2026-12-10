@@ -26,6 +26,8 @@ class Layer(BaseModel):
     max_zoom: int = 18
     min_zoom: int = 0
     opacity: float = 0.8
+    bbox: tuple[float, float, float, float] | None = None
+    library_family: str | None = None
 
 
 class Feature(BaseModel):

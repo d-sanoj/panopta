@@ -4,6 +4,7 @@
 
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
+import { getJSON } from "./net.js";
 
 const CAMERA_CATEGORY = "Cameras";
 const MAX_LABELS = 300;
@@ -85,6 +86,7 @@ export function createLayers(earth, { api, say }) {
       tileHeight: layer.tile_size || 256,
       maximumLevel: layer.max_zoom ?? 18,
       minimumLevel: 0,
+      rectangle: layer.bbox ? Cesium.Rectangle.fromDegrees(...layer.bbox) : undefined,
       credit: new Cesium.Credit(layer.sources.map((source) => source.name).join(", ")),
     });
     provider.errorEvent.addEventListener((error) => { error.retry = false; });
@@ -165,7 +167,7 @@ export function createLayers(earth, { api, say }) {
           heightReference: clamp ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
           // Cameras stay visible from any distance; everything shrinks gently with distance.
           scaleByDistance: isCamera ? new Cesium.NearFarScalar(2e3, 1.15, 1.2e7, 0.45) : new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.35),
-          disableDepthTestDistance: clamp ? 6e3 : 3e5,
+          disableDepthTestDistance: isCamera ? Number.POSITIVE_INFINITY : clamp ? 6e3 : 3e5,
         });
       }
       if (!clamp) liftSoon();
@@ -295,9 +297,7 @@ export function createLayers(earth, { api, say }) {
     try {
       const here = layer.local ? position() : null;
       const query = here ? `?lat=${here.lat.toFixed(4)}&lon=${here.lon.toFixed(4)}` : "";
-      const response = await fetch(`${api}/layers/${layer.id}/features${query}`, { signal: controller.signal });
-      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || `HTTP ${response.status}`);
-      const snapshot = await response.json();
+      const snapshot = await getJSON(`${api}/layers/${layer.id}/features${query}`, { signal: controller.signal });
       if (!st.selected) return;
       st.features = snapshot.features ?? [];
       st.note = snapshot.note ?? snapshot.attribution ?? "";
@@ -353,14 +353,15 @@ export function createLayers(earth, { api, say }) {
       for (const st of states.values()) {
         if (!st.selected || !st.layer.local) continue;
         const from = st.fetchedFrom;
-        const moved = !from || Math.hypot(here.lat - from.lat, (here.lon - from.lon) * Math.cos((here.lat * Math.PI) / 180)) > 0.15;
+        const threshold = st.layer.library_family ? 0.025 : 0.15;
+        const moved = !from || Math.hypot(here.lat - from.lat, (here.lon - from.lon) * Math.cos((here.lat * Math.PI) / 180)) > threshold;
         if (moved || st.status === "zoom") refresh(st);
       }
     }, 350);
   });
 
   async function load(prefetched) {
-    catalog = await (prefetched ?? fetch(`${api}/layers`).then((response) => response.json()));
+    catalog = await (prefetched ?? getJSON(`${api}/layers`));
     for (const layer of catalog) {
       states.set(layer.id, { layer, selected: false, status: "off", features: null, count: null });
     }
@@ -384,10 +385,12 @@ export function createLayers(earth, { api, say }) {
     features: (id) => states.get(id)?.features ?? [],
     // Draw only the features `keep(feature)` accepts (null shows them all again). Applies to every
     // refresh until it is cleared or the layer is turned off.
-    setFilter(id, keep) {
+    setFilter(id, keep, spec = null) {
       const st = states.get(id);
       if (!st) return;
       st.filter = keep ?? null;
+      // A plain description of the filter, so a shared link can rebuild it (functions do not serialize).
+      st.filterSpec = keep ? spec : null;
       if (!keep) st.shown = null;
       if (st.features) drawFeatures(st, st.features);
       notify();
@@ -421,6 +424,6 @@ export function createLayers(earth, { api, say }) {
       scene.requestRender();
     },
     // Raw layer list for one drawer group.
-    inGroup: (groupId) => catalog.filter((layer) => groupOf(layer).id === groupId),
+    inGroup: (groupId) => catalog.filter((layer) => !layer.library_family && groupOf(layer).id === groupId),
   };
 }

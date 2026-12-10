@@ -306,6 +306,17 @@ add("world-cameras", "Oregon and Japan cameras", "Cameras", "Oregon (US) and Jap
 
 ref("nyc-cameras", "New York City DOT cameras", "Cameras", "New York City", "Data-sharing agreement", "The provider offers a public viewer and a separate developer data-feed agreement.", "https://www.nyc.gov/html/dot/html/about/datafeeds.shtml")
 ref("fl511-cameras", "Florida 511 cameras", "Cameras", "Florida, US", "Permission for redistribution", "Public viewing and third-party reuse have different terms.", "https://fl511.com/privacy#disclaimer")
+add("king-county-cameras", "King County road cameras", "Cameras", "King County, Washington",
+    "Active cameras from King County Road Services and participating cities.", [("King County Road Services", cameras.KING_COUNTY)],
+    loader=cameras.king_county, refresh=600, color="#9be3d4")
+add("estonia-road-cameras", "Estonia road weather cameras", "Cameras", "Estonia",
+    "Road weather snapshots from the DATEX II gateway. Register with Tark Tee and add TARKTEE_API_KEY to .env.",
+    [("Transpordiamet DATEX II", cameras.TARKTEE_DOCS)], loader=cameras.estonia if cameras.TARKTEE_KEY else None,
+    access="Registered key (TARKTEE_API_KEY)", refresh=600, color="#9be3d4")
+add("houston-cameras", "Houston TranStar cameras", "Cameras", "Greater Houston",
+    "Enable CCTV_HOUSTON_ENABLED=1 after obtaining permission for external display.",
+    [("Houston TranStar terms", cameras.HOUSTON_TERMS)], loader=cameras.houston if cameras.HOUSTON_ENABLED else None,
+    access="Operator permission required", refresh=600, color="#9be3d4")
 
 
 # Live public feeds without keys (app/services/feeds/live.py). -----------------------------------

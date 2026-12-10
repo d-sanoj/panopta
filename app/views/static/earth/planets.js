@@ -7,6 +7,13 @@
 // true distance, sized by brightness, with names. Click one for its distance, brightness and constellation.
 
 import { Cesium } from "./scene.js";
+import { getJSON } from "./net.js";
+import { onLocaleChange, t } from "./i18n.js";
+
+// Body names drawn on the globe (canvas labels are outside the page's text, so they are translated here).
+const NAMES = { sun: "Sun", moon: "Moon", mercury: "Mercury", venus: "Venus", mars: "Mars",
+  jupiter: "Jupiter", saturn: "Saturn", uranus: "Uranus", neptune: "Neptune" };
+const nameOf = (body) => t(NAMES[body.id] ?? body.name);
 
 const COLORS = { sun: "#ffd26a", moon: "#e8e6df", mercury: "#c9beb2", venus: "#f6e7bd", mars: "#ff7f50", jupiter: "#f0d2a6",
   saturn: "#f2dc94", uranus: "#a8eef2", neptune: "#7f9cff" };
@@ -49,9 +56,7 @@ export function createSky(earth, { api, say }) {
 
   async function load(time) {
     const iso = Cesium.JulianDate.toIso8601(time, 0);
-    const response = await fetch(`${api}/sky?time=${encodeURIComponent(iso)}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    data = await response.json();
+    data = await getJSON(`${api}/sky?time=${encodeURIComponent(iso)}`);
     stepTime = Cesium.JulianDate.fromIso8601(data.time);
     build();
     notify();
@@ -89,7 +94,7 @@ export function createSky(earth, { api, say }) {
         // The Moon's dot gives way to the real sphere once it is more than a few pixels across.
         distanceDisplayCondition: body.id === "moon" ? new Cesium.DistanceDisplayCondition(6e7, Number.MAX_VALUE) : undefined }) : null;
       const label = labels.add({
-        text: body.name, font: "600 12px Avenir Next, system-ui, sans-serif", fillColor: Cesium.Color.fromCssColorString(color),
+        text: nameOf(body), font: "600 12px Avenir Next, system-ui, sans-serif", fillColor: Cesium.Color.fromCssColorString(color),
         outlineColor: Cesium.Color.fromCssColorString("#03080d"), outlineWidth: 3, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
         pixelOffset: new Cesium.Cartesian2(0, body.id === "moon" ? -22 : -16), id,
         // Close to the ground the names stay off the map; they appear once you look up or zoom out.
@@ -99,6 +104,10 @@ export function createSky(earth, { api, say }) {
     }
     place(viewer.clock.currentTime);
   }
+  onLocaleChange(() => {
+    for (const item of items.values()) item.label.text = nameOf(item.body);
+    viewer.scene.requestRender();
+  });
 
   const teme = new Cesium.Matrix3();
   const scratch = new Cesium.Cartesian3();

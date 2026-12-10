@@ -37,16 +37,28 @@ KEYS: tuple[Key, ...] = (
         "The fastest photorealistic 3D: tiles stream straight from Google in the browser. Restrict the key to your "
         "site's address (HTTP referrers) and to the Map Tiles API in Google Cloud, since the browser can see it.",
         "https://console.cloud.google.com/google/maps-apis/", "3D and imagery", browser=True),
+    Key("GOOGLE_STREET_VIEW_EMBED_KEY", "Google Maps Embed API", "No usage charge",
+        "Interactive Street View in the map’s camera panel. Enable Maps Embed API in a billing-enabled project, "
+        "then restrict this browser key to your site and to Maps Embed API.",
+        "https://developers.google.com/maps/documentation/embed/get-api-key", "3D and imagery", browser=True),
     Key("PLANET_API_KEY", "Planet (Education and Research or trial)", PAID,
         "Planet monthly basemaps (4.77 m PlanetScope mosaics) in the imagery time machine; needs basemap access on the account.", "https://www.planet.com/", "3D and imagery"),
     Key("SENTINEL_HUB_CLIENT_ID", "Copernicus Data Space (Sentinel Hub)", FREE_KEY,
         "Sentinel-2 at 10 m on any date, in true colour, false colour, burn scars and NDVI, plus Sentinel-1 radar that sees "
         "through cloud, in the imagery time machine. Pair with SENTINEL_HUB_CLIENT_SECRET.", "https://dataspace.copernicus.eu/", "3D and imagery"),
+    Key("SENTINEL_HUB_CLIENT_SECRET", "Copernicus Data Space (Sentinel Hub)", FREE_KEY,
+        "The secret that goes with SENTINEL_HUB_CLIENT_ID (create an OAuth client under your account's Sentinel Hub settings).",
+        "https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings", "3D and imagery"),
     Key("MAPILLARY_CLIENT_TOKEN", "Mapillary", FREE_KEY, "Street-level photos near the camera.",
         "https://www.mapillary.com/dashboard/developers", "3D and imagery"),
+    Key("OPENAI_REALTIME_API_KEY", "OpenAI Realtime", METERED,
+        "Optional local realtime voice and map tools. The long-lived key stays on the server.",
+        "https://platform.openai.com/api-keys", "Assistant"),
     # Air, sea and space
     Key("OPENSKY_CLIENT_ID", "OpenSky Network", FREE_KEY,
         "Worldwide aircraft refreshed every 90 s instead of every 20 min. Pair with OPENSKY_CLIENT_SECRET.",
+        "https://opensky-network.org/my-opensky/account", "Air, sea and space"),
+    Key("OPENSKY_CLIENT_SECRET", "OpenSky Network", FREE_KEY, "The secret that goes with OPENSKY_CLIENT_ID (API client on your account page).",
         "https://opensky-network.org/my-opensky/account", "Air, sea and space"),
     Key("GFW_API_TOKEN", "Global Fishing Watch", FREE_KEY, "Fishing activity and vessel tracks.",
         "https://globalfishingwatch.org/our-apis/", "Air, sea and space"),
@@ -82,6 +94,8 @@ KEYS: tuple[Key, ...] = (
         "https://www.511la.org/developers/doc", "Traffic and cameras"),
     Key("ON511_API_KEY", "Ontario 511", FREE_KEY, "Ontario traffic cameras with live video.",
         "https://511on.ca/developers/doc", "Traffic and cameras"),
+    Key("TARKTEE_API_KEY", "Tark Tee DATEX II", "Registration required", "Estonian road-weather camera snapshots.",
+        "https://tarktee.transpordiamet.ee/assets/datex/DATEX_II_Estonian_profile_Tark_Tee.pdf", "Traffic and cameras"),
     # News and AI
     Key("WORLDNEWSAPI_KEY", "World News API", FREE_KEY, "Local news headlines placed on the map by country and city.",
         "https://worldnewsapi.com/", "News and AI"),

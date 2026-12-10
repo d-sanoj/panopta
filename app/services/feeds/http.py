@@ -1,4 +1,5 @@
 import asyncio
+import zipfile
 from collections import OrderedDict
 from datetime import UTC, datetime
 from time import monotonic
@@ -60,11 +61,16 @@ class FeedClient:
             now = monotonic()
             self._remember(key, now + ttl, now + max(300, ttl * 6), value)
             return value
-        except (httpx.HTTPError, FeedError, KeyError, ValueError, TypeError, ParseError) as error:
+        # Anything an upstream's malformed answer can cause while parsing (HTML or empty bodies, truncated
+        # archives, missing fields) becomes a readable "unavailable" instead of a server error.
+        except (httpx.HTTPError, FeedError, LookupError, ValueError, TypeError, AttributeError, ParseError,
+                zipfile.BadZipFile, EOFError, OSError) as error:
             if previous and monotonic() < previous[1]:
                 value = mark_stale(previous[2]) if mark_stale else previous[2]
                 self._remember(key, monotonic() + min(ttl, 30), previous[1], value)
                 return value
+            if isinstance(error, FeedError):
+                raise
             raise FeedError("The provider is temporarily unavailable.") from error
         finally:
             self.inflight.pop(key, None)

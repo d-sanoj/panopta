@@ -6,8 +6,9 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 ## APIs
 
 - `GET /api/v1/layers` returns the searchable catalog, attribution, and raster templates.
+- `GET /api/v1/library` returns 96 library entries with attribution, geographic bounds where supplied, access status and provider terms.
 - `GET /api/v1/layers/{id}/features` returns GeoJSON with a fetch timestamp and stale flag. Regional feeds require `lat` and `lon`.
-- `GET /api/v1/places?q=...` searches Photon. `GET /api/v1/directions` forwards a two-point, distance-bounded driving route to OSRM.
+- `GET /api/v1/places?q=...` searches bundled cities, airports and landmark names and aliases first. Use `near=lat,lon` to rank ambiguous matches or supply the reference for a short plus code. It also accepts full plus codes, MGRS and WGS84 UTM (for example, `31N 448252 5411933`). Photon and OpenStreetMap Nominatim handle names outside the bundled data. `GET /api/v1/directions` forwards a two-point, distance-bounded driving route to OSRM.
 - `GET /api/v1/aircraft/{hex}` looks up aircraft details and an available photo. Photo rights and attribution remain with the photographer.
 - `GET /api/v1/transit/sources` returns the regional transit manifest and operator documentation.
 - `GET /api/v1/routes/{car|foot|bike}` returns a route with turn-by-turn steps from OSRM.
@@ -16,7 +17,7 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 - `GET /api/v1/osm-places?q&lat&lon` runs a cached Overpass query for a kind of place.
 - `GET /api/v1/buildings/landmarks/14/{x}/{y}` returns OpenStreetMap buildings with roof shapes and colours in one z14 tile (Overpass, cached 30 days in `.cache/landmarks/`), for the 3D city.
 - `/v1/3dtiles/...` passes Google Photorealistic 3D Tiles through with the server's `GOOGLE_MAPS_API_KEY` (404 without one). © Google; attribution shown in the footer.
-- `GET /api/v1/wind-global` returns the global 360 × 181 GFS 10 m wind grid (u/v in m/s) for the particle animation.
+- `GET /api/v1/wind-global?model=gfs|ifs&field=speed|temperature|pressure` returns the global 360 × 181 wind grid (u/v in m/s) and the selected scalar grid when requested.
 - `GET /api/v1/imagery/recent?lat&lon` lists recent low-cloud Sentinel-2 scenes with preview corners.
 - `GET /api/v1/status` reports each provider's last result since the server started.
 - `GET|POST|DELETE /api/v1/annotations` is the shared pin board the MCP server writes to.
@@ -140,6 +141,9 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Norway road cameras | Map data · Norway · Keyless | [Norwegian Public Roads Administration](https://www.vegvesen.no/trafikk) |
 | Toronto road cameras | Map data · Toronto, Canada · Keyless | [City of Toronto](https://open.toronto.ca/dataset/traffic-cameras/) |
 | Delaware road cameras | Map data · Delaware, US · Keyless | [DelDOT](https://m.deldot.gov/DataFeeds/GetDataFeeds) |
+| King County cameras | Map data · Washington State, US · Keyless | [King County Road Services](https://www5.kingcounty.gov/sdc/?Layer=trafficcamera_point) |
+| Estonia road-weather cameras | Configurable · Estonia · `TARKTEE_API_KEY` | [Transpordiamet DATEX II](https://tarktee.transpordiamet.ee/assets/datex/DATEX_II_Estonian_profile_Tark_Tee.pdf) |
+| Houston TranStar cameras | Configurable · Greater Houston, US · Written permission for external display and `CCTV_HOUSTON_ENABLED=1` | [Houston TranStar](https://traffic.houstontranstar.org/disclaimer.aspx) |
 | Mapped ALPR cameras | Map data · Where mapped in OpenStreetMap · Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) · [DeFlock](https://deflock.me/) |
 | Austin traffic cameras | Map data · Austin, Texas · Keyless | [City of Austin Open Data](https://data.austintexas.gov/Transportation-and-Mobility/Traffic-Cameras/b4k4-adkb) |
 | Caltrans highway cameras | Map data · California, United States · Keyless | [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) |
@@ -230,7 +234,10 @@ These register only when the key is set in the environment (see `.env.example`).
 |---|---|---|
 | Walk, bike and drive routes with steps | [routing.openstreetmap.de](https://routing.openstreetmap.de/) (OSRM, FOSSGIS) | OpenStreetMap data, ODbL; fair-use public service |
 | Recent imagery previews | [Element 84 Earth Search](https://earth-search.aws.element84.com/v1) · Copernicus Sentinel-2 L2A | Copernicus data terms, attribution required |
-| Wind particles | [NOAA GFS 1°](https://nomads.ncep.noaa.gov/) 10 m wind via the NOMADS GRIB filter | US government data, public domain |
+| Global wind, temperature and pressure | [NOAA GFS 1°](https://nomads.ncep.noaa.gov/) via NOMADS or [ECMWF IFS](https://www.ecmwf.int/en/forecasts/datasets/open-data) via indexed GRIB ranges | NOAA US government data. ECMWF CC BY 4.0 |
+| Keyless textured 3D city tiles | [Hong Kong Lands Department](https://p1hosting.csdi.gov.hk/csdi-webpage/apidoc/3d-visualisation-map-api), [City of Helsinki](https://www.hel.fi/en/decision-making/information-on-helsinki/maps-and-geospatial-data/helsinki-3d), [Métropole de Lyon](https://www.data.gouv.fr/datasets/photomaillage-3d-de-la-metropole-de-lyon) | Provider attribution in scene credits |
+| Historical interactive street panoramas | [Google Maps Embed API](https://developers.google.com/maps/documentation/embed/embedding-map) | Requires a browser key and provider terms |
+| Data Library | Provider metadata adapted from the [God's Eye View catalog](https://github.com/bilawalsidhu/gods-eye-view/tree/68a87085bf0d036b8dd814698fa9ee35254057a9/src/library) | Catalog MIT notice in `app/data/map-library-LICENSE.txt`. The provider terms of each map or dataset still apply |
 | Weather timeline frames | [NOAA nowCOAST](https://nowcoast.noaa.gov/) WMS `TIME` | U.S. government public data |
 | OSM place queries, ALPR, installations | Public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) mirrors (mail.ru, overpass-api.de, kumi, private.coffee) | ODbL; mirrors can be busy |
 | Satellite orbits and passes | [CelesTrak](https://celestrak.org/) GP elements, SGP4 | Cached two hours on disk to respect download limits |
@@ -238,11 +245,12 @@ These register only when the key is set in the environment (see `.env.example`).
 | Satellite sizes | [CelesTrak SATCAT](https://celestrak.org/satcat/search.php) radar cross-section (daily CSV), plus published dimensions for the ISS, Tiangong, Hubble and Starlink | Radar cross-section understates spacecraft with large solar arrays |
 | Datacenters, dams | Bundled [OpenStreetMap](https://www.openstreetmap.org/copyright) extracts (`app/data/infrastructure/`) | ODbL |
 | Cities | Bundled city list (`app/data/places/CITIES.md`) | CC0 |
+| Landmarks | Bundled [Wikidata](https://www.wikidata.org/) names, English aliases and coordinates, exported through [QLever](https://qlever.dev/wikidata) with `scripts/build_landmarks.py` | CC0 |
 | Airports | Bundled [OurAirports](https://ourairports.com/data/) list (`app/data/places/AIRPORTS.md`) | Public domain |
 | Tallinn and world camera packs | Bundled catalogs (`app/data/camera-packs/`) built from City of Tallinn, ODOT TripCheck and MLIT public camera listings | Each camera's license is in its card |
 
 ## Transit provenance
 
-The manifest contains **57 regional GTFS-Realtime feeds**. It was seeded from public operator metadata documented in [God's Eye View's MIT-licensed transit registry](https://github.com/bilawalsidhu/gods-eye-view/blob/main/src/data/transitFeeds.js). Each operator retains its own terms and attribution. The map chooses at most three nearby operator feeds per view.
+The manifest contains **60 regional GTFS-Realtime feeds**. It was seeded from public operator metadata documented in [God's Eye View's MIT-licensed transit registry](https://github.com/bilawalsidhu/gods-eye-view/blob/main/src/data/transitFeeds.js). Each operator retains its own terms and attribution. The map chooses at most three nearby operator feeds per view and caches each operator's positions across nearby views.
 
-A live check on 2026-12-07 found vehicles in 54 feeds and valid empty responses in two. One feed returned an incomplete GTFS-Realtime envelope. Operators may pause or change their feeds.
+A live check of the original 57 feeds on 2026-12-07 found vehicles in 54 feeds and valid empty responses in two. One feed returned an incomplete GTFS-Realtime envelope. Entur, MiWay and Adelaide Metro returned vehicles on 2026-12-09. Operators may pause or change their feeds.

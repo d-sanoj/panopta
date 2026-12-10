@@ -1,12 +1,16 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, HTTPException, Path, Query, Request
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse
 
 from app.core.config import API_PREFIX, DATA_DIR
 from app.models.globe import GlobeConfiguration
 from app.services.feeds import more
 from app.services.globe import get_globe_configuration
+from app.services import key_store
 from app.services.keys import key_status
 
 router = APIRouter(prefix=API_PREFIX, tags=["Globe"])
@@ -46,8 +50,53 @@ async def country_facts(request: Request, name: Annotated[str, Query(min_length=
 
 
 @router.get("/keys", summary="Which optional API keys are set, what each unlocks and where to get it (never the values)")
-async def list_keys() -> list[dict]:
-    return key_status()
+async def list_keys(request: Request) -> list[dict]:
+    editable = _local(request)
+    return [{**key, "editable": editable} for key in key_status()]
+
+
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _local(request: Request) -> bool:
+    """A request from this machine for a localhost page. The Host and Origin checks stop another site
+    (or a DNS-rebinding page) from driving the browser to change keys."""
+    client = request.client.host if request.client else ""
+    host = (urlsplit(f"//{request.headers.get('host', '')}").hostname or "").lower()
+    origin = request.headers.get("origin")
+    origin_host = (urlsplit(origin).hostname or "").lower() if origin else host
+    return client in LOOPBACK and host in LOOPBACK and origin_host in LOOPBACK
+
+
+class KeyValue(BaseModel):
+    value: str = Field(default="", max_length=512)
+
+
+KeyName = Annotated[str, Path(pattern=r"^[A-Z][A-Z0-9_]{2,60}$")]
+
+
+@router.put("/keys/{name}", summary="Save (or with an empty value remove) a key in .env. Local machine only.")
+async def save_key(request: Request, name: KeyName, body: KeyValue) -> dict:
+    if not _local(request):
+        raise HTTPException(403, "Keys can only be changed from the machine the server runs on.")
+    try:
+        key_store.save(name, body.value.strip())
+    except key_store.KeyError_ as error:
+        raise HTTPException(422, str(error)) from error
+    except OSError as error:
+        raise HTTPException(500, "The .env file could not be written.") from error
+    return {"name": name, "configured": bool(body.value.strip()),
+            "message": "Saved to .env. Restart the server so every feature picks it up."}
+
+
+@router.post("/keys/{name}/test", summary="Check a key with its provider (the pasted value, else the saved one). Local machine only.")
+async def test_key(request: Request, name: KeyName, body: KeyValue) -> dict:
+    if not _local(request):
+        raise HTTPException(403, "Keys can only be tested from the machine the server runs on.")
+    try:
+        return await key_store.test(request.app.state.feed_client.http, name, body.value.strip() or None)
+    except key_store.KeyError_ as error:
+        raise HTTPException(422, str(error)) from error
 
 
 WAYBACK_CONFIG = "https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json"

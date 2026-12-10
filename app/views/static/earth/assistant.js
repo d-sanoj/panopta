@@ -6,6 +6,9 @@
 
 import { Cesium } from "./scene.js";
 import { AIR_LAYERS } from "./air.js";
+import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
+import { createRealtimeVoice } from "./realtime.js";
+import { currentLocale, t, tf } from "./i18n.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -26,7 +29,7 @@ export function createAssistant(app, { api, say }) {
   let provider = null;
   const history = [];
 
-  fetch(`${api}/assistant`).then((response) => response.json()).then((data) => {
+  getJSON(`${api}/assistant`).then((data) => {
     provider = data.provider;
     button.title = provider ? `Ask the globe (${data.model}) · Ctrl+K · hold Space to talk` : "Ask the globe: needs OPENAI_API_KEY or GEMINI_API_KEY";
   }).catch(() => {});
@@ -36,22 +39,21 @@ export function createAssistant(app, { api, say }) {
     input.focus();
     if (!provider) output.textContent = "The assistant needs OPENAI_API_KEY or GEMINI_API_KEY in .env (see API keys).";
   }
-  button.addEventListener("click", () => (bar.hidden ? openBar() : (bar.hidden = true)));
+  button.addEventListener("click", () => {
+    if (bar.hidden) openBar();
+    else { bar.hidden = true; realtime.stop(); }
+  });
 
   // --- Helpers the actions use -----------------------------------------------------------------
-  async function findPlace(name) {
-    const response = await fetch(`${api}/places?q=${encodeURIComponent(name)}`);
-    const data = await response.json();
-    const feature = (Array.isArray(data) ? data : data.features ?? [])[0];
-    if (!feature) throw new Error(`I could not find ${name}.`);
-    const [lon, lat] = feature.geometry.coordinates;
-    return { lon, lat };
-  }
-  async function flyToPlace(name, view) {
-    const { lon, lat } = await findPlace(name);
-    const range = view === "street" ? 700 : view === "overview" ? 6e5 : 6000;
-    earth.flyTo({ lon, lat, range, pitch: view === "overview" ? -70 : -35, duration: 3 });
-    return { lon, lat };
+  // `hint` is the model's own idea of where the place is ({ lat, lon }); see resolvePlace.
+  const hintOf = (lat, lon) => (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)) ? { lat: Number(lat), lon: Number(lon) } : null);
+  const findPlace = (name, hint) => resolvePlace(api, name, hint ?? (isShortPlusCode(name) ? earth.center() : null));
+  async function flyToPlace(name, view, hint) {
+    const place = await findPlace(name, hint);
+    const city = place.kind === "city" || place.kind === "country" || place.kind === "state";
+    const range = view === "street" ? 700 : view === "overview" ? 6e5 : view === "city" && city ? 12000 : view === "city" ? 2500 : 6000;
+    earth.flyTo({ lon: place.lon, lat: place.lat, range, pitch: view === "overview" ? -70 : -35, duration: 3 });
+    return place;
   }
 
   const kindOf = (st, feature) => (AIR_LAYERS.has(st.layer.id) ? "aircraft"
@@ -98,16 +100,30 @@ export function createAssistant(app, { api, say }) {
 
   // --- Scoped searches ("wildfires in California", "flights from JFK to London") ----------------
   const regions = new Map();
-  async function regionOf(name) {
+  // A named region's outline. Checked against the model's hint (a region far from where the model
+  // thinks the place is shares only its name); when the outline is wrong or missing, a box around the
+  // resolved point stands in, sized for a landmark, a city or a wider area.
+  async function regionOf(name, hint) {
     const key = name.trim().toLowerCase();
     if (!regions.has(key)) {
-      regions.set(key, fetch(`${api}/regions?q=${encodeURIComponent(name)}`).then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || `I could not find a region called ${name}.`);
-        return data;
+      regions.set(key, getJSON(`${api}/regions?q=${encodeURIComponent(name)}`).catch((error) => {
+        throw new Error(error.status === 404 ? `I could not find a region called ${name}.` : error.message);
       }));
     }
-    try { return await regions.get(key); } catch (error) { regions.delete(key); throw error; }
+    let region = null;
+    try { region = await regions.get(key); } catch { regions.delete(key); }
+    const near = hint && Number.isFinite(hint.lat) && Number.isFinite(hint.lon) ? hint : null;
+    if (region && near) {
+      const [w, s0, e, n] = region.bbox;
+      const inside = near.lon >= w - 0.3 && near.lon <= e + 0.3 && near.lat >= s0 - 0.3 && near.lat <= n + 0.3;
+      if (!inside) region = null;
+    }
+    if (region) return region;
+    const place = await findPlace(name, near);
+    const half = ["country"].includes(place.kind) ? 4 : ["state"].includes(place.kind) ? 2 : ["city", "town"].includes(place.kind) ? 0.25 : 0.08;
+    const dLon = half / Math.max(0.2, Math.cos(place.lat * RAD));
+    return { name: place.name, label: place.name, kind: place.kind ?? "place", geometry: null,
+      bbox: [place.lon - dLon, place.lat - half, place.lon + dLon, place.lat + half] };
   }
 
   // Is the point inside the region? Bounding box first, then the outline (outer rings minus holes).
@@ -180,11 +196,11 @@ export function createAssistant(app, { api, say }) {
     return [w, s, e, n];
   }
 
-  async function findFeatures({ layer: id, region: regionName, match, minimum }) {
+  async function findFeatures({ layer: id, region: regionName, match, minimum, region_lat, region_lon }) {
     const st = layers.state(id);
     if (!st || st.layer.mode === "reference") throw new Error(`There is no layer called ${id}.`);
     if (st.layer.mode !== "data") throw new Error(`${st.layer.name} is an image layer, so it cannot be searched or listed. It is on now.`);
-    const region = regionName ? await regionOf(regionName) : null;
+    const region = regionName ? await regionOf(regionName, hintOf(region_lat, region_lon)) : null;
     const owned = st.selected && !(results.current?.owned ?? []).includes(id) ? [] : [id];
     // Layers fetched around the view centre need the camera there first.
     if (region && st.layer.local) {
@@ -229,6 +245,7 @@ export function createAssistant(app, { api, say }) {
       summary: found.length ? `${found.length.toLocaleString()} found. Only these are shown on the globe; × clears the search.` : null,
       empty: `No ${st.layer.name.toLowerCase()} ${scope} right now.`,
       filters: { [id]: keep }, owned,
+      specs: { [id]: { match: match ?? null, minimum: floor, region: regionName ?? null, region_lat: region_lat ?? null, region_lon: region_lon ?? null } },
     });
     if (region) flyToBox(region.bbox);
     else if (found.length) { const box = boxOf(found.map(pointOf).filter(Boolean)); if (box) flyToBox(box, 0.25); }
@@ -349,10 +366,10 @@ export function createAssistant(app, { api, say }) {
   }
 
   // Recent satellite imagery of a place (or the view): search, drape the best pick, list the rest.
-  async function recentImagery({ place, max_cloud, detail }) {
+  async function recentImagery({ place, max_cloud, detail, lat, lon }) {
     let box = null;
     if (place) {
-      const region = await regionOf(place);
+      const region = await regionOf(place, hintOf(lat, lon));
       let [w, s0, e, n] = region.bbox;
       // A whole country is too big for 10 m scenes: search a 200 km square at its centre.
       if (e - w > 3.5 || n - s0 > 3.5) {
@@ -378,7 +395,7 @@ export function createAssistant(app, { api, say }) {
   }
 
   const ACTIONS = {
-    fly_to_place: ({ place, view }) => flyToPlace(place, view),
+    fly_to_place: async ({ place, view, lat, lon }) => { await flyToPlace(place, view, hintOf(lat, lon)); },
     fly_to_coordinates: ({ lat, lon, altitude_m }) => earth.flyTo({ lon, lat, height: altitude_m || 5000, pitch: -50 }),
     camera: ({ action }) => {
       const { lon, lat } = earth.center();
@@ -400,13 +417,13 @@ export function createAssistant(app, { api, say }) {
       const turned = on.filter((id) => layers.setLayer(id, true));
       if (turned.length) await waitForLayers(turned, 6000);
     },
-    navigate: async ({ from, to, mode = "car", drive }, said = "") => {
+    navigate: async ({ from, to, mode = "car", drive, from_lat, from_lon, to_lat, to_lon }, said = "") => {
       // Models sometimes drop the start; take it from the request itself ("from X to Y") when they do.
       const named = /\bfrom\s+(.+?)\s+to\s+(.+?)(?:[.?!]|\s+(?:and|then|by|in)\b|$)/i.exec(said);
       if (!from && named) { from = named[1]; to = to || named[2]; }
       ui.toggle("navigate");
       nav.setRoute(from, to);
-      const result = await nav.navigate(from ?? "", to, mode);
+      const result = await nav.navigate(from ?? "", to, mode, { from: hintOf(from_lat, from_lon), to: hintOf(to_lat, to_lon) });
       if (result && drive) setTimeout(() => nav.startDrive(), 2600);
       return result ? `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km)} km, about ${result.duration_min} minutes.` : null;
     },
@@ -447,8 +464,9 @@ export function createAssistant(app, { api, say }) {
       open(hit);
       return String(hit.feature.properties.title);
     },
-    show_nearest_camera: async ({ place }) => {
-      if (place) { await flyToPlace(place, "city"); await wait(3400); }
+    show_nearest_camera: async ({ place, lat: hintLat, lon: hintLon }) => {
+      const hint = hintOf(hintLat, hintLon);
+      if (place || hint) { await flyToPlace(place ?? "", "city", hint); await wait(3400); }
       const cameraLayers = layers.active().filter((st) => st.layer.category === "Cameras" && st.features?.length);
       if (!cameraLayers.length) throw new Error("Turn on a camera layer for this area first.");
       const { lon, lat } = earth.center();
@@ -490,7 +508,12 @@ export function createAssistant(app, { api, say }) {
     toggle_photoreal: async ({ on }) => {
       const ok = await earth.setPhotoreal(on);
       buildings.sync();
-      if (on && !ok) throw new Error("Photoreal 3D needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN.");
+      // No key for photoreal tiles: the keyless OpenStreetMap buildings stand in rather than failing.
+      if (on && !ok) {
+        buildings.setEnabled(true);
+        ui.paint();
+        return "Showing OpenStreetMap 3D buildings. Photoreal 3D (the full textured city) needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN in .env.";
+      }
     },
     compare_imagery: ({ before_year, after_year }) => { timemachine.compareYears(before_year, after_year); ui.toggle("imagery"); },
     newest_imagery: () => recentImagery({}),
@@ -512,31 +535,57 @@ export function createAssistant(app, { api, say }) {
     },
   };
 
-  // What to say when the model acted without words.
+  // What to say when the model acted without words, in the interface language.
   function describe({ name, args = {} }) {
     const layerName = (id) => layers.state(id)?.layer.name ?? id;
+    const list = (ids) => ids.map(layerName).join(", ");
     switch (name) {
-      case "fly_to_place": return `Flying to ${args.place}.`;
-      case "fly_to_coordinates": return "Flying there.";
-      case "camera": return ({ zoom_in: "Zooming in.", zoom_out: "Zooming out.", whole_earth: "Here is the whole Earth.",
+      case "fly_to_place": return tf("Flying to {place}.", { place: args.place });
+      case "fly_to_coordinates": return t("Flying there.");
+      case "camera": return t(({ zoom_in: "Zooming in.", zoom_out: "Zooming out.", whole_earth: "Here is the whole Earth.",
         all_satellites: "Zooming out past geostationary orbit so you can see every satellite.", north_up: "North is up.",
-        top_down: "Looking straight down.", tilt_3d: "Tilting to a 3D view.", orbit: "Orbiting the view.", stop: "Stopped." })[args.action] ?? "Moving the camera.";
-      case "set_layers": return [args.on?.length ? `Showing ${args.on.map(layerName).join(", ")}.` : "", args.off?.length ? `Hid ${args.off.map(layerName).join(", ")}.` : ""].join(" ").trim();
-      case "follow_flight": return `Following ${args.call_sign}${args.view === "cockpit" ? " from the cockpit" : ""}.`;
-      case "flight_view": return args.mode === "leave" ? "Left the flight view." : `${args.mode} view.`;
-      case "follow_satellite": return `Riding along with ${args.name}.`;
-      case "select_feature": return `Opening ${args.query}.`;
-      case "show_nearest_camera": return "Opening the nearest live camera.";
-      case "set_basemap": return "Changed the base imagery.";
-      case "weather_motion": return [typeof args.wind === "boolean" ? (args.wind ? "Animated wind on." : "Animated wind off.") : "",
-        args.loop === "play" ? "Looping the last three hours." : args.loop === "pause" ? "Paused the loop." : args.loop === "live" ? "Back to live weather." : ""].join(" ").trim();
-      case "traffic_simulation": return args.on ? "Traffic simulation on." : "Traffic simulation off.";
-      case "set_optics": return args.mode === "off" ? "Normal view." : `${args.mode.toUpperCase()} mode.`;
-      case "compare_imagery": return `Comparing ${args.before_year} with ${args.after_year}. Drag the divider.`;
+        top_down: "Looking straight down.", tilt_3d: "Tilting to a 3D view.", orbit: "Orbiting the view.", stop: "Stopped." })[args.action] ?? "Moving the camera.");
+      case "set_layers": return [args.on?.length ? tf("Showing {layers}.", { layers: list(args.on) }) : "",
+        args.off?.length ? tf("Hid {layers}.", { layers: list(args.off) }) : ""].join(" ").trim();
+      case "follow_flight": return args.view === "cockpit" ? tf("Following {flight} from the cockpit.", { flight: args.call_sign }) : tf("Following {flight}.", { flight: args.call_sign });
+      case "flight_view": return args.mode === "leave" ? t("Left the flight view.") : tf("{mode} view.", { mode: args.mode });
+      case "follow_satellite": return tf("Riding along with {name}.", { name: args.name });
+      case "select_feature": return tf("Opening {name}.", { name: args.query });
+      case "show_nearest_camera": return t("Opening the nearest live camera.");
+      case "set_basemap": return t("Changed the base imagery.");
+      case "weather_motion": return [typeof args.wind === "boolean" ? t(args.wind ? "Animated wind on." : "Animated wind off.") : "",
+        t(args.loop === "play" ? "Looping the last three hours." : args.loop === "pause" ? "Paused the loop." : args.loop === "live" ? "Back to live weather." : "")].join(" ").trim();
+      case "traffic_simulation": return t(args.on ? "Traffic simulation on." : "Traffic simulation off.");
+      case "set_optics": return args.mode === "off" ? t("Normal view.") : tf("{mode} mode.", { mode: args.mode.toUpperCase() });
+      case "compare_imagery": return tf("Comparing {before} with {after}. Drag the divider.", { before: args.before_year, after: args.after_year });
       case "navigate": return "";
       default: return `${name.replace(/_/g, " ")}.`;
     }
   }
+
+  // Where the user is pointing, for "what's this?" and "fly there": the ground under the mouse and the
+  // feature there, kept from the last time the pointer rested on the globe.
+  let pointer = null;
+  let pointerTimer = 0;
+  earth.scene.canvas.addEventListener("pointermove", (event) => {
+    clearTimeout(pointerTimer);
+    pointerTimer = setTimeout(() => {
+      const rect = earth.scene.canvas.getBoundingClientRect();
+      const at = new Cesium.Cartesian2(event.clientX - rect.left, event.clientY - rect.top);
+      const ray = earth.viewer.camera.getPickRay(at);
+      const ground = ray && earth.scene.globe.pick(ray, earth.scene);
+      if (!ground) return;
+      const spot = Cesium.Cartographic.fromCartesian(ground);
+      const picked = earth.scene.pick(at);
+      const feature = picked?.id?.feature ?? picked?.id?.properties ? (picked.id.feature ?? { properties: picked.id.properties }) : null;
+      pointer = {
+        lat: +Cesium.Math.toDegrees(spot.latitude).toFixed(4), lon: +Cesium.Math.toDegrees(spot.longitude).toFixed(4),
+        feature: feature ? String(feature.properties?.title ?? "").slice(0, 120) || null : null,
+        layer: picked?.id?.layerId ?? picked?.id?.kind ?? null,
+        at: Date.now(),
+      };
+    }, 120);
+  }, { passive: true });
 
   function context() {
     const camera = earth.viewer.camera.positionCartographic;
@@ -550,8 +599,38 @@ export function createAssistant(app, { api, say }) {
       following_flight: following ? String(air.findByKey?.(following.key)?.properties?.title ?? following.key) : null,
       selected: current ? String(current.feature?.properties?.title ?? "") : null,
       utc: new Date().toISOString().slice(0, 16),
+      locale: currentLocale(),
+      // Only a recent pointer means "here": after a minute it is just where the mouse was left.
+      pointer: pointer && Date.now() - pointer.at < 60000 ? { lat: pointer.lat, lon: pointer.lon, feature: pointer.feature, layer: pointer.layer } : null,
     };
   }
+
+  // --- Cost meter: tokens and an estimated price for this browser session ----------------------
+  const spent = (() => {
+    try { return JSON.parse(sessionStorage.getItem("panopta.spend")) ?? { input: 0, output: 0, cost: 0, asks: 0 }; }
+    catch { return { input: 0, output: 0, cost: 0, asks: 0 }; }
+  })();
+  const meterLine = document.createElement("p");
+  meterLine.className = "ask-meter";
+  meterLine.hidden = true;
+  bar.append(meterLine);
+  function meter(usage) {
+    if (usage) {
+      spent.input += usage.input_tokens || 0;
+      spent.output += usage.output_tokens || 0;
+      spent.cost += usage.cost_usd || 0;
+      spent.asks += 1;
+      try { sessionStorage.setItem("panopta.spend", JSON.stringify(spent)); } catch { /* private mode */ }
+    }
+    if (!spent.asks) return;
+    const tokens = spent.input + spent.output;
+    const price = spent.cost < 0.01 ? "under $0.01" : `about $${spent.cost.toFixed(2)}`;
+    meterLine.textContent = tf("This session: {asks} questions, {tokens} tokens, {price}.", {
+      asks: spent.asks, tokens: tokens.toLocaleString(), price });
+    meterLine.title = `Input ${spent.input.toLocaleString()} · output ${spent.output.toLocaleString()} tokens (list-price estimate)`;
+    meterLine.hidden = false;
+  }
+  meter();
 
   // --- Asking ----------------------------------------------------------------------------------
   let busy = false;
@@ -563,12 +642,10 @@ export function createAssistant(app, { api, say }) {
     showOrb(`“${text}”`, true);
     bar.classList.add("is-busy");
     try {
-      const response = await fetch(`${api}/assistant`, {
+      const data = await getJSON(`${api}/assistant`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ text, context: context(), history: history.slice(-8) }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
       const notes = [], problems = [];
       for (const action of data.actions ?? []) {
         try {
@@ -577,9 +654,12 @@ export function createAssistant(app, { api, say }) {
         } catch (error) { problems.push(error.message); console.warn(action, error); }
       }
       // Notes are what actually happened (counts found, routes); the model's reply was written before.
-      const reply = [...(notes.length ? notes : [data.reply]), ...problems].filter(Boolean).join(" ")
+      // The model sometimes copies the action log kept in the history ("[did: …]"); never show that.
+      const said = String(data.reply ?? "").replace(/\s*\[did:[\s\S]*$/, "").trim();
+      const reply = [...(notes.length ? notes : [said]), ...problems].filter(Boolean).join(" ")
         || (data.actions?.length ? data.actions.map(describe).filter(Boolean).join(" ") || "Done." : "I could not turn that into an action.");
       output.textContent = reply;
+      meter(data.usage);
       history.push({ role: "user", text }, { role: "assistant", text: `${reply} [did: ${(data.actions ?? []).map((a) => `${a.name}${JSON.stringify(a.args ?? {})}`).join("; ")}]` });
       if (history.length > 16) history.splice(0, history.length - 16);
       showOrb(reply, false);
@@ -595,7 +675,14 @@ export function createAssistant(app, { api, say }) {
     }
   }
 
-  form.addEventListener("submit", (event) => { event.preventDefault(); voiceUsed = false; ask(input.value); input.select(); });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    voiceUsed = false;
+    // During a live voice session, typing joins that conversation.
+    if (realtime?.sendText(input.value)) { input.select(); return; }
+    ask(input.value);
+    input.select();
+  });
 
   function showOrb(text, thinking) {
     orb.hidden = false;
@@ -676,7 +763,24 @@ export function createAssistant(app, { api, say }) {
   function pauseRecognition() { if (conversation && listening) { paused = true; try { recognition.abort(); } catch { /* ignore */ } } }
   function resumeRecognition() { if (conversation && paused) { paused = false; setTimeout(() => start({ continuous: true }), 250); } }
 
+  const realtime = createRealtimeVoice({ api, bar, output, context, beforeStart: () => {
+    conversation = false;
+    pushing = false;
+    voiceUsed = false;
+    stop();
+    speechSynthesis?.cancel();
+    orb.hidden = true;
+    mic.classList.remove("is-on");
+  }, tools: { ...ACTIONS, find_map_layers: ({ query }) => {
+    const term = String(query ?? "").trim().toLowerCase();
+    if (!term) return [];
+    return layers.catalog.filter((layer) => layer.mode !== "reference" &&
+      [layer.name, layer.id, layer.category].some((part) => part.toLowerCase().includes(term)))
+      .slice(0, 20).map(({ id, name, coverage }) => ({ id, name, coverage }));
+  } } });
+
   mic.addEventListener("click", () => {
+    realtime.stop();
     if (conversation) { conversation = false; stop(); mic.classList.remove("is-on"); orb.hidden = true; return; }
     conversation = true;
     voiceUsed = true;
@@ -685,9 +789,9 @@ export function createAssistant(app, { api, say }) {
 
   const typing = () => ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !bar.hidden) { bar.hidden = true; if (conversation) mic.click(); }
+    if (event.key === "Escape" && !bar.hidden) { bar.hidden = true; realtime.stop(); if (conversation) mic.click(); }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); openBar(); }
-    if (event.code === "Space" && !event.repeat && !typing() && !conversation && Recognition) {
+    if (event.code === "Space" && !event.repeat && !typing() && !conversation && !realtime.active && Recognition) {
       event.preventDefault();
       pushing = true;
       speechSynthesis?.cancel();
@@ -704,5 +808,14 @@ export function createAssistant(app, { api, say }) {
     return ask(text);
   }
 
-  return { ask: askOrStop, open: openBar, actions: ACTIONS };
+  /** Re-run a saved search (from a shared link) without moving the camera the link already placed. */
+  async function restoreFilter({ id, match, minimum, region, region_lat, region_lon }) {
+    const camera = earth.viewer.camera;
+    const view = { destination: camera.positionWC.clone(), orientation: { heading: camera.heading, pitch: camera.pitch, roll: camera.roll } };
+    await findFeatures({ layer: id, match, minimum, region, region_lat, region_lon });
+    camera.cancelFlight?.();
+    camera.setView(view);
+  }
+
+  return { ask: askOrStop, open: openBar, actions: ACTIONS, restoreFilter };
 }
