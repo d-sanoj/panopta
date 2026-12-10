@@ -1407,14 +1407,16 @@ def street_view(base, page, ctx):
 
 @check
 def zoom_floor(base, page, ctx):
-    # A fast zoom into a city must never show the bare globe: the far mosaic stays on under the sharp layer.
+    # A fast zoom into a city must never show the bare globe, and the sharp layer (Esri, to level 23) runs at
+    # every level so a loading tile shows its own parent, not the differently coloured far mosaic.
     page.goto(base + "/?welcome=0&c=41.88,-87.63,7,0,0")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_timeout(3000)
     result = page.evaluate("""async () => {
       const w = window.earth, C = w.Cesium, v = w.earth.viewer, s = v.scene;
       const layers = [...Array(v.imageryLayers.length).keys()].map((i) => v.imageryLayers.get(i));
-      const far = layers.find((l) => String(l.imageryProvider?._resource?.url ?? l.imageryProvider?.url ?? '').includes('eox.at'));
+      const url = (l) => String(l.imageryProvider?._resource?.url ?? l.imageryProvider?.url ?? '');
+      const sharp = layers.find((l) => url(l).includes('arcgisonline'));
       v.camera.flyTo({ destination: C.Cartesian3.fromDegrees(-87.63, 41.88, 900), orientation: { pitch: C.Math.toRadians(-35) }, duration: 2.5 });
       let worst = 0;
       for (let i = 0; i < 12; i++) {
@@ -1432,14 +1434,28 @@ def zoom_floor(base, page, ctx):
           });
         }));
       }
-      return { floorUnlimited: !!far && far.maximumTerrainLevel === undefined, worst };
+      return { sharpEveryLevel: !!sharp && sharp.minimumTerrainLevel === undefined && sharp.imageryProvider.maximumLevel === 23, worst };
     }""")
     page.screenshot(path=str(OUT / "zoom_floor.png"))
-    assert result["floorUnlimited"], result
+    assert result["sharpEveryLevel"], result
     # Before the fix the bare globe filled 97 % of the frame for 1.5 s. Lake Michigan's dark water matches the
     # base colour at regional zoom (about half the frame early in the flight), hence the margin.
     assert result["worst"] < 0.6, result
-    return f"far mosaic under the sharp layer at every level; at most {result['worst']:.0%} bare during a fast zoom"
+    return f"Esri at every level to 23; at most {result['worst']:.0%} base colour during a fast zoom"
+
+
+@check
+def orbit_ring(base, page, ctx):
+    # The orbit is a closed ring in space at real heights, not the ground track lifted to one height.
+    status, data = api(base, "/api/v1/satellites/25544/orbit")
+    assert status == 200 and len(data["ring"]) > 300 and data["ring_epoch"] > 0, data.keys()
+    import math
+    a, b = data["ring"][0], data["ring"][-1]
+    gap_km = math.hypot((a[0] - b[0]) * math.cos(math.radians(a[1])), a[1] - b[1]) * 111
+    heights = [p[2] / 1000 for p in data["ring"]]
+    assert gap_km < 40, gap_km  # only the slow J2 drift of the orbit plane in one period
+    assert 300 < min(heights) <= max(heights) < 500, (min(heights), max(heights))
+    return f"ISS ring closes to {gap_km:.1f} km, heights {min(heights):.0f}-{max(heights):.0f} km"
 
 
 @check
@@ -1597,7 +1613,7 @@ def cockpit_map_and_briefing(base, page, ctx):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base", default="http://localhost:4173")
+    parser.add_argument("--base", default="http://127.0.0.1:4173")  # the dev server binds 127.0.0.1; "localhost" may resolve to ::1, another app
     parser.add_argument("--only", nargs="*", help="substrings of check names to run")
     options = parser.parse_args()
     OUT.mkdir(exist_ok=True)
