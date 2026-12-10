@@ -746,6 +746,36 @@ def spotlight(base, page, ctx):
 
 
 @check
+def landmark_roofs(base, page, ctx):
+    # Every roof shape builds a mesh whose indices stay inside its vertices, and mapped landmarks replace
+    # the flat block under them.
+    page.goto(f"{base}/", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.buildings", timeout=60000)
+    result = page.evaluate("""async () => {
+      const b = await import('/static/earth/buildings.js');
+      const box = (lon, lat, d = 0.0002) => [[lon, lat], [lon + d * 2, lat], [lon + d * 2, lat + d], [lon, lat + d]];
+      const shapes = ['dome', 'onion', 'pyramidal', 'gabled', 'hipped', 'skillion', 'flat', 'butterfly'];
+      const items = shapes.map((shape, i) => ({ id: i + 1, ring: box(2.29 + i * 0.001, 48.85), roof_shape: shape, height: 20, roof_height: shape === 'flat' ? null : 6,
+        roof_colour: shape === 'gabled' ? '#a0522d' : null, name: shape }));
+      const parts = b.landmarkParts(8296, 5636, items);
+      const out = {};
+      for (const part of parts) {
+        const mesh = await b.meshOf([part], () => 30, () => false);
+        const idx = mesh.geometry.indices, n = mesh.geometry.attributes.position.values.length / 3;
+        out[part.name] = { tris: idx.length / 3, ok: idx.every((i) => i < n), roof: mesh.footprints[0].roof };
+      }
+      const flatBlock = { ring: box(2.29, 48.85).flat(), west: 2.29, south: 48.85, east: 2.2904, north: 48.8502, height: 15, base: 0, uv: [0, 0], tint: 1 };
+      const kept = b.withoutCovered([flatBlock], parts).length;
+      return { out, kept, kinds: ['round', 'half-hipped', 'lean_to', 'weird'].map(b.roofKind) };
+    }""")
+    out = result["out"]
+    assert all(v["ok"] and v["tris"] > 0 for v in out.values()), out
+    assert out["dome"]["tris"] > out["flat"]["tris"] and out["gabled"]["roof"] == "gabled" and out["butterfly"]["roof"] is None, out
+    assert result["kept"] == 0 and result["kinds"] == ["dome", "hipped", "skillion", "flat"], result
+    return "dome, onion, pyramid, gabled, hipped and skillion roofs mesh cleanly; landmarks replace the flat block"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

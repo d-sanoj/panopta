@@ -154,13 +154,67 @@ function cssColour(css, fallback) {
   try { return Cesium.Color.fromCssColorString(css) ?? fallback; } catch { return fallback; }
 }
 
+// OpenStreetMap roof shapes (Simple 3D Buildings) mapped to the few this mesh builds.
+const ROOF_KIND = {
+  dome: "dome", onion: "onion", round: "dome", half_dome: "dome",
+  pyramidal: "pyramid", cone: "pyramid", crosspitched: "pyramid",
+  gabled: "gabled", gambrel: "gabled", saltbox: "gabled", side_half_hipped: "gabled",
+  hipped: "hipped", "half-hipped": "hipped", half_hipped: "hipped", mansard: "hipped",
+  skillion: "skillion", lean_to: "skillion",
+};
+export const roofKind = (shape) => ROOF_KIND[String(shape ?? "").toLowerCase().replace(/\s+/g, "_")] ?? "flat";
+const DOME_LEVELS = 6;
+const M_LAT = 110540, M_LON = 111320;
+
+// Vertices and indices one part needs, so the whole tile fits in arrays sized once.
+function partBudget(part) {
+  const n = part.ring.length / 2;
+  let vertices = n * 4, indices = n * 6;
+  switch (part.roof?.kind) {
+    case "dome": case "onion": vertices += n * DOME_LEVELS + 1; indices += (DOME_LEVELS - 1) * n * 6 + n * 3; break;
+    case "pyramid": vertices += n * 3; indices += n * 3; break;
+    case "gabled": case "hipped": vertices += 14; indices += 18; break;
+    default: vertices += n; indices += (n - 2) * 3; // flat or skillion: the footprint itself
+  }
+  return { vertices, indices };
+}
+
+// The footprint in local metres around its centre, and the long axis of its longest edge.
+function frameOf(ring) {
+  const n = ring.length / 2;
+  let cx = 0, cy = 0;
+  for (let i = 0; i < n; i++) { cx += ring[i * 2]; cy += ring[i * 2 + 1]; }
+  cx /= n; cy /= n;
+  const cosLat = Math.cos((cy * Math.PI) / 180);
+  const local = [];
+  for (let i = 0; i < n; i++) local.push([(ring[i * 2] - cx) * M_LON * cosLat, (ring[i * 2 + 1] - cy) * M_LAT]);
+  let best = 0, axis = [1, 0];
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = local[i], [bx, by] = local[(i + 1) % n];
+    const length = Math.hypot(bx - ax, by - ay);
+    if (length > best) { best = length; axis = [(bx - ax) / length, (by - ay) / length]; }
+  }
+  const toLonLat = (x, y) => [cx + x / (M_LON * cosLat), cy + y / M_LAT];
+  return { cx, cy, cosLat, local, axis, toLonLat };
+}
+
+// A compass direction in degrees, or a cardinal name ("NE"), as a unit vector (east, north).
+function compass(value) {
+  const names = { n: 0, nne: 22.5, ne: 45, ene: 67.5, e: 90, ese: 112.5, se: 135, sse: 157.5, s: 180, ssw: 202.5, sw: 225, wsw: 247.5, w: 270, wnw: 292.5, nw: 315, nnw: 337.5 };
+  const text = String(value ?? "").trim().toLowerCase();
+  const degrees = text in names ? names[text] : Number(text);
+  if (!Number.isFinite(degrees)) return null;
+  const r = (degrees * Math.PI) / 180;
+  return [Math.sin(r), Math.cos(r)];
+}
+
 /** One merged mesh for a tile's footprints: positions (double), colours (bytes) and indices. */
-async function meshOf(parts, groundAt, cancelled) {
+export async function meshOf(parts, groundAt, cancelled) {
   let vertexCount = 0, indexCount = 0;
   for (const part of parts) {
-    const n = part.ring.length / 2;
-    vertexCount += n * 4 + n;   // four corners per wall, plus the roof outline
-    indexCount += n * 6 + (n - 2) * 3;
+    const need = partBudget(part);
+    vertexCount += need.vertices;
+    indexCount += need.indices;
   }
   const positions = new Float64Array(vertexCount * 3);
   const colours = new Uint8Array(vertexCount * 4);
@@ -175,6 +229,19 @@ async function meshOf(parts, groundAt, cancelled) {
     colours[v * 4 + 2] = Math.min(255, rgb[2] * shade); colours[v * 4 + 3] = 255;
     return v++;
   };
+  const tri = (a, b, c) => { if (k + 3 <= indices.length) { indices[k++] = a; indices[k++] = b; indices[k++] = c; } };
+  // Brightness of a roof face sloping down towards horizontal direction (dx, dy), steepness 0..1.
+  const slopeShade = (dx, dy, steep) => 1.0 + 0.22 * steep * (dx * LIGHT[0] + dy * LIGHT[1]) / (Math.hypot(dx, dy) || 1);
+
+  function flatRoof(ring, n, cosLat, heightAt, rgb, shade) {
+    const flat = [];
+    for (let i = 0; i < n; i++) flat.push(new Cesium.Cartesian2(ring[i * 2] * cosLat, ring[i * 2 + 1]));
+    const start = v;
+    for (let i = 0; i < n; i++) put(ring[i * 2], ring[i * 2 + 1], heightAt(i), rgb, shade);
+    const triangles = Cesium.PolygonPipeline.triangulate(flat) ?? [];
+    for (let t = 0; t + 2 < triangles.length; t += 3) tri(start + triangles[t], start + triangles[t + 1], start + triangles[t + 2]);
+  }
+
   for (let index = 0; index < parts.length; index++) {
     if (index && index % SLICE === 0) {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -185,10 +252,26 @@ async function meshOf(parts, groundAt, cancelled) {
     const n = ring.length / 2;
     const ground = groundAt(part.uv[0], part.uv[1]);
     const bottom = ground + part.base - (part.base ? 0 : 2); // sink 2 m so slopes never show a gap
-    const top = ground + part.height;
+    const roof = part.roof;
+    const roofHeight = roof ? Math.min(roof.height, Math.max(0, part.height - part.base - 0.5)) : 0;
+    const eave = ground + part.height - roofHeight;
     const colour = cssColour(part.colour, null) ?? Cesium.Color.fromCssColorString(PALETTE[part.tint % PALETTE.length]);
     const rgb = [colour.red * 255, colour.green * 255, colour.blue * 255];
+    const roofColour = cssColour(part.roofColour, null);
+    const roofRgb = roofColour ? [roofColour.red * 255, roofColour.green * 255, roofColour.blue * 255] : rgb;
     const cosLat = Math.cos((ring[1] * Math.PI) / 180);
+    const frame = roof ? frameOf(ring) : null;
+
+    // A skillion roof slopes one way: each wall corner rises to the roof above it.
+    let extra = () => 0;
+    if (roof?.kind === "skillion" && roofHeight > 0) {
+      const down = compass(roof.direction) ?? [-frame.axis[1], frame.axis[0]];
+      let lo = Infinity, hi = -Infinity;
+      const along = frame.local.map(([x, y]) => -(x * down[0] + y * down[1]));
+      for (const a of along) { lo = Math.min(lo, a); hi = Math.max(hi, a); }
+      extra = (i) => (hi > lo ? ((along[i] - lo) / (hi - lo)) * roofHeight : 0);
+    }
+
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const ax = ring[i * 2], ay = ring[i * 2 + 1], bx = ring[j * 2], by = ring[j * 2 + 1];
@@ -196,21 +279,84 @@ async function meshOf(parts, groundAt, cancelled) {
       const facing = Math.abs((ey * LIGHT[0] - ex * LIGHT[1]) / length); // |wall normal · light|
       const shade = 0.62 + 0.3 * facing;
       const a0 = put(ax, ay, bottom, rgb, shade * 0.82), b0 = put(bx, by, bottom, rgb, shade * 0.82);
-      const b1 = put(bx, by, top, rgb, shade), a1 = put(ax, ay, top, rgb, shade);
-      indices[k++] = a0; indices[k++] = b0; indices[k++] = b1;
-      indices[k++] = a0; indices[k++] = b1; indices[k++] = a1;
+      const b1 = put(bx, by, eave + extra(j), rgb, shade), a1 = put(ax, ay, eave + extra(i), rgb, shade);
+      tri(a0, b0, b1);
+      tri(a0, b1, a1);
     }
-    // Flat roof, triangulated in degrees (fine at building scale).
-    const flat = [];
-    for (let i = 0; i < n; i++) flat.push(new Cesium.Cartesian2(ring[i * 2] * cosLat, ring[i * 2 + 1]));
-    const roofStart = v;
-    for (let i = 0; i < n; i++) put(ring[i * 2], ring[i * 2 + 1], top, rgb, 1.04);
-    const triangles = Cesium.PolygonPipeline.triangulate(flat) ?? [];
-    for (let t = 0; t + 2 < triangles.length && k + 3 <= indices.length; t += 3) {
-      indices[k++] = roofStart + triangles[t]; indices[k++] = roofStart + triangles[t + 1]; indices[k++] = roofStart + triangles[t + 2];
+
+    const kind = roofHeight > 0.3 ? roof.kind : "flat";
+    if (kind === "dome" || kind === "onion") {
+      // Rings shrinking towards the top; an onion bulges out before it narrows.
+      const { local, toLonLat } = frame;
+      const levels = [];
+      for (let l = 0; l < DOME_LEVELS; l++) {
+        const t = l / DOME_LEVELS;
+        const angle = (t * Math.PI) / 2;
+        const scale = kind === "onion" ? (1 - t) * (1 + 0.55 * Math.sin(t * Math.PI)) : Math.cos(angle);
+        const lift = kind === "onion" ? roofHeight * (0.9 * t + 0.1 * Math.sin(t * Math.PI)) : roofHeight * Math.sin(angle);
+        const row = [];
+        for (let i = 0; i < n; i++) {
+          const [x, y] = local[i];
+          const [lon, lat] = toLonLat(x * scale, y * scale);
+          row.push(put(lon, lat, eave + lift, roofRgb, slopeShade(x, y, 1 - t) * (0.92 + 0.1 * t)));
+        }
+        levels.push(row);
+      }
+      for (let l = 0; l + 1 < levels.length; l++) {
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          tri(levels[l][i], levels[l][j], levels[l + 1][j]);
+          tri(levels[l][i], levels[l + 1][j], levels[l + 1][i]);
+        }
+      }
+      const top = put(frame.cx, frame.cy, eave + roofHeight, roofRgb, 1.06);
+      const last = levels.at(-1);
+      for (let i = 0; i < n; i++) tri(last[i], last[(i + 1) % n], top);
+    } else if (kind === "pyramid") {
+      // One flat-shaded triangle per wall up to the apex.
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const [x0, y0] = frame.local[i], [x1, y1] = frame.local[j];
+        const shade = slopeShade((x0 + x1) / 2, (y0 + y1) / 2, 0.8);
+        tri(put(ring[i * 2], ring[i * 2 + 1], eave, roofRgb, shade), put(ring[j * 2], ring[j * 2 + 1], eave, roofRgb, shade),
+          put(frame.cx, frame.cy, eave + roofHeight, roofRgb, shade));
+      }
+    } else if (kind === "gabled" || kind === "hipped") {
+      // Fitted to the footprint's bounding rectangle along its longest edge (most pitched roofs sit on
+      // rectangles); roof:orientation=across turns the ridge the other way.
+      let [ux, uy] = frame.axis;
+      if (String(roof.orientation ?? "").toLowerCase() === "across") [ux, uy] = [-uy, ux];
+      const wx = -uy, wy = ux;
+      let minU = Infinity, maxU = -Infinity, minW = Infinity, maxW = -Infinity;
+      for (const [x, y] of frame.local) {
+        const a = x * ux + y * uy, b = x * wx + y * wy;
+        minU = Math.min(minU, a); maxU = Math.max(maxU, a); minW = Math.min(minW, b); maxW = Math.max(maxW, b);
+      }
+      const mu = (minU + maxU) / 2, mw = (minW + maxW) / 2, L = (maxU - minU) / 2, W = (maxW - minW) / 2;
+      const at = (a, b) => frame.toLonLat((mu + a) * ux + (mw + b) * wx, (mu + a) * uy + (mw + b) * wy);
+      const inset = kind === "hipped" ? Math.min(W, L) : 0;
+      const corner = (a, b, h, shade) => { const [lon, lat] = at(a, b); return put(lon, lat, h, roofRgb, shade); };
+      const ridge = eave + roofHeight;
+      for (const side of [-1, 1]) {
+        const shade = slopeShade(side * wx, side * wy, 0.9);
+        const e0 = corner(-L, side * W, eave, shade), e1 = corner(L, side * W, eave, shade);
+        const r1 = corner(L - inset, 0, ridge, shade), r0 = corner(-L + inset, 0, ridge, shade);
+        tri(e0, e1, r1);
+        tri(e0, r1, r0);
+      }
+      for (const end of [-1, 1]) {
+        // Gabled: a wall-coloured triangle closes each end. Hipped: a sloped roof triangle.
+        const shade = kind === "gabled" ? 0.85 : slopeShade(end * ux, end * uy, 0.9);
+        const colourOfEnd = kind === "gabled" ? rgb : roofRgb;
+        const p0 = at(end * L, -W), p1 = at(end * L, W), r = at(end * (L - inset), 0);
+        tri(put(p0[0], p0[1], eave, colourOfEnd, shade), put(p1[0], p1[1], eave, colourOfEnd, shade), put(r[0], r[1], ridge, colourOfEnd, shade));
+      }
+    } else {
+      // Flat roofs, and skillion roofs as one sloped face over the footprint.
+      flatRoof(ring, n, cosLat, (i) => eave + extra(i), roofColour ? roofRgb : rgb, kind === "skillion" ? 1.0 : 1.04);
     }
     footprints.push({ ring, west: part.west, south: part.south, east: part.east, north: part.north,
-      name: part.name, height: part.height, measured: part.measured });
+      name: part.name, height: part.height, measured: part.measured, roof: kind !== "flat" ? (roof.shape ?? kind) : null });
   }
   const used = positions.subarray(0, v * 3);
   const geometry = new Cesium.Geometry({
@@ -224,6 +370,57 @@ async function meshOf(parts, groundAt, cancelled) {
     boundingSphere: Cesium.BoundingSphere.fromVertices(used),
   });
   return { geometry, footprints };
+}
+
+// Tile-relative (0..1) position of a point, for the ground grid.
+function uvOf(x, y, lon, lat) {
+  const n = 2 ** Z;
+  const rad = (lat * Math.PI) / 180;
+  const ty = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
+  return [((lon + 180) / 360) * n - x, ty - y];
+}
+
+// OpenStreetMap parts with roof shapes or colours (served by /buildings/landmarks) as mesh parts.
+export function landmarkParts(x, y, list) {
+  const parts = [];
+  for (const item of list ?? []) {
+    const points = (item.ring ?? []).filter((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]));
+    if (points.length < 3) continue;
+    const ring = points.flat();
+    let west = 180, south = 90, east = -180, north = -90, cx = 0, cy = 0;
+    for (const [lon, lat] of points) {
+      west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat);
+      cx += lon; cy += lat;
+    }
+    cx /= points.length; cy /= points.length;
+    const widthM = Math.min((east - west) * M_LON * Math.cos((cy * Math.PI) / 180), (north - south) * M_LAT);
+    const kind = roofKind(item.roof_shape);
+    // Without a mapped roof height: domes rise about half their width, pitched roofs about a third.
+    const roofHeight = Number.isFinite(item.roof_height) ? item.roof_height
+      : kind === "dome" || kind === "onion" ? widthM * 0.5 : kind === "flat" ? 0 : Math.min(12, widthM * 0.35);
+    const base = Math.max(0, Number(item.min_height) || 0);
+    const height = Math.max(base + roofHeight + 2, Number.isFinite(item.height) ? item.height : base + roofHeight + 9);
+    parts.push({
+      height, base, uv: uvOf(x, y, cx, cy), ring, west, south, east, north, tint: hash(item.id ?? parts.length),
+      colour: item.colour, roofColour: item.roof_colour, name: item.name, measured: Number.isFinite(item.height), landmark: true,
+      roof: kind === "flat" ? null : { kind, shape: item.roof_shape, height: roofHeight, direction: item.roof_direction, orientation: item.roof_orientation },
+    });
+  }
+  return parts;
+}
+
+// Drop footprints that a mapped landmark of about the same size already draws.
+export function withoutCovered(parts, landmarks) {
+  if (!landmarks.length) return parts;
+  return parts.filter((part) => {
+    const n = part.ring.length / 2;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) { cx += part.ring[i * 2]; cy += part.ring[i * 2 + 1]; }
+    cx /= n; cy /= n;
+    const size = (part.east - part.west) * (part.north - part.south);
+    return !landmarks.some((mark) => cx >= mark.west && cx <= mark.east && cy >= mark.south && cy <= mark.north
+      && inside(mark.ring, cx, cy) && (mark.east - mark.west) * (mark.north - mark.south) >= size * 0.4);
+  });
 }
 
 export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
@@ -266,9 +463,44 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     return { source: "osm", ...readLayer(new Uint8Array(await response.arrayBuffer()), "building") };
   }
 
+  // Shaped and coloured OpenStreetMap buildings for a tile (domes, spires, pitched roofs); null when
+  // Overpass is busy, which only costs the tile its flat-topped stand-ins.
+  let landmarksDown = 0;
+  function readLandmarks(x, y) {
+    if (Date.now() < landmarksDown) return Promise.resolve(null);
+    return fetch(`${api}/buildings/landmarks/14/${x}/${y}`, { signal: AbortSignal.timeout(90000) })
+      .then((response) => {
+        if (response.ok) return response.json();
+        if (response.status >= 500) landmarksDown = Date.now() + 120000;
+        return null;
+      })
+      .catch(() => null);
+  }
+
+  function show(entry, mesh, sourceName) {
+    const old = entry.primitive;
+    entry.footprints = mesh.footprints;
+    entry.sourceName = sourceName;
+    entry.primitive = scene.primitives.add(new Cesium.Primitive({
+      geometryInstances: new Cesium.GeometryInstance({ geometry: mesh.geometry, id: { kind: "building", tile: entry } }),
+      appearance: buildingAppearance(),
+      asynchronous: false,
+      compressVertices: false,
+      releaseGeometryInstances: true,
+      shadows: Cesium.ShadowMode.DISABLED,
+    }));
+    entry.primitive.show = visible();
+    if (old) scene.primitives.remove(old);
+    entry.status = "ok";
+    earth.governor?.burst(800);
+  }
+
   async function build(key, x, y) {
     const entry = tiles.get(key);
     try {
+      // Only the tiles around the view centre ask for landmark roofs.
+      const near = Math.max(Math.abs(x - centreTile[0]), Math.abs(y - centreTile[1])) <= 1;
+      const landmarksAsk = near ? readLandmarks(x, y) : Promise.resolve(null);
       const { source, extent, features } = await readTile(x, y);
       if (entry.cancelled) return;
       entry.source = source;
@@ -320,26 +552,33 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
           });
         }
       }
-      if (!parts.length) { entry.status = "empty"; return; }
+      // Landmark roofs that arrive within 5 s go into the first build; later ones rebuild the tile once.
+      const early = await Promise.race([landmarksAsk, new Promise((resolve) => setTimeout(() => resolve(undefined), 5000))]);
+      if (entry.cancelled) return;
+      const marks = early ? landmarkParts(x, y, early.parts) : [];
+      const all = [...withoutCovered(parts, marks), ...marks];
+      if (!all.length && early !== undefined) { entry.status = "empty"; return; }
       // Ground height under each building, from the terrain in use.
       const groundAt = await groundGrid(viewer, x, y);
       if (entry.cancelled) return;
-      const mesh = await meshOf(parts, groundAt, () => entry.cancelled);
-      if (!mesh || entry.cancelled) return;
       const sourceName = source === "overture" ? "Overture Maps (OSM, Microsoft, Google)" : "OpenStreetMap";
-      entry.footprints = mesh.footprints;
-      entry.sourceName = sourceName;
-      entry.primitive = scene.primitives.add(new Cesium.Primitive({
-        geometryInstances: new Cesium.GeometryInstance({ geometry: mesh.geometry, id: { kind: "building", tile: entry } }),
-        appearance: buildingAppearance(),
-        asynchronous: false,
-        compressVertices: false,
-        releaseGeometryInstances: true,
-        shadows: Cesium.ShadowMode.DISABLED,
-      }));
-      entry.primitive.show = visible();
-      entry.status = "ok";
-      earth.governor?.burst(800);
+      const named = (count) => (count ? `${sourceName}; roofs from OpenStreetMap` : sourceName);
+      if (all.length) {
+        const mesh = await meshOf(all, groundAt, () => entry.cancelled);
+        if (!mesh || entry.cancelled) return;
+        show(entry, mesh, named(marks.length));
+        entry.landmarks = marks.length;
+      } else entry.status = "empty";
+      if (early === undefined) {
+        landmarksAsk.then(async (late) => {
+          const lateMarks = landmarkParts(x, y, late?.parts);
+          if (!lateMarks.length || entry.cancelled || !tiles.has(key)) return;
+          const mesh = await meshOf([...withoutCovered(parts, lateMarks), ...lateMarks], groundAt, () => entry.cancelled);
+          if (!mesh || entry.cancelled || !tiles.has(key)) return;
+          show(entry, mesh, named(lateMarks.length));
+          entry.landmarks = lateMarks.length;
+        });
+      }
     } catch (error) {
       console.warn("Buildings tile failed", key, error);
       entry.status = "error";
@@ -445,7 +684,8 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       }
       if (!best) return { title: "Building", Source: tile.sourceName };
       return { title: typeof best.name === "string" && best.name ? best.name : "Building",
-        "Height (m)": `${Math.round(best.height)}${best.measured ? "" : " (estimated)"}`, Source: tile.sourceName };
+        "Height (m)": `${Math.round(best.height)}${best.measured ? "" : " (estimated)"}`,
+        ...(best.roof ? { Roof: String(best.roof).replace(/_/g, " ") } : {}), Source: tile.sourceName };
     },
     plan,
     tiles,
