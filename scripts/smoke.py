@@ -1453,6 +1453,30 @@ def zoom_floor(base, page, ctx):
 
 
 @check
+def moving_clouds(base, page, ctx):
+    # One keyed world cloud frame per 10 minutes from five geostationary satellites over the hourly base,
+    # drawn above the globe and following the weather timeline.
+    status, data = api(base, "/api/v1/weather/clouds")
+    assert status == 200 and len(data["frames"]) >= 4, data
+    latest = data["frames"][-1]
+    assert latest["sources"].get("base") and len(latest["sources"]) >= 4, latest  # base + most satellites
+    request = urllib.request.Request(base + f"/api/v1/weather/clouds/{latest['key']}.jpg")
+    with urllib.request.urlopen(request, timeout=240) as response:
+        body = response.read()
+        assert response.headers["Content-Type"] == "image/jpeg" and body[:2] == b"\xff\xd8" and len(body) > 200_000, len(body)
+    page.goto(base + "/?welcome=0&c=20,-20,3,0,0")
+    page.wait_for_function("() => window.earth?.clouds && window.earth?.layers", timeout=60000)
+    page.evaluate("() => window.earth.layers.setLayer('clouds', true)")
+    page.wait_for_function("() => window.earth.clouds.shown", timeout=240000)
+    assert page.evaluate("() => !document.querySelector('.weather-timeline').hidden")
+    page.evaluate("() => window.earth.weather.setOffset(-120)")
+    page.wait_for_function("() => window.earth.clouds.shown && Date.parse(window.earth.clouds.shown.time) < Date.now() - 100 * 60000",
+                           timeout=240000)
+    page.evaluate("() => { window.earth.weather.setOffset(0); window.earth.layers.setLayer('clouds', false); }")
+    return f"{len(data['frames'])} frames, latest from {len(latest['sources'])} sources ({len(body) // 1024} KB); timeline steps back"
+
+
+@check
 def orbit_ring(base, page, ctx):
     # The orbit is a closed ring in space at real heights, not the ground track lifted to one height.
     status, data = api(base, "/api/v1/satellites/25544/orbit")

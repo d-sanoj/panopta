@@ -36,6 +36,7 @@ import { createTacticalDisplay } from "./tactical.js";
 import { createTransitTrail } from "./transit-trail.js";
 import { createNavigation } from "./nav.js";
 import { createWeather } from "./weather.js";
+import { createClouds } from "./clouds.js";
 import { createTraffic } from "./traffic.js";
 import { createSky, SKY_LAYER } from "./planets.js";
 import { modelUrl } from "./models.js";
@@ -123,6 +124,7 @@ async function boot() {
   const optics = createOptics(earth);
   const timemachine = createTimeMachine(earth, { api, say });
   const weather = createWeather(earth, { api, layers, say });
+  const clouds = createClouds(earth, { api, layers, weather, say });
   const sky = createSky(earth, { api, say });
   const sdr = createSdr(earth, { say });
   const traffic = createTraffic(earth, { config, say });
@@ -468,7 +470,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

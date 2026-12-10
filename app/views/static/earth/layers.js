@@ -74,8 +74,19 @@ export function createLayers(earth, { api, say }) {
     return url;
   }
 
+  // A module can draw a tile layer its own way (clouds: a moving layer above the globe). It returns
+  // false when it cannot, and the plain tiles show instead.
+  const rasterOverrides = new Map(); // layer id → { show(st, tools) → bool, hide(st) }
   function showRaster(st, { crossfade = false } = {}) {
     const { layer } = st;
+    const override = rasterOverrides.get(layer.id);
+    if (override) {
+      if (st.overridden || override.show(st, { notify })) {
+        if (st.imagery) hideRaster(st);
+        st.overridden = true;
+        return;
+      }
+    }
     // A new frame is laid over the old one, which goes once the new tiles have had time to arrive:
     // the timeline never flashes empty ground between frames.
     if (crossfade && st.imagery) {
@@ -103,6 +114,7 @@ export function createLayers(earth, { api, say }) {
   }
 
   function hideRaster(st) {
+    if (st.overridden) { rasterOverrides.get(st.layer.id)?.hide(st); st.overridden = false; }
     if (st.imagery) viewer.imageryLayers.remove(st.imagery, true);
     st.imagery = null;
   }
@@ -519,6 +531,17 @@ export function createLayers(earth, { api, say }) {
       return null;
     },
     register(renderer) { renderers.push(renderer); },
+    overrideRaster(id, handler) { rasterOverrides.set(id, handler); },
+    /** Fall back to the plain tiles of a layer whose override gave up. */
+    releaseRaster(id) {
+      const st = states.get(id);
+      if (!st?.overridden) return;
+      rasterOverrides.get(id)?.hide(st);
+      st.overridden = false;
+      rasterOverrides.delete(id);
+      if (st.selected) showRaster(st);
+      notify();
+    },
     // Light up matching features and dim the rest (spec: { match, field, op, value, layers }); null clears.
     setSpotlight,
     get spotlight() { return spotlight ? { ...spotlight.spec, count: spotlightCount() } : null; },

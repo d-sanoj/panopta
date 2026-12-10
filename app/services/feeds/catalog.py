@@ -117,9 +117,14 @@ add("rain-radar", "Rain radar", "Weather", "Contiguous US", "Latest MRMS radar r
 add("lightning", "Lightning density", "Weather", "Americas and Pacific",
     "NOAA’s derived lightning-density product from Vaisala ground-network data.", [("NOAA nowCOAST", "https://nowcoast.noaa.gov/")],
     tiles=[wms("lightning_detection", "ldn_lightning_strike_density", "lightning_density")], refresh=600, max_zoom=9, opacity=0.7)
-add("clouds", "Infrared satellite mosaic", "Weather", "Broad global coverage",
-    "Latest regional and global infrared observations in the nowCOAST mosaic.", [("NOAA nowCOAST", "https://nowcoast.noaa.gov/")],
-    tiles=[wms("satellite", "global_longwave_imagery_mosaic", "reflectance")], refresh=3600, max_zoom=8, opacity=0.58)
+add("clouds", "Clouds (moving)", "Weather", "Whole world, every 10 minutes",
+    "Cloud tops from five geostationary satellites (GOES-West, GOES-East, Meteosat, Meteosat IODC, Himawari) "
+    "over NOAA's hourly global infrared mosaic, with clear sky made transparent, floating above the globe. "
+    "Play the weather timeline to watch the last three hours move.",
+    [("NOAA nowCOAST", "https://nowcoast.noaa.gov/"), ("NASA GIBS", "https://www.earthdata.nasa.gov/gibs"),
+     ("EUMETSAT", "https://view.eumetsat.int/")],
+    # The tiles are the flat fallback when the moving layer cannot load (clouds.js draws it otherwise).
+    tiles=[wms("satellite", "global_longwave_imagery_mosaic", "reflectance")], refresh=3600, max_zoom=8, opacity=0.92)
 
 add("aurora", "Aurora forecast", "Weather", "Global polar regions", "NOAA OVATION estimated aurora probability.",
     [("NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast")],
