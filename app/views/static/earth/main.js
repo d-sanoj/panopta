@@ -9,6 +9,7 @@ import { createShipFleet, createTransitFleet } from "./fleet.js";
 import { createSmartLayers } from "./smart.js";
 import { createGeoImport } from "./geoimport.js";
 import { createShortcuts } from "./shortcuts.js";
+import { createWorldClock, createClockUI } from "./clock.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
@@ -99,6 +100,7 @@ async function boot() {
   earth.air = air; // the buildings skip loading while the camera rides with a fast aircraft
   const bridge = createBridge(earth, { layers, air });
   const space = createSpace(earth, layers, { api });
+  const clock = createWorldClock();
   const tactical = createTacticalDisplay({ earth, layers, air, space });
   const transitTrail = createTransitTrail(earth, layers);
   const fleet = createShipFleet(earth, layers);
@@ -140,7 +142,7 @@ async function boot() {
   const imports = createGeoImport(earth, { say });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
   ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky,
-    stories, tactical, smart, imports,
+    stories, tactical, smart, imports, clock,
     inspect: (layer, feature) => {
       const kind = AIR_LAYERS.has(layer.id) ? "aircraft"
         : layer.id.startsWith("sat-") || layer.id === "satellites" ? "satellite" : "feature";
@@ -389,9 +391,11 @@ async function boot() {
   const annotations = createAnnotations(earth, { api, onRemove: (feature) => {
     if (info.current?.feature === feature) info.close();
   } });
-  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports }, { say });
+  weather.useClock(clock);
+  const clockUI = createClockUI(earth, clock, { weather, space });
+  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, Cesium };
+  window.earth = { earth, layers, air, bridge, space, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, Cesium };
 }
 
 boot().catch((error) => {

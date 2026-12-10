@@ -26,6 +26,12 @@ export function regimeColor(km) {
 export function createSpace(earth, layers, { api }) {
   const { viewer, scene } = earth;
   const byLayer = new Map();
+  // The world clock's time when it is not now (null: live). Positions then come from the server's
+  // SGP4 at that time (/satellites/positions) instead of the live snapshot.
+  let worldTime = null;
+  let worldStarted = 0;
+  let worldRate = 0;
+  const clockNow = () => (worldTime == null ? Date.now() : worldTime + (performance.now() - worldStarted) * worldRate);
   let orbit = null;
   let orbitRequest = null;
   let riding = null;
@@ -89,6 +95,7 @@ export function createSpace(earth, layers, { api }) {
       }
       moveAll();
       pace();
+      if (worldTime != null) fetchAt(st.layer.id, entry);
     },
     clear(st) {
       const entry = byLayer.get(st.layer.id);
@@ -111,8 +118,54 @@ export function createSpace(earth, layers, { api }) {
     return { lon, lat, alt, position: Cesium.Cartesian3.fromDegrees(lon, lat, alt, undefined, out) };
   }
 
+  // Ask the server where every satellite of a layer is at the world time, and move the items there.
+  const inFlight = new Map();
+  async function fetchAt(layerId, entry) {
+    if (inFlight.get(layerId)) { inFlight.set(layerId, "again"); return; }
+    inFlight.set(layerId, true);
+    try {
+      const t = clockNow() / 1000;
+      const params = new URLSearchParams({ layer: layerId, t: t.toFixed(1), ahead: "60" });
+      if (!/^sat-/.test(layerId)) params.set("ids", [...entry.byNorad.keys()].slice(0, 2000).join(","));
+      const data = await getJSON(`${api}/satellites/positions?${params}`);
+      if (byLayer.get(layerId) !== entry) return;
+      data.ids.forEach((id, i) => {
+        const item = entry.byNorad.get(id);
+        if (!item) return;
+        const [lon, lat, alt] = data.now.slice(i * 3, i * 3 + 3);
+        const [nlon, nlat, nalt] = data.next.slice(i * 3, i * 3 + 3);
+        Object.assign(item, { lon, lat, alt: alt * 1000, start: unit(lon, lat), end: unit(nlon, nlat), endAlt: nalt * 1000,
+          t0: data.time * 1000, span: data.ahead * 1000 });
+      });
+      moveAll();
+      scene.requestRender();
+    } catch (error) {
+      console.warn("Satellite positions at the world time failed", layerId, error);
+    } finally {
+      const again = inFlight.get(layerId) === "again";
+      inFlight.delete(layerId);
+      if (again && worldTime != null) fetchAt(layerId, entry);
+    }
+  }
+
+  /** Follow the world clock: `time` in ms (null for live) running at `rate` world ms per real ms. */
+  function atTime(time, rate = 0) {
+    const wasShifted = worldTime != null;
+    worldTime = time;
+    worldStarted = performance.now();
+    worldRate = rate;
+    if (time == null) {
+      // Back to now: the next live refresh replaces these, and until then positions run from now.
+      if (wasShifted) for (const [layerId, entry] of byLayer) { worldTime = Date.now(); fetchAt(layerId, entry); worldTime = null; }
+      moveAll();
+      return;
+    }
+    for (const [layerId, entry] of byLayer) fetchAt(layerId, entry);
+    moveAll();
+  }
+
   function moveAll() {
-    const wall = Date.now();
+    const wall = clockNow();
     trails.show = earth.cameraHeight() < 6e7;
     const buffer = trails.buffer;
     buffer.reset();
@@ -234,6 +287,8 @@ export function createSpace(earth, layers, { api }) {
   document.addEventListener("earth:layeroff", ({ detail }) => { if (detail.id === riding?.layerId) stopRide(); });
 
   return {
+    atTime,
+    get worldTime() { return worldTime; },
     showOrbit,
     clearOrbit,
     stopRide,

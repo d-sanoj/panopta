@@ -297,6 +297,10 @@ async def satellites(client, *_):
 
     # Cache elements independently of the 15-second position refresh.
     elements = await client.cached(("satellite-elements",), 7200, read_elements)
+    # Shared with the world clock's positions at other times (orbits.positions_at).
+    from app.services.feeds import orbits
+    for name, line1, line2 in elements:
+        orbits.ELEMENTS.setdefault(int(line2[2:7]), (name, line1, line2))
     sizes = await satcat.table(client)
 
     now = datetime.now(UTC)

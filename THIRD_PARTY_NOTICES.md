@@ -29,3 +29,9 @@ the spotlight idea and colours of its `src/data/spotlight.js`, in a much smaller
 
 `app/views/static/earth/shortcuts.js` follows the key set and the typing and chord rules of God's Eye
 View's `src/ui/applicationShortcuts.js`. The help panel and its look are Panopta's own.
+
+## God's Eye View world clock (MIT)
+
+`app/views/static/earth/clock.js` follows the one-clock model (live, seek, play at a rate, go live) of
+God's Eye View's `src/time/worldClock.js`. The timeline bar and the server-side SGP4 positions at another
+time (`orbits.positions_at`) are Panopta's own.

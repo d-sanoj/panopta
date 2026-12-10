@@ -90,8 +90,21 @@ export function createWeather(earth, { api, layers, say }) {
     notify();
   }
 
+  // With the world clock attached, the radar slider moves the clock (and so the sky and satellites too);
+  // the radar loop stays a radar-only replay of the last three hours.
+  let worldClock = null;
   play.addEventListener("click", () => (playTimer ? pause() : start()));
-  slider.addEventListener("input", () => { pause(); setOffset(Number(slider.value)); });
+  slider.addEventListener("input", () => {
+    pause();
+    if (worldClock) worldClock.seek(Date.now() + Number(slider.value) * 60000);
+    else setOffset(Number(slider.value));
+  });
+  // The clock moved: show the radar frame nearest its time (frames exist for the last three hours).
+  function followClock(minutes) {
+    if (playTimer) pause();
+    if (!layers.timedLayers().length) { offset = Math.max(-HISTORY_MIN, Math.min(0, minutes)); slider.value = String(offset); return; }
+    setOffset(minutes);
+  }
 
   function syncTimeline() {
     const timed = layers.timedLayers();
@@ -427,6 +440,8 @@ export function createWeather(earth, { api, layers, say }) {
     get offset() { return offset; },
     setWind,
     setOffset,
+    followClock,
+    useClock(clock) { worldClock = clock; },
     play: start,
     pause,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },

@@ -807,6 +807,40 @@ def shortcuts(base, page, ctx):
 
 
 @check
+def world_clock(base, page, ctx):
+    # One clock: Cesium's time, the radar frame and satellite positions (server SGP4) all follow it.
+    page.goto(f"{base}/?c=20,0,2,0,0&layers=sat-stations", wait_until="domcontentloaded")
+    page.wait_for_function("window.earth?.clock && window.earth.layers.features('sat-stations').length > 3", timeout=90000)
+    result = page.evaluate("""async () => {
+      const w = window.earth, C = w.Cesium, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const m = await import('/static/earth/clock.js');
+      let fake = 1e12, perf = 0;
+      const c = m.createWorldClock({ wall: () => fake, perf: () => perf });
+      c.seek(fake - 3600e3); const seeked = c.offset;
+      c.play(60); perf += 1000; const played = c.offset;
+      c.pause(); c.seek(fake + 2000); const nearNow = c.live;
+      const texts = [m.offsetText(-7500e3), m.offsetText(90000e3), m.solarTime(Date.UTC(2026, 0, 1, 12), 90)];
+      const iss = () => { const f = w.layers.features('sat-stations').find((x) => x.properties['NORAD ID'] === 25544);
+        const p = w.space.positionOf(f); const g = C.Cartographic.fromCartesian(p); return [C.Math.toDegrees(g.longitude), C.Math.toDegrees(g.latitude)]; };
+      w.clock.seek(Date.now() - 6 * 3600e3); await wait(3000);
+      const shifted = iss();
+      const t = (w.clock.now() / 1000).toFixed(1);
+      const d = await fetch('/api/v1/satellites/positions?layer=sat-stations&t=' + t).then((r) => r.json());
+      const i = d.ids.indexOf(25544);
+      const cesiumHours = (C.JulianDate.toDate(w.earth.viewer.clock.currentTime) - Date.now()) / 3600e3;
+      const status = document.querySelector('#status-clock').textContent;
+      const radar = w.weather.offset;
+      w.clock.goLive();
+      return { seeked, played, nearNow, texts, shifted, server: [d.now[i * 3], d.now[i * 3 + 1]], cesiumHours, status, radar };
+    }""")
+    assert result["seeked"] == -3600e3 and result["played"] == -3600e3 + 60e3 and result["nearNow"], result
+    assert result["texts"] == ["−2 h 05 min", "+1 day 1 h", "18:00"], result
+    assert abs(result["shifted"][0] - result["server"][0]) < 0.6 and abs(result["shifted"][1] - result["server"][1]) < 0.6, result
+    assert round(result["cesiumHours"]) == -6 and "−6 h" in result["status"] and result["radar"] == -180, result
+    return f"clock seeks, plays and goes live; ISS 6 h ago at {result['server'][0]:.1f}, {result['server'][1]:.1f}; sky and radar follow"
+
+
+@check
 def vehicle_models(base, page, ctx):
     kinds = page.evaluate("""async () => {
       const m = await import('/static/earth/models.js');

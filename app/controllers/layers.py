@@ -131,6 +131,32 @@ async def read_aircraft_track(request: Request, address: Annotated[str, Path(pat
         raise HTTPException(502, str(error)) from error
 
 
+@router.get("/satellites/positions", summary="Every satellite of a layer at another time (the world clock)")
+async def satellite_positions(
+    request: Request,
+    layer: Annotated[str, Query(pattern=r"^[a-z0-9-]{2,40}$")],
+    t: Annotated[float, Query(description="Unix time in seconds")],
+    ahead: Annotated[int, Query(ge=1, le=600)] = 60,
+    ids: Annotated[str | None, Query(max_length=16000, pattern=r"^[0-9,]*$")] = None,
+):
+    """SGP4 positions at time `t` and `ahead` seconds later, for every satellite in a `sat-*` class layer, or
+    for the NORAD `ids` given (the Satellites and ISS layers). Flat [lon, lat, alt_km] lists in `ids` order."""
+    if layer not in orbits.CLASSES and not ids:
+        raise HTTPException(422, "Give a satellite class layer or a list of NORAD ids.")
+    norads = [int(part) for part in (ids or "").split(",") if part][:2000]
+    if abs(t - time()) > orbits.MAX_SHIFT_DAYS * 86400:
+        raise HTTPException(422, f"Satellite positions are only predicted within {orbits.MAX_SHIFT_DAYS} days of now.")
+    when = datetime.fromtimestamp(round(t, 1), UTC)
+    client = request.app.state.feed_client
+    try:
+        key = ("sat-positions", layer, round(t, 1), ahead, hash(tuple(norads)))
+        return await client.cached(key, 30, lambda: orbits.positions_at(client, layer, when, ahead, norads))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error
+
+
 @router.get("/satellites/{norad}/orbit", summary="Ground track of one orbit from now")
 async def satellite_orbit(request: Request, norad: Annotated[int, Path(ge=1, le=999999)]):
     client = request.app.state.feed_client

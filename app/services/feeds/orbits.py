@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 from time import time
 
 import httpx
-from sgp4.api import WGS72, Satrec, jday
+import numpy as np
+from sgp4.api import WGS72, Satrec, SatrecArray, jday
 
 from app.core.config import APP_DIR
 from app.services.feeds import satcat
@@ -309,3 +310,101 @@ async def passes(client, norad, lat, lon, hours=48, minimum=10.0):
         ],
         "note": "Visible means the satellite is sunlit, at least 10° up, and the sky is dark (sun below −6°).",
     }
+
+
+# --- Positions at any time (the world clock) ------------------------------------------------------
+
+MAX_SHIFT_DAYS = 30  # SGP4 from current elements drifts by kilometres a day; past a month it misleads
+_MODELS: dict[tuple[str, str], Satrec] = {}
+
+
+def _model(line1, line2):
+    key = (line1, line2)
+    model = _MODELS.get(key)
+    if model is None:
+        if len(_MODELS) > 60_000:
+            _MODELS.clear()
+        model = _MODELS[key] = Satrec.twoline2rv(line1, line2, WGS72)
+    return model
+
+
+def _geodetic_many(positions, sidereal):
+    """Vectorised `geodetic`: positions (n, 3) in km (TEME) -> lat, lon, alt arrays."""
+    x, y, z = positions[:, 0], positions[:, 1], positions[:, 2]
+    r = np.hypot(x, y)
+    lon = (np.degrees(np.arctan2(y, x) - sidereal) + 180) % 360 - 180
+    lat = np.arctan2(z, r)
+    curvature = np.full_like(lat, EARTH_RADIUS)
+    for _ in range(5):
+        curvature = EARTH_RADIUS / np.sqrt(1 - FLATTENING_E2 * np.sin(lat) ** 2)
+        lat = np.arctan2(z + curvature * FLATTENING_E2 * np.sin(lat), r)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        altitude = np.where(np.abs(lat) < 1.5, r / np.cos(lat) - curvature,
+                            np.abs(z) / np.sin(np.abs(lat)) - curvature * (1 - FLATTENING_E2))
+    return np.degrees(lat), lon, altitude
+
+
+async def _rows_for(client, layer_id, ids):
+    if layer_id in CLASSES:
+        rows = []
+        for group in CLASSES[layer_id][1]:
+            try:
+                rows.extend(await group_elements(client, group))
+            except FeedError:
+                continue
+        if not rows:
+            raise FeedError("CelesTrak did not return elements for this class.")
+        return rows
+    rows = []
+    for norad in ids[:2000]:
+        row = ELEMENTS.get(norad)
+        if row is None and len(ids) <= 3:
+            try:
+                row = await elements_for(client, norad)
+            except FeedError:
+                row = None
+        if row:
+            rows.append(row)
+    if not rows:
+        raise FeedError("No orbital elements are loaded for those satellites yet.")
+    return rows
+
+
+async def positions_at(client, layer_id, when, ahead=60, ids=()):
+    """Every satellite of a layer at `when` (UTC datetime) and `ahead` seconds later, for the world clock.
+
+    Returns {"time", "ahead", "ids", "now", "next"}: `now` and `next` are flat [lon, lat, alt_km, ...]
+    lists in the order of `ids` (NORAD numbers). Satellites SGP4 cannot place at that time are left out.
+    """
+    shift = abs((when - datetime.now(UTC)).total_seconds())
+    if shift > MAX_SHIFT_DAYS * 86400:
+        raise ValueError(f"Satellite positions are only predicted within {MAX_SHIFT_DAYS} days of now.")
+    rows = await _rows_for(client, layer_id, list(ids))
+    seen, models, norads = set(), [], []
+    for _name, line1, line2 in rows:
+        try:
+            model = _model(line1, line2)
+        except (ValueError, RuntimeError):
+            continue
+        if model.satnum in seen:
+            continue
+        seen.add(model.satnum)
+        models.append(model)
+        norads.append(model.satnum)
+    if not models:
+        raise FeedError("No usable orbital elements for this layer.")
+    times = [when, when + timedelta(seconds=ahead)]
+    jds = np.array([julian(moment)[0] for moment in times])
+    fractions = np.array([julian(moment)[1] for moment in times])
+    errors, positions, _velocities = SatrecArray(models).sgp4(jds, fractions)
+    out = {"time": round(when.timestamp(), 3), "ahead": ahead, "ids": [], "now": [], "next": []}
+    columns = []
+    for step in range(2):
+        lat, lon, alt = _geodetic_many(positions[:, step, :], gmst(jds[step], fractions[step]))
+        columns.append((lon, lat, alt))
+    ok = (errors[:, 0] == 0) & (errors[:, 1] == 0) & np.isfinite(columns[0][2]) & np.isfinite(columns[1][2])
+    for index in np.flatnonzero(ok):
+        out["ids"].append(norads[index])
+        for key, (lon, lat, alt) in zip(("now", "next"), columns):
+            out[key].extend((round(float(lon[index]), 4), round(float(lat[index]), 4), round(float(alt[index]), 1)))
+    return out

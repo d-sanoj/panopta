@@ -506,3 +506,20 @@ body.is-clean #panels, body.is-clean .spotlight-pill { display: none !important;
 body.is-north-locked .nav-compass { box-shadow: inset 0 0 0 2px var(--accent); }
 .status-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; opacity: 0.8; }
 .status-link:hover, .status-link:focus-visible { opacity: 1; text-decoration: underline; }
+
+/* World clock timeline (placeholder look in Panopta's current style; the owner decides the design). */
+.clock-bar { position: fixed; left: calc(50% + 40px); bottom: 40px; transform: translateX(-50%); z-index: 30; width: min(820px, calc(100vw - 250px));
+  padding: 8px 12px 6px; background: var(--panel, rgba(14, 22, 30, 0.94)); border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); }
+.clock-bar[hidden] { display: none; }
+.clock-row { display: flex; align-items: center; gap: 8px; }
+.clock-row button, .clock-speed { font: 600 12px/1 inherit; color: inherit; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px; padding: 6px 8px; cursor: pointer; white-space: nowrap; }
+.clock-row .icon-button { background: none; border: 0; }
+.clock-live.is-on { color: #06141c; background: var(--accent, #7be5fb); border-color: transparent; }
+.clock-slider { flex: 1; min-width: 120px; accent-color: var(--accent, #7be5fb); }
+.clock-readout { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; color: var(--muted, #b6c5d0); }
+.clock-note { margin: 5px 2px 0; font-size: 11px; color: var(--muted, #8fa3b3); }
+body.has-clock-bar .weather-timeline { display: none; }
+#status-clock { cursor: pointer; }
+#status-clock.is-shifted { color: #ffd166; font-weight: 600; }

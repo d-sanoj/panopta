@@ -35,7 +35,7 @@ const ICONS = {
 };
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, inspect, stories, tactical, smart, imports } = app;
+  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
   const rail = document.querySelector("#rail");
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
@@ -315,8 +315,10 @@ export function createUI(app) {
 
   function renderGlobe() {
     const ion = Boolean(earth.config.cesium_ion_token);
-    const sunOffset = el("input", { type: "range", min: -12, max: 12, step: 0.25, value: prefs.sunOffset ?? 0, "aria-label": "Sun time offset in hours",
-      oninput: (event) => { prefs.sunOffset = Number(event.target.value); applySun(); savePrefs(); sunLabel.textContent = sunText(); } });
+    // Daylight follows the world clock; this moves it by up to half a day (the timeline goes further).
+    const sunOffset = el("input", { type: "range", min: -12, max: 12, step: 0.25, value: Math.max(-12, Math.min(12, Math.round((worldClock?.offset ?? 0) / 900000) / 4)),
+      "aria-label": "Time offset in hours",
+      oninput: (event) => { worldClock?.seek(Date.now() + Number(event.target.value) * 3600000); sunLabel.textContent = sunText(); } });
     const sunLabel = el("output", {}, sunText());
     const cityMesh = el("select", { class: "filter", "aria-label": "Public 3D city",
       onchange: async (event) => {
@@ -364,7 +366,7 @@ export function createUI(app) {
       el("h3", { class: "drawer-sub" }, "Light"),
       switchRow("Sunlight and night side", earth.lighting, (on) => { earth.setLighting(on); prefs.lighting = on; savePrefs(); }, { hint: "From orbit; imagery stays bright below 300 km" }),
       switchRow("Night shading close up", earth.nightClose, (on) => { earth.setNightClose(on); prefs.nightClose = on; savePrefs(); }),
-      el("label", { class: "range" }, el("span", {}, "Sun time "), sunLabel, sunOffset),
+      el("label", { class: "range" }, el("span", {}, "Time "), sunLabel, sunOffset),
       switchRow("Bloom on bright lights", earth.scene.postProcessStages.bloom.enabled, (on) => { earth.setBloom(on); prefs.bloom = on; savePrefs(); }),
       el("h3", { class: "drawer-sub" }, "Optics"),
       el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(OPTICS).map(([id, name]) => el("button", {
@@ -390,13 +392,13 @@ export function createUI(app) {
   }
 
   function sunText() {
-    const offset = prefs.sunOffset ?? 0;
+    const offset = Math.round((worldClock?.offset ?? 0) / 900000) / 4;
     return offset ? `${offset > 0 ? "+" : ""}${offset} h` : "now";
   }
 
-  function applySun() {
-    const offset = (prefs.sunOffset ?? 0) * 3600;
-    earth.viewer.clock.currentTime = Cesium.JulianDate.addSeconds(Cesium.JulianDate.now(), offset, new Cesium.JulianDate());
+  // An old scene file's sun offset moves the world clock instead.
+  function applySun(hours) {
+    if (hours) worldClock?.seek(Date.now() + hours * 3600000);
   }
 
   // --- Keys drawer -----------------------------------------------------------------------------
@@ -555,7 +557,6 @@ export function createUI(app) {
 
   // --- Status bar ------------------------------------------------------------------------------
   const status = document.querySelector("#status-camera");
-  const clock = document.querySelector("#status-clock");
   const layerCount = document.querySelector("#status-layers");
   function updateStatus() {
     const c = earth.viewer.camera.positionCartographic;
@@ -566,10 +567,7 @@ export function createUI(app) {
   earth.viewer.camera.changed.addEventListener(updateStatus);
   earth.viewer.camera.percentageChanged = 0.01;
   updateStatus();
-  setInterval(() => {
-    clock.textContent = `${new Date().toISOString().slice(11, 19)} UTC`;
-    if (prefs.sunOffset) applySun();
-  }, 1000);
+  // The status-bar clock is drawn by clock.js (it shows the world time when that is not now).
 
   function refreshBadges() {
     const active = layers.active();
@@ -623,7 +621,7 @@ export function createUI(app) {
   if (prefs.exaggeration) air.setExaggeration(prefs.exaggeration);
   if (prefs.resolution) { earth.viewer.resolutionScale = prefs.resolution; earth.frames?.rebase(); }
   if (prefs.photoreal && earth.photorealSource) earth.setPhotoreal(true).then(() => buildings.sync()).catch(() => {});
-  applySun();
+  delete prefs.sunOffset; // the world clock replaced the saved sun offset; every visit starts live
   refreshBadges();
 
   return {
@@ -632,11 +630,12 @@ export function createUI(app) {
     prefs,
     // Scene files: the shell's share of the state.
     snapshot: () => ({ basemap: earth.basemapId, optics: optics.mode, photoreal: Boolean(earth.photoreal?.show),
-      cityMesh: earth.cityMeshId, sunOffset: prefs.sunOffset ?? 0 }),
+      cityMesh: earth.cityMeshId, worldTime: worldClock && !worldClock.live ? Math.round(worldClock.now()) : null }),
     async restore(data) {
       if (data.basemap) earth.setBasemap(data.basemap);
       if (data.optics) optics.set(data.optics);
-      if (typeof data.sunOffset === "number") { prefs.sunOffset = data.sunOffset; applySun(); }
+      if (Number.isFinite(data.worldTime)) worldClock?.seek(data.worldTime);
+      else if (typeof data.sunOffset === "number") applySun(data.sunOffset);
       try {
         if (data.cityMesh && earth.config.city_meshes?.some((entry) => entry.id === data.cityMesh)) {
           await earth.setCityMesh(data.cityMesh);
