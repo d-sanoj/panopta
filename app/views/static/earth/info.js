@@ -2,6 +2,16 @@
 // actions for its kind, and every property the source reports.
 
 import { getJSON } from "./net.js";
+import { aircraftSpec, loadFleetSet } from "./fleetset.js";
+import { aircraftKind } from "./models.js";
+import { hideModel, showCockpit, showModel } from "./modelview.js";
+import { photoFor } from "./planespotters.js";
+
+// The aircraft card's styles live in their own sheet, loaded with this module.
+const sheet = document.createElement("link");
+sheet.rel = "stylesheet";
+sheet.href = new URL("./aircraft-card.css", import.meta.url).href;
+document.head.append(sheet);
 
 const HIDDEN = new Set(["title", "subtitle", "photo", "Live HLS", "YouTube", "Live embed", "Live audio", "url", "Capture time", "Position time"]);
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -33,7 +43,7 @@ function loadHls() {
   return hlsPromise;
 }
 
-export function createInfo({ api }) {
+export function createInfo({ api, flightOf = () => null }) {
   const panel = el("section", null, "info-panel");
   panel.hidden = true;
   panel.setAttribute("aria-live", "polite");
@@ -249,19 +259,17 @@ export function createInfo({ api }) {
     if (source) { const a = el("a", source.name); a.href = source.url; a.target = "_blank"; a.rel = "noopener noreferrer"; footer.append(a); }
     panel.replaceChildren(head, body, footer);
     panel.hidden = false;
-    // Aircraft: registry details and a photo, when the server finds them.
+    // Aircraft: a photo of this very airframe and its type's model, then registry details.
     const hex = p["ICAO address"];
     if (hex && /^[0-9a-f]{6}$/i.test(hex)) {
+      const hero = aircraftHero(feature);
+      body.prepend(hero.node);
+      cleanup.push(hero.stop);
+      photoFor(hex).then((photo) => hero.photo(photo), () => hero.photo(undefined));
       getJSON(`${api}/aircraft/${hex}`).catch(() => null).then((data) => {
-        if (!data || current?.feature !== feature) return;
-        if (data.photo) {
-          const figure = el("figure", null, "aircraft-photo");
-          const image = el("img");
-          image.src = data.photo; image.alt = "Aircraft photo"; image.referrerPolicy = "no-referrer";
-          figure.append(image);
-          if (data.photo_by) figure.append(el("figcaption", `Photo: ${data.photo_by}`));
-          body.prepend(figure);
-        }
+        if (current?.feature !== feature) return;
+        hero.typed(data?.type_code);
+        if (!data) return;
         const more = Object.entries(data.details ?? {});
         if (more.length) {
           const list = body.querySelector(".props");
@@ -269,6 +277,123 @@ export function createInfo({ api }) {
         }
       }).catch(() => {});
     }
+  }
+
+  // --- Aircraft hero: photo and model -----------------------------------------------------------
+  // Two views in one box. The photo is Planespotters' picture of this airframe (by its ICAO address), shown
+  // credited and linked to its page as Planespotters asks. The model is the life-size fleet model of its
+  // type (the one the globe draws), turning. The photo shows first when there is one, else the model.
+  function aircraftHero(feature) {
+    const p = feature.properties;
+    const node = el("div", null, "aircraft-hero");
+    const stage = el("div", null, "aircraft-hero-stage");
+    const status = el("p", "Looking for a photo…", "aircraft-hero-status");
+    const credit = el("p", null, "aircraft-hero-credit");
+    const tabs = el("div", null, "aircraft-hero-tabs");
+    tabs.setAttribute("role", "tablist");
+    const photoTab = el("button", "Photo"), modelTab = el("button", "3D model"), cockpitTab = el("button", "Cockpit");
+    for (const tab of [photoTab, modelTab, cockpitTab]) { tab.type = "button"; tab.setAttribute("role", "tab"); tabs.append(tab); }
+    const hex = String(p["ICAO address"] ?? "").toLowerCase();
+    const live = () => flightOf(hex);
+    const modelBox = el("div", null, "aircraft-hero-model");
+    const modelLabel = el("p", null, "aircraft-hero-label");
+    stage.append(status, modelBox, modelLabel);
+    node.append(stage, credit, tabs);
+    let photo = null, typeCode = p.Type ?? null, view = null, stopped = false;
+
+    function modelSpec() {
+      return aircraftSpec(typeCode, p.Category, p.Callsign ?? p.title, aircraftKind(typeCode, p.Category));
+    }
+    function select(next) {
+      if (stopped) return;
+      view = next;
+      photoTab.setAttribute("aria-selected", String(next === "photo"));
+      modelTab.setAttribute("aria-selected", String(next === "model"));
+      cockpitTab.setAttribute("aria-selected", String(next === "cockpit"));
+      stage.querySelector(".aircraft-hero-photo")?.toggleAttribute("hidden", next !== "photo");
+      modelBox.hidden = modelLabel.hidden = next !== "model" && next !== "cockpit";
+      credit.hidden = next !== "photo" || !photo;
+      if (next === "model") {
+        const fleet = modelSpec();
+        const kind = aircraftKind(typeCode, p.Category);
+        modelLabel.textContent = typeCode ? `${typeCode} · ${fleet?.model ?? kind} model`
+          : `${kind === "helicopter" ? "Helicopter" : "Type unknown"} · ${fleet?.model ?? kind} model`;
+        status.hidden = false;
+        status.textContent = "Loading the model…";
+        showModel(modelBox, fleet, { onState: (state) => {
+          if (stopped || view !== "model") return;
+          status.hidden = state === "ready";
+          if (state === "failed") status.textContent = "The model could not be drawn here.";
+        } });
+      } else if (next === "cockpit") {
+        // The view ahead from this aircraft, in the card; the main camera stays where it is.
+        modelLabel.textContent = "Cockpit · looking ahead";
+        status.hidden = false;
+        status.textContent = "Finding the aircraft…";
+        showCockpit(modelBox, live, {
+          onState: (state) => {
+            if (stopped || view !== "cockpit") return;
+            status.hidden = state === "ready";
+            if (state === "lost") status.textContent = "This aircraft is not on the live map now, so there is no view from it.";
+            if (state === "failed") status.textContent = "The cockpit view could not be drawn here.";
+          },
+          onReadout: (f) => {
+            if (stopped || view !== "cockpit") return;
+            status.hidden = Boolean(f);
+            if (!f) { status.textContent = "Lost the aircraft: it left the live map."; return; }
+            const feet = Math.round((f.alt / 0.3048) / 100) * 100;
+            modelLabel.textContent = `${f.onGround ? "On the ground" : `${feet.toLocaleString()} ft`} · ${Math.round(f.speed / 0.514444)} kt · ${String(Math.round(f.track ?? 0)).padStart(3, "0")}°`;
+          },
+        });
+      } else {
+        hideModel();
+        status.hidden = Boolean(photo); // without one, the status says why (still looking, none, or failed)
+      }
+    }
+    photoTab.addEventListener("click", () => select("photo"));
+    cockpitTab.addEventListener("click", () => select("cockpit"));
+    modelTab.addEventListener("click", () => select("model"));
+    modelTab.disabled = true;
+    loadFleetSet().then((set) => { if (set && !stopped) modelTab.disabled = false; else if (!stopped) modelTab.title = "The model set could not load"; });
+
+    // A type the registry names (when the feed named none) picks the model; a model already shown is redrawn.
+    function typed(code) {
+      if (stopped || typeCode || !code) return;
+      typeCode = code;
+      if (view === "model") select("model");
+    }
+
+    // `data` is the photo (planespotters.js), null when there is none, undefined when it could not be asked.
+    function found(data) {
+      if (stopped) return;
+      if (data?.src && data.link) {
+        const link = el("a", null, "aircraft-hero-photo");
+        link.href = data.link; link.target = "_blank"; link.rel = "noopener noreferrer";
+        link.title = "Open this photo on Planespotters.net";
+        const image = el("img");
+        image.alt = `Photo of ${p.Registration || p.title || "this aircraft"}`;
+        image.referrerPolicy = "no-referrer";
+        image.decoding = "async";
+        image.addEventListener("error", () => { photo = null; link.remove(); credit.hidden = true; if (view === "photo") { status.hidden = false; status.textContent = "The photo could not be loaded."; } });
+        image.src = data.src;
+        link.append(image);
+        stage.prepend(link);
+        photo = data;
+        credit.replaceChildren(document.createTextNode(data.photographer ? `Photo © ${data.photographer} · ` : "Photo · "));
+        const source = el("a", "Planespotters.net");
+        source.href = data.link; source.target = "_blank"; source.rel = "noopener noreferrer";
+        credit.append(source);
+        select(view === "model" ? "model" : "photo");
+      } else {
+        photo = null;
+        status.textContent = data === null ? "No photo of this aircraft on Planespotters." : "Planespotters did not answer.";
+        status.hidden = view !== "photo";
+        // Without a photo the model is the better picture, once the set has loaded.
+        loadFleetSet().then((set) => { if (!stopped && view !== "model") { if (set) select("model"); else select("photo"); } });
+      }
+    }
+    select("photo");
+    return { node, photo: found, typed, stop() { stopped = true; hideModel(); } };
   }
 
   document.addEventListener("keydown", (event) => {

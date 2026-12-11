@@ -264,7 +264,12 @@ HINT_LAT = {"type": "number", "description": "Approximate latitude of that place
 HINT_LON = {"type": "number", "description": "Approximate longitude of that place from your own knowledge (decimal degrees)."}
 
 TOOLS = [
-    ("fly_to_place", "Fly the camera to a named place (city, landmark, country, address).",
+    ("mark_place", "Mark a named place (city, landmark, country, address) on the globe with a pin and its name, "
+     "without moving the camera. Use it whenever the user names or asks about a place but does not ask to go there.",
+     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON}, ["place"]),
+    ("clear_marks", "Remove the places marked on the globe.", {}, []),
+    ("fly_to_place", "Fly the camera to a named place (city, landmark, country, address) and mark it. Only when the user "
+     "asks to go, fly, take them, zoom or travel there; \"fly there\" after a mark uses place \"there\".",
      {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON,
       "view": {"type": "string", "enum": ["overview", "city", "street"],
                "description": "overview: a country or region; city: a city or a large site such as an airport or campus; street: one building."}},
@@ -409,7 +414,10 @@ def _instructions(layers, context):
         "the matches should show. For aircraft by flight, airline, origin or destination, call filter_flights (follow_flight for one "
         "flight to ride along). Translate flight numbers and airline names yourself when you know them (United 837 is UAL837). "
         "The state's pointer is the ground point (and feature, if any) under the user's mouse: \"this\", \"here\" and \"there\" "
-        "mean it, so \"what's this?\" describes that feature or place and \"fly there\" uses fly_to_coordinates with its lat and lon. "
+        "mean it, so \"what's this?\" describes that feature or place and \"fly there\" uses fly_to_coordinates with its lat and lon, except right after you marked a place, when it "
+        "means that place (fly_to_place with place \"there\"). "
+        "A place the user names or asks about (\"Taj Mahal\", \"where is Petra?\", \"show me Machu Picchu\") is marked with "
+        "mark_place and the camera stays put; call fly_to_place only when the user asks to go, fly, take them or zoom there. "
         "For wildfires use active-fires (satellite detections) unless the user means named fires or perimeters (fire-perimeters). When the user asks a question, answer it from the "
         "context below and general knowledge, and still move the globe when that helps. Your reply is spoken aloud: one or two short "
         "plain sentences, no lists or markdown. "

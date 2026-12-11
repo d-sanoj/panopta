@@ -23,7 +23,8 @@ export function createIssTelemetry({ api = "/api/v1" } = {}, { say } = {}) {
   box.innerHTML = `<header><strong>ISS telemetry</strong><span class="iss-status" role="status"></span>
     <button type="button" class="icon-button" aria-label="Close ISS telemetry">×</button></header>
     <div class="iss-body"></div><p class="iss-note">NASA ISSLive, relayed by this server. Joint angles in degrees.</p>`;
-  document.body.append(box);
+  // In the right-hand column, under the details card (panels.css).
+  (document.querySelector("#panels") ?? document.body).append(box);
   const status = box.querySelector(".iss-status");
   const body = box.querySelector(".iss-body");
   box.querySelector("button").addEventListener("click", () => close());

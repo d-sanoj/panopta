@@ -18,7 +18,7 @@ Open [the globe](http://127.0.0.1:4173) or [the interactive API docs](http://127
 The app lives in `app/views/static/earth/` and uses the backend's API for every layer.
 
 - **Terrain and imagery.** Keyless terrain from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen Terrarium), decoded in a worker pool (Cesium World Terrain with `CESIUM_ION_TOKEN`; Re:Earth as a fallback). The default base blends [EOxCloudless](https://cloudless.eox.at/) Sentinel-2 from afar with Esri World Imagery up close; Esri only, Sentinel-2, OpenStreetMap, dark and NASA Blue Marble are one click away. The view and about 100 km around it are fetched ahead while the camera rests, so panning, turning and zooming nearby draw from the cache.
-- **3D buildings everywhere.** Every OpenStreetMap building near the camera is extruded from the [OpenFreeMap](https://openfreemap.org/) vector tiles onto the terrain, with no key. Google Photorealistic 3D Tiles (`GOOGLE_MAPS_BROWSER_KEY`, `GOOGLE_MAPS_API_KEY` or `CESIUM_ION_TOKEN`) and Cesium OSM Buildings (`CESIUM_ION_TOKEN`) are switches under **Globe & 3D**.
+- **3D buildings everywhere.** Under **Globe & 3D**, the keyless building layer renders Overture and OpenStreetMap footprints, building parts, heights, courtyards and roofs where mapped. Façades are generated. The Taj Mahal and Statue of Liberty use bundled reconstructions with two levels of detail. Google and Cesium building options are also available with their respective keys.
 - **Aircraft.** Every aircraft worldwide; the nearest 40 become 3D airliners. **Flight view** follows one in chase, cockpit or free camera, with a trail curtain from its OpenSky track and live altitude, ground speed, vertical speed and an altitude chart.
 - **Satellites** at their SGP4 positions, with orbits and a ride-along camera.
 - **Sun, Moon and planets** at their true positions (on by default; switch under Air & space). Computed on the server with [Astronomy Engine](https://github.com/cosinekitty/astronomy) (VSOP87 and a full lunar theory, about an arcminute from JPL Horizons) and turned into Earth-fixed coordinates every frame, so they rise and set with the real sky. The Moon is a sunlit sphere showing its true phase; planets are named dots at their real distance. Click one for distance, light time, brightness and constellation, or ask "where is Mars?" (`GET /api/v1/sky?time=`).
@@ -123,6 +123,7 @@ Turn feeds on from the layer groups in the left rail, or search for a layer by n
 - [Rain radar worldwide](http://127.0.0.1:4173/?c=30,10,2,0,0&layers=world-radar)
 - [Wikipedia and photos around the Eiffel Tower](http://127.0.0.1:4173/?c=48.8584,2.2945,14,0,0&layers=wikipedia,commons-photos)
 - [See Boston transit vehicles](http://127.0.0.1:4173/?city=boston&layers=transit)
+- [Procedural Manhattan](http://127.0.0.1:4173/?buildings=1&c=40.712,-74.009,15,35,55), [Taj Mahal](http://127.0.0.1:4173/?buildings=1&c=27.17502,78.04209,16.7,0,64), and [Statue of Liberty](http://127.0.0.1:4173/?buildings=1&c=40.68925,-74.04455,16.1,315,65)
 - [See Panoramax and KartaView in Paris](http://127.0.0.1:4173/?city=paris&layers=panoramax,kartaview)
 - [Explore textured Hong Kong with public cameras](http://127.0.0.1:4173/?mesh=hong-kong&layers=hong-kong-cameras)
 - [Open Delaware's live road cameras](http://127.0.0.1:4173/?c=39.16,-75.52,9,0,0&layers=delaware-cameras) and select a camera to project its feed onto the globe.
@@ -136,6 +137,8 @@ The [source inventory](DATA_SOURCES.md) includes API endpoints and coverage. All
 ## Configuration
 
 Copy `.env.example` to `.env` to set optional keys, then start the server with `uv run --env-file .env fastapi dev --port 4173`.
+
+**Local building data.** Set `OVERTURE_PMTILES_PATH` to a downloaded Overture-compatible z14 vector archive to render buildings from disk. The archive needs a `building` layer and may include `building_part`. Areas outside the archive have no procedural footprints. The landmark models are bundled. Other globe layers use their configured sources.
 
 **Interactive Street View and realtime voice.** Set `GOOGLE_STREET_VIEW_EMBED_KEY` for the Cameras drawer's panorama. Use a Google Cloud browser key restricted to your application's HTTP referrers and the Maps Embed API. Set `OPENAI_REALTIME_API_KEY` to enable live voice in a loopback browser session. The server keeps the long-lived OpenAI key and supplies short-lived session credentials.
 

@@ -14,13 +14,18 @@ from sgp4.api import Satrec, WGS72, jday
 
 from app.services.feeds import orbits, route_table, satcat
 from app.services.feeds.geo import collect, json_data, point, safe_link
-from app.services import flight_history
+from app.services import aircraft_types, flight_history
 from app.services.feeds.http import FeedError
 
 
 logger = logging.getLogger(__name__)
 
-OPENSKY_URL = "https://opensky-network.org/api/states/all"
+# extended=1 adds each aircraft's ADS-B emitter category (index 17) at no extra credit cost: the only
+# hint the worldwide snapshot gives of what an aircraft is, helicopters (rotorcraft) included.
+OPENSKY_URL = "https://opensky-network.org/api/states/all?extended=1"
+# OpenSky's category numbers as the emitter categories adsb.lol sends (DO-260B sets A, B and C).
+OPENSKY_CATEGORY = {2: "A1", 3: "A2", 4: "A3", 5: "A4", 6: "A5", 7: "A6", 8: "A7", 9: "B1", 10: "B2", 11: "B3",
+                    12: "B4", 14: "B6", 15: "B7", 16: "C1", 17: "C2", 18: "C3", 19: "C4", 20: "C5"}
 OPENSKY_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
 OPENSKY_CLIENT_ID = os.environ.get("OPENSKY_CLIENT_ID", "").strip()
 OPENSKY_CLIENT_SECRET = os.environ.get("OPENSKY_CLIENT_SECRET", "").strip()
@@ -171,10 +176,15 @@ def estimated_aircraft(row, now):
         lat = max(-89.9, min(89.9, lat))
     call_sign = str(row[1] or "").strip()
     altitude = row[7] if row[7] is not None else row[13] if len(row) > 13 else None
+    category = OPENSKY_CATEGORY.get(row[17]) if len(row) > 17 and isinstance(row[17], int) else None
+    typed = aircraft_types.known(address) or {}
     return point(
-        lon, lat, call_sign or address.upper(), f"{row[2] or 'Aircraft'} · worldwide estimate",
+        lon, lat, call_sign or address.upper(), f"{typed.get('name') or row[2] or 'Aircraft'} · worldwide estimate",
         **{
             "ICAO address": address,
+            "Registration": typed.get("registration"),
+            "Type": typed.get("type"),
+            "Category": category,
             "Barometric altitude (ft)": round(altitude * 3.28084) if altitude is not None else None,
             "Ground speed (kt)": round(speed * 1.94384) if speed is not None else None,
             "Track (°)": round(track) if track is not None else None,
@@ -248,6 +258,7 @@ async def flights(client, lat, lon):
     rows = regional.get("ac", regional.get("aircraft")) if isinstance(regional, dict) else None
     if isinstance(rows, list):
         _remember(flight_history.rows_from_adsb(rows, time(), regional_source))
+        aircraft_types.remember_rows(rows)
         for row in rows[:900]:
             feature = aircraft(row)
             if feature:
@@ -348,26 +359,26 @@ async def find_aircraft(client, query):
 
 
 async def aircraft_details(client, address):
-    requests = [
-        json_data(client, f"https://api.adsbdb.com/v0/aircraft/{address}"),
-        json_data(client, f"https://api.planespotters.net/pub/photos/hex/{address}"),
-    ]
-
-    info, images = await gather(*requests, return_exceptions=True)
+    """Registry details of one aircraft from adsbdb. Its photo is asked of Planespotters by the browser
+    (planespotters.js): Planespotters refuses server requests that name no contact address."""
+    try:
+        info = await json_data(client, f"https://api.adsbdb.com/v0/aircraft/{address}")
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != 404:
+            raise FeedError("adsbdb did not answer; try again in a minute.") from error
+        info = None
+    except (httpx.HTTPError, ValueError) as error:
+        raise FeedError("adsbdb did not answer; try again in a minute.") from error
     response = info.get("response") if isinstance(info, dict) else None
     aircraft_info = response.get("aircraft") if isinstance(response, dict) else None
-    photos = images.get("photos") or [] if isinstance(images, dict) else []
-    first = photos[0] if photos else {}
-    thumbnail = first.get("thumbnail_large") or first.get("thumbnail") or {}
+    aircraft_types.remember_details(address, aircraft_info if isinstance(aircraft_info, dict) else None)
     return {
+        "type_code": (aircraft_info or {}).get("icao_type") if isinstance(aircraft_info, dict) else None,
         "details": {
             key.replace("_", " ").capitalize(): aircraft_info[key]
             for key in ("manufacturer", "type", "registration", "registered_owner", "registered_owner_country_name")
             if isinstance(aircraft_info, dict) and aircraft_info.get(key)
         },
-        "photo": safe_link(thumbnail.get("src")),
-        "photo_by": first.get("photographer") if first else None,
-        "photo_url": safe_link(first.get("link")),
     }
 
 

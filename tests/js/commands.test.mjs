@@ -83,8 +83,23 @@ test("what does not parse is left for a model or the place search", () => {
 });
 
 test("show and fly verbs with places", () => {
-  assert.deepEqual(parseClause("show me paris", CATALOG), [{ name: "fly_to_place", args: { place: "paris", view: "city" } }]);
+  assert.deepEqual(parseClause("show me paris", CATALOG), [{ name: "mark_place", args: { place: "paris" } }]);
   assert.deepEqual(parseClause("show me the busiest airports", CATALOG), null);
   assert.deepEqual(parseClause("take me to mount fuji", CATALOG), [{ name: "fly_to_place", args: { place: "mount fuji", view: "city" } }]);
   assert.deepEqual(parseClause("ships on", CATALOG), [{ name: "set_layers", args: { on: ["ais"] } }]);
+});
+
+test("naming or asking about a place marks it; only fly, go or take me travels there", () => {
+  const steps = (text) => parseCommand(text, CATALOG).steps;
+  assert.deepEqual(steps("where is the Taj Mahal?"), [{ name: "mark_place", args: { place: "Taj Mahal" } }]);
+  assert.deepEqual(steps("Where's Petra"), [{ name: "mark_place", args: { place: "Petra" } }]);
+  assert.deepEqual(steps("mark Machu Picchu"), [{ name: "mark_place", args: { place: "Machu Picchu" } }]);
+  assert.deepEqual(steps("fly to the Taj Mahal"), [{ name: "fly_to_place", args: { place: "the Taj Mahal", view: "city" } }]);
+  assert.deepEqual(steps("fly there"), [{ name: "fly_to_place", args: { place: "there", view: "city" } }]);
+  assert.deepEqual(steps("clear the marks"), [{ name: "clear_marks", args: {} }]);
+  assert.deepEqual(steps("remove pins"), [{ name: "clear_marks", args: {} }]);
+  // A bare name is left for the assistant, which marks it.
+  assert.equal(parseCommand("taj mahal", CATALOG).complete, false);
+  // "where are the earthquakes" is a layer, not a place to mark.
+  assert.notDeepEqual(steps("where are the earthquakes")[0]?.name, "mark_place");
 });

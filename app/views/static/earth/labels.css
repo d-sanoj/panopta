@@ -1,0 +1,27 @@
+/* Place names drawn as text over the globe (labels.js): white with a dark halo so they read on any imagery,
+   sized and cased by what the place is, like a hybrid web map. Below the pins (.place-mark-layer, z 11)
+   and every panel. */
+.globe-labels { position: fixed; inset: 0; z-index: 10; pointer-events: none; overflow: hidden; contain: strict; }
+.globe-labels[hidden] { display: none; }
+.globe-label {
+  position: absolute; left: 0; top: 0; white-space: nowrap; opacity: 0; visibility: hidden;
+  transition: opacity 0.22s ease, visibility 0s linear 0.22s;
+  font-family: Inter, "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 500; font-size: 12px; line-height: 1.15; color: #fff;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  text-shadow: 0 0 1px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.8), 0 1px 6px rgba(0, 0, 0, 0.55);
+}
+.globe-label.is-on { opacity: 1; visibility: visible; transition: opacity 0.22s ease, visibility 0s; }
+.globe-label.is-xl { font-size: 15px; font-weight: 600; }
+.globe-label.is-l { font-size: 14px; font-weight: 600; }
+.globe-label.is-m { font-size: 13px; }
+.globe-label.is-s { font-size: 11.5px; }
+/* Countries, regions and dependencies: spaced capitals, so they read as areas, not towns. */
+.globe-label.is-country { font-size: 13px; font-weight: 600; letter-spacing: 0.14em; color: #fff7e6; }
+.globe-label.is-region, .globe-label.is-dependency, .globe-label.is-macrocounty {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.12em; color: #f1ead8;
+}
+.globe-label.is-county, .globe-label.is-localadmin { color: #eef2f5; }
+.globe-label.is-macrohood, .globe-label.is-neighborhood, .globe-label.is-microhood {
+  font-size: 11px; font-weight: 500; letter-spacing: 0.04em; color: #e3ecf2;
+}

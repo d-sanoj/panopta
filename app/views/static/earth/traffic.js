@@ -9,10 +9,15 @@
 // local time of day (rush hours are slower). With a TomTom key, each road takes the relative speed of
 // the nearest TomTom live-flow segment, refreshed every two minutes. Cars turn at junctions and keep
 // to one-way streets. They are billboards from one fixed pool, shown or hidden, never re-created.
+//
+// Close to the ground the nearest vehicles (MAX_MODELS at most) also get small 3D bodies: cars, vans,
+// buses, box lorries and articulated lorries in random colours, from boxmodels.js. Their models are pooled
+// per kind and handed from car to car as the camera moves, so a few dozen draw calls cover the street.
 
 import { Cesium } from "./scene.js";
 import { terrariumUrl } from "./terrain.js";
 import { getJSON } from "./net.js";
+import { modelUrl, VEHICLES, vehicleColour, vehicleKind } from "./boxmodels.js";
 
 const ZOOM = 14;
 const DEM_ZOOM = 13;
@@ -23,6 +28,10 @@ const PER_KM = { motorway: 40, trunk: 30, primary: 24, secondary: 16, tertiary: 
 const SENSITIVITY = { motorway: 0.75, trunk: 0.7, primary: 0.6, secondary: 0.5, tertiary: 0.4, minor: 0.25, service: 0.1, busway: 0.3 };
 const COLORS = { slow: Cesium.Color.fromCssColorString("#ff5a5a"), busy: Cesium.Color.fromCssColorString("#ffd166"), free: Cesium.Color.fromCssColorString("#5ee08a") };
 const RAD = Math.PI / 180;
+const MODEL_HEIGHT = 3000; // camera height (m) below which the nearest vehicles are drawn as 3D models
+const MAX_MODELS = 150;
+const MODEL_MS = 400; // how often the nearest vehicles are chosen again
+const LIFT = 7; // the road line rides this far above the ground it was built on (traffic-worker LIFT)
 
 /** Share of peak traffic at a local hour: quiet at night, peaks around 08:00 and 17:30. */
 export function demand(hour) {
@@ -102,6 +111,105 @@ export function createTraffic(earth, { config, say }) {
     return b;
   }
   function release(b) { b.show = false; spare.push(b); }
+
+  // --- 3D bodies for the nearest vehicles ---------------------------------------------------------
+  const pools = new Map(); // kind → idle models
+  const making = new Map(); // kind → models being loaded
+  let modelled = new Set();
+  let lastChoice = 0;
+  const sphere = new Cesium.BoundingSphere(new Cesium.Cartesian3(), 12);
+  const fwd = new Cesium.Cartesian3(), up = new Cesium.Cartesian3(), left = new Cesium.Cartesian3(), at = new Cesium.Cartesian3();
+
+  function makeModel(kind) {
+    if ((making.get(kind) ?? 0) >= 8) return;
+    making.set(kind, (making.get(kind) ?? 0) + 1);
+    Cesium.Model.fromGltfAsync({
+      url: modelUrl(kind, VEHICLES[kind]), upAxis: Cesium.Axis.Z, forwardAxis: Cesium.Axis.X,
+      minimumPixelSize: 9, maximumScale: 12, colorBlendMode: Cesium.ColorBlendMode.HIGHLIGHT,
+      shadows: Cesium.ShadowMode.DISABLED, show: false,
+    }).then((model) => {
+      if (!pools.has(kind)) pools.set(kind, []);
+      if (on) { pools.get(kind).push(scene.primitives.add(model)); scene.requestRender(); } else model.destroy();
+    }).catch(() => { /* the dot stays: a model is decoration */ })
+      .finally(() => making.set(kind, making.get(kind) - 1));
+  }
+
+  function unmodel(car) {
+    if (!car.model) return;
+    car.model.show = false;
+    pools.get(car.kind)?.push(car.model);
+    car.model = null;
+    car.point.show = true; // drop() hides it again when the car itself goes
+  }
+
+  /** Point a car's model along its road, on the ground. */
+  function orient(car) {
+    const { pos } = car.line;
+    const a = 3 * car.seg, b = a + 3, sign = car.forward ? 1 : -1;
+    fwd.x = (pos[b] - pos[a]) * sign; fwd.y = (pos[b + 1] - pos[a + 1]) * sign; fwd.z = (pos[b + 2] - pos[a + 2]) * sign;
+    const p = car.point.position;
+    Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(p, up);
+    Cesium.Cartesian3.cross(up, fwd, left);
+    if (Cesium.Cartesian3.magnitudeSquared(left) < 1e-12) return;
+    Cesium.Cartesian3.normalize(left, left);
+    Cesium.Cartesian3.cross(left, up, fwd);
+    Cesium.Cartesian3.add(p, Cesium.Cartesian3.multiplyByScalar(up, -(car.sink ?? LIFT - 1), at), at);
+    // Each car its own matrix: a model keeps the matrix it is given, so a shared one would stack them all.
+    const m = (car.matrix ??= new Cesium.Matrix4());
+    m[0] = fwd.x; m[1] = fwd.y; m[2] = fwd.z; m[3] = 0;
+    m[4] = left.x; m[5] = left.y; m[6] = left.z; m[7] = 0;
+    m[8] = up.x; m[9] = up.y; m[10] = up.z; m[11] = 0;
+    m[12] = at.x; m[13] = at.y; m[14] = at.z; m[15] = 1;
+    car.model.modelMatrix = m;
+  }
+
+  // The drawn ground is finer than the elevation tile the roads were built on, so a fixed drop would bury
+  // some bodies: each one is set on the globe's own surface where it is, measured as it is chosen.
+  const spot = new Cesium.Cartographic();
+  function settle(car) {
+    Cesium.Ellipsoid.WGS84.cartesianToCartographic(car.point.position, spot);
+    const ground = scene.globe.getHeight(spot);
+    car.sink = ground === undefined ? LIFT - 1 : Math.max(-3, Math.min(LIFT + 6, spot.height - ground - 0.2));
+  }
+
+  /** Give the nearest vehicles a 3D body (and hide their dot); the rest keep their dot. */
+  function chooseModelled(now) {
+    lastChoice = now;
+    const height = earth.cameraHeight();
+    const next = new Set();
+    if (height < MODEL_HEIGHT) {
+      const eye = camera.positionWC, range = Math.max(900, height * 5) ** 2;
+      // Only vehicles in view: the nearest by distance are often below and behind the camera.
+      const view = camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC);
+      const near = [];
+      for (const car of cars) {
+        const d = Cesium.Cartesian3.distanceSquared(car.point.position, eye);
+        if (d >= range) continue;
+        Cesium.Cartesian3.clone(car.point.position, sphere.center);
+        if (view.computeVisibility(sphere) !== Cesium.Intersect.OUTSIDE) near.push([d, car]);
+      }
+      near.sort((x, y) => x[0] - y[0]);
+      for (let i = 0; i < near.length && i < MAX_MODELS; i++) next.add(near[i][1]);
+    }
+    for (const car of modelled) if (!next.has(car)) unmodel(car);
+    for (const car of next) {
+      if (car.model) { settle(car); continue; }
+      const model = pools.get(car.kind)?.pop();
+      if (!model) { makeModel(car.kind); continue; }
+      car.model = model;
+      settle(car);
+      model.color = car.colour;
+      orient(car);
+      model.show = true;
+      car.point.show = false;
+    }
+    modelled = new Set([...next].filter((car) => car.model));
+  }
+
+  function drop(car) {
+    unmodel(car);
+    release(car.point);
+  }
 
   // --- Roads ------------------------------------------------------------------------------------
   async function tileUrl() {
@@ -205,7 +313,7 @@ export function createTraffic(earth, { config, say }) {
     const want = wantedTiles();
     if (!want) {
       status = "Zoom in to a city or town (below about 30 km) and traffic starts on its own.";
-      for (const car of cars) release(car.point);
+      for (const car of cars) drop(car);
       cars = []; lines = [];
       notify(); scene.requestRender();
       return;
@@ -298,6 +406,10 @@ export function createTraffic(earth, { config, say }) {
     car.at = anywhere ? Math.random() * line.length : car.forward ? 0 : line.length;
     car.seg = car.forward && !anywhere ? 0 : line.cum.length - 2;
     car.jitter = 0.85 + Math.random() * 0.3;
+    if (!car.kind) {
+      car.kind = vehicleKind(line.cls);
+      car.colour = Cesium.Color.fromCssColorString(vehicleColour(car.kind));
+    }
     setSpeed(car);
   }
 
@@ -327,7 +439,7 @@ export function createTraffic(earth, { config, say }) {
       cdf[i] = total;
     }
     if (!total) {
-      for (const car of cars) release(car.point);
+      for (const car of cars) drop(car);
       cars = []; status = lines.length ? "No drivable roads here." : status; notify(); return;
     }
     for (let i = 0; i < cdf.length; i++) cdf[i] /= total;
@@ -337,7 +449,7 @@ export function createTraffic(earth, { config, say }) {
     const present = new Set(lines);
     const kept = [];
     for (const car of cars) {
-      if (present.has(car.line) && kept.length < count) { setSpeed(car); kept.push(car); } else release(car.point);
+      if (present.has(car.line) && kept.length < count) { setSpeed(car); kept.push(car); } else drop(car);
     }
     cars = kept;
     while (cars.length < count) {
@@ -367,7 +479,9 @@ export function createTraffic(earth, { config, say }) {
       // Junctions far outside the view would draw cars off into nowhere: those respawn instead.
       if ((car.at > car.line.length || car.at < 0) && !(car.line.near > 0.02 && turn(car))) place(car, false);
       car.point.position = positionAt(car, scratch);
+      if (car.model) orient(car);
     }
+    if (now - lastChoice > MODEL_MS) chooseModelled(now);
   }
   scene.preRender.addEventListener(step);
 
@@ -389,7 +503,11 @@ export function createTraffic(earth, { config, say }) {
       camera.moveEnd.removeEventListener(onSettle);
       clearInterval(flowTimer);
       clearTimeout(rebuildTimer); rebuildTimer = 0;
-      for (const car of cars) release(car.point);
+      for (const car of cars) drop(car);
+      // Free the 3D bodies' GPU memory while traffic is off.
+      for (const pool of pools.values()) for (const model of pool) scene.primitives.remove(model);
+      pools.clear();
+      modelled = new Set();
       cars = []; lines = [];
       status = "Off.";
       scene.requestRender();
@@ -436,6 +554,8 @@ export function createTraffic(earth, { config, say }) {
   const api = {
     panel,
     get on() { return on; },
+    // Vehicles drawn as 3D bodies now, by kind (the rest are dots).
+    get modelled() { const out = {}; for (const car of modelled) out[car.kind] = (out[car.kind] ?? 0) + 1; return out; },
     set,
     get status() { return status; },
     get max() { return max; },

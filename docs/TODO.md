@@ -66,6 +66,12 @@ Photon or Nominatim being up.
 
 ## 2. Keyless 3D buildings where OSM is thin (India, Africa, South America)
 
+- [x] Preserve Overture building parts, mapped heights and roof metadata, and courtyard openings.
+      Use a smaller wire format, cancel offscreen requests and coalesce geometry into one primitive per tile.
+- [x] Add a local archive option and load compressed reconstructions of the Taj Mahal and Statue of Liberty.
+- [ ] Broaden the catalog of verified landmark assets, integrate open city models in more regions, and profile
+      dense-city scenes on physical low-end devices.
+
 OSM has few buildings in many Indian cities, so the keyless 3D city looks flat there.
 - [x] Add footprints from Overture Maps buildings (which merge OSM, Microsoft and Google Open Buildings,
       with heights where known) as a second keyless source in `buildings.js`, used where OSM is empty.
@@ -204,3 +210,9 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
   Clicks find the building by footprint.
 - Fixed: tiles queued but not yet started were lost when the camera moved and stayed "loading" forever.
   Fetches, terrain sampling and the whole tile build are now bounded in time.
+
+## Done: faster base globe and removable place pins (2026-12-10)
+
+- Draw bundled Natural Earth imagery for the first globe frame while satellite tiles and terrain load.
+  Bound fly-to look-ahead to the destination and let visible tiles refine after the camera stops.
+- Draw Ask's pin labels as browser text. Remove one with its close button or all with Clear all pins.

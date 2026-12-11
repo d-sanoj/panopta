@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
-import { facadeStyle, landmarkParts, roofKind, withoutCovered } from "../../app/views/static/earth/buildings.js";
+import { buildingParts, facadeStyle, landmarkParts, roofKind, withoutCovered } from "../../app/views/static/earth/buildings.js";
 import { boundsOf, detectFormat, displayName, ImportError, MAX_FEATURES, readGeoJson, readZip } from "../../app/views/static/earth/geoimport.js";
 
 test("facade styles from type, height and size", () => {
@@ -24,6 +24,34 @@ test("roof shapes map to the ones the mesh builds", () => {
 });
 
 const square = (lon, lat, size) => [[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size]];
+
+test("city tiles keep building parts, roof metadata and courtyards", async () => {
+  const outline = [10, 10, 100, 10, 100, 100, 10, 100];
+  const interior = [30, 30, 30, 80, 80, 80, 80, 30];
+  const feature = (properties, rings = [outline]) => ({ properties, rings });
+  const layers = {
+    building: { features: [
+      feature({ id: "complex", has_parts: true, "@name": "Library" }),
+      feature({ id: "courtyard", num_floors: 2, roof_shape: "gabled", roof_height: 2, roof_direction: 0 }, [outline, interior]),
+      feature({ id: "missing-parts", has_parts: true, height: 7 }),
+    ] },
+    building_part: { features: [
+      feature({ id: "base", building_id: "complex", height: 12 }),
+      feature({ id: "upper", building_id: "complex", min_height: 12, height: 28, roof_shape: "pyramidal", roof_height: 3 }),
+      feature({ id: "below", building_id: "missing-parts", is_underground: true, height: 3 }),
+    ] },
+  };
+  const result = await buildingParts(8192, 8192, layers, "overture", 4);
+  assert.deepEqual(result.map(({ id }) => id), ["base", "upper", "courtyard", "missing-parts"]);
+  assert.equal(result[1].name, "Library");
+  assert.equal(result[1].base, 12);
+  assert.equal(result[1].height, 28);
+  assert.equal(result[1].roof.kind, "pyramid");
+  assert.equal(result[2].holes.length, 1);
+  assert.equal(result[2].roof.direction, 0);
+  assert.equal(result[2].heightSource, "Floor count");
+  assert.equal(result[2].measured, false);
+});
 
 test("landmark parts get sensible heights, styles and roofs", () => {
   const [dome, glass, plain] = landmarkParts(8186, 5448, [

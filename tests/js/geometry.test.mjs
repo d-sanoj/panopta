@@ -224,7 +224,7 @@ test("resolvePlace: coordinates, hints and the nearest match", async (t) => {
     return { status: 200, body: JSON.stringify({ features: [{ geometry: { type: "Polygon" } }, point(2.35, 48.86, "Paris")] }) };
   });
   assert.deepEqual(await resolvePlace("/api", "48.85, 2.35"), { name: "48.85, 2.35", lat: 48.85, lon: 2.35 });
-  assert.deepEqual(await resolvePlace("/api", "Paris"), { name: "Paris", lon: 2.35, lat: 48.86, kind: undefined });
+  assert.deepEqual(await resolvePlace("/api", "Paris"), { name: "Paris", lon: 2.35, lat: 48.86, kind: undefined, subtitle: undefined });
   const cupertino = { lat: 37.3349, lon: -122.009 };
   assert.deepEqual(await resolvePlace("/api", "Apple Park", cupertino), { name: "Apple Park", ...cupertino, approximate: true });
   assert.deepEqual(await resolvePlace("/api", "Down", cupertino), { name: "Down", ...cupertino, approximate: true });

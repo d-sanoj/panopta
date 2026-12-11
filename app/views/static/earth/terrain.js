@@ -22,8 +22,6 @@ const HOSTS = [
   "https://s3.us-east-1.amazonaws.com/elevation-tiles-prod",
   "https://elevation-tiles-prod.s3.dualstack.us-east-1.amazonaws.com",
 ];
-const CACHE_TILES = 480; // decoded source tiles kept (128 KB each)
-
 function createPool(size) {
   const workers = [];
   const pending = new Map();
@@ -62,6 +60,8 @@ export class TerrariumTerrainProvider {
       this.tilingScheme.ellipsoid, SIZE, this.tilingScheme.getNumberOfXTilesAtLevel(0));
     this._decode = createPool(Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) >> 1)));
     this._tiles = new Map(); // "z/x/y" → Promise<Int16Array>, oldest first
+    this._cacheLimit = (navigator.deviceMemory || 8) <= 4 || matchMedia("(pointer: coarse)").matches ? 120 : 240;
+    this._active = 0;
   }
 
   // The source tile (Web Mercator z/x/y) for a terrain level, spread over the bucket's host names.
@@ -82,13 +82,13 @@ export class TerrariumTerrainProvider {
       this._tiles.set(key, tile);
       return tile;
     }
-    // Three tries with back-off: a rate-limited or dropped tile should not leave a hole in the ground.
-    tile = withRetry(() => this._decode(this.urlFor(z, x, y)), { attempts: 3, base: 500 }).catch((error) => {
+    // Keep retries in one place so one slow source cannot occupy a worker through repeated retry loops.
+    tile = withRetry(() => this._decode(this.urlFor(z, x, y)), { attempts: 2, base: 350 }).catch((error) => {
       this._tiles.delete(key); // try again next time it's needed
       throw error;
     });
     this._tiles.set(key, tile);
-    while (this._tiles.size > CACHE_TILES) this._tiles.delete(this._tiles.keys().next().value);
+    while (this._tiles.size > this._cacheLimit) this._tiles.delete(this._tiles.keys().next().value);
     return tile;
   }
 
@@ -107,7 +107,10 @@ export class TerrariumTerrainProvider {
     }
   }
 
-  requestTileGeometry(x, y, level) {
+  requestTileGeometry(x, y, level, request) {
+    // Returning undefined defers a throttled Cesium request, so the foreground scheduler can reprioritize it.
+    if (request?.throttle && this._active >= 10) return undefined;
+    this._active++;
     const rect = this.tilingScheme.tileXYToRectangle(x, y, level);
     // Source zoom: the Mercator tile is as wide as two of these tiles, so ~128 source pixels per 64 samples.
     const z = Math.max(0, Math.min(level, MAX_LEVEL + 1));
@@ -138,7 +141,6 @@ export class TerrariumTerrainProvider {
         return src[(py & 255) * 256 + (px & 255)];
       };
       const heights = new Float32Array(SIZE * SIZE);
-      let min = Infinity, max = -Infinity;
       for (let r = 0; r < SIZE; r++) {
         const fy = rows[r] - 0.5, y0 = Math.floor(fy), wy = fy - y0;
         for (let c = 0; c < SIZE; c++) {
@@ -147,8 +149,6 @@ export class TerrariumTerrainProvider {
           const bottom = at(x0, y0 + 1) * (1 - wx) + at(x0 + 1, y0 + 1) * wx;
           const h = top * (1 - wy) + bottom * wy;
           heights[r * SIZE + c] = h;
-          if (h < min) min = h;
-          if (h > max) max = h;
         }
       }
       return new Cesium.HeightmapTerrainData({
@@ -158,7 +158,7 @@ export class TerrariumTerrainProvider {
         childTileMask: level < MAX_LEVEL ? 15 : 0,
         structure: { heightScale: 1, heightOffset: 0, elementsPerHeight: 1, stride: 1, elementMultiplier: 256, isBigEndian: false, lowestEncodedHeight: -1e5, highestEncodedHeight: 1e5 },
       });
-    });
+    }).finally(() => { this._active--; });
   }
 }
 

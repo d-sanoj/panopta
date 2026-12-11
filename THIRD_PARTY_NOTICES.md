@@ -1,5 +1,16 @@
 # Third-party notices
 
+## Local landmark meshes (CC0)
+
+- [Taj Mahal by Mint](https://mint.gg/free-3d-models/taj-mahal). Panopta uses two simplified and compressed
+  versions of this reconstruction. Placement is aligned to the mapped mausoleum and minarets.
+- [Statue of Liberty on its pedestal by Innerscene](https://www.innerscene.com/tools/library/3d-parts/statue-of-liberty-on-its-pedestal-c8a7318f).
+  Panopta uses two simplified and compressed versions of this reconstruction.
+
+The source authors publish both models under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The local GLBs use meshoptimizer geometry compression and KTX2 textures. OpenStreetMap and Overture
+retain their attribution for the surrounding buildings and footprints.
+
 ## God's Eye View fleet models (MIT)
 
 `app/views/static/models/fleet/` holds the procedural fleet models and their type tables
@@ -154,3 +165,16 @@ fed by the dongle. The self-test messages are the worked examples from Junzi Sun
 The `conflicts-live` layer reads Liveuamap's API only when the server owner sets `LIVEUAMAP_API_KEY`
 (a paid, metered key) and shows Liveuamap's items with links back to them. The request format follows
 God's Eye View's `server/providers/news/upstream.js` (MIT).
+
+## God's Eye View aircraft enrichment (MIT)
+
+The aircraft card and type lookups follow God's Eye View's data handling (MIT): the Planespotters.net photo
+checks in `app/views/static/earth/planespotters.js` (only Planespotters' image host and photo pages, the
+photographer credited beside the photo, after `src/data/planespottersPhoto.js`); OpenSky's extended emitter
+categories and adsbdb type lookups for untyped aircraft near the camera in `app/services/aircraft_types.py`
+and `air.js` (after `src/sources/live/aircraft.js`, `src/data/aircraftClass.js` and
+`src/layers/flights/enrichment.js`); and the idea of one small, reused Cesium scene for the card's turning
+model in `modelview.js` (after `src/render/cesium/cardPreviews.js`). Each Planespotters photo is © its
+photographer. Place names over the imagery are Esri's World Boundaries and Places reference tiles, the source
+God's Eye View uses for its card maps (Esri, HERE, Garmin, © OpenStreetMap contributors and the GIS user
+community).

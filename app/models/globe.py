@@ -26,6 +26,7 @@ class GlobeConfiguration(BaseModel):
     viewpoints: list[Viewpoint]
     cities: list[CityViewpoint]
     city_meshes: list[CityMesh] = Field(default_factory=list)
+    local_building_archive: bool = False
     street_tiles_url: str
     street_glyphs_url: str
     elevation_tile_url: str

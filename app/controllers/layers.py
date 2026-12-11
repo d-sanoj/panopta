@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
-from app.services import buildings, library, overture, places
+from app.services import aircraft_types, buildings, library, overture, place_labels, places
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
@@ -111,6 +111,14 @@ async def vessel_track(vessel_id: Annotated[str, Path(min_length=1, max_length=8
     if not trail:
         raise HTTPException(404, "No recorded positions for this ship yet. Open an AIS layer that covers it first.")
     return trail
+
+
+@router.get("/aircraft/types", summary="Aircraft types by ICAO address (remembered, else asked of adsbdb within a budget)")
+async def aircraft_types_route(request: Request, hex: Annotated[str, Query(min_length=6, max_length=400)]) -> dict:
+    addresses = [part for part in hex.split(",") if part.strip()]
+    if not addresses:
+        raise HTTPException(422, "Give one or more 6-digit ICAO addresses, comma separated.")
+    return await aircraft_types.lookup(request.app.state.feed_client, addresses)
 
 
 @router.get("/aircraft/{address}", summary="Look up aircraft metadata and an available photo")
@@ -397,9 +405,11 @@ async def read_overture_buildings(
     request: Request,
     x: Annotated[int, Path(ge=0, lt=2**14)],
     y: Annotated[int, Path(ge=0, lt=2**14)],
+    render: bool = False,
 ) -> Response:
     try:
-        body = await overture.tile(request.app.state.feed_client, x, y)
+        loader = overture.render_tile if render else overture.tile
+        body = await loader(request.app.state.feed_client, x, y)
     except FeedError as error:
         raise HTTPException(503, str(error) or "Overture's building tiles are unavailable.") from error
     # Header values must be ASCII: a raw "©" is an invalid byte to strict clients (and broke the test client).
@@ -408,6 +418,28 @@ async def read_overture_buildings(
         return Response(status_code=204, headers=headers)
     # The tile stays gzip-compressed end to end; the browser inflates it.
     return Response(body, media_type="application/x-protobuf", headers={**headers, "Content-Encoding": "gzip"})
+
+
+@router.get("/labels/{z}/{x}/{y}", summary="Place names (countries to neighbourhoods) in one map tile, for sharp text labels",
+            responses={200: {"content": {"application/json": {"example": [[-0.1277, 51.507, "London", "locality", 99]]}}}})
+async def read_place_labels(
+    request: Request,
+    z: Annotated[int, Path(ge=0, le=place_labels.MAX_ZOOM)],
+    x: Annotated[int, Path(ge=0)],
+    y: Annotated[int, Path(ge=0)],
+    lang: Annotated[str, Query(pattern=r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$", description="Name language, e.g. en, fr, pt-BR")] = "en",
+) -> Response:
+    """[lon, lat, name, kind, prominence] for each place Overture Maps labels at this zoom, most prominent first,
+    named in `lang` where Overture has the place's common name in it (Germany, not Deutschland)."""
+    if x >= 2 ** z or y >= 2 ** z:
+        raise HTTPException(422, "That tile is outside the map at this zoom.")
+    try:
+        body = await place_labels.tile(request.app.state.feed_client, z, x, y, lang)
+    except FeedError as error:
+        raise HTTPException(503, str(error) or "Place names are unavailable right now.") from error
+    headers = {"Cache-Control": "public, max-age=604800", "X-Attribution": place_labels.ATTRIBUTION.replace("©", "(c)"),
+               "Content-Encoding": "gzip"}
+    return Response(body, media_type="application/json", headers=headers)
 
 
 @router.get("/buildings/landmarks/14/{x}/{y}", summary="OpenStreetMap buildings with roof shapes and colours in one z14 tile")

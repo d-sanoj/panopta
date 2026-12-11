@@ -36,24 +36,44 @@ a { color: var(--accent); }
 body.is-drawing #viewer canvas { cursor: crosshair !important; }
 
 /* --- Splash ---------------------------------------------------------------------------------- */
-.splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: radial-gradient(circle at 50% 45%, #0c2231, #03070b 70%); transition: opacity 0.6s ease; }
-.splash.is-done { opacity: 0; pointer-events: none; }
+.splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: radial-gradient(circle at 50% 45%, #14221f, #080c0e 68%); transition: opacity 0.6s ease; }
+.splash.is-done { opacity: 0; pointer-events: none; transition-duration: 160ms; }
 .splash-core { text-align: center; }
-.splash-globe { width: 120px; height: 120px; }
-.splash-sphere { fill: #0a1a26; stroke: var(--accent); stroke-width: 1.5; }
-.splash-line { fill: none; stroke: rgba(123, 229, 251, 0.5); stroke-width: 1; }
-.splash-orbit { fill: none; stroke: rgba(123, 229, 251, 0.2); stroke-dasharray: 3 5; }
-.splash-spin { transform-origin: 60px 60px; animation: spin 2.4s linear infinite; }
-@keyframes spin { to { transform: rotateY(360deg); } }
-.splash-step { color: var(--muted); margin-top: 14px; letter-spacing: 0.02em; }
+.splash-mark { position: relative; display: grid; place-items: center; width: 146px; height: 146px; margin-inline: auto; }
+.splash-logo { display: block; width: 83%; height: 83%; }
+.splash-orbit { position: absolute; inset: 3px; border: 1px solid #b4ccb32b; border-radius: 50%;
+  animation: logo-orbit 5.4s linear infinite; }
+.splash-orbit::after { content: ""; position: absolute; top: 0; left: 50%; width: 5px; height: 5px;
+  translate: -50% -50%; border-radius: 50%; background: #a8c6b1; }
+@keyframes logo-orbit { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) { .splash-orbit { animation: none; } }
+.splash-name { color: #f6edd9; margin: 13px 0 5px; font-size: 25px; font-weight: 500; letter-spacing: .23em; text-indent: .23em; text-transform: uppercase; }
+.splash-step { color: #aab7b2; margin: 0; font-size: 12px; letter-spacing: 0.02em; }
 .splash.is-error .splash-step { color: var(--bad); }
+
+.place-mark-layer { position: fixed; inset: 0; z-index: 11; pointer-events: none; overflow: hidden; }
+.place-mark { position: absolute; left: 0; top: 0; color: #f4fbff; }
+.place-mark-pin { position: absolute; left: -8px; bottom: 2px; width: 16px; height: 16px;
+  border: 1px solid #153951; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  background: #7be5fb; box-shadow: 0 2px 7px #0008; }
+.place-mark-pin::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: #102330; }
+.place-mark-label { position: absolute; display: flex; align-items: center; gap: 6px; bottom: 14px; left: 13px;
+  width: max-content; max-width: min(240px, 64vw); padding: 5px 5px 5px 9px; background: #07141ded;
+  border: 1px solid #46728b99; border-radius: 8px; box-shadow: 0 5px 18px #0005; }
+.place-mark.is-left .place-mark-label { left: auto; right: 13px; }
+.place-mark-label strong, .place-mark-label small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-mark-label > div { min-width: 0; font: 13px/1.34 var(--font); }
+.place-mark-label small { color: #c2d1da; font-size: 11px; }
+.place-mark-remove { width: 26px; height: 26px; flex: none; padding: 0; border: 0; border-radius: 5px;
+  background: transparent; color: inherit; font-size: 19px; line-height: 1; pointer-events: auto; cursor: pointer; }
+.place-mark-remove:hover, .place-mark-remove:focus-visible { background: #274353; }
 
 /* --- Top bar --------------------------------------------------------------------------------- */
 .topbar { position: fixed; top: 0; left: 0; right: 0; height: var(--top); z-index: 20; display: flex; align-items: center; gap: 14px; padding: 0 14px;
   background: linear-gradient(to bottom, rgba(3, 8, 13, 0.85), rgba(3, 8, 13, 0)); pointer-events: none; }
 .topbar > * { pointer-events: auto; }
 .brand { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; font-weight: 700; letter-spacing: 0.08em; }
-.brand-mark { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--accent); box-shadow: inset 0 0 0 4px #07131f, 0 0 14px rgba(123, 229, 251, 0.45); }
+.brand-mark { display: block; width: 30px; height: 30px; flex: none; }
 .search { position: relative; flex: 0 1 460px; }
 .search input { width: 100%; height: 38px; padding: 0 14px; border-radius: 19px; border: 1px solid var(--line-strong); background: var(--glass); backdrop-filter: blur(14px); outline: none; }
 .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(123, 229, 251, 0.15); }

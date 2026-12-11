@@ -6,6 +6,7 @@ import * as icons from "./icons.js";
 import { LinePrimitive, rgbOf } from "./sky.js";
 import { getJSON } from "./net.js";
 import { swathBands, bandPolygons } from "./swath.js";
+import { modelUrl, SATELLITES, satelliteKind } from "./boxmodels.js";
 
 const RAD = Math.PI / 180;
 
@@ -203,6 +204,7 @@ export function createSpace(earth, layers, { api }) {
     clearOrbit();
     const norad = feature.properties["NORAD ID"];
     if (!norad) return;
+    showSatelliteModel(feature);
     const request = new AbortController();
     orbitRequest = request;
     try {
@@ -225,7 +227,7 @@ export function createSpace(earth, layers, { api }) {
           width: 2.5,
           material: Cesium.Material.fromType("PolylineGlow", { color, glowPower: 0.25 }),
         });
-        addChevrons(ringLines, ringPositions, 16, color, 2);
+        addChevrons(ringLines, ringPositions, 8, color, 1.6);
         ringEpoch = Number(data.ring_epoch) * 1000;
         turnRing();
       }
@@ -268,14 +270,15 @@ export function createSpace(earth, layers, { api }) {
   }
   let lastSwath = null;
 
-  // Direction of travel on a ring: small chevrons pointing the way the satellite goes (the samples run
-  // forward in time). Sized to the ring (2% of its circumference) so they read at any orbit height.
-  function addChevrons(collection, positions, count, color, width = 1.5) {
+  // Direction of travel on a ring: small, slim chevrons pointing the way the satellite goes (the samples
+  // run forward in time). Sized to the ring (0.8% of its circumference) so they read at any orbit height
+  // without crowding it, and a little softer than the ring itself.
+  function addChevrons(collection, positions, count, color, width = 1.4) {
     const n = positions.length;
     if (n < 8) return;
     let length = 0;
     for (let i = 1; i < n; i++) length += Cesium.Cartesian3.distance(positions[i - 1], positions[i]);
-    const size = length * 0.02;
+    const size = length * 0.008;
     const forward = new Cesium.Cartesian3(), up = new Cesium.Cartesian3(), side = new Cesium.Cartesian3();
     for (let k = 0; k < count; k++) {
       const i = Math.max(1, Math.min(n - 2, Math.round(((k + 0.5) / count) * (n - 1))));
@@ -285,10 +288,10 @@ export function createSpace(earth, layers, { api }) {
       Cesium.Cartesian3.normalize(Cesium.Cartesian3.cross(forward, up, side), side);
       const tip = Cesium.Cartesian3.add(p, Cesium.Cartesian3.multiplyByScalar(forward, size * 0.5, new Cesium.Cartesian3()), new Cesium.Cartesian3());
       const back = Cesium.Cartesian3.subtract(p, Cesium.Cartesian3.multiplyByScalar(forward, size * 0.5, new Cesium.Cartesian3()), new Cesium.Cartesian3());
-      const arm = Cesium.Cartesian3.multiplyByScalar(side, size * 0.55, new Cesium.Cartesian3());
+      const arm = Cesium.Cartesian3.multiplyByScalar(side, size * 0.42, new Cesium.Cartesian3());
       collection.add({
         positions: [Cesium.Cartesian3.add(back, arm, new Cesium.Cartesian3()), tip, Cesium.Cartesian3.subtract(back, arm, new Cesium.Cartesian3())],
-        width, material: Cesium.Material.fromType("Color", { color: color.withAlpha(0.95) }),
+        width, material: Cesium.Material.fromType("Color", { color: color.withAlpha(Math.min(color.alpha, 0.8)) }),
       });
     }
   }
@@ -324,7 +327,7 @@ export function createSpace(earth, layers, { api }) {
       const color = Cesium.Color.fromCssColorString(regimeColor(ring.alt_km));
       const positions = Cesium.Cartesian3.fromDegreesArrayHeights(ring.points);
       lines.add({ positions, width: 1, material: Cesium.Material.fromType("Color", { color: color.withAlpha(many ? 0.28 : 0.5) }) });
-      addChevrons(lines, positions, many ? 2 : 4, color.withAlpha(many ? 0.5 : 0.8), 1);
+      addChevrons(lines, positions, many ? 1 : 3, color.withAlpha(many ? 0.45 : 0.7), 1);
     }
     classRings = { layerId, lines, epoch: Number(data.epoch) * 1000, total: data.total, shown: data.rings.length };
     turnRing();
@@ -339,7 +342,81 @@ export function createSpace(earth, layers, { api }) {
   }
   scene.preRender.addEventListener(turnRing);
 
+  // The selected satellite as a small 3D model of its kind (all Starlinks alike, all GPS alike...), only
+  // while it is selected: one model at a time, held at a minimum size on screen so it reads at the dot,
+  // facing along its path with its Earth-facing side down. The models are made once per kind and kept.
+  const satModels = new Map(); // kind → model
+  let shownSat = null; // { item, model }
+  const satFrame = new Cesium.Matrix4();
+  const sf = new Cesium.Cartesian3(), su = new Cesium.Cartesian3(), sl = new Cesium.Cartesian3(), ahead = new Cesium.Cartesian3();
+
+  async function showSatelliteModel(feature) {
+    hideSatelliteModel();
+    const current = find(feature);
+    if (!current) return;
+    const p = feature.properties;
+    const kind = satelliteKind(p.title, current.layerId, p["Size (m)"]);
+    const token = {};
+    shownSat = { feature, item: current.item, model: null, token };
+    let model = satModels.get(kind);
+    if (!model) {
+      try {
+        model = await Cesium.Model.fromGltfAsync({
+          url: modelUrl(`sat-${kind}`, SATELLITES[kind]), upAxis: Cesium.Axis.Z, forwardAxis: Cesium.Axis.X,
+          minimumPixelSize: 54, shadows: Cesium.ShadowMode.DISABLED, show: false,
+        });
+      } catch {
+        return; // the dot stays
+      }
+      if (satModels.has(kind)) model.destroy(); else satModels.set(kind, scene.primitives.add(model));
+      model = satModels.get(kind);
+    }
+    if (shownSat?.token !== token) return;
+    shownSat.model = model;
+    shownSat.kind = kind;
+    placeSatellite();
+    model.show = true;
+    scene.requestRender();
+  }
+
+  function placeSatellite() {
+    if (!shownSat?.model) return;
+    // A layer refresh builds new items: follow the satellite's current one, and keep its dot hidden.
+    const current = find(shownSat.feature);
+    if (current && current.item !== shownSat.item) {
+      if (shownSat.item.billboard && !shownSat.item.billboard.isDestroyed?.()) shownSat.item.billboard.show = true;
+      shownSat.item = current.item;
+    }
+    if (shownSat.item.billboard) shownSat.item.billboard.show = false;
+    // On the dot exactly (the dots step every 90 ms; a model run from the live clock would drift off it
+    // by hundreds of metres at orbital speed), facing along the path.
+    const wall = clockNow();
+    const here = shownSat.item.billboard?.position ?? at(shownSat.item, wall, new Cesium.Cartesian3()).position;
+    const now = at(shownSat.item, wall, new Cesium.Cartesian3()).position;
+    Cesium.Cartesian3.clone(at(shownSat.item, wall + 2000, ahead).position, ahead);
+    Cesium.Cartesian3.subtract(ahead, now, sf);
+    Cesium.Cartesian3.normalize(here, su);
+    Cesium.Cartesian3.cross(su, sf, sl);
+    if (Cesium.Cartesian3.magnitudeSquared(sl) < 1e-12) Cesium.Cartesian3.cross(su, Cesium.Cartesian3.UNIT_Z, sl);
+    Cesium.Cartesian3.normalize(sl, sl);
+    Cesium.Cartesian3.cross(sl, su, sf);
+    const m = Cesium.Matrix4.clone(satFrame, new Cesium.Matrix4()); // a model keeps the matrix it is given
+    m[0] = sf.x; m[1] = sf.y; m[2] = sf.z; m[3] = 0;
+    m[4] = sl.x; m[5] = sl.y; m[6] = sl.z; m[7] = 0;
+    m[8] = su.x; m[9] = su.y; m[10] = su.z; m[11] = 0;
+    m[12] = here.x; m[13] = here.y; m[14] = here.z; m[15] = 1;
+    shownSat.model.modelMatrix = m;
+  }
+  scene.preRender.addEventListener(() => { if (shownSat?.model) placeSatellite(); });
+
+  function hideSatelliteModel() {
+    if (shownSat?.model) shownSat.model.show = false;
+    if (shownSat?.item?.billboard && !shownSat.item.billboard.isDestroyed?.()) shownSat.item.billboard.show = true;
+    shownSat = null;
+  }
+
   function clearOrbit() {
+    hideSatelliteModel();
     if (ringLines) scene.primitives.remove(ringLines);
     ringLines = null;
     lastSwath = null;
@@ -404,6 +481,7 @@ export function createSpace(earth, layers, { api }) {
     get swath() { return lastSwath; },
     showOrbit,
     clearOrbit,
+    get selectedModel() { return shownSat?.model ? { kind: shownSat.kind, shown: shownSat.model.show } : null; },
     showClassRings,
     clearClassRings,
     get classRings() { return classRings && { layerId: classRings.layerId, total: classRings.total, shown: classRings.shown }; },

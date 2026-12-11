@@ -252,7 +252,7 @@ async def get_aircraft_track(address: str) -> dict:
     return {**{k: v for k, v in track.items() if k not in ("path", "points", "track")}, "points": points[::step]}
 
 
-@server.tool(description="Aircraft type, registration, owner and a photo link, by 6-digit ICAO address.")
+@server.tool(description="Aircraft type code, registration and owner, by 6-digit ICAO address.")
 async def get_aircraft_info(address: str) -> dict:
     if not re.fullmatch(r"[0-9a-fA-F]{6}", address.strip()):
         raise ValueError("Give the 6-digit ICAO address (find_aircraft returns it).")

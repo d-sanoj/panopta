@@ -17,7 +17,16 @@ const RAD = Math.PI / 180;
 const MODEL_RANGE = 90000; // meters from the camera within which aircraft become 3D models
 const MAX_MODELS_DEFAULT = 40;
 
-function travel(lon, lat, bearing, meters) {
+export function travel(lon, lat, bearing, meters) {
+  // Most moves between reports are a few kilometres: under 25 km a flat step is within ~150 m of the sphere and five
+  // times cheaper than the great circle, which matters with thousands of aircraft moved several times a second.
+  if (meters < 25000 && Math.abs(lat) < 80) {
+    const b = bearing * RAD;
+    const y = lat + ((meters * Math.cos(b)) / R) / RAD;
+    // East-west scale at the middle of the step, not its start: that keeps it right at high latitudes too.
+    const x = lon + ((meters * Math.sin(b)) / (R * Math.cos(((lat + y) / 2) * RAD))) / RAD;
+    return [((x + 540) % 360) - 180, y];
+  }
   const d = meters / R, p1 = lat * RAD, b = bearing * RAD;
   const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
   const l2 = lon * RAD + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
@@ -54,6 +63,7 @@ function planeFrom(feature, now = performance.now()) {
   return {
     route,
     lon, lat,
+    u: unit(lon, lat), // where it is on the unit sphere, for the cheap "can the camera see it" test
     alt: Number.isFinite(feet) ? Math.max(0, feet * FEET) : 0,
     onGround: p["Barometric altitude (ft)"] === "ground" || (Number.isFinite(feet) && feet <= 0),
     speed: (Number(p["Ground speed (kt)"]) || 0) * KNOTS,
@@ -72,6 +82,12 @@ function positionAt(plane, now) {
 }
 
 const keyOf = (feature) => String(feature.properties["ICAO address"] ?? feature.properties.title ?? "");
+
+// The map symbol of an aircraft: a helicopter for rotorcraft (by type or emitter category), else a plane.
+const symbolOf = (p) => (aircraftKind(p.Type, p.Category) === "helicopter" ? "helicopter" : "plane");
+const TYPE_LOOKUP_MS = 4000;
+const TYPE_LOOKUP_BATCH = 40;
+const TYPE_LOOKUP_RANGE_M = 1.5e6;
 
 export function createAir(earth, layers, { api, say }) {
   const { viewer, scene } = earth;
@@ -107,10 +123,13 @@ export function createAir(earth, layers, { api, say }) {
         if (!key || seen.has(key)) continue;
         seen.add(key);
         const plane = planeFrom(feature, now);
+        const typed = learned.get(key);
+        if (typed && !feature.properties.Type) Object.assign(feature.properties, typed);
+        const symbol = symbolOf(feature.properties);
         let item = entry.planes.get(key);
         if (!item) {
           const billboard = entry.collection.add({
-            image: icons.plane(plane.onGround ? "#9fb3c2" : tint, 28), width: 28, height: 28,
+            image: icons[symbol](plane.onGround ? "#9fb3c2" : tint, 28), width: 28, height: 28,
             scale: 0.85,
             id: { layerId: st.layer.id, feature, kind: "aircraft", key },
             scaleByDistance: new Cesium.NearFarScalar(5e3, 1.1, 1.5e6, 0.36),
@@ -118,9 +137,15 @@ export function createAir(earth, layers, { api, say }) {
             distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 4.5e7),
             disableDepthTestDistance: 2e5,
           });
-          item = { billboard, plane, feature };
+          item = { billboard, plane, feature, symbol, tint };
           entry.planes.set(key, item);
         }
+        if (item.symbol !== symbol || item.grounded !== plane.onGround) {
+          item.billboard.image = icons[symbol](plane.onGround ? "#9fb3c2" : tint, 28);
+          item.symbol = symbol;
+          item.grounded = plane.onGround;
+        }
+        item.tint = tint;
         item.plane = plane;
         item.feature = feature;
         item.rgb = entry.rgb ??= rgbOf(tint);
@@ -250,6 +275,19 @@ export function createAir(earth, layers, { api, say }) {
     scene.requestRender();
   }
 
+  // The part of the globe the camera can see, as a cone around the point below it: past the horizon by a
+  // margin for an aircraft's own height and a few minutes of flight (4.5°, at least 500 km, so nothing
+  // within the 200 km where icons skip depth testing is ever left behind), and wider while aircraft ride on
+  // lifted route bows. Null when the camera sees the whole hemisphere anyway.
+  function visibleCone() {
+    const c = viewer.camera.positionCartographic;
+    const h = Math.max(1, c.height);
+    const margin = 4.5 + (view.near < 1 ? 30 * (1 - view.near) : 0);
+    const limit = Math.acos(R / (R + h)) / RAD + margin;
+    if (limit >= 100) return null;
+    return { u: unit(c.longitude / RAD, c.latitude / RAD), cos: Math.cos(limit * RAD) };
+  }
+
   function moveAll(now) {
     const zoom = earth.zoom();
     const far = earth.cameraHeight() > 4e7;
@@ -257,7 +295,16 @@ export function createAir(earth, layers, { api, say }) {
     if (far || replaying) return;
     view = { near: nearness(zoom), tailKm: Math.max(3, Math.min(900, 900 / 2 ** (zoom - 2))) };
     tails.buffer.reset();
-    for (const entry of byLayer.values()) for (const item of entry.planes.values()) place(item, now);
+    // Only aircraft the camera can see are moved: the rest are below the horizon, and placing thousands of
+    // them several times a second was most of the page's CPU time with the camera still.
+    const seen = visibleCone();
+    for (const entry of byLayer.values()) {
+      for (const item of entry.planes.values()) {
+        const u = item.plane.u;
+        if (seen && u && u[0] * seen.u[0] + u[1] * seen.u[1] + u[2] * seen.u[2] < seen.cos && item.lastPosition) continue;
+        place(item, now);
+      }
+    }
     tails.commit();
     if (bowsDirty || Math.abs(view.near - bowsNear) > 0.04) buildBows();
   }
@@ -273,6 +320,66 @@ export function createAir(earth, layers, { api, say }) {
     governor.hold("air", fps);
   }
   viewer.camera.changed.addEventListener(pace);
+
+  // --- Aircraft types -------------------------------------------------------------------------
+  // The worldwide snapshot names no type, so most aircraft would draw as a generic plane. Every few
+  // seconds the untyped aircraft nearest the camera are looked up (the server remembers answers and
+  // spends a small adsbdb budget on the rest); a found type changes the model and, for a helicopter,
+  // the symbol. The server also puts remembered types into later snapshots, for every visitor.
+  const learned = new Map(); // key → { Type, Registration }
+  const asked = new Set();
+  let typeTimer = null;
+  async function lookUpTypes() {
+    if (!byLayer.size || document.hidden || earth.cameraHeight() > 6e6) return;
+    const camera = viewer.camera.positionWC;
+    const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, camera);
+    const wanted = [];
+    for (const entry of byLayer.values()) {
+      for (const [key, item] of entry.planes) {
+        if (asked.has(key) || item.feature?.properties?.Type || !/^[0-9a-f]{6}$/.test(key) || !item.lastPosition) continue;
+        const position = item.billboard.position;
+        const d = Cesium.Cartesian3.distance(camera, position);
+        if (d > TYPE_LOOKUP_RANGE_M || !occluder.isPointVisible(position)) continue;
+        wanted.push([key, d]);
+      }
+    }
+    if (!wanted.length) return;
+    wanted.sort((a, b) => a[1] - b[1]);
+    const batch = wanted.slice(0, TYPE_LOOKUP_BATCH).map(([key]) => key);
+    let answer;
+    try {
+      answer = await getJSON(`${api}/aircraft/types?hex=${batch.join(",")}`, { signal: AbortSignal.timeout(20000) });
+    } catch {
+      return; // asked again next round
+    }
+    for (const key of batch) {
+      const found = answer?.[key];
+      if (found === undefined) continue;
+      asked.add(key); // answered, found or not; an address the budget left out answers null too
+      if (!found?.type) continue;
+      const typed = { Type: found.type, ...(found.registration ? { Registration: found.registration } : {}) };
+      learned.set(key, typed);
+      for (const entry of byLayer.values()) {
+        const item = entry.planes.get(key);
+        if (!item) continue;
+        Object.assign(item.feature.properties, typed);
+        const symbol = symbolOf(item.feature.properties);
+        if (symbol !== item.symbol) {
+          item.symbol = symbol;
+          item.billboard.image = icons[symbol](item.plane.onGround ? "#9fb3c2" : item.tint, 28);
+        }
+        const slot = models.find((s) => s.key === key);
+        if (slot) { slot.model.show = false; slot.key = null; slot.item = null; } // redrawn with its type next pass
+      }
+    }
+    if (asked.size > 50_000) asked.clear();
+    if (learned.size > 20_000) learned.clear();
+  }
+  function scheduleTypes() {
+    clearTimeout(typeTimer);
+    typeTimer = setTimeout(async () => { await lookUpTypes().catch(() => {}); scheduleTypes(); }, TYPE_LOOKUP_MS);
+  }
+  scheduleTypes();
 
   // Move the aircraft at the governor's pace; nearby ones become 3D models.
   let lastMove = 0, lastModels = 0;
@@ -842,6 +949,20 @@ export function createAir(earth, layers, { api, say }) {
         const [lon, lat, alt] = positionAt(item.plane, performance.now());
         const [x, y, h] = shown(item.plane, lon, lat, alt, view.near);
         return Cesium.Cartesian3.fromDegrees(x, y, h);
+      }
+      return null;
+    },
+    // An aircraft's live state for the card's cockpit view: real position and height (not the lifted
+    // far-view drawing), heading, climb angle and speed; null when it is not on the live map.
+    flightOf(key) {
+      for (const entry of byLayer.values()) {
+        const item = entry.planes.get(key);
+        if (!item) continue;
+        const plane = item.plane;
+        const [lon, lat, alt] = positionAt(plane, performance.now());
+        const climb = ((Number.isFinite(plane.vs) ? plane.vs : 0) * FEET) / 60;
+        return { lon, lat, alt, track: Number.isFinite(plane.track) ? plane.track : 0, speed: plane.speed,
+                 pitch: Math.atan2(climb, Math.max(40, plane.speed)), onGround: plane.onGround };
       }
       return null;
     },

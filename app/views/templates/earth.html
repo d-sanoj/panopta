@@ -17,7 +17,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Panopta</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%2307131f' stroke='%237be5fb' stroke-width='2'/%3E%3Cpath d='M3 16h26M16 3c-5 4-5 22 0 26M16 3c5 4 5 22 0 26' fill='none' stroke='%237be5fb' stroke-width='1.5'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/webp" href="{{ url_for('static', path='earth/panopta-monogram.webp') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/cesium/Widgets/widgets.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='earth/earth.css') }}?v={{ asset_revision }}">
   <link rel="modulepreload" href="{{ url_for('static', path='vendor/cesium/index.js') }}">
@@ -43,12 +43,11 @@
 <body data-api="/api/v1">
   <div id="splash" class="splash" role="status" aria-live="polite">
     <div class="splash-core">
-      <svg class="splash-globe" viewBox="0 0 120 120" aria-hidden="true">
-        <circle cx="60" cy="60" r="44" class="splash-sphere"/>
-        <ellipse cx="60" cy="60" rx="44" ry="15" class="splash-line"/>
-        <ellipse cx="60" cy="60" rx="15" ry="44" class="splash-line splash-spin"/>
-        <circle cx="60" cy="60" r="55" class="splash-orbit"/>
-      </svg>
+      <div class="splash-mark" aria-hidden="true">
+        <img class="splash-logo" src="{{ url_for('static', path='earth/panopta-monogram.webp') }}" width="146" height="146" alt="" fetchpriority="high">
+        <span class="splash-orbit"></span>
+      </div>
+      <p class="splash-name">Panopta</p>
       <p class="splash-step">Loading…</p>
     </div>
   </div>
@@ -56,7 +55,7 @@
   <div id="viewer" aria-label="3D globe"></div>
 
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Panopta home"><span class="brand-mark" aria-hidden="true"></span>Panopta</a>
+    <a class="brand" href="/" aria-label="Panopta home"><img class="brand-mark" src="{{ url_for('static', path='earth/panopta-monogram.webp') }}" width="30" height="30" alt="">Panopta</a>
     <form id="search" class="search" role="search" autocomplete="off">
       <label for="search-input" class="sr-only">Search places, flights, layers or coordinates</label>
       <input id="search-input" type="search" placeholder="Search places, call signs, layers, lat,lon   ( / )" maxlength="120">

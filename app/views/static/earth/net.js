@@ -84,7 +84,7 @@ export async function resolvePlace(api, name, hint = null, { within = 40 } = {})
     if (near && error.status !== 422) return { name: text, ...near, approximate: true };
     throw new Error(error.status === 404 ? `I could not find a place called “${text}”.` : error.message);
   }
-  const found = features.map((f) => ({ name: f.properties?.title ?? text, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], kind: f.properties?.Kind }));
+  const found = features.map((f) => ({ name: f.properties?.title ?? text, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], kind: f.properties?.Kind, subtitle: f.properties?.subtitle }));
   if (near) {
     const best = found[0];
     if (best && (best.kind === "coordinates" || distanceKm(best, near) <= within)) return best;

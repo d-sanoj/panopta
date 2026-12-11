@@ -9,6 +9,7 @@ import asyncio
 import gzip
 import struct
 from collections import OrderedDict
+from pathlib import Path
 
 import httpx
 
@@ -116,8 +117,18 @@ class Archive:
         self._lock = asyncio.Lock()
 
     async def _range(self, client, offset, length, limit):
-        if length <= 0 or length > limit:
+        if offset < 0 or length <= 0 or length > limit:
             raise FeedError("The tile archive asked for an implausible read.")
+        if isinstance(self.url, Path):
+            def read():
+                with self.url.open("rb") as stream:
+                    stream.seek(offset)
+                    return stream.read(length)
+
+            data = await asyncio.to_thread(read)
+            if len(data) != length and (offset != 0 or len(data) < HEADER_BYTES):
+                raise FeedError("The local building archive returned a short read.")
+            return data
         end = offset + length - 1
         response = await client.http.get(self.url, headers={"Range": f"bytes={offset}-{end}"}, timeout=20)
         if response.status_code == 429:

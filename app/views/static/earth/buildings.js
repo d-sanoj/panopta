@@ -19,13 +19,14 @@
 // With a Cesium ion token, Cesium OSM Buildings (scene.js) or Google photoreal tiles replace this.
 
 import { Cesium, sampleGround } from "./scene.js";
-import { readLayer } from "../city-mvt.js";
+import { readLayers } from "../city-mvt.js";
 import { getJSON } from "./net.js";
+import { createLandmarkMeshes, hasLandmarkMesh, overlapsLandmark } from "./landmark-meshes.js";
 
 const Z = 14;
 const MAX_HEIGHT = 3500; // camera height (m) above which no buildings load
 const KEEP_DEFAULT = 16; // tiles kept in memory (the device budget may lower it)
-const SLICE = 1200; // footprints meshed per slice, so building a dense tile never stalls a frame
+const SLICE_MS = 6; // yield during dense tiles so camera input can run
 
 // Simple fixed light for the baked shading: walls facing it are brighter, roofs brightest, wall feet
 // a little darker (a cheap contact shadow).
@@ -107,12 +108,13 @@ void main() {
   float r = hash12(id + vec2(seed * 7.13, seed * 1.37));
   vec3 sky = mix(vec3(0.13, 0.16, 0.2), vec3(0.45, 0.53, 0.62), clamp(0.25 + 0.6 * f.y + 0.2 * r, 0.0, 1.0));
   vec3 glass = sky * shade * dark;
-  float lit = step(shop ? 0.35 : 0.6, r) * v_night;
+  float occupancy = 0.1 + 0.24 * hash12(vec2(seed, 17.0));
+  float lit = step(1.0 - (shop ? 0.34 : occupancy), r) * v_night;
   glass = mix(glass, vec3(1.0, 0.8, 0.52) * (0.65 + 0.45 * hash12(id.yx + seed)), lit);
   vec3 face = wall * shade * dark;
   face *= 1.0 - 0.1 * step(f.y, 0.05) * detail; // floor line
   vec3 near = mix(face, glass, win);
-  vec3 far = mix(face, sky * shade * dark, winW * winH * 0.85) + vec3(1.0, 0.8, 0.52) * 0.18 * v_night * winW * winH;
+  vec3 far = mix(face, sky * shade * dark, winW * winH * 0.85) + vec3(1.0, 0.8, 0.52) * occupancy * 0.45 * v_night * winW * winH;
   vec3 colour = mix(far, near, detail);
   colour *= mix(0.72, 1.0, clamp(cell.y * 1.4 + 0.3, 0.0, 1.0)); // darker at the foot of the wall
   out_FragColor = vec4(colour, 1.0);
@@ -139,10 +141,10 @@ const PALETTE = ["#d9d4c7", "#cfc8b8", "#c4c9cf", "#e3ddd0", "#b9bfc6", "#d6cbb5
 
 function tileOf(lon, lat) {
   const n = 2 ** Z;
-  const x = Math.floor(((lon + 180) / 360) * n);
-  const rad = (lat * Math.PI) / 180;
+  const x = Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360) * n)));
+  const rad = (Math.min(85.05112878, Math.max(-85.05112878, lat)) * Math.PI) / 180;
   const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);
-  return [x, y];
+  return [x, Math.min(n - 1, Math.max(0, y))];
 }
 
 function toLonLat(x, y, px, py, extent) {
@@ -158,6 +160,18 @@ function hash(n) {
   n ^= n >>> 4;
   n = Math.imul(n, 0x27d4eb2d);
   return (n ^ (n >>> 15)) >>> 0;
+}
+
+function featureSeed(feature, x, y, extent) {
+  const id = feature.properties.id ?? feature.id;
+  if (typeof id === "string") {
+    let seed = 0;
+    for (const letter of id) seed = Math.imul(seed, 31) + letter.charCodeAt(0) | 0;
+    return hash(seed);
+  }
+  if (Number.isSafeInteger(id) && id !== 0) return hash(id);
+  const [px, py] = feature.rings[0] ?? [0, 0];
+  return hash(Math.round(x * 4096 + px / extent * 4096) ^ Math.imul(Math.round(y * 4096 + py / extent * 4096), 8191));
 }
 
 // Split MVT rings into polygons: an outer ring (positive area in tile space) followed by its holes.
@@ -187,9 +201,11 @@ function ringArea(ring) {
 // A plausible height for a footprint nobody has measured: floors when known, else by footprint size
 // (sheds and houses low, large footprints taller), varied a little so blocks do not look cast in one mould.
 function guessHeight(p, squareMetres, seed) {
-  const floors = Number(p.num_floors);
-  if (floors > 0) return floors * 3.2;
   const jitter = (seed % 5) * 0.6;
+  const type = p.class || p.subtype || p.building || "";
+  if (/garage|shed|hut|carport|kiosk/i.test(type)) return 2.8 + jitter * 0.25;
+  if (/house|detached|bungalow/i.test(type)) return (squareMetres < 100 ? 3.4 : 6.1) + jitter * 0.45;
+  if (/warehouse|factory|hangar|industrial/i.test(type)) return 6 + Math.min(5, squareMetres / 600) + jitter * 0.5;
   if (squareMetres < 40) return 3 + jitter * 0.3;
   if (squareMetres < 150) return 5 + jitter;
   if (squareMetres < 600) return 8 + jitter * 1.5;
@@ -202,7 +218,7 @@ function guessHeight(p, squareMetres, seed) {
 export function facadeStyle(type, height, squareMetres) {
   const kind = String(type ?? "").toLowerCase();
   if (/industrial|warehouse|factory|hangar|manufacture|storage|barn|shed|garage|farm_auxiliary|greenhouse/.test(kind)) return 3;
-  if (/church|cathedral|chapel|mosque|temple|shrine|synagogue|monument|religious/.test(kind)) return 4;
+  if (/church|cathedral|chapel|mosque|temple|shrine|synagogue|monument|religious|statue|mausoleum|tomb|fortress/.test(kind)) return 4;
   const residential = /resid|house|apartment|dormitory|detached|terrace|bungalow|cabin|semi/.test(kind);
   if (height >= 45) return residential ? 1 : 2;
   if (/office|commercial|retail|hotel|bank/.test(kind) && height >= 18) return 2;
@@ -256,16 +272,117 @@ const ROOF_KIND = {
 export const roofKind = (shape) => ROOF_KIND[String(shape ?? "").toLowerCase().replace(/\s+/g, "_")] ?? "flat";
 const DOME_LEVELS = 6;
 const M_LAT = 110540, M_LON = 111320;
+const BUILDING_FIELDS = new Set(["id", "building_id", "has_parts", "@name", "@height_source", "@geometry_source",
+  "class", "subtype", "building", "type", "height", "min_height", "num_floors", "min_floor", "render_height",
+  "render_min_height", "roof_shape", "roof_height", "roof_direction", "roof_orientation", "roof_color",
+  "roof_material", "facade_color", "facade_material", "colour", "hide_3d", "is_underground"]);
+const MATERIAL_COLOURS = {
+  brick: "#ad816f", stone: "#c4bbaa", concrete: "#aeada3", glass: "#879daa", metal: "#a4acaa",
+  wood: "#9c846e", plaster: "#d6cbb7", slate: "#68686c", tile: "#916e60", copper: "#779480",
+};
+
+function validNumber(value) {
+  if (value === "" || value == null || typeof value === "boolean") return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 && num <= 1500 ? num : null;
+}
+
+export async function buildingParts(x, y, layers, source, minArea, cancelled = () => false) {
+  const outlines = layers.building?.features ?? [];
+  const details = layers.building_part?.features ?? [];
+  const parents = new Map();
+  for (const feature of outlines) if (feature.properties.has_parts === true || feature.properties.has_parts === "true") {
+    parents.set(feature.properties.id, feature.properties);
+  }
+  const complete = new Set();
+  const parts = [];
+  const [, tileLat] = toLonLat(x, y, 0.5, 0.5, 1);
+  async function append(features, extent, isPart) {
+    const unit = unitMetres(tileLat, extent);
+    let deadline = performance.now() + SLICE_MS;
+    for (let index = 0; index < features.length; index++) {
+      if (index % 64 === 0 && performance.now() >= deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (cancelled()) return;
+        deadline = performance.now() + SLICE_MS;
+      }
+      const feature = features[index];
+      const p = feature.properties;
+      if ([true, "true"].includes(p.hide_3d) || [true, "true"].includes(p.is_underground)) continue;
+      if (!isPart && complete.has(p.id)) continue;
+      const parent = isPart ? parents.get(p.building_id) : null;
+      const type = p.class || p.subtype || p.building || p.type || parent?.class || parent?.subtype;
+      const styleHint = /glass|mirror/.test(p.facade_material ?? "") ? 2 : null;
+      const tint = featureSeed(feature, x, y, extent);
+      const mapped = validNumber(source === "osm" ? p.render_height : p.height);
+      const levels = validNumber(p.num_floors);
+      const base = validNumber(source === "osm" ? p.render_min_height : p.min_height) ?? (validNumber(p.min_floor) ?? 0) * 3.2;
+      const kind = roofKind(p.roof_shape);
+      for (const [outer, ...inner] of polygons(feature.rings)) {
+        const area = ringArea(outer) * unit * unit;
+        if (outer.length < 6 || area < (isPart ? Math.min(4, minArea) : minArea)) continue;
+        const convert = (ring) => {
+          const coords = [];
+          for (let i = 0; i < ring.length; i += 2) {
+            if (i > 0 && i === ring.length - 2 && ring[i] === ring[0] && ring[i + 1] === ring[1]) break;
+            coords.push(...toLonLat(x, y, ring[i], ring[i + 1], extent));
+          }
+          return coords;
+        };
+        const ring = convert(outer);
+        if (ring.length < 6) continue;
+        const holes = inner.filter((hole) => hole.length >= 6 && ringArea(hole) * unit * unit >= 4).map(convert)
+          .filter((hole) => hole.length >= 6);
+        let cx = 0, cy = 0, west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+        for (let i = 0; i < ring.length; i += 2) {
+          const lon = ring[i], lat = ring[i + 1];
+          cx += lon; cy += lat; west = Math.min(west, lon); east = Math.max(east, lon);
+          south = Math.min(south, lat); north = Math.max(north, lat);
+        }
+        cx /= ring.length / 2; cy /= ring.length / 2;
+        const width = Math.min((east - west) * M_LON * Math.cos(cy * Math.PI / 180), (north - south) * M_LAT);
+        const roofHeight = kind === "flat" ? 0 : validNumber(p.roof_height) ??
+          Math.min(kind === "dome" || kind === "onion" ? 20 : 9, width * (kind === "dome" || kind === "onion" ? 0.48 : 0.22));
+        const floorHeight = /office|hotel|commercial/.test(type ?? "") ? 3.6 : 3.2;
+        // OSM-derived Overture parts use the mapped roof elevation above ground as their height.
+        const height = Math.max(base + 0.5, mapped > 0 ? (mapped > base ? mapped : base + mapped) :
+          base + (levels > 0 ? levels * floorHeight : isPart ? Math.min(guessHeight({ class: type }, area, tint), 8) :
+            guessHeight({ class: type }, area, tint)) + roofHeight);
+        parts.push({ ring, holes, west, south, east, north, uv: uvOf(x, y, cx, cy), height, base, floors: levels,
+          id: p.id, parentId: p.building_id, tint, mappedPart: isPart,
+          style: styleHint ?? facadeStyle([type, parent?.["@name"]].filter(Boolean).join(" "), height - base, area),
+          name: p["@name"] || parent?.["@name"],
+          measured: source === "overture" && mapped > 0, heightSource: mapped > 0 ? p["@height_source"] : levels > 0 ? "Floor count" : null,
+          colour: p.colour || p.facade_color || MATERIAL_COLOURS[p.facade_material],
+          roofColour: p.roof_color || MATERIAL_COLOURS[p.roof_material],
+          roof: kind === "flat" ? null : { kind, shape: p.roof_shape, height: roofHeight, direction: p.roof_direction,
+            orientation: p.roof_orientation, directionIsRidge: source === "overture" },
+        });
+        if (isPart && base < 1 && p.building_id) complete.add(p.building_id);
+      }
+    }
+  }
+  await append(details, layers.building_part?.extent ?? 4096, true);
+  if (!cancelled()) await append(outlines, layers.building?.extent ?? 4096, false);
+  return parts;
+}
 
 // Vertices and indices one part needs, so the whole tile fits in arrays sized once.
-function partBudget(part) {
+function partBudget(part, rings, kind, pitched) {
   const n = part.ring.length / 2;
-  let vertices = n * 4, indices = n * 6;
-  switch (part.roof?.kind) {
+  const surface = rings.reduce((total, ring) => total + ring.length / 2, 0);
+  const wallEdges = pitched ? pitched.walls.reduce((sum, ring) => sum + ring.length, 0) : surface;
+  let vertices = wallEdges * 4, indices = wallEdges * 6;
+  const cap = () => { vertices += surface; indices += (surface + 2 * (rings.length - 1) - 2) * 3; };
+  if (part.base > 0) cap();
+  if (pitched) {
+    for (const { points } of pitched.faces) { vertices += points.length; indices += (points.length - 2) * 3; }
+    return { vertices, indices };
+  }
+  switch (kind) {
     case "dome": case "onion": vertices += n * DOME_LEVELS + 1; indices += (DOME_LEVELS - 1) * n * 6 + n * 3; break;
     case "pyramid": vertices += n * 3; indices += n * 3; break;
-    case "gabled": case "hipped": vertices += 14; indices += 18; break;
-    default: vertices += n; indices += (n - 2) * 3; // flat or skillion: the footprint itself
+    default: cap(); // flat or skillion, including courtyards
   }
   return { vertices, indices };
 }
@@ -293,17 +410,121 @@ function frameOf(ring) {
 function compass(value) {
   const names = { n: 0, nne: 22.5, ne: 45, ene: 67.5, e: 90, ese: 112.5, se: 135, sse: 157.5, s: 180, ssw: 202.5, sw: 225, wsw: 247.5, w: 270, wnw: 292.5, nw: 315, nnw: 337.5 };
   const text = String(value ?? "").trim().toLowerCase();
+  if (!text) return null;
   const degrees = text in names ? names[text] : Number(text);
   if (!Number.isFinite(degrees)) return null;
   const r = (degrees * Math.PI) / 180;
   return [Math.sin(r), Math.cos(r)];
 }
 
+function triangulate(rings, cosLat) {
+  const points = [], holes = [];
+  for (const ring of rings) {
+    if (points.length) holes.push(points.length);
+    for (let i = 0; i < ring.length; i += 2) points.push(new Cesium.Cartesian2(ring[i] * cosLat, ring[i + 1]));
+  }
+  return { points, indices: Cesium.PolygonPipeline.triangulate(points, holes) };
+}
+
+function clipFace(points, distance) {
+  const out = [];
+  let a = points.at(-1), da = distance(a);
+  for (const b of points) {
+    const db = distance(b);
+    if ((da > 1e-8) !== (db > 1e-8)) {
+      const t = da / (da - db);
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+    if (db <= 1e-8) out.push(b);
+    a = b; da = db;
+  }
+  return out;
+}
+
+// Clip sloping roof planes to the real polygon. A bounding rectangle would cover courtyards
+// and spill past wings. Irregular hipped footprints use four planes, rather than a straight skeleton.
+function pitchedRoof(rings, frame, roof) {
+  const { cx, cy, cosLat } = frame;
+  const bearing = compass(roof.direction);
+  let [ux, uy] = bearing ? (roof.directionIsRidge ? bearing : [-bearing[1], bearing[0]]) : frame.axis;
+  if (!bearing && String(roof.orientation).toLowerCase() === "across") [ux, uy] = [-uy, ux];
+  const wx = -uy, wy = ux;
+  let minU = Infinity, maxU = -Infinity, minW = Infinity, maxW = -Infinity;
+  for (const [x, y] of frame.local) {
+    const a = x * ux + y * uy, b = x * wx + y * wy;
+    minU = Math.min(minU, a); maxU = Math.max(maxU, a); minW = Math.min(minW, b); maxW = Math.max(maxW, b);
+  }
+  const across = maxW - minW, along = maxU - minU;
+  if (along < 0.1 || across < 0.1) return null;
+  const localRings = rings.map((ring) => {
+    const out = [];
+    for (let i = 0; i < ring.length; i += 2) {
+      const x = (ring[i] - cx) * M_LON * cosLat, y = (ring[i + 1] - cy) * M_LAT;
+      out.push([x * ux + y * uy, x * wx + y * wy]);
+    }
+    return out;
+  });
+  const toLonLat = ([a, b]) => frame.toLonLat(ux * a + wx * b, uy * a + wy * b);
+  const planes = [
+    { h: ([, b]) => (b - minW) * 2 / across, normal: [-wx, -wy] },
+    { h: ([, b]) => (maxW - b) * 2 / across, normal: [wx, wy] },
+  ];
+  if (roof.kind === "hipped") {
+    const rise = Math.min(across, along) / 2;
+    planes.push({ h: ([a]) => (a - minU) / rise, normal: [-ux, -uy] },
+      { h: ([a]) => (maxU - a) / rise, normal: [ux, uy] });
+  }
+  const height = (point) => Math.max(0, Math.min(...planes.map(({ h }) => h(point))));
+  const faces = [];
+  const { indices } = triangulate(rings, cosLat);
+  const points = localRings.flat();
+  for (let i = 0; i < indices.length; i += 3) {
+    const triangle = [points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]];
+    for (const plane of planes) {
+      let face = triangle;
+      for (const other of planes) {
+        if (other !== plane && face.length >= 3) face = clipFace(face, (point) => plane.h(point) - other.h(point));
+      }
+      if (face.length >= 3) faces.push({ points: face, normal: plane.normal });
+    }
+  }
+  if (!faces.length) return null;
+  const walls = localRings.map((ring) => ring.flatMap((a, i) => {
+    const b = ring[(i + 1) % ring.length], cuts = [];
+    for (let p = 0; p < planes.length; p++) {
+      for (let q = p + 1; q < planes.length; q++) {
+        const da = planes[p].h(a) - planes[q].h(a), db = planes[p].h(b) - planes[q].h(b);
+        if (da * db >= 0) continue;
+        const t = da / (da - db);
+        const cross = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        if (Math.abs(planes[p].h(cross) - height(cross)) < 1e-6 && !cuts.some((cut) => Math.abs(cut[0] - t) < 1e-6)) cuts.push([t, cross]);
+      }
+    }
+    return [a, ...cuts.sort(([a], [b]) => a - b).map(([, point]) => point)].map((point) => [...toLonLat(point), height(point)]);
+  }));
+  return { faces, walls, height, toLonLat };
+}
+
 /** One merged mesh for a tile's footprints: positions (double), colours (bytes) and indices. */
 export async function meshOf(parts, groundAt, cancelled) {
   let vertexCount = 0, indexCount = 0;
+  const plans = [];
+  let deadline = performance.now() + SLICE_MS;
   for (const part of parts) {
-    const need = partBudget(part);
+    if (performance.now() >= deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (cancelled()) return null;
+      deadline = performance.now() + SLICE_MS;
+    }
+    const rings = part.holes?.length ? [part.ring, ...part.holes] : [part.ring];
+    const height = Math.min(part.roof?.height ?? 0, Math.max(0, part.height - part.base - 0.5));
+    let kind = height > 0.3 ? part.roof.kind : "flat";
+    if (rings.length > 1 && ["dome", "onion", "pyramid"].includes(kind)) kind = "flat";
+    const frame = kind === "flat" ? null : frameOf(part.ring);
+    const pitched = kind === "gabled" || kind === "hipped" ? pitchedRoof(rings, frame, part.roof) : null;
+    if (!pitched && (kind === "gabled" || kind === "hipped")) kind = "flat";
+    plans.push({ rings, frame, pitched, kind, height: kind === "flat" ? 0 : height });
+    const need = partBudget(part, rings, kind, pitched);
     vertexCount += need.vertices;
     indexCount += need.indices;
   }
@@ -325,23 +546,25 @@ export async function meshOf(parts, groundAt, cancelled) {
     facades[v * 4] = bays; facades[v * 4 + 1] = floors; facades[v * 4 + 2] = style; facades[v * 4 + 3] = wall;
     return v++;
   };
-  const tri = (a, b, c) => { if (k + 3 <= indices.length) { indices[k++] = a; indices[k++] = b; indices[k++] = c; } };
+  const tri = (a, b, c) => { indices[k++] = a; indices[k++] = b; indices[k++] = c; };
   // Brightness of a roof face sloping down towards horizontal direction (dx, dy), steepness 0..1.
   const slopeShade = (dx, dy, steep) => 1.0 + 0.22 * steep * (dx * LIGHT[0] + dy * LIGHT[1]) / (Math.hypot(dx, dy) || 1);
 
-  function flatRoof(ring, n, cosLat, heightAt, rgb, shade) {
-    const flat = [];
-    for (let i = 0; i < n; i++) flat.push(new Cesium.Cartesian2(ring[i * 2] * cosLat, ring[i * 2 + 1]));
+  function flatRoof(rings, cosLat, heightAt, rgb, shade) {
     const start = v;
-    for (let i = 0; i < n; i++) put(ring[i * 2], ring[i * 2 + 1], heightAt(i), rgb, shade);
-    const triangles = Cesium.PolygonPipeline.triangulate(flat) ?? [];
+    for (const ring of rings) {
+      for (let i = 0; i < ring.length; i += 2) put(ring[i], ring[i + 1], heightAt(ring[i], ring[i + 1]), rgb, shade);
+    }
+    const { indices: triangles } = triangulate(rings, cosLat);
     for (let t = 0; t + 2 < triangles.length; t += 3) tri(start + triangles[t], start + triangles[t + 1], start + triangles[t + 2]);
   }
 
+  deadline = performance.now() + SLICE_MS;
   for (let index = 0; index < parts.length; index++) {
-    if (index && index % SLICE === 0) {
+    if (performance.now() >= deadline) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (cancelled()) return null;
+      deadline = performance.now() + SLICE_MS;
     }
     const part = parts[index];
     const ring = part.ring; // [lon, lat, ...], closing point removed
@@ -349,49 +572,60 @@ export async function meshOf(parts, groundAt, cancelled) {
     const ground = groundAt(part.uv[0], part.uv[1]);
     const bottom = ground + part.base - (part.base ? 0 : 2); // sink 2 m so slopes never show a gap
     const roof = part.roof;
-    const roofHeight = roof ? Math.min(roof.height, Math.max(0, part.height - part.base - 0.5)) : 0;
+    const { rings, frame, kind, pitched, height: roofHeight } = plans[index];
     const eave = ground + part.height - roofHeight;
     const colour = cssColour(part.colour, null) ?? Cesium.Color.fromCssColorString(PALETTE[part.tint % PALETTE.length]);
     const rgb = [colour.red * 255, colour.green * 255, colour.blue * 255];
     const roofColour = cssColour(part.roofColour, null);
     const roofRgb = roofColour ? [roofColour.red * 255, roofColour.green * 255, roofColour.blue * 255] : rgb;
     const cosLat = Math.cos((ring[1] * Math.PI) / 180);
-    const frame = roof ? frameOf(ring) : null;
     const styleId = part.style ?? 0;
     style = styleId * 1024 + (part.tint % 512) + (part.roofColour ? 512 : 0);
     const spec = FACADES[styleId];
     // A whole number of floors from the ground to the eave, so the top floor is never cut.
-    const wallHeight = Math.max(1, eave - ground);
-    const floorHeight = wallHeight / Math.max(1, Math.round(wallHeight / spec.floor));
+    const wallHeight = Math.max(1, eave - ground - part.base);
+    const floorHeight = wallHeight / Math.max(1, part.floors || Math.round(wallHeight / spec.floor));
 
     // A skillion roof slopes one way: each wall corner rises to the roof above it.
     let extra = () => 0;
-    if (roof?.kind === "skillion" && roofHeight > 0) {
-      const down = compass(roof.direction) ?? [-frame.axis[1], frame.axis[0]];
+    if (kind === "skillion") {
+      const bearing = compass(roof.direction);
+      const down = bearing && roof.directionIsRidge ? [-bearing[1], bearing[0]] : bearing ?? [-frame.axis[1], frame.axis[0]];
       let lo = Infinity, hi = -Infinity;
-      const along = frame.local.map(([x, y]) => -(x * down[0] + y * down[1]));
-      for (const a of along) { lo = Math.min(lo, a); hi = Math.max(hi, a); }
-      extra = (i) => (hi > lo ? ((along[i] - lo) / (hi - lo)) * roofHeight : 0);
+      const distance = (lon, lat) => -((lon - frame.cx) * M_LON * cosLat * down[0] + (lat - frame.cy) * M_LAT * down[1]);
+      for (let i = 0; i < ring.length; i += 2) {
+        const a = distance(ring[i], ring[i + 1]); lo = Math.min(lo, a); hi = Math.max(hi, a);
+      }
+      if (hi > lo) extra = (lon, lat) => Math.max(0, Math.min(1, (distance(lon, lat) - lo) / (hi - lo))) * roofHeight;
     }
 
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const ax = ring[i * 2], ay = ring[i * 2 + 1], bx = ring[j * 2], by = ring[j * 2 + 1];
+    const drawWall = (ax, ay, bx, by, ah, bh) => {
       const ex = (bx - ax) * cosLat, ey = by - ay, length = Math.hypot(ex, ey) || 1;
       const facing = Math.abs((ey * LIGHT[0] - ex * LIGHT[1]) / length); // |wall normal · light|
       const shade = 0.62 + 0.3 * facing;
       // A whole number of window bays on this wall (none on walls narrower than a bay).
       const metres = Math.hypot(ex * M_LON, ey * M_LAT);
       const bays = metres < spec.bay * 0.7 ? 0 : Math.max(1, Math.round(metres / spec.bay));
-      const level = (h) => (h - ground) / floorHeight;
+      const level = (h) => (h - ground - part.base) / floorHeight + (part.base > 0 ? 1 : 0);
       const a0 = put(ax, ay, bottom, rgb, shade * 0.82, 0, level(bottom), 1), b0 = put(bx, by, bottom, rgb, shade * 0.82, bays, level(bottom), 1);
-      const b1 = put(bx, by, eave + extra(j), rgb, shade, bays, level(eave + extra(j)), 1);
-      const a1 = put(ax, ay, eave + extra(i), rgb, shade, 0, level(eave + extra(i)), 1);
+      const b1 = put(bx, by, eave + bh, rgb, shade, bays, level(eave + bh), 1);
+      const a1 = put(ax, ay, eave + ah, rgb, shade, 0, level(eave + ah), 1);
       tri(a0, b0, b1);
       tri(a0, b1, a1);
+    };
+    if (pitched) {
+      for (const wall of pitched.walls) for (let i = 0; i < wall.length; i++) {
+        const [ax, ay, ah] = wall[i], [bx, by, bh] = wall[(i + 1) % wall.length];
+        drawWall(ax, ay, bx, by, ah * roofHeight, bh * roofHeight);
+      }
+    } else {
+      for (const wall of rings) for (let i = 0; i < wall.length; i += 2) {
+        const j = (i + 2) % wall.length, ax = wall[i], ay = wall[i + 1], bx = wall[j], by = wall[j + 1];
+        drawWall(ax, ay, bx, by, extra(ax, ay), extra(bx, by));
+      }
     }
+    if (part.base > 0) flatRoof(rings, cosLat, () => bottom, rgb, 0.56);
 
-    const kind = roofHeight > 0.3 ? roof.kind : "flat";
     if (kind === "dome" || kind === "onion") {
       // Rings shrinking towards the top; an onion bulges out before it narrows.
       const { local, toLonLat } = frame;
@@ -428,43 +662,22 @@ export async function meshOf(parts, groundAt, cancelled) {
         tri(put(ring[i * 2], ring[i * 2 + 1], eave, roofRgb, shade), put(ring[j * 2], ring[j * 2 + 1], eave, roofRgb, shade),
           put(frame.cx, frame.cy, eave + roofHeight, roofRgb, shade));
       }
-    } else if (kind === "gabled" || kind === "hipped") {
-      // Fitted to the footprint's bounding rectangle along its longest edge (most pitched roofs sit on
-      // rectangles); roof:orientation=across turns the ridge the other way.
-      let [ux, uy] = frame.axis;
-      if (String(roof.orientation ?? "").toLowerCase() === "across") [ux, uy] = [-uy, ux];
-      const wx = -uy, wy = ux;
-      let minU = Infinity, maxU = -Infinity, minW = Infinity, maxW = -Infinity;
-      for (const [x, y] of frame.local) {
-        const a = x * ux + y * uy, b = x * wx + y * wy;
-        minU = Math.min(minU, a); maxU = Math.max(maxU, a); minW = Math.min(minW, b); maxW = Math.max(maxW, b);
-      }
-      const mu = (minU + maxU) / 2, mw = (minW + maxW) / 2, L = (maxU - minU) / 2, W = (maxW - minW) / 2;
-      const at = (a, b) => frame.toLonLat((mu + a) * ux + (mw + b) * wx, (mu + a) * uy + (mw + b) * wy);
-      const inset = kind === "hipped" ? Math.min(W, L) : 0;
-      const corner = (a, b, h, shade) => { const [lon, lat] = at(a, b); return put(lon, lat, h, roofRgb, shade); };
-      const ridge = eave + roofHeight;
-      for (const side of [-1, 1]) {
-        const shade = slopeShade(side * wx, side * wy, 0.9);
-        const e0 = corner(-L, side * W, eave, shade), e1 = corner(L, side * W, eave, shade);
-        const r1 = corner(L - inset, 0, ridge, shade), r0 = corner(-L + inset, 0, ridge, shade);
-        tri(e0, e1, r1);
-        tri(e0, r1, r0);
-      }
-      for (const end of [-1, 1]) {
-        // Gabled: a wall-coloured triangle closes each end. Hipped: a sloped roof triangle.
-        const shade = kind === "gabled" ? 0.85 : slopeShade(end * ux, end * uy, 0.9);
-        const colourOfEnd = kind === "gabled" ? rgb : roofRgb;
-        const p0 = at(end * L, -W), p1 = at(end * L, W), r = at(end * (L - inset), 0);
-        tri(put(p0[0], p0[1], eave, colourOfEnd, shade), put(p1[0], p1[1], eave, colourOfEnd, shade), put(r[0], r[1], ridge, colourOfEnd, shade));
+    } else if (pitched) {
+      for (const { points, normal } of pitched.faces) {
+        const start = v;
+        const shade = slopeShade(normal[0], normal[1], 0.9);
+        for (const point of points) {
+          const [lon, lat] = pitched.toLonLat(point);
+          put(lon, lat, eave + pitched.height(point) * roofHeight, roofRgb, shade);
+        }
+        for (let i = 1; i + 1 < points.length; i++) tri(start, start + i, start + i + 1);
       }
     } else {
-      // Flat roofs, and skillion roofs as one sloped face over the footprint.
-      flatRoof(ring, n, cosLat, (i) => eave + extra(i), roofColour ? roofRgb : rgb, kind === "skillion" ? 1.0 : 1.04);
+      flatRoof(rings, cosLat, (lon, lat) => eave + extra(lon, lat), roofRgb, kind === "skillion" ? 1.0 : 1.04);
     }
-    footprints.push({ ring, west: part.west, south: part.south, east: part.east, north: part.north,
-      name: part.name, height: part.height, measured: part.measured, roof: kind !== "flat" ? (roof.shape ?? kind) : null,
-      facade: FACADES[styleId].name });
+    footprints.push({ ring, holes: part.holes, west: part.west, south: part.south, east: part.east, north: part.north,
+      name: part.name, height: part.height, measured: part.measured, heightSource: part.heightSource,
+      mappedPart: part.mappedPart, roof: kind !== "flat" ? (roof.shape ?? kind) : null, facade: FACADES[styleId].name });
   }
   const used = positions.subarray(0, v * 3);
   const geometry = new Cesium.Geometry({
@@ -541,6 +754,7 @@ export function withoutCovered(parts, landmarks) {
 export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   const { viewer, scene } = earth;
   const tiles = new Map(); // "x/y" → { primitive, status, used }
+  const landmarkMeshes = createLandmarkMeshes(earth);
   const KEEP = earth.budget?.buildingTiles ?? KEEP_DEFAULT;
   let template = null;
   // Off by default: over sharp satellite imagery the photo itself reads as 3D (buildings lean in it,
@@ -549,9 +763,15 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   let busy = 0;
   let centreTile = [0, 0];
   // Following an aircraft above ~2 km: the ground streams past too fast for buildings to matter.
-  const riding = () => (earth.air?.following && earth.cameraHeight() > 2000) || false;
+  const clearance = () => {
+    const camera = viewer.camera.positionCartographic;
+    const terrain = viewer.scene.globe.getHeight(camera);
+    return camera.height - (Number.isFinite(terrain) ? terrain : 0);
+  };
+  const riding = () => Boolean(earth.air?.following && clearance() > 2000);
   const queue = [];
   let overtureDown = 0; // time until which Overture is skipped after it failed
+  const localArchive = earth.config.local_building_archive;
 
   async function templateUrl() {
     if (template) return template;
@@ -560,24 +780,31 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     return template;
   }
 
-  // Overture first; OpenStreetMap when our server cannot reach it. Returns { source, extent, features }.
-  async function readTile(x, y) {
-    if (Date.now() > overtureDown) {
+  // Overture publishes footprints and parts in the same archive tile.
+  async function readTile(x, y, signal) {
+    if (localArchive || Date.now() > overtureDown) {
       try {
         // The server may be reading a cold Overture partition; past 30 s fall back to OSM for this tile.
-        const response = await fetch(`${api}/buildings/overture/14/${x}/${y}`, { signal: AbortSignal.timeout(30000) });
-        if (response.status === 204) return { source: "overture", extent: 4096, features: [] };
-        if (response.ok) return { source: "overture", ...readLayer(new Uint8Array(await response.arrayBuffer()), "building") };
+        const response = await fetch(`${api}/buildings/overture/14/${x}/${y}?render=1`,
+          { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) });
+        if (localArchive && response.status === 204) return { source: "overture", layers: {} };
+        if (response.ok && response.status !== 204) {
+          const layers = readLayers(new Uint8Array(await response.arrayBuffer()), ["building", "building_part"], 3, BUILDING_FIELDS);
+          if (localArchive || layers.building?.features.length || layers.building_part?.features.length) return { source: "overture", layers };
+        }
+        if (localArchive) throw new Error(`Local building archive returned HTTP ${response.status}`);
         if (response.status >= 500) overtureDown = Date.now() + 60000;
       } catch (error) {
+        if (localArchive || signal.aborted) throw error;
         console.warn("Overture buildings unavailable; using OpenStreetMap", error);
         overtureDown = Date.now() + 60000;
       }
     }
     const url = (await templateUrl()).replace("{z}", Z).replace("{x}", x).replace("{y}", y);
-    const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return { source: "osm", ...readLayer(new Uint8Array(await response.arrayBuffer()), "building") };
+    return { source: "osm", layers: readLayers(new Uint8Array(await response.arrayBuffer()),
+      ["building", "building_part"], 3, BUILDING_FIELDS) };
   }
 
   // Shaped and coloured OpenStreetMap buildings for a tile (domes, spires, pitched roofs); null when
@@ -617,72 +844,36 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     try {
       // Only the tiles around the view centre ask for landmark roofs.
       const near = Math.max(Math.abs(x - centreTile[0]), Math.abs(y - centreTile[1])) <= 1;
-      const landmarksAsk = near ? readLandmarks(x, y) : Promise.resolve(null);
-      const { source, extent, features } = await readTile(x, y);
+      const { source, layers } = await readTile(x, y, entry.controller.signal);
       if (entry.cancelled) return;
+      const landmarksAsk = near && source === "osm" ? readLandmarks(x, y) : Promise.resolve(null);
       entry.source = source;
-      const [, tileLat] = toLonLat(x, y, 0.5, 0.5, 1);
-      const unit = unitMetres(tileLat, extent);
       // Very small footprints add thousands of triangles but little to the picture: drop sheds and
       // kiosks on tiles away from the view centre, and more of them when the camera is higher.
       const outer = Math.max(Math.abs(x - centreTile[0]), Math.abs(y - centreTile[1])) > 0;
-      const minArea = (earth.cameraHeight() > 1500 ? 40 : 12) * (outer ? 2 : 1);
-      const parts = [];
-      for (const feature of features) {
-        const p = feature.properties;
-        if (p.hide_3d === true || p.hide_3d === "true" || p.is_underground === true || p.is_underground === "true") continue;
-        let height, base;
-        if (source === "osm") {
-          height = Math.max(3, Number(p.render_height) || 0);
-          base = Math.min(height - 1, Math.max(0, Number(p.render_min_height) || 0));
-        }
-        for (const rings of polygons(feature.rings)) {
-          const outer = rings[0];
-          if (outer.length < 6) continue;
-          const squareMetres = ringArea(outer) * unit * unit;
-          if (squareMetres < minArea) continue;
-          let partHeight = height, partBase = base;
-          if (source === "overture") {
-            partHeight = Math.max(2.5, Number(p.height) || guessHeight(p, squareMetres, hash(parts.length + x * 7 + y)));
-            partBase = Math.min(partHeight - 1, Math.max(0, Number(p.min_height) || 0));
-          }
-          let cx = 0, cy = 0;
-          for (let i = 0; i < outer.length; i += 2) { cx += outer[i]; cy += outer[i + 1]; }
-          cx /= outer.length / 2; cy /= outer.length / 2;
-          // Outer ring only (courtyards are filled: far fewer triangles), in lon/lat, without the
-          // repeated closing point.
-          const lonlat = [];
-          let west = 180, south = 90, east = -180, north = -90;
-          const count = outer[0] === outer.at(-2) && outer[1] === outer.at(-1) ? outer.length - 2 : outer.length;
-          for (let i = 0; i < count; i += 2) {
-            const [lon, lat] = toLonLat(x, y, outer[i], outer[i + 1], extent);
-            lonlat.push(lon, lat);
-            west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat);
-          }
-          if (lonlat.length < 6) continue;
-          parts.push({
-            height: partHeight, base: partBase, uv: [cx / extent, cy / extent], ring: lonlat, west, south, east, north,
-            tint: hash(feature.id ?? parts.length),
-            style: facadeStyle(p.class || p.subtype || p.building || p.type, partHeight, squareMetres),
-            colour: p.colour || p.facade_color || p.roof_color,
-            name: p["@name"] || p.names,
-            measured: source === "osm" ? Boolean(p.render_height) : Boolean(p.height || p.num_floors),
-          });
-        }
-      }
+      const minArea = (clearance() > 1500 ? 40 : 12) * (outer ? 2 : 1);
+      const parts = await buildingParts(x, y, layers, source, minArea, () => entry.cancelled);
+      if (entry.cancelled) return;
       // Landmark roofs that arrive within 5 s go into the first build; later ones rebuild the tile once.
       const early = await Promise.race([landmarksAsk, new Promise((resolve) => setTimeout(() => resolve(undefined), 5000))]);
       if (entry.cancelled) return;
       const marks = early ? landmarkParts(x, y, early.parts) : [];
       const all = [...withoutCovered(parts, marks), ...marks];
-      if (!all.length && early !== undefined) { entry.status = "empty"; return; }
+      if (!all.length && early !== undefined && !hasLandmarkMesh(key)) {
+        entry.status = "empty";
+        return;
+      }
       // Ground height under each building, from the terrain in use.
       const groundAt = await groundGrid(viewer, x, y);
       if (entry.cancelled) return;
+      const modelled = await landmarkMeshes.attach(key, groundAt, (lon, lat) => uvOf(x, y, lon, lat), visible());
+      if (entry.cancelled) return;
+      const keep = (part) => !modelled || !overlapsLandmark(modelled, part);
       const sourceName = source === "overture" ? "Overture Maps (OSM, Microsoft, Google)" : "OpenStreetMap";
       const named = (count) => (count ? `${sourceName}; roofs from OpenStreetMap` : sourceName);
-      if (all.length) {
-        const mesh = await meshOf(all, groundAt, () => entry.cancelled);
+      const visibleParts = all.filter(keep);
+      if (visibleParts.length) {
+        const mesh = await meshOf(visibleParts, groundAt, () => entry.cancelled);
         if (!mesh || entry.cancelled) return;
         show(entry, mesh, named(marks.length));
         entry.landmarks = marks.length;
@@ -691,13 +882,14 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
         landmarksAsk.then(async (late) => {
           const lateMarks = landmarkParts(x, y, late?.parts);
           if (!lateMarks.length || entry.cancelled || !tiles.has(key)) return;
-          const mesh = await meshOf([...withoutCovered(parts, lateMarks), ...lateMarks], groundAt, () => entry.cancelled);
+          const mesh = await meshOf([...withoutCovered(parts, lateMarks), ...lateMarks].filter(keep), groundAt, () => entry.cancelled);
           if (!mesh || entry.cancelled || !tiles.has(key)) return;
           show(entry, mesh, named(lateMarks.length));
           entry.landmarks = lateMarks.length;
         });
       }
     } catch (error) {
+      if (entry.cancelled) return;
       console.warn("Buildings tile failed", key, error);
       entry.status = "error";
       entry.retryAt = Date.now() + 20000;
@@ -715,7 +907,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       let freed = false;
       const free = () => { if (freed) return; freed = true; busy--; pump(); };
       const timer = setTimeout(() => {
-        if (entry.status === "loading") { entry.cancelled = true; tiles.delete(key); }
+        if (entry.status === "loading" && tiles.get(key) === entry) drop(key);
         free();
       }, 60000);
       build(key, x, y).finally(() => { clearTimeout(timer); free(); });
@@ -726,13 +918,15 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     const entry = tiles.get(key);
     if (!entry) return;
     entry.cancelled = true;
+    entry.controller?.abort();
+    landmarkMeshes.drop(key);
     if (entry.primitive) scene.primitives.remove(entry.primitive);
     tiles.delete(key);
   }
 
   function plan() {
-    if (!enabled) return;
-    const height = earth.cameraHeight();
+    if (!enabled || earth.photoreal?.show || earth.cityMeshInView()) return;
+    const height = clearance();
     if (height > MAX_HEIGHT || riding()) return;
     const { lon, lat } = earth.center();
     const [cx, cy] = tileOf(lon, lat);
@@ -741,10 +935,16 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     // 3×3 tiles around the centre; 5×5 only when looking down from low enough to see them all.
     const reach = height < 1500 || pitch > -30 || earth.lightDetail ? 1 : 2;
     const wanted = [];
-    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) wanted.push([cx + dx, cy + dy, dx * dx + dy * dy]);
+    const world = 2 ** Z;
+    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+      if (cy + dy < 0 || cy + dy >= world) continue;
+      wanted.push([((cx + dx) % world + world) % world, cy + dy, dx * dx + dy * dy]);
+    }
     wanted.sort((a, b) => a[2] - b[2]);
     const now = Date.now();
     queue.length = 0;
+    const wantedKeys = new Set(wanted.map(([x, y]) => `${x}/${y}`));
+    for (const [key, entry] of tiles) if (entry.status === "loading" && !wantedKeys.has(key)) drop(key);
     for (const [x, y] of wanted) {
       const key = `${x}/${y}`;
       const entry = tiles.get(key);
@@ -752,7 +952,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       if (entry && entry.status === "loading" && !entry.started) { entry.used = now; queue.push({ key, x, y }); continue; }
       if (entry && !(entry.status === "error" && now > entry.retryAt)) { entry.used = now; continue; }
       if (entry) drop(key);
-      tiles.set(key, { status: "loading", used: now });
+      tiles.set(key, { status: "loading", used: now, controller: new AbortController() });
       queue.push({ key, x, y });
     }
     pump();
@@ -767,14 +967,18 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   let high = false;
   let wasRiding = false;
   const visible = () => enabled && !earth.photoreal?.show && !earth.cityMeshInView() && !high && !riding();
-  function sync() { for (const entry of tiles.values()) if (entry.primitive) entry.primitive.show = visible(); }
+  function sync() {
+    const show = visible();
+    for (const entry of tiles.values()) if (entry.primitive) entry.primitive.show = show;
+    landmarkMeshes.sync(show);
+  }
   viewer.camera.moveEnd.addEventListener(sync);
   viewer.camera.changed.addEventListener(() => {
-    const height = earth.cameraHeight();
+    const height = clearance();
     if (high !== height > 6000) { high = height > 6000; sync(); }
     const ride = riding();
     if (ride !== wasRiding) { wasRiding = ride; sync(); }
-    if (height < MAX_HEIGHT) plan();
+    // Start a new tile ring when the camera settles. Keep the previous meshes during a pan.
   });
   viewer.camera.percentageChanged = 0.2;
 
@@ -798,11 +1002,14 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       for (const f of tile.footprints) {
         if (lon < f.west - pad || lon > f.east + pad || lat < f.south - pad || lat > f.north + pad) continue;
         const area = (f.east - f.west) * (f.north - f.south);
+        if (f.holes?.some((hole) => inside(hole, lon, lat))) continue;
         if ((inside(f.ring, lon, lat) || !best) && area < bestArea) { best = f; bestArea = area; }
       }
       if (!best) return { title: "Building", Source: tile.sourceName };
       return { title: typeof best.name === "string" && best.name ? best.name : "Building",
         "Height (m)": `${Math.round(best.height)}${best.measured ? "" : " (estimated)"}`,
+        ...(best.heightSource ? { "Height source": best.heightSource } : {}),
+        ...(best.mappedPart ? { Model: "Mapped building part" } : {}),
         ...(best.roof ? { Roof: String(best.roof).replace(/_/g, " ") } : {}),
         ...(best.facade && best.facade !== "landmark" ? { Facade: `${best.facade} (generated)` } : {}), Source: tile.sourceName };
     },

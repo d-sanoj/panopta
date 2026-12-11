@@ -1,0 +1,15 @@
+/* Extra information about the selection (military context, ISS telemetry, the drone check) opens in the
+   right-hand column under the details card, not over the left rail. The column (.panels in earth.css) is
+   bounded by the top and status bars; with extra information open it scrolls as one, so the details stay
+   whole and the extra panel follows them (main.js scrolls it into view when it opens). */
+.panels > .awareness-panel, .panels > .iss-telemetry, .panels > .drone-check {
+  position: static; left: auto; top: auto; bottom: auto; z-index: auto;
+  width: auto; max-height: none; flex: 0 0 auto; overflow: visible;
+  border-radius: 16px; animation: rise 0.2s ease;
+}
+.panels:has(> .awareness-panel:not([hidden]), > .iss-telemetry:not([hidden]), > .drone-check:not([hidden])) {
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.panels:has(> .awareness-panel:not([hidden]), > .iss-telemetry:not([hidden]), > .drone-check:not([hidden])) > .info-panel {
+  flex: 0 0 auto; max-height: none;
+}

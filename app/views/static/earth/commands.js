@@ -56,6 +56,9 @@ const HIDE = /^(hide|turn off|switch off|disable|remove|drop|take off|clear)\s+(
 const CLEAR_ALL = /^((clear|hide|remove|turn off|switch off)( all)?( the)? (everything|layers|all layers|map)|clear( all)?|no layers)$/;
 const FLY = /^(fly|go|take me|jump|head|move|travel|zoom)( (to|over|into|towards?))?\s+(.+)$/;
 const NEAR = /^(.+?)\s+(near|around|over|in|at)\s+(.+)$/;
+// Asking where a place is marks it without moving the camera; only "fly/go/take me" travels.
+const WHERE = /^(where is|where's|wheres|where are|locate|mark|pin|show me where)( the)?\s+(.+?)( is| are)?( on the map)?$/;
+const CLEAR_MARKS = /^(clear|remove|hide|delete|drop)( all)?( the| my)? (marks|pins|markers|marked places|place ?marks)$/;
 const CALLSIGN = /^[a-z]{2,3}\d{1,4}[a-z]{0,2}$/;
 // Words that make "show me …" a question for the model, not a place name: "the busiest airports".
 const NOT_A_PLACE = /\b(busiest|biggest|largest|tallest|highest|deepest|longest|nearest|closest|best|worst|most|least|top|all|every|any|some|which|where|what|how|why|who|flights?|planes?|ships?|with|without|that|than|between|compare|today|yesterday|last|latest|recent)\b/;
@@ -93,6 +96,7 @@ export function parseClause(clause, catalog, stories = []) {
   for (const [pattern, mode] of STYLES) if (pattern.test(clause)) return [{ name: "set_optics", args: { mode } }];
   if (CLEAR_ALL.test(clause)) return [{ name: "clear_layers", args: {} }];
   if (/^(clear|stop|no|remove) (the )?(spotlight|highlights?)$/.test(clause)) return [{ name: "clear_spotlight", args: {} }];
+  if (CLEAR_MARKS.test(clause)) return [{ name: "clear_marks", args: {} }];
   let m;
   if ((m = /^(military( context| awareness)?|what military (is|are) (near|around) (here|me)|military (near|around) (here|me))$/.exec(clause))) return [{ name: "military_context", args: {} }];
   // Analyst questions answered from loaded data: counts, superlatives and follow-ups.
@@ -145,14 +149,15 @@ export function parseClause(clause, catalog, stories = []) {
     const near = NEAR.exec(m[4]);
     const ids = matchLayers(near ? near[1] : m[4], catalog);
     if (ids.length) return [...(near ? [{ name: "fly_to_place", args: { place: near[3], view: "city" } }] : []), { name: "set_layers", args: { on: ids } }];
-    if (m[1].startsWith("show") && placeOrNull(m[4])) return [{ name: "fly_to_place", args: { place: m[4], view: "city" } }];
+    if (m[1].startsWith("show") && placeOrNull(m[4])) return [{ name: "mark_place", args: { place: m[4] } }];
   }
   const near = NEAR.exec(clause);
   if (near) {
     const ids = matchLayers(near[1], catalog);
     if (ids.length) return [{ name: "fly_to_place", args: { place: near[3], view: "city" } }, { name: "set_layers", args: { on: ids } }];
   }
-  if ((m = FLY.exec(clause)) && !/^(in|out)$/.test(m[4]) && placeOrNull(m[4])) return [{ name: "fly_to_place", args: { place: m[4], view: "city" } }];
+  if ((m = WHERE.exec(clause)) && !matchLayers(m[3], catalog).length && placeOrNull(m[3])) return [{ name: "mark_place", args: { place: m[3] } }];
+  if ((m = FLY.exec(clause)) && !/^(in|out)$/.test(m[4]) && (placeOrNull(m[4]) || /^(there|it|that)$/.test(m[4]))) return [{ name: "fly_to_place", args: { place: m[4], view: "city" } }];
   const bare = matchLayers(clause, catalog);
   if (bare.length) return [{ name: "set_layers", args: { on: bare } }];
   return null;
@@ -178,7 +183,7 @@ function superlative(word, layerId) {
   return size ? { aggregate: "max", field: size } : null;
 }
 
-const ORDER = { fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
+const ORDER = { clear_marks: 0, mark_place: 0, fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
   clear_spotlight: 7, show_nearest_camera: 8, military_context: 9, analyst_query: 9, drone_check: 10, radio_tuner: 10, sonar: 10, play_story: 11, follow_satellite: 12, follow_flight: 13 };
 
 /**
@@ -198,7 +203,7 @@ export function parseCommand(text, catalog = [], stories = []) {
   if (unparsed.length && parts.length > 1) {
     const whole = parseClause(normalise(text), catalog, stories);
     if (whole) {
-      for (const step of whole) if (step.name === "fly_to_place") {
+      for (const step of whole) if (step.name === "fly_to_place" || step.name === "mark_place") {
         const at = String(text).toLowerCase().indexOf(step.args.place);
         if (at >= 0) step.args.place = String(text).slice(at, at + step.args.place.length);
       }
@@ -211,7 +216,7 @@ export function parseCommand(text, catalog = [], stories = []) {
     return at >= 0 ? String(text).slice(at, at + place.length) : place;
   };
   for (const step of steps) {
-    if (step.name === "fly_to_place") step.args.place = restore(step.args.place);
+    if (step.name === "fly_to_place" || step.name === "mark_place") step.args.place = restore(step.args.place);
     if (step.name === "analyst_query") for (const key of ["region", "near"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
   }
   // Two set_layers steps become one, so layers load together.

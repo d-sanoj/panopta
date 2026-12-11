@@ -10,7 +10,7 @@
 
 import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
-import { createFrameMonitor, deviceBudget, retryingResource } from "./robust.js";
+import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
 
 const BUDGET = deviceBudget();
 
@@ -68,7 +68,9 @@ export const BASEMAPS = {
     // tiles shows rectangular patches that jump as tiles change level. Far and mid-distance tiles come
     // from one cloudless Sentinel-2 mosaic instead; Esri's sharp imagery takes over close up.
     far: "sentinel",
-    nearFromLevel: 12,
+    // Camera heights (m) between which the far mosaic fades out over Esri (see basemapLayers).
+    fade: [15000, 60000],
+    dropFlat: true,
   },
   esriraw: {
     name: "Esri only",
@@ -79,11 +81,13 @@ export const BASEMAPS = {
     maximumLevel: 23,
     credit: "Esri, Maxar, Earthstar Geographics",
     missingTile: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/19/0/0",
+    dropFlat: true,
   },
   sentinel: {
     name: "Sentinel-2 cloudless",
     url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/g/{z}/{y}/{x}.jpg",
     maximumLevel: 15,
+    dropFlat: true,
     credit: "Sentinel-2 cloudless 2023 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2023)",
   },
   osm: {
@@ -106,39 +110,65 @@ export const BASEMAPS = {
   },
 };
 
+const probe = typeof document !== "undefined" ? document.createElement("canvas") : null;
+
+function flatGrayImage(image) {
+  if (!probe || !image?.width) return false;
+  try {
+    probe.width = probe.height = 12;
+    const context = probe.getContext("2d", { willReadFrequently: true });
+    context.drawImage(image, 0, 0, 12, 12);
+    return isFlatGray(context.getImageData(0, 0, 12, 12).data);
+  } catch {
+    return false; // an unreadable image is kept
+  }
+}
+
+// Cesium's tile discard policy interface: the provider's "missing tile" check, then the flat-grey check.
+class ImageryCheck {
+  constructor(missing, dropFlat) { this.missing = missing; this.dropFlat = dropFlat; }
+  isReady() { return true; }
+  shouldDiscardImage(image) {
+    return (this.missing?.isReady() && this.missing.shouldDiscardImage(image)) || (this.dropFlat && flatGrayImage(image));
+  }
+}
+
+// Place names are drawn as text over the globe by labels.js (picture-tile names blurred in tilted views).
+// Basemaps that already print their own names: the overlay would double them.
+const NAMED_BASEMAPS = new Set(["osm", "dark"]);
+
 export function imageryProvider(spec) {
   const pixels = [];
   for (const x of [16, 64, 128, 192, 240]) for (const y of [16, 128, 240]) pixels.push(new Cesium.Cartesian2(x, y));
+  const missing = spec.missingTile
+    ? new Cesium.DiscardMissingTileImagePolicy({ missingImageUrl: spec.missingTile, pixelsToCheck: pixels, disableCheckIfAllPixelsAreTransparent: true })
+    : null;
   return new Cesium.UrlTemplateImageryProvider({
     // Failed tiles are asked again with back-off (429s, 5xx, dropped connections) instead of leaving holes.
     url: typeof spec.url === "string" ? retryingResource(spec.url) : spec.url,
     maximumLevel: spec.maximumLevel,
     credit: new Cesium.Credit(spec.credit),
-    tileDiscardPolicy: spec.missingTile
-      ? new Cesium.DiscardMissingTileImagePolicy({ missingImageUrl: spec.missingTile, pixelsToCheck: pixels, disableCheckIfAllPixelsAreTransparent: true })
-      : undefined,
+    tileDiscardPolicy: missing || spec.dropFlat ? new ImageryCheck(missing, spec.dropFlat) : undefined,
   });
 }
 
+
 // The layers a basemap is drawn with, bottom first. A blended basemap draws the sharp imagery at every
-// level, with the far mosaic over it up to `nearFromLevel - 1`. Both choices matter:
-// - The sharp layer at every level means a close tile that is still loading shows its own (blurrier)
-//   parent from the same source. When the sharp layer started at level 12, a loading tile showed the far
-//   mosaic instead, whose colours differ (Lake Michigan is navy in Sentinel-2, teal in Esri), so zooming
-//   through ~20 km flashed a patchwork of rectangles; before that it showed the bare globe.
-// - The far mosaic on top far out hides Esri's mid-level patchwork of different satellites and seasons.
+// level with the far mosaic over it, and the mosaic fades out by camera height (farMosaicAlpha), not by
+// tile level. Cutting it at a tile level split a tilted view into rectangles of two sources whose colours
+// differ (Lake Michigan is navy in Sentinel-2, teal in Esri), and the rectangles jumped as tiles changed
+// level; a fade by height keeps one look across the whole view and blends the change in.
 function basemapLayers(spec) {
   if (!spec.far) return [new Cesium.ImageryLayer(imageryProvider(spec))];
   return [
     new Cesium.ImageryLayer(imageryProvider(spec)),
-    new Cesium.ImageryLayer(imageryProvider(BASEMAPS[spec.far]), { maximumTerrainLevel: spec.nearFromLevel - 1 }),
+    Object.assign(new Cesium.ImageryLayer(imageryProvider(BASEMAPS[spec.far])), { fade: spec.fade }),
   ];
 }
 
 export async function createScene(container, config) {
-  // Tile servers here speak HTTP/2, so many requests can share a connection: let more run at once.
-  Cesium.RequestScheduler.maximumRequests = 120;
-  Cesium.RequestScheduler.maximumRequestsPerServer = 36;
+  Cesium.RequestScheduler.maximumRequests = 48;
+  Cesium.RequestScheduler.maximumRequestsPerServer = 12;
   if (config.cesium_ion_token) Cesium.Ion.defaultAccessToken = config.cesium_ion_token;
   else Cesium.Ion.defaultAccessToken = "";
 
@@ -168,21 +198,50 @@ export async function createScene(container, config) {
     targetFrameRate: 60,
     contextOptions: { webgl: { alpha: false, antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: false } },
   });
+  // Cesium ships these small local tiles. They cover the Earth before any network provider has data.
+  const preview = viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
+    url: "/static/vendor/cesium/Assets/Textures/NaturalEarthII/{z}/{x}/{reverseY}.jpg",
+    tilingScheme: new Cesium.GeographicTilingScheme(), maximumLevel: 2,
+    credit: new Cesium.Credit("Natural Earth raster imagery"),
+  }));
   let baseLayers = basemapLayers(BASEMAPS.esri);
-  baseLayers.forEach((layer, i) => viewer.imageryLayers.add(layer, i));
+  baseLayers.forEach((layer, i) => viewer.imageryLayers.add(layer, i + 1));
+  // The far mosaic fades with camera height; fully faded it is hidden, so its tiles stop loading.
+  const updateBasemap = () => {
+    const height = viewer.scene.camera.positionCartographic.height;
+    const far = baseLayers[1];
+    if (!far) return;
+    const alpha = farMosaicAlpha(height, far.fade);
+    far.alpha = alpha;
+    far.show = alpha > 0.01;
+  };
+  updateBasemap();
+  viewer.scene.preRender.addEventListener(updateBasemap);
   viewer.clock.shouldAnimate = true;
   viewer.clock.currentTime = Cesium.JulianDate.now();
   viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK;
 
   const scene = viewer.scene;
   const globe = scene.globe;
+  const firstMap = new Promise((resolve) => {
+    let timer;
+    const done = () => { clearTimeout(timer); remove(); resolve(); };
+    const remove = scene.postRender.addEventListener(() => {
+      if (globe._surface?._tilesToRender?.some((tile) =>
+        tile.data?.imagery?.some((item) => item.readyImagery?.imageryLayer === preview))) done();
+    });
+    timer = setTimeout(done, 750);
+  });
   // Look: sunlight on the globe, a dynamic atmosphere, soft fog, HDR and a touch of bloom on lights.
   globe.enableLighting = true;
   globe.dynamicAtmosphereLighting = true;
   globe.dynamicAtmosphereLightingFromSun = true;
   globe.showGroundAtmosphere = true;
   globe.depthTestAgainstTerrain = true;
-  globe.maximumScreenSpaceError = 2;
+  const settledError = BUDGET.tier === "low" ? 3 : 2;
+  globe.maximumScreenSpaceError = settledError;
+  scene.camera.moveStart.addEventListener(() => { globe.maximumScreenSpaceError = settledError * 2; });
+  scene.camera.moveEnd.addEventListener(() => { globe.maximumScreenSpaceError = settledError; scene.requestRender(); });
   // Tiles kept ready to draw after they leave the screen: coming back to them is instant (~60 ms).
   // Phones and small-memory devices keep fewer.
   globe.tileCacheSize = BUDGET.globeTiles;
@@ -190,10 +249,10 @@ export async function createScene(container, config) {
   // made the visible tiles wait behind them. Look-ahead below is aimed where the camera is going instead.
   globe.preloadSiblings = false;
   globe.preloadAncestors = true;
-  globe.loadingDescendantLimit = 30;
-  // More tile work per frame (Cesium's default is 5 ms) and more meshes built in parallel.
-  if (globe._surface && "_loadQueueTimeSlice" in globe._surface) globe._surface._loadQueueTimeSlice = 20;
-  Cesium.TerrainData.maximumAsynchronousTasks = 16;
+  globe.loadingDescendantLimit = 18;
+  // Budget tile work in short slices so it does not crowd out a moving camera.
+  if (globe._surface && "_loadQueueTimeSlice" in globe._surface) globe._surface._loadQueueTimeSlice = 6;
+  Cesium.TerrainData.maximumAsynchronousTasks = 8;
   globe.baseColor = Cesium.Color.fromCssColorString("#0b1520");
   globe.atmosphereLightIntensity = 11;
   scene.highDynamicRange = false;
@@ -228,33 +287,43 @@ export async function createScene(container, config) {
 
   // Terrain: Cesium World Terrain with a token; otherwise AWS Terrain Tiles (pre-built, ~0.2 s a tile),
   // then Re:Earth (on-demand meshes, slow on a cache miss), flat if nothing answers.
-  let terrainName = "Flat (no terrain service reachable)";
-  try {
-    if (config.cesium_ion_token) {
-      viewer.terrainProvider = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true, requestWaterMask: true });
-      terrainName = "Cesium World Terrain";
-    } else if (await terrariumReachable()) {
-      viewer.terrainProvider = new TerrariumTerrainProvider({
-        credit: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> · SRTM, GMTED, NED, ETOPO1',
-      });
-      terrainName = "AWS Terrain Tiles";
-    } else {
-      viewer.terrainProvider = await Cesium.CesiumTerrainProvider.fromUrl(REEARTH_TERRAIN, {
-        requestVertexNormals: true,
-        requestWaterMask: true,
-        credit: new Cesium.Credit('<a href="https://terrain.reearth.land/" target="_blank" rel="noopener">Re:Earth Terrain</a> · Mapterhorn · EGM2008', true),
-      });
-      terrainName = "Re:Earth Terrain";
+  let terrainName = config.cesium_ion_token ? "Connecting to Cesium World Terrain" : "AWS Terrain Tiles";
+  const setupTerrain = async () => {
+    try {
+      let terrain;
+      if (config.cesium_ion_token) {
+        terrain = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true, requestWaterMask: true });
+        terrainName = "Cesium World Terrain";
+      } else if (await terrariumReachable(1800)) {
+        terrain = new TerrariumTerrainProvider({
+          credit: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> · SRTM, GMTED, NED, ETOPO1',
+        });
+        terrainName = "AWS Terrain Tiles";
+      } else {
+        terrain = await Cesium.CesiumTerrainProvider.fromUrl(REEARTH_TERRAIN, {
+          requestVertexNormals: true, requestWaterMask: true,
+          credit: new Cesium.Credit('<a href="https://terrain.reearth.land/" target="_blank" rel="noopener">Re:Earth Terrain</a> · Mapterhorn · EGM2008', true),
+        });
+        terrainName = "Re:Earth Terrain";
+      }
+      await firstMap;
+      if (!viewer.isDestroyed()) viewer.terrainProvider = terrain;
+    } catch (error) {
+      terrainName = "Flat globe";
+      console.warn("Terrain unavailable, using a flat globe:", error);
+    } finally {
+      scene.requestRender();
+      document.dispatchEvent(new Event("earth:terrainready"));
     }
-  } catch (error) {
-    console.warn("Terrain unavailable, using a flat globe:", error);
-  }
+  };
 
   let cityRequest = 0;
   let photoRequest = 0;
   let pendingPhoto;
   const earth = {
-    viewer, scene, globe, config, terrainName,
+    viewer, scene, globe, config, firstMap,
+    get terrainName() { return terrainName; },
+    get basemapLayers() { return baseLayers; },
     basemapId: "esri",
     photoreal: null, // Cesium3DTileset when on
     cityMesh: null,
@@ -265,10 +334,20 @@ export async function createScene(container, config) {
       if (!spec) return;
       const layers = viewer.imageryLayers;
       const next = basemapLayers(spec);
-      next.forEach((layer, i) => layers.add(layer, i));
+      next.forEach((layer, i) => layers.add(layer, i + 1));
       for (const layer of baseLayers) layers.remove(layer, true);
       baseLayers = next;
+      updateBasemap();
       earth.basemapId = id;
+      earth.setPlaceNames(earth.placeNames);
+    },
+    // Place names over the imagery (on by default; off on basemaps that print their own).
+    placeNames: true,
+    // Whether labels.js draws names now: on, and not over a basemap that prints its own.
+    get placeNamesVisible() { return earth.placeNames && !NAMED_BASEMAPS.has(earth.basemapId); },
+    setPlaceNames(on) {
+      earth.placeNames = Boolean(on);
+      scene.requestRender();
     },
     setBloom(on) { bloom.enabled = on; },
     // Sunlight shows day and night from orbit; close to the ground it would hide the imagery at night,
@@ -384,11 +463,14 @@ export async function createScene(container, config) {
       const height = Math.max(1, viewer.camera.positionCartographic.height);
       return Math.max(0, Math.min(22, Math.log2(40075016.686 / (height * 1.2)) - 1));
     },
-    async flyTo({ lon, lat, height = 15000, heading = 0, pitch = -45, duration = 2.2, range }) {
+    async flyTo({ lon, lat, height = 15000, heading = 0, pitch = -45, duration = 1.35, range }) {
+      const request = ++navigationRequest;
       if (range) {
         // Aim at the ground, not sea level: in a high city (Hyderabad is ~500 m up) a short range
         // measured from sea level would put the camera inside the terrain.
-        const ground = range < 2e5 ? await groundHeight(viewer, lon, lat) : 0;
+        earth.prefetch.prefetch(lon, lat, range);
+        const ground = range < 2e5 ? await groundHeight(viewer, lon, lat, range < 470 ? 450 : 260) : 0;
+        if (request !== navigationRequest) return;
         viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, ground), 10), {
           offset: new Cesium.HeadingPitchRange(Cesium.Math.toRadians(heading), Cesium.Math.toRadians(pitch), range),
           duration,
@@ -402,6 +484,7 @@ export async function createScene(container, config) {
       });
     },
   };
+  let navigationRequest = 0;
   function applyLighting() {
     const on = earth.lighting && (earth.nightClose || viewer.camera.positionCartographic.height > 3e5);
     if (globe.enableLighting !== on) {
@@ -412,9 +495,20 @@ export async function createScene(container, config) {
   viewer.camera.changed.addEventListener(applyLighting);
   applyLighting();
   earth.governor = createGovernor(viewer);
+  let settling = 0;
+  const stopRefining = () => { clearTimeout(settling); settling = 0; earth.governor.release("map-refinement"); };
+  const refine = () => {
+    if (settling) return;
+    earth.governor.hold("map-refinement", 24);
+    settling = setTimeout(stopRefining, 6000);
+  };
+  firstMap.then(refine);
+  scene.camera.moveEnd.addEventListener(() => { stopRefining(); refine(); });
+  globe.tileLoadProgressEvent.addEventListener((count) => { if (count === 0) stopRefining(); });
   earth.budget = BUDGET;
   earth.frames = createFrameMonitor(earth);
   earth.prefetch = createPrefetch(earth);
+  earth.terrainReady = setupTerrain();
   return earth;
 }
 
@@ -459,208 +553,119 @@ function createGovernor(viewer) {
 }
 
 
-// --- Look-ahead ---------------------------------------------------------------------------------
-// Tiles for where the camera is about to be: the destination of a fly-to the moment it starts, the view
-// a zoom is easing towards, and one step closer once the view has settled. A grid of sight lines from
-// that future camera finds the ground it will see and how far away each part is, which gives the tile
-// level Cesium will draw there. Terrain and imagery for those tiles load together, ahead of Cesium
-// (which only asks for a tile's imagery after its terrain has arrived): terrain into the decoded cache,
-// imagery into the browser's HTTP cache.
+// A small destination preview shares the browser's cache with Cesium. Data overlays and labels
+// stay on Cesium's visible-tile scheduler, so they never compete for speculative requests.
 function createPrefetch(earth) {
-  const { viewer, globe, scene } = earth;
+  const { viewer, scene, globe } = earth;
   const camera = viewer.camera;
   const ellipsoid = Cesium.Ellipsoid.WGS84;
   const ghost = new Cesium.Camera(scene);
-  const seen = new Set();
-  const R = 6371000;
-  const COLS = 10, ROWS = 8;
+  const point = new Cesium.Cartesian2();
+  const requested = new Set();
+  const PARALLEL = 4;
+  const LIMIT = 12;
+  let controller = new AbortController();
+  let queue = [], active = 0, focus = "";
+  let usingSphere = false;
 
-  // Roughly the tile level Cesium draws for ground this far from the camera.
-  const levelFor = (distance) => Math.max(1, Math.min(18, Math.round(Math.log2((Math.PI * R) / Math.max(30, distance)) + 1.3)));
+  function mapPoint(lon, lat, level) {
+    const n = 2 ** level, s = Math.sin(Cesium.Math.toRadians(Math.max(-85, Math.min(85, lat))));
+    return [((lon + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
+  }
 
-  // Only plain {z}/{x}/{y} tile URLs; WMS overlays (bbox templates, servers without CORS) are left to Cesium.
-  const warmable = (provider) => provider instanceof Cesium.UrlTemplateImageryProvider && typeof provider.url === "string"
-    && provider.url.includes("{z}") && !/\{(?![zxy]\})[^}]*\}/.test(provider.url);
-
-  function warmImagery(lon, lat, level) {
-    const layers = viewer.imageryLayers;
-    for (let i = 0; i < layers.length; i++) {
-      const layer = layers.get(i);
-      if (!layer.show || level < (layer._minimumTerrainLevel ?? 0) || level > (layer._maximumTerrainLevel ?? 99)) continue;
-      const provider = layer.imageryProvider;
-      if (!warmable(provider)) continue;
-      const z = Math.min(level + 1, provider.maximumLevel ?? 19);
-      const n = 2 ** z;
-      const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
-      const cx = Math.floor(((lon + 180) / 360) * n);
-      const cy = Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const x = ((cx + dx) % n + n) % n, y = cy + dy;
-        if (y < 0 || y >= n) continue;
-        const url = provider.url.replace("{z}", z).replace("{x}", x).replace("{y}", y);
-        if (seen.has(url)) continue;
-        seen.add(url);
-        if (seen.size > 6000) seen.clear();
-        fetch(url, { mode: "cors", credentials: "omit", priority: "high" }).then((r) => r.blob()).catch(() => {});
-      }
+  function pump() {
+    while (!document.hidden && active < PARALLEL && queue.length) {
+      const url = queue.shift();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(3200)]);
+      active++;
+      fetch(url, { mode: "cors", credentials: "omit", priority: "low", signal })
+        .then(async (response) => {
+          if (!response.ok) return;
+          await response.blob();
+          requested.add(url);
+          if (requested.size > 600) requested.delete(requested.values().next().value);
+        })
+        .catch(() => {})
+        .finally(() => { active--; pump(); });
     }
   }
-  function warmPoint(lon, lat, level) {
-    const levels = level > 2 ? [level - 1, level] : [level];
-    viewer.terrainProvider.warm?.(lon, lat, levels, 1);
-    for (const l of levels) warmImagery(lon, lat, l);
+
+  function prioritize(lon, lat, distance, context = []) {
+    if (!globe.show || document.hidden) return;
+    const layer = earth.basemapLayers[+(earth.basemapLayers.length > 1 && distance > 80000)];
+    const provider = layer?.imageryProvider;
+    if (!(provider instanceof Cesium.UrlTemplateImageryProvider) || !provider.url.includes("{z}")) return;
+    const scale = 2 * Math.tan((camera.frustum.fovy || 1) / 2);
+    const cos = Math.max(0.08, Math.cos(Cesium.Math.toRadians(lat)));
+    const world = 40075016.686 * cos;
+    const pixel = Math.max(1, distance) * scale / Math.max(400, scene.canvas.height);
+    const target = Math.max(0, Math.min(provider.maximumLevel ?? 20, Math.round(Math.log2(world / (pixel * 256)))));
+    const [cx, cy] = mapPoint(lon, lat, Math.max(0, target - 2)).map(Math.floor);
+    const key = provider.url + ":" + target + "/" + cx + "/" + cy;
+    if (focus === key) return;
+    focus = key;
+    controller.abort();
+    controller = new AbortController();
+    const urls = new Set();
+    function add(lng, latitude, z, dx = 0, dy = 0) {
+      const n = 2 ** z;
+      const [px, py] = mapPoint(lng, latitude, z).map(Math.floor);
+      const x = ((px + dx) % n + n) % n, y = py + dy;
+      if (y < 0 || y >= n) return;
+      const url = provider.url.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+      if (!requested.has(url) && urls.size < LIMIT) urls.add(url);
+    }
+    add(lon, lat, Math.max(0, target - 3));
+    const nearer = Math.max(0, target - 1);
+    for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) add(lon, lat, nearer, dx, dy);
+    add(lon, lat, target);
+    for (const p of context) add(p.lon, p.lat, target);
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) add(lon, lat, target, dx, dy);
+    queue = [...urls];
+    pump();
   }
 
-  // Warm everything a camera at `position` looking (heading, pitch) will see.
   function warmView(position, heading, pitch) {
-    if (!globe.show || !position) return;
+    if (!position || !globe.show) return;
     ghost.frustum = camera.frustum.clone();
     ghost.setView({ destination: position, orientation: { heading, pitch, roll: 0 } });
-    const w = scene.canvas.clientWidth, h = scene.canvas.clientHeight;
-    const pt = new Cesium.Cartesian2();
-    // Nearest ground first: that is what the eye is on, and what Cesium wants sharpest.
+    const { clientWidth: width, clientHeight: height } = scene.canvas;
     const hits = [];
-    for (let r = ROWS - 1; r >= 0; r--) for (let c = 0; c < COLS; c++) {
-      pt.x = ((c + 0.5) / COLS) * w;
-      pt.y = ((r + 0.5) / ROWS) * h;
-      const ray = ghost.getPickRay(pt);
+    for (const [u, v] of [[0.5, 0.54], [0.3, 0.62], [0.7, 0.62], [0.5, 0.73]]) {
+      point.x = width * u;
+      point.y = height * v;
+      const ray = ghost.getPickRay(point);
       const hit = ray && Cesium.IntersectionTests.rayEllipsoid(ray, ellipsoid);
       if (!hit) continue;
-      const point = Cesium.Ray.getPoint(ray, hit.start);
-      const carto = ellipsoid.cartesianToCartographic(point);
-      if (carto) hits.push([hit.start, carto]);
+      const ground = ellipsoid.cartesianToCartographic(Cesium.Ray.getPoint(ray, hit.start));
+      if (ground) hits.push({ lon: Cesium.Math.toDegrees(ground.longitude), lat: Cesium.Math.toDegrees(ground.latitude), distance: hit.start });
     }
-    hits.sort((a, b) => a[0] - b[0]);
-    for (const [distance, carto] of hits) warmPoint(Cesium.Math.toDegrees(carto.longitude), Cesium.Math.toDegrees(carto.latitude), levelFor(distance));
-  }
-  // A point and height (no orientation): looking straight down.
-  function prefetch(lon, lat, height) {
-    warmView(Cesium.Cartesian3.fromDegrees(lon, lat, height), 0, -Math.PI / 2);
+    if (hits.length) prioritize(hits[0].lon, hits[0].lat, hits[0].distance, hits.slice(1));
   }
 
-  // Fly-tos: warm the destination view as the flight starts.
   const flyTo = camera.flyTo.bind(camera);
   camera.flyTo = (options) => {
-    try {
-      let d = options && options.destination;
-      if (d instanceof Cesium.Rectangle) d = camera.getRectangleCameraCoordinates(d);
-      const o = options.orientation || {};
-      let heading = o.heading ?? camera.heading, pitch = o.pitch ?? -Math.PI / 2;
-      if (o.direction && o.up) { heading = camera.heading; pitch = -Math.PI / 2; }
-      warmView(d, heading, pitch);
-    } catch { /* never block a flight */ }
+    if (!usingSphere) {
+      try {
+        const destination = options.destination;
+        const position = destination instanceof Cesium.Rectangle ? camera.getRectangleCameraCoordinates(destination) : destination;
+        const o = options.orientation ?? {};
+        warmView(position, o.heading ?? camera.heading, o.pitch ?? -Math.PI / 2);
+      } catch { /* The preview must not delay a camera move. */ }
+    }
     return flyTo(options);
   };
   const flyToSphere = camera.flyToBoundingSphere.bind(camera);
   camera.flyToBoundingSphere = (sphere, options = {}) => {
     try {
-      const off = options.offset || new Cesium.HeadingPitchRange(camera.heading, -Math.PI / 4, sphere.radius * 3);
-      const range = off.range || sphere.radius * 3;
-      const enu = Cesium.Transforms.eastNorthUpToFixedFrame(sphere.center);
-      // Camera sits `range` back from the centre, opposite its looking direction.
-      const ch = Math.cos(off.pitch), local = new Cesium.Cartesian3(-Math.sin(off.heading) * ch * range, -Math.cos(off.heading) * ch * range, -Math.sin(off.pitch) * range);
-      warmView(Cesium.Matrix4.multiplyByPoint(enu, local, new Cesium.Cartesian3()), off.heading, off.pitch);
-    } catch { /* never block a flight */ }
-    return flyToSphere(sphere, options);
+      const position = Cesium.Cartographic.fromCartesian(sphere.center);
+      prioritize(Cesium.Math.toDegrees(position.longitude), Cesium.Math.toDegrees(position.latitude),
+        options.offset?.range || Math.max(100, sphere.radius * 3));
+    } catch { /* The preview must not delay a camera move. */ }
+    usingSphere = true;
+    try { return flyToSphere(sphere, options); }
+    finally { usingSphere = false; }
   };
 
-  // --- The area around the view ------------------------------------------------------------------
-  // Once the view has settled, the ground around it loads in the background out to AREA_KM, finest
-  // near the centre and coarser outwards, as the globe itself draws distance: at each level down,
-  // a square of tiles a few tiles across, so every level doubles the radius. Panning, turning and
-  // zooming nearby then draw from the cache. Requests are low priority, a few at a time, and stop the
-  // moment the camera moves again (it restarts around wherever the camera settles next).
-  const AREA_KM = 100;
-  const RING = 3; // terrain tiles each side of the centre at each level
-  const PARALLEL = 24;
-  const done = new Set();
-  let queue = [], active = 0, generation = 0;
-  const merc = (lon, lat, z) => {
-    const n = 2 ** z, s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
-    return [((lon + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
-  };
-  function pump() {
-    while (active < PARALLEL && queue.length) {
-      const url = queue.shift();
-      if (done.has(url)) continue;
-      done.add(url);
-      if (done.size > 30000) done.clear();
-      active++;
-      const gen = generation;
-      fetch(url, { mode: "cors", credentials: "omit", priority: "low" })
-        .then((r) => r.blob())
-        .catch(() => { if (gen === generation) done.delete(url); })
-        .finally(() => { active--; if (gen === generation) pump(); });
-    }
-  }
-  function warmArea(lon, lat, height) {
-    const terrain = viewer.terrainProvider;
-    const urls = [];
-    const top = levelFor(Math.max(height, 200));
-    const kmPerTile = (z) => (40075 * Math.cos((lat * Math.PI) / 180)) / 2 ** z;
-    for (let level = top; level >= 2; level--) {
-      // Terrain: Web Mercator zoom = level (capped where the data stops; finer levels reuse it).
-      if (terrain.urlFor && level <= terrain.maximumLevel) {
-        const [cx, cy] = merc(lon, lat, level).map(Math.floor);
-        const n = 2 ** level;
-        const ring = [];
-        for (let dy = -RING; dy <= RING; dy++) for (let dx = -RING; dx <= RING; dx++) {
-          const y = cy + dy;
-          if (y >= 0 && y < n) ring.push([Math.max(Math.abs(dx), Math.abs(dy)), terrain.urlFor(level, ((cx + dx) % n + n) % n, y)]);
-        }
-        ring.sort((a, b) => a[0] - b[0]).forEach(([, u]) => urls.push(u));
-      }
-      // Imagery: the layer that draws at this level, one zoom finer, over the same ground.
-      const layers = viewer.imageryLayers;
-      for (let i = 0; i < layers.length; i++) {
-        const layer = layers.get(i);
-        if (!layer.show || level < (layer._minimumTerrainLevel ?? 0) || level > (layer._maximumTerrainLevel ?? 99)) continue;
-        const provider = layer.imageryProvider;
-        if (!warmable(provider)) continue;
-        const z = Math.min(level + 1, provider.maximumLevel ?? 19);
-        const [cx, cy] = merc(lon, lat, z).map(Math.floor);
-        const n = 2 ** z, r = RING * 2;
-        const ring = [];
-        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-          const y = cy + dy;
-          if (y >= 0 && y < n) ring.push([Math.max(Math.abs(dx), Math.abs(dy)), provider.url.replace("{z}", z).replace("{x}", ((cx + dx) % n + n) % n).replace("{y}", y)]);
-        }
-        ring.sort((a, b) => a[0] - b[0]).forEach(([, u]) => urls.push(u));
-      }
-      if (kmPerTile(level) * RING >= AREA_KM) break;
-    }
-    generation++;
-    queue = urls.filter((u) => !done.has(u) && !seen.has(u));
-    pump();
-  }
-  function stopArea() {
-    // Drop what hasn't started; requests already under way finish into the cache.
-    generation++;
-    queue = [];
-  }
-
-  // Settled: warm the view one zoom step closer (the next zoom in), then the area around it.
-  let idleTimer = 0;
-  const settle = () => {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      if (!globe.tilesLoaded) return settle();
-      if (!globe.show || earth.cameraHeight() > 2e7 || !Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return;
-      const canvas = scene.canvas;
-      const ray = camera.getPickRay(new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2));
-      const target = ray && globe.pick(ray, scene);
-      if (!target) return;
-      const closer = Cesium.Cartesian3.lerp(camera.positionWC, target, 0.7, new Cesium.Cartesian3());
-      warmView(closer, camera.heading, camera.pitch);
-      const c = Cesium.Cartographic.fromCartesian(target);
-      warmArea(Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude), Cesium.Cartesian3.distance(camera.positionWC, target));
-    }, 350);
-  };
-  camera.moveEnd.addEventListener(settle);
-  camera.moveStart.addEventListener(stopArea);
-
-  // Exposed for the benchmark and the status line: how many area tiles are still waiting.
-  const areaPending = () => queue.length + active;
-
-  return { prefetch, warmView, areaPending };
+  return { prefetch: prioritize, warmView, areaPending: () => queue.length + active };
 }

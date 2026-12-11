@@ -36,7 +36,8 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
     <p class="awareness-summary" role="status"></p></div><div class="awareness-body"></div>
     <p class="awareness-note">Only what public feeds show: transponders that broadcast, AIS that is switched on, and
     community-mapped sites. Absence here is not absence on the ground.</p>`;
-  document.body.append(box);
+  // In the right-hand column, under the details card (panels.css).
+  (document.querySelector("#panels") ?? document.body).append(box);
   const where = box.querySelector(".awareness-where");
   const compass = box.querySelector(".awareness-compass");
   const summary = box.querySelector(".awareness-summary");

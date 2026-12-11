@@ -9,6 +9,7 @@ import respx
 
 from app.services.feeds.http import FeedError
 from app.services.pmtiles import Archive, find, parse_directory, zxy_to_tile_id
+from app.services.building_mvt import compact, fields, packed
 
 
 def test_tile_ids_follow_the_spec():
@@ -69,6 +70,28 @@ def archive_bytes(tile=b"MVT-DATA"):
 class FakeClient:
     def __init__(self):
         self.http = httpx.AsyncClient()
+
+
+async def test_local_archive_without_network(tmp_path):
+    path = tmp_path / "local.pmtiles"
+    path.write_bytes(archive_bytes(b"known local tile"))
+    data, compression = await Archive(path).tile(None, 0, 0, 0)
+    assert compression == 2 and gzip.decompress(data) == b"known local tile"
+
+
+def test_compact_mvt_keeps_building_parts_and_remaps_values():
+    metadata = packed(10, b"irrelevant source record")
+    height = b"\x28\x15"
+    feature = packed(18, b"\x00\x00\x01\x01") + b"\x18\x03" + packed(34, b"\x09\x02\x02")
+    layer = packed(10, b"building_part") + packed(18, feature)
+    layer += packed(26, b"sources") + packed(26, b"height") + packed(34, metadata) + packed(34, height)
+    result = gzip.decompress(compact(gzip.compress(packed(26, layer) + packed(26, packed(10, b"irrelevant")))))
+    drawing = list(fields(result))
+    assert len(drawing) == 1
+    layer = {tag: value for tag, value, _ in fields(drawing[0][1])}
+    assert layer[10] == b"building_part" and layer[26] == b"height" and layer[34] == height
+    feature = {tag: value for tag, value, _ in fields(layer[18])}
+    assert feature[18] == b"\x00\x00" and feature[34] == b"\x09\x02\x02"
 
 
 def ranged(body):

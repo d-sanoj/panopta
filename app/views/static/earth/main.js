@@ -18,6 +18,8 @@ import { createDroneCheck } from "./dronecheck.js";
 import { createRadioTuner } from "./radiotuner.js";
 import { createSonar } from "./sonar.js";
 import { createSdr } from "./sdr.js";
+import { loadFleetSet } from "./fleetset.js";
+import { createLabels } from "./labels.js";
 import { createBootSequence } from "./boot.js";
 import { createCctvGizmo } from "./cctvgizmo.js";
 import { createFirstRun } from "./firstrun.js";
@@ -40,7 +42,6 @@ import { createWeather } from "./weather.js";
 import { createClouds } from "./clouds.js";
 import { createTraffic } from "./traffic.js";
 import { createSky, SKY_LAYER } from "./planets.js";
-import { modelUrl } from "./models.js";
 import * as icons from "./icons.js";
 import { getJSON } from "./net.js";
 import { localePicker, startI18n, t, tf } from "./i18n.js";
@@ -63,31 +64,34 @@ function linkedView(config) {
   // Look at the point from `range` away, tilted back from straight down.
   return { lon, lat, offset: new Cesium.HeadingPitchRange(heading, -(Math.PI / 2 - tilt), range) };
 }
+// The right-hand column's extra panels (panels.css); a sheet of its own beside the page's earth.css.
+document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("./panels.css", import.meta.url).href }));
+// An extra panel that opens below the details is scrolled into view, so it never opens unseen.
+new MutationObserver((changes) => {
+  for (const change of changes) {
+    const panel = change.target;
+    if (panel.parentElement?.id === "panels" && !panel.hidden && /awareness-panel|iss-telemetry|drone-check/.test(panel.className)) {
+      requestAnimationFrame(() => panel.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    }
+  }
+}).observe(document.querySelector("#panels") ?? document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+
 // Interface language first, so the splash and panels appear in it; the picker sits in the top bar.
 startI18n();
 document.querySelector(".top-link")?.before(localePicker());
 const splash = document.querySelector("#splash");
 const bootSequence = createBootSequence(splash);
 
-// Everything the first view needs starts loading at once, in parallel, while the splash shows: the
-// settings, the layer catalog, the video player, and the 3D airliner (built off the main thread's
-// critical path). The splash stays up until the first tiles and data have been drawn.
-function warm() {
-  const catalog = getJSON(`${api}/layers`);
-  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 200));
-  idle(() => { try { modelUrl("narrowbody"); } catch { /* built again on first use */ } });
-  const hls = document.createElement("link");
-  Object.assign(hls, { rel: "preload", as: "script", href: "/static/vendor/hls-1.7.4.light.min.js" });
-  document.head.append(hls);
-  return { catalog };
-}
-
 async function boot() {
   bootSequence.stage("settings");
-  const warming = warm();
+  const catalog = getJSON(`${api}/layers`).catch((error) => {
+    say(`The live layer catalog could not load. ${error.message}`);
+    return [];
+  });
   const config = await getJSON(`${api}/globe`);
   bootSequence.stage("engine");
   const earth = await createScene(document.querySelector("#viewer"), config);
+  earth.labels = createLabels(earth);
   const { viewer, scene } = earth;
   // Anything the user does on the page may change what is drawn: draw at full pace for a moment.
   for (const type of ["pointerdown", "pointerup", "click", "input", "change", "keyup"]) {
@@ -100,11 +104,19 @@ async function boot() {
   const home = config.home ?? { longitude: 7, latitude: 24 };
   const linked = linkedView(config);
   if (linked) {
-    // Aim at the ground's real height so close views of high places do not start underground.
-    const ground = linked.offset.range < 2e5 ? await groundHeight(viewer, linked.lon, linked.lat, 4000) : 0;
-    viewer.camera.lookAt(Cesium.Cartesian3.fromDegrees(linked.lon, linked.lat, ground), linked.offset);
-    viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY); // free the camera again
-  } else viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 2.2e7) });
+    const aim = (ground) => {
+      viewer.camera.lookAt(Cesium.Cartesian3.fromDegrees(linked.lon, linked.lat, ground), linked.offset);
+      viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+      scene.requestRender();
+    };
+    aim(0);
+    earth.prefetch.prefetch(linked.lon, linked.lat, linked.offset.range);
+    const startingPosition = Cesium.Cartesian3.clone(viewer.camera.positionWC);
+    if (linked.offset.range < 2e5) earth.terrainReady.then(async () => {
+      const ground = await groundHeight(viewer, linked.lon, linked.lat, 1800);
+      if (Math.abs(ground) > 3 && Cesium.Cartesian3.distance(startingPosition, viewer.camera.positionWC) < 2) aim(ground);
+    }).catch(() => {});
+  } else viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 1.6e7) });
 
   bootSequence.stage("layers");
   const layers = createLayers(earth, { api, say });
@@ -117,7 +129,8 @@ async function boot() {
   const transitTrail = createTransitTrail(earth, layers);
   const fleet = createShipFleet(earth, layers);
   const transitFleet = createTransitFleet(earth, layers);
-  const info = createInfo({ api });
+  // The card's cockpit view asks the aircraft layer where an aircraft is now (air is created further down).
+  const info = createInfo({ api, flightOf: (key) => air.flightOf(key) });
   const viewshed = createViewshed(earth);
   viewshed.gizmo = createCctvGizmo(earth, viewshed);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
@@ -168,7 +181,30 @@ async function boot() {
     } });
   const results = createResults(earth, { layers, air, select: (target) => select(target) });
   const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say });
-  await layers.load(warming.catalog);
+  await Promise.resolve(); // Let the splash expose the layer setup stage before switching to the map.
+  bootSequence.stage("view");
+  // The loading screen stays until the opening view is finished, not just begun: terrain in place, the
+  // sharp imagery settled, the layers loaded and the aircraft model set ready. Loading that behind the
+  // screen means the globe opens complete instead of popping in and stuttering while it is used. It never
+  // waits more than READY_MS, so a slow network cannot keep the globe closed.
+  const READY_MS = 10000;
+  const imagerySettled = () => new Promise((resolve) => {
+    const check = () => { if (earth.globe.tilesLoaded) { off(); resolve(); } else earth.scene.requestRender(); };
+    const off = earth.scene.postRender.addEventListener(check);
+    earth.scene.requestRender();
+  });
+  const layersLoaded = layers.load(catalog);
+  const openingView = earth.firstMap.then(async () => {
+    bootSequence.stage("ready");
+    await Promise.race([
+      Promise.allSettled([earth.terrainReady.then(imagerySettled), layersLoaded, loadFleetSet()]),
+      new Promise((resolve) => setTimeout(resolve, READY_MS)),
+    ]);
+    bootSequence.done();
+    splash?.classList.add("is-done");
+    setTimeout(() => splash?.remove(), 180);
+  });
+  await layersLoaded;
 
   // --- Selection ----------------------------------------------------------------------------------
   let ring = null;
@@ -279,8 +315,8 @@ async function boot() {
     const { kind, layer, feature } = target;
     if (kind === "aircraft") {
       return [
+        // The cockpit view is the card's own Cockpit tab now; this one rides along on the main globe.
         { label: "✈ Flight view", primary: true, run: () => air.follow(layer.id, feature, "chase") },
-        { label: "Cockpit", run: () => air.follow(layer.id, feature, "cockpit") },
       ];
     }
     if (kind === "sky") return [{ label: "Look at it", primary: true, run: () => sky.lookAt(feature.sky) }];
@@ -420,31 +456,10 @@ async function boot() {
   });
 
   // --- Opening view -------------------------------------------------------------------------------
-  // The splash lifts once the first view's tiles are in (8 s at most) and the first layers have drawn or
-  // 1.5 s has passed, whichever is first: a slow feed should not hold the whole globe back.
-  const finish = () => { bootSequence.done(); splash?.classList.add("is-done"); setTimeout(() => splash?.remove(), 700); earth.governor.burst(1500); };
-  let settled = false;
-  earth.governor.hold("boot", 30);
-  bootSequence.stage("view");
-  const dataReady = Promise.race([
-    Promise.all(layers.active().filter((st) => st.layer.mode === "data").map((st) => new Promise((resolve) => {
-      const check = () => (st.status !== "loading" ? resolve() : setTimeout(check, 120));
-      check();
-    }))),
-    new Promise((resolve) => setTimeout(resolve, 1500)), // data that is slower fills in on the live globe
-  ]);
-  const tilesReady = new Promise((resolve) => {
-    const remove = scene.globe.tileLoadProgressEvent.addEventListener((queued) => { if (queued === 0) { remove(); resolve(); } });
-  });
-  Promise.race([Promise.all([dataReady, tilesReady]), new Promise((resolve) => setTimeout(resolve, 8000))]).then(() => {
-    if (settled) return;
-    settled = true;
-    earth.governor.release("boot");
-    finish();
-    // After the splash lifts, a new visitor (not one following a share link) gets the mission choice.
+  const firstRun = createFirstRun({ earth, layers, storyPlayer, Cesium }, { say });
+  openingView.then(() => {
     setTimeout(() => { if (!storyPlayer.story) firstRun.maybeOpen(); }, 900);
   });
-  const firstRun = createFirstRun({ earth, layers, storyPlayer, Cesium }, { say });
   // Actions the keyless command bar adds to the assistant's own.
   assistant.extend({
     clear_layers: () => { for (const st of layers.active()) layers.setLayer(st.layer.id, false); },
@@ -462,14 +477,11 @@ async function boot() {
     },
   });
 
-  const untouched = earth.cameraHeight() > 2e7;
   const restored = await director.fromHash() || await stories.fromHash() || storyPlayer.fromHash();
   const mesh = new URLSearchParams(location.search).get("mesh");
   if (!restored && mesh && config.city_meshes?.some((entry) => entry.id === mesh)) {
     earth.setCityMesh(mesh, { fly: !linked }).then(() => { buildings.sync(); ui.paint(); })
       .catch(() => say("The public city mesh is temporarily unavailable."));
-  } else if (!restored && untouched) {
-    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 1.6e7), duration: 2.4 });
   }
 
   const annotations = createAnnotations(earth, { api, onRemove: (feature) => {

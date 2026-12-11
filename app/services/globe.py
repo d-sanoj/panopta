@@ -1,9 +1,11 @@
 from app.models.globe import CityMesh, CityViewpoint, GlobeConfiguration, Viewpoint
+from app.services import overture
 from app.services.feeds import optional
 
 
 def get_globe_configuration(countries_url: str) -> GlobeConfiguration:
     return GlobeConfiguration(
+        local_building_archive=overture.LOCAL_ARCHIVE is not None,
         home=Viewpoint(name="World view", longitude=7, latitude=24),
         viewpoints=[
             Viewpoint(name="North America", longitude=-104, latitude=38),

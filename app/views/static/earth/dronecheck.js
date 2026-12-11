@@ -21,7 +21,8 @@ export function createDroneCheck({ earth }, { api = "/api/v1" } = {}) {
   box.innerHTML = `<header><strong>Can I fly a drone here?</strong>
     <button type="button" class="icon-button" aria-label="Close drone check">×</button></header>
     <p class="drone-verdict" role="status"></p><ul class="drone-rules"></ul><p class="drone-note"></p>`;
-  document.body.append(box);
+  // In the right-hand column, under the details card (panels.css).
+  (document.querySelector("#panels") ?? document.body).append(box);
   const verdict = box.querySelector(".drone-verdict");
   const list = box.querySelector(".drone-rules");
   const note = box.querySelector(".drone-note");

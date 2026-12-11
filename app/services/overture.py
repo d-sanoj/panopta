@@ -9,18 +9,22 @@ disk for a month so a tile is fetched once. Licence: ODbL (OpenStreetMap) and CD
 
 import asyncio
 import gzip
+import os
 import time
 from pathlib import Path
 
 import httpx
 
 from app.services.feeds.http import FeedError
+from app.services.building_mvt import compact
 from app.services.pmtiles import Archive
 
 CATALOG = "https://stac.overturemaps.org/catalog.json"
 TILES = "https://tiles.overturemaps.org/{release}/buildings.pmtiles"
 FALLBACK_RELEASE = "2026-11-18.0"
 CACHE_DIR = Path(__file__).resolve().parents[2] / ".cache" / "overture"
+LOCAL_FILE = os.getenv("OVERTURE_PMTILES_PATH", "").strip()
+LOCAL_ARCHIVE = Archive(Path(LOCAL_FILE).expanduser()) if LOCAL_FILE else None
 FRESH_SECONDS = 30 * 24 * 3600
 RELEASE_SECONDS = 24 * 3600
 ATTRIBUTION = "© OpenStreetMap contributors, © Overture Maps Foundation"
@@ -29,6 +33,7 @@ _release = {"name": None, "checked": 0.0, "archive": None}
 _release_lock = asyncio.Lock()
 _gate = asyncio.Semaphore(8)
 _pending: dict[tuple[int, int], asyncio.Task] = {}
+_compacting: dict[tuple[int, int], asyncio.Task] = {}
 
 
 async def _releases(client):
@@ -83,6 +88,11 @@ def _path(x, y):
 
 async def tile(client, x, y):
     """Gzip-compressed MVT bytes of one z14 tile, or b"" where Overture has no buildings."""
+    if LOCAL_ARCHIVE:
+        data, compression = await LOCAL_ARCHIVE.tile(client, 14, x, y)
+        if not data:
+            return b""
+        return gzip.compress(data, 5) if compression in (0, 1) else data
     path = _path(x, y)
     try:
         if time.time() - path.stat().st_mtime < FRESH_SECONDS:
@@ -104,6 +114,37 @@ async def tile(client, x, y):
             _pending.pop(key, None)
 
 
+async def render_tile(client, x, y):
+    if LOCAL_ARCHIVE:
+        return await asyncio.to_thread(_compact_or_original, await tile(client, x, y))
+
+    path = CACHE_DIR / "render-v1" / str(x) / f"{y}.mvt.gz"
+    try:
+        if time.time() - path.stat().st_mtime < FRESH_SECONDS:
+            return path.read_bytes()
+    except OSError:
+        pass
+    key = (x, y)
+    if key not in _compacting:
+        async def prepare():
+            try:
+                data = await tile(client, x, y)
+                rendered = await asyncio.to_thread(_compact_or_original, data)
+                return _store(path, rendered)
+            finally:
+                _compacting.pop(key, None)
+
+        _compacting[key] = asyncio.create_task(prepare())
+    return await asyncio.shield(_compacting[key])
+
+
+def _compact_or_original(data):
+    try:
+        return compact(data)
+    except (OSError, ValueError, EOFError):
+        return data
+
+
 async def _fetch(client, x, y, path):
     async with _gate:
         source = await archive(client)
@@ -118,6 +159,10 @@ async def _fetch(client, x, y, path):
         data = b""
     elif compression in (0, 1):
         data = gzip.compress(data, 5)
+    return _store(path, data)
+
+
+def _store(path, data):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".part")

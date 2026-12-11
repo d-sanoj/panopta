@@ -1,5 +1,6 @@
-// Minimal Mapbox Vector Tile reader: just enough to read one layer's polygons and properties.
+// Minimal Mapbox Vector Tile reader for the geometry and properties used by the globe.
 // Spec: https://github.com/mapbox/vector-tile-spec/tree/master/2.1
+const decoder = new TextDecoder();
 
 class Reader {
   constructor(bytes) {
@@ -12,6 +13,7 @@ class Reader {
     let shift = 0;
     let byte;
     do {
+      if (this.pos >= this.buf.length || shift >= 70) throw new Error("Invalid vector tile integer");
       byte = this.buf[this.pos++];
       result += (byte & 0x7f) * 2 ** shift;
       shift += 7;
@@ -21,12 +23,13 @@ class Reader {
   skip(wire) {
     if (wire === 0) this.varint();
     else if (wire === 1) this.pos += 8;
-    else if (wire === 2) this.pos += this.varint();
+    else if (wire === 2) { const size = this.varint(); this.pos += size; }
     else if (wire === 5) this.pos += 4;
     else throw new Error(`Unknown protobuf wire type ${wire}`);
   }
   // Calls fn(field, wire) for each field until `end`.
   fields(end, fn) {
+    if (end > this.buf.length) throw new Error("Truncated vector tile");
     while (this.pos < end) {
       const key = this.varint();
       const before = this.pos;
@@ -36,7 +39,7 @@ class Reader {
   }
   string() {
     const end = this.varint() + this.pos;
-    const text = new TextDecoder().decode(this.buf.subarray(this.pos, end));
+    const text = decoder.decode(this.buf.subarray(this.pos, end));
     this.pos = end;
     return text;
   }
@@ -88,8 +91,12 @@ function rings(commands) {
 /** Features of one layer: [{ id, properties, rings }], plus the layer's extent. `type` picks the
  *  geometry: 3 polygons (default; rings), 2 lines (each part of a line comes back as one "ring"). */
 export function readLayer(bytes, wanted, type = 3) {
+  return readLayers(bytes, [wanted], type)[wanted] ?? { extent: 4096, features: [] };
+}
+
+export function readLayers(bytes, wanted, type = 3, properties = null) {
   const r = new Reader(bytes);
-  let result = { extent: 4096, features: [] };
+  const result = Object.create(null);
   r.fields(bytes.length, (field) => {
     if (field !== 3) return;
     const end = r.varint() + r.pos;
@@ -101,11 +108,11 @@ export function readLayer(bytes, wanted, type = 3) {
     r.fields(end, (f) => {
       if (f === 1) name = r.string();
       else if (f === 3) keys.push(r.string());
-      else if (f === 4) values.push(readValue(r));
+      else if (f === 4) { values.push(r.pos); r.skip(2); }
       else if (f === 5) extent = r.varint();
       else if (f === 2) {
         const fEnd = r.varint() + r.pos;
-        if (name && name !== wanted) { r.pos = fEnd; return; }
+        if (name && !wanted.includes(name)) { r.pos = fEnd; return; }
         const feature = { id: null, tags: [], type: 0, geometry: [] };
         r.fields(fEnd, (g) => {
           if (g === 1) feature.id = r.varint();
@@ -116,13 +123,23 @@ export function readLayer(bytes, wanted, type = 3) {
         raw.push(feature);
       }
     });
-    if (name !== wanted) return;
-    result = {
+    if (!wanted.includes(name)) return;
+    const valueReader = new Reader(bytes);
+    const decoded = new Map();
+    result[name] = {
       extent,
       features: raw.filter((f) => f.type === type).map((f) => {
-        const properties = {};
-        for (let i = 0; i < f.tags.length; i += 2) properties[keys[f.tags[i]]] = values[f.tags[i + 1]];
-        return { id: f.id, properties, rings: rings(f.geometry) };
+        const tags = Object.create(null);
+        for (let i = 0; i < f.tags.length; i += 2) {
+          const key = keys[f.tags[i]], index = f.tags[i + 1];
+          if (key === undefined || values[index] === undefined || (properties && !properties.has(key))) continue;
+          if (!decoded.has(index)) {
+            valueReader.pos = values[index];
+            decoded.set(index, readValue(valueReader));
+          }
+          tags[key] = decoded.get(index);
+        }
+        return { id: f.id, properties: tags, rings: rings(f.geometry) };
       }),
     };
   });

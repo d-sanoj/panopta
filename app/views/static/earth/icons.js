@@ -43,6 +43,41 @@ export function dot(color, size = 14) {
   });
 }
 
+/** Top view of a helicopter pointing up: a body and tail boom under a faint rotor disc and two blades. */
+export function helicopter(color, size = 26) {
+  return remember(`helicopter|${color}|${size}`, () => {
+    const [node, g] = canvas(size);
+    g.translate(size / 2, size / 2);
+    g.scale(size / 32, size / 32);
+    g.beginPath();
+    g.arc(0, -2, 13.5, 0, Math.PI * 2);
+    g.fillStyle = `${color}26`;
+    g.fill();
+    g.lineWidth = 0.8;
+    g.strokeStyle = `${color}88`;
+    g.stroke();
+    g.beginPath();
+    g.ellipse(0, -2, 4.2, 6.5, 0, 0, Math.PI * 2);   // cabin
+    g.rect(-1, 3, 2, 11);                             // tail boom
+    g.rect(-4, 12, 8, 1.8);                           // tail plane
+    g.shadowColor = color;
+    g.shadowBlur = 6;
+    g.fillStyle = color;
+    g.fill();
+    g.shadowBlur = 0;
+    g.lineWidth = 1.1;
+    g.strokeStyle = "#04121a";
+    g.stroke();
+    g.beginPath();                                    // main rotor blades
+    g.moveTo(-12, -11); g.lineTo(12, 7);
+    g.moveTo(12, -11); g.lineTo(-12, 7);
+    g.lineWidth = 1.6;
+    g.strokeStyle = color;
+    g.stroke();
+    return node;
+  });
+}
+
 /** Top view of an airliner pointing up (north before rotation). */
 export function plane(color, size = 26) {
   return remember(`plane|${color}|${size}`, () => {

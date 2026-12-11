@@ -10,6 +10,7 @@ import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { createRealtimeVoice } from "./realtime.js";
 import { parseSpotlight } from "./spotlight.js";
 import { needsModel, parseCommand } from "./commands.js";
+import { createPlacemarks, meansLastMark } from "./placemark.js";
 import { createAnalyst, describe as describeAnswer, numberOf, resolveField } from "./analyst.js";
 import { SHIPPED as STORIES } from "./storyplayer.js";
 import { currentLocale, t, tf } from "./i18n.js";
@@ -19,6 +20,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createAssistant(app, { api, say }) {
   const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select } = app;
+  const placemarks = createPlacemarks(earth);
   const button = document.querySelector("#ask-button");
   const bar = document.querySelector("#ask");
   const form = bar.querySelector("form");
@@ -27,6 +29,12 @@ export function createAssistant(app, { api, say }) {
   const output = bar.querySelector(".ask-reply");
   const hint = Object.assign(document.createElement("p"), { className: "ask-hint", textContent: "Hold Space to talk · 🎙 for a hands-free conversation · Esc to close" });
   bar.append(hint);
+  const clearPins = Object.assign(document.createElement("button"), {
+    type: "button", className: "button is-quiet clear-place-marks", textContent: t("Clear all pins"), hidden: true,
+  });
+  clearPins.addEventListener("click", placemarks.clear);
+  placemarks.onChange((count) => { clearPins.hidden = count === 0; });
+  bar.append(clearPins);
   const orb = Object.assign(document.createElement("div"), { className: "voice-orb", hidden: true });
   orb.setAttribute("aria-live", "polite");
   document.body.append(orb);
@@ -52,11 +60,15 @@ export function createAssistant(app, { api, say }) {
   // `hint` is the model's own idea of where the place is ({ lat, lon }); see resolvePlace.
   const hintOf = (lat, lon) => (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)) ? { lat: Number(lat), lon: Number(lon) } : null);
   const findPlace = (name, hint) => resolvePlace(api, name, hint ?? (isShortPlusCode(name) ? earth.center() : null));
+  // Flying to a place marks it too; "there" (or "it") is the place marked last.
   async function flyToPlace(name, view, hint) {
-    const place = await findPlace(name, hint);
+    const last = placemarks.last();
+    const place = meansLastMark(name) && last ? last : await findPlace(name, hint);
+    placemarks.mark(place);
     const city = place.kind === "city" || place.kind === "country" || place.kind === "state";
     const range = view === "street" ? 700 : view === "overview" ? 6e5 : view === "city" && city ? 12000 : view === "city" ? 2500 : 6000;
-    earth.flyTo({ lon: place.lon, lat: place.lat, range, pitch: view === "overview" ? -70 : -35, duration: 3 });
+    earth.flyTo({ lon: place.lon, lat: place.lat, range, pitch: view === "overview" ? -70 : -35,
+      duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1.15 });
     return place;
   }
 
@@ -495,7 +507,21 @@ export function createAssistant(app, { api, say }) {
   }
 
   const ACTIONS = {
-    fly_to_place: async ({ place, view, lat, lon }) => { await flyToPlace(place, view, hintOf(lat, lon)); },
+    fly_to_place: async ({ place, view, lat, lon }) => {
+      const found = await flyToPlace(place, view, hintOf(lat, lon));
+      return tf("Flying to {place}.", { place: found?.name || place });
+    },
+    // Mark a place where it is, without moving the camera (the user flies there when they ask to).
+    mark_place: async ({ place, lat, lon }) => {
+      const found = await findPlace(place, hintOf(lat, lon));
+      placemarks.mark(found);
+      const where = String(found.subtitle ?? "").split("·").map((part) => part.trim()).filter((part) => part && !/wikidata|openstreetmap|nominatim|photon/i.test(part)).slice(0, 2).join(", ");
+      const named = where ? `${found.name} (${where})` : found.name;
+      return placemarks.inView(found)
+        ? tf("Marked {place}.", { place: named })
+        : tf("Marked {place}; it is off screen. Say “fly there” to go.", { place: named });
+    },
+    clear_marks: () => { placemarks.clear(); return t("Marks cleared."); },
     fly_to_coordinates: ({ lat, lon, altitude_m }) => earth.flyTo({ lon, lat, height: altitude_m || 5000, pitch: -50 }),
     camera: ({ action }) => {
       const { lon, lat } = earth.center();
@@ -644,6 +670,8 @@ export function createAssistant(app, { api, say }) {
     const list = (ids) => ids.map(layerName).join(", ");
     switch (name) {
       case "fly_to_place": return tf("Flying to {place}.", { place: args.place });
+      case "mark_place": return tf("Marked {place}.", { place: args.place });
+      case "clear_marks": return t("Marks cleared.");
       case "fly_to_coordinates": return t("Flying there.");
       case "camera": return t(({ zoom_in: "Zooming in.", zoom_out: "Zooming out.", whole_earth: "Here is the whole Earth.",
         all_satellites: "Zooming out past geostationary orbit so you can see every satellite.", north_up: "North is up.",
@@ -780,7 +808,8 @@ export function createAssistant(app, { api, say }) {
       if (plan.unparsed.some(needsModel) || plan.unparsed.length > 1) {
         return t("Without an AI key I understand plain commands: places, layers (“show earthquakes”, “hide flights”), styles (“thermal”), camera (“north up”, “orbit”), “follow BAW123”, “rewind 3 hours”, “military context”, “can I fly a drone here”. Add OPENAI_API_KEY or GEMINI_API_KEY for questions.");
       }
-      if (!plan.steps.some((step) => step.name === "fly_to_place")) plan.steps.unshift({ name: "fly_to_place", args: { place: plan.unparsed[0], view: "city" } });
+      // A bare place name marks it; the camera moves only when asked to fly there.
+      if (!plan.steps.some((step) => step.name === "fly_to_place" || step.name === "mark_place")) plan.steps.unshift({ name: "mark_place", args: { place: plan.unparsed[0] } });
     }
     const notes = [], problems = [];
     for (const step of plan.steps) {
@@ -987,5 +1016,5 @@ export function createAssistant(app, { api, say }) {
 
   /** Add actions the command bar and the model can call (military context, drone check, stories, clock). */
   const extend = (more) => Object.assign(ACTIONS, more);
-  return { ask: askOrStop, open: openBar, actions: ACTIONS, restoreFilter, extend, command };
+  return { ask: askOrStop, open: openBar, actions: ACTIONS, restoreFilter, extend, command, placemarks };
 }

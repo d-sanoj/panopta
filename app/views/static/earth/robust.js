@@ -11,7 +11,7 @@ export function deviceBudget() {
   const tier = memory <= 2 || cores <= 2 ? "low" : memory <= 4 || touch ? "medium" : "high";
   return {
     tier,
-    globeTiles: { low: 300, medium: 600, high: 1800 }[tier],
+    globeTiles: { low: 220, medium: 440, high: 900 }[tier],
     cityMeshMB: { low: 96, medium: 192, high: 384 }[tier],
     photorealMB: { low: 256, medium: 384, high: 1536 }[tier],
     buildingTiles: { low: 16, medium: 28, high: 48 }[tier],
@@ -30,16 +30,17 @@ const retryable = (status) => status === undefined || status === 0 || status ===
  * says how long with Retry-After.
  */
 export function retryingResource(url, attempts = 4) {
-  let tries = 0;
+  const tries = new WeakMap();
   return new Cesium.Resource({
     url,
     retryAttempts: attempts,
-    retryCallback(_resource, error) {
+    retryCallback(resource, error) {
       const status = error?.statusCode;
       if (!retryable(status)) return Promise.resolve(false);
-      tries++;
+      const attempt = (tries.get(resource) ?? 0) + 1;
+      tries.set(resource, attempt);
       const after = Number(error?.response?.headers?.["retry-after"]);
-      const wait = Number.isFinite(after) && after > 0 ? Math.min(30, after) * 1000 : 500 * 2 ** Math.min(4, tries - 1);
+      const wait = Number.isFinite(after) && after > 0 ? Math.min(30, after) * 1000 : 500 * 2 ** Math.min(4, attempt - 1);
       return new Promise((resolve) => setTimeout(() => resolve(true), wait + Math.random() * 250));
     },
   });
@@ -130,4 +131,29 @@ export function createFrameMonitor(earth, { onChange } = {}) {
     // The Globe panel's resolution slider changes the base this works from.
     rebase() { base.resolution = viewer.resolutionScale / steps[level].resolution; },
   };
+}
+
+/**
+ * Whether a tile is one flat shade of gray: a placeholder, not a photo. Under load Esri sometimes answers a
+ * real tile with its grey "Map data not yet available" image, and variants of it slip past the one-image
+ * check, painting grey bands across the map at some zooms. Real imagery is never a single neutral grey
+ * (water is blue, snow and salt flats carry texture), so such a tile is dropped and its parent shows instead.
+ */
+export function isFlatGray(pixels) {
+  let sum = 0, sumSquares = 0, count = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+    if (Math.max(r, g, b) - Math.min(r, g, b) > 8) return false;
+    const light = (r + g + b) / 3;
+    sum += light; sumSquares += light * light; count++;
+  }
+  if (!count) return false;
+  const mean = sum / count;
+  return mean > 80 && mean < 235 && sumSquares / count - mean * mean < 16;
+}
+
+/** How much of the far mosaic shows at camera height `height` (m): 1 above the fade, 0 below, eased between. */
+export function farMosaicAlpha(height, [near, far]) {
+  const t = Math.min(1, Math.max(0, (height - near) / (far - near)));
+  return t * t * (3 - 2 * t);
 }

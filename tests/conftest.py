@@ -2,6 +2,8 @@
 
 import ipaddress
 import socket
+import tempfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -24,6 +26,18 @@ def _local_only(self, address):
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", _local_only)
+
+
+# The aircraft type table is kept on disk; tests (and the app they start) never touch the real one.
+from app.services import aircraft_types  # noqa: E402
+
+aircraft_types.reset_for_tests(Path(tempfile.mkdtemp(prefix="panopta-types-")) / "aircraft-types.json")
+
+
+@pytest.fixture(autouse=True)
+def fresh_aircraft_types(tmp_path):
+    aircraft_types.reset_for_tests(tmp_path / "aircraft-types.json")
+    yield
 
 
 HTML_PAGE = b"<!doctype html><html><head><title>502 Bad Gateway</title></head><body><h1>Bad Gateway</h1></body></html>"

@@ -384,10 +384,13 @@ export function createUI(app) {
       el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(BASEMAPS).map(([id, spec]) => el("button", {
         type: "button", role: "radio", "aria-checked": String(earth.basemapId === id), class: earth.basemapId === id ? "is-on" : "",
         onclick: () => { earth.setBasemap(id); prefs.basemap = id; savePrefs(); paint(); } }, spec.name))),
+      switchRow("Place names", earth.placeNames, (on) => { earth.setPlaceNames(on); prefs.placeNames = on; savePrefs(); },
+        { hint: "Countries, cities and neighbourhoods by zoom, as sharp text (Overture Maps). Off on OpenStreetMap and Dark, which print their own" }),
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
       cityMesh,
-      switchRow("3D buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); }, { hint: "Keyless · OSM/Overture footprints with generated facades and windows" }),
+      switchRow("3D buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); },
+        { hint: "Keyless · mapped roofs, courtyards and building parts with generated facades" }),
       switchRow("Cesium OSM Buildings", Boolean(earth.osmBuildings?.show), async (on) => { await earth.setOsmBuildings(on); if (on) buildings.setEnabled(false); paint(); },
         { disabled: !ion, hint: ion ? "Cesium ion" : "Needs CESIUM_ION_TOKEN" }),
       switchRow("Photorealistic 3D cities", Boolean(earth.photoreal?.show), async (on) => {
@@ -653,14 +656,17 @@ export function createUI(app) {
   // --- Restore preferences ---------------------------------------------------------------------
   if (prefs.basemap && prefs.basemap !== earth.basemapId) earth.setBasemap(prefs.basemap);
   if (prefs.lighting === false) earth.setLighting(false);
+  if (prefs.placeNames === false) earth.setPlaceNames(false);
   if (prefs.nightClose) earth.setNightClose(true);
   if (prefs.bloom) earth.setBloom(true);
-  if (prefs.buildings === true) buildings.setEnabled(true);
+  const linkedBuildings = new URLSearchParams(location.search).get("buildings");
+  if (linkedBuildings === "1" || (linkedBuildings !== "0" && prefs.buildings === true)) buildings.setEnabled(true);
   if (prefs.exaggeration) air.setExaggeration(prefs.exaggeration);
   if (prefs.resolution) { earth.viewer.resolutionScale = prefs.resolution; earth.frames?.rebase(); }
   if (prefs.photoreal && earth.photorealSource) earth.setPhotoreal(true).then(() => buildings.sync()).catch(() => {});
   delete prefs.sunOffset; // the world clock replaced the saved sun offset; every visit starts live
   refreshBadges();
+  document.addEventListener("earth:terrainready", () => { if (open === "globe") paint(); });
 
   return {
     toggle, close, paint, refreshBadges,

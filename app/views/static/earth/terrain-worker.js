@@ -8,13 +8,8 @@ const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
 self.onmessage = async ({ data: { id, url } }) => {
   try {
-    let response;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      response = await fetch(url, { mode: "cors", credentials: "omit" }).catch(() => null);
-      if (response && (response.ok || response.status === 404)) break;
-      await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
-    }
-    if (!response || !response.ok) throw new Error(`HTTP ${response ? response.status : "failed"}`);
+    const response = await fetch(url, { mode: "cors", credentials: "omit", signal: AbortSignal.timeout(4200) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
     ctx.clearRect(0, 0, 256, 256);
     ctx.drawImage(bitmap, 0, 0, 256, 256);
