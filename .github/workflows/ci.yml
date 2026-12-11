@@ -88,7 +88,8 @@ jobs:
   smoke:
     name: End-to-end (core)
     needs: [python, js]
-    runs-on: ubuntu-latest
+    # Playwright 1.58 installs Chromium's system libraries only on Ubuntu 24.04 and older (not 26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       # Checks that rely on this server and its bundled data, not on third-party services being up.
