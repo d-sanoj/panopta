@@ -61,7 +61,33 @@ const WHERE = /^(where is|where's|wheres|where are|locate|mark|pin|show me where
 const CLEAR_MARKS = /^(clear|remove|hide|delete|drop)( all)?( the| my)? (marks|pins|markers|marked places|place ?marks)$/;
 const CALLSIGN = /^[a-z]{2,3}\d{1,4}[a-z]{0,2}$/;
 // Words that make "show me …" a question for the model, not a place name: "the busiest airports".
-const NOT_A_PLACE = /\b(busiest|biggest|largest|tallest|highest|deepest|longest|nearest|closest|best|worst|most|least|top|all|every|any|some|which|where|what|how|why|who|flights?|planes?|ships?|with|without|that|than|between|compare|today|yesterday|last|latest|recent)\b/;
+const NOT_A_PLACE = /\b(directions?|routes?|navigat\w*|distance|far|from|driving|walking|cycling|busiest|biggest|largest|tallest|highest|deepest|longest|nearest|closest|best|worst|most|least|top|all|every|any|some|which|where|what|how|why|who|flights?|planes?|ships?|with|without|that|than|between|compare|today|yesterday|last|latest|recent)\b/;
+// Directions between two places: "directions from the Taj Mahal to Charminar", "walking route to the Louvre",
+// "how do I get from Agra to Hyderabad", "from Paris to Lyon by bike". No start means "from the current view".
+const ROUTE = [
+  /^(?:(?:show|get|give|find|plan|draw|open)(?: me)?(?: the| a)? )?(?:(driving|walking|cycling|bike|flight) )?(?:directions?|route|way|path|navigation|navigate|drive|walk|cycle|ride|fly)(?: me)?(?: from (.+?))? to (.+?)(?: (?:by|on|via) (car|bike|bicycle|foot|walking|plane|air|flight))?$/,
+  /^how (?:do i|can i|to|would i) (?:get|go|drive|walk|cycle|travel)(?: from (.+?))? to (.+?)(?: (?:by|on) (car|bike|bicycle|foot|walking|plane|air|flight))?$/,
+  /^from (.+?) to (.+?)(?: (?:by|on) (car|bike|bicycle|foot|walking|plane|air|flight))?$/,
+];
+const MODES = { driving: "car", car: "car", walking: "foot", walk: "foot", foot: "foot", cycling: "bike", bike: "bike", bicycle: "bike",
+  flight: "flight", plane: "flight", air: "flight" };
+
+function routeOf(clause) {
+  for (const [index, pattern] of ROUTE.entries()) {
+    const m = pattern.exec(clause);
+    if (!m) continue;
+    const [lead, from, to, by] = index === 0 ? [m[1], m[2], m[3], m[4]] : [null, m[1], m[2], m[3]];
+    // "walk to …", "cycle to …", "fly to X from Y": the verb picks the mode when nothing else does.
+    const verb = /^(?:(?:show|get|give|find|plan|draw|open)(?: me)?(?: the| a)? )?(walk|cycle|ride|fly)\b/.exec(clause)?.[1];
+    const mode = MODES[by] ?? MODES[lead] ?? { walk: "foot", cycle: "bike", ride: "bike", fly: "flight" }[verb] ?? "car";
+    if (!to || NOT_A_PLACE.test(to) || (from && NOT_A_PLACE.test(from))) return null;
+    // "fly to Tokyo" moves the camera; only "fly from X to Y" asks for a flight route.
+    if (verb === "fly" && !from) return null;
+    return { name: "navigate", args: { ...(from ? { from } : {}), to, mode } };
+  }
+  return null;
+}
+
 const placeOrNull = (place) => (place && !NOT_A_PLACE.test(place) && place.split(" ").length <= 8 ? place : null);
 
 export function normalise(text) {
@@ -97,6 +123,8 @@ export function parseClause(clause, catalog, stories = []) {
   if (CLEAR_ALL.test(clause)) return [{ name: "clear_layers", args: {} }];
   if (/^(clear|stop|no|remove) (the )?(spotlight|highlights?)$/.test(clause)) return [{ name: "clear_spotlight", args: {} }];
   if (CLEAR_MARKS.test(clause)) return [{ name: "clear_marks", args: {} }];
+  const route = routeOf(clause);
+  if (route) return [route];
   let m;
   if ((m = /^(military( context| awareness)?|what military (is|are) (near|around) (here|me)|military (near|around) (here|me))$/.exec(clause))) return [{ name: "military_context", args: {} }];
   // Analyst questions answered from loaded data: counts, superlatives and follow-ups.
@@ -183,7 +211,7 @@ function superlative(word, layerId) {
   return size ? { aggregate: "max", field: size } : null;
 }
 
-const ORDER = { clear_marks: 0, mark_place: 0, fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
+const ORDER = { navigate: 1, clear_marks: 0, mark_place: 0, fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
   clear_spotlight: 7, show_nearest_camera: 8, military_context: 9, analyst_query: 9, drone_check: 10, radio_tuner: 10, sonar: 10, play_story: 11, follow_satellite: 12, follow_flight: 13 };
 
 /**
@@ -203,9 +231,13 @@ export function parseCommand(text, catalog = [], stories = []) {
   if (unparsed.length && parts.length > 1) {
     const whole = parseClause(normalise(text), catalog, stories);
     if (whole) {
-      for (const step of whole) if (step.name === "fly_to_place" || step.name === "mark_place") {
-        const at = String(text).toLowerCase().indexOf(step.args.place);
-        if (at >= 0) step.args.place = String(text).slice(at, at + step.args.place.length);
+      const typed = (value) => {
+        const at = String(text).toLowerCase().indexOf(value);
+        return at >= 0 ? String(text).slice(at, at + value.length) : value;
+      };
+      for (const step of whole) {
+        if (step.name === "fly_to_place" || step.name === "mark_place") step.args.place = typed(step.args.place);
+        if (step.name === "navigate") for (const key of ["from", "to"]) if (step.args[key]) step.args[key] = typed(step.args[key]);
       }
       return { steps: whole, complete: true, unparsed: [] };
     }
@@ -217,6 +249,7 @@ export function parseCommand(text, catalog = [], stories = []) {
   };
   for (const step of steps) {
     if (step.name === "fly_to_place" || step.name === "mark_place") step.args.place = restore(step.args.place);
+    if (step.name === "navigate") for (const key of ["from", "to"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
     if (step.name === "analyst_query") for (const key of ["region", "near"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
   }
   // Two set_layers steps become one, so layers load together.

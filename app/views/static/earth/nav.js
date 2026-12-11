@@ -262,9 +262,10 @@ export function createNavigation(earth, { api, say }) {
     try {
       const [from, to] = await Promise.all([geocode(fromText, hints.from), geocode(toText, hints.to)]);
       const distance = km(from, to);
-      const limits = { car: 600, bike: 200, foot: 60 };
+      // Straight-line limits per mode, as the server's tools.ROUTE_LIMITS_KM: past them a flight arc says more.
+      const limits = { car: 2500, bike: 600, foot: 150 };
       let effective = mode;
-      if (mode !== "flight" && distance > limits[mode] * 0.9) effective = mode === "car" ? "flight" : distance > 540 ? "flight" : "car";
+      if (mode !== "flight" && distance > limits[mode] * 0.9) effective = distance > limits.car * 0.9 ? "flight" : "car";
       let data;
       if (effective === "flight") {
         data = { geometry: { type: "LineString", coordinates: greatCircle(from, to) }, distance_km: Math.round(distance), duration_min: Math.round((distance / 820) * 60 + 30), steps: [], source: "Great-circle route" };

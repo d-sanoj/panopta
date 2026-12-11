@@ -122,6 +122,7 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | California lane closures | Map data · California, United States · Keyless | [Caltrans Lane Closure System](https://cwwp2.dot.ca.gov/documentation/lcs/lcs.htm) |
 | Rail | Map data · US, Canada, Finland and Ireland · Keyless | [Amtraker](https://amtraker.com/) · [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/) · [Irish Rail](https://api.irishrail.ie/realtime/) |
 | Bikeshare | Map data · Hundreds of cities worldwide · Keyless | [CityBikes](https://api.citybik.es/v2/) |
+| Netherlands road speeds | Map data · Dutch motorways and main roads, every minute · Keyless | [NDW open data](https://opendata.ndw.nu/) |
 
 ### Cameras
 
@@ -151,6 +152,7 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Oregon and Japan cameras | Map data · Oregon (US) and Japan rivers · Keyless | [ODOT TripCheck](https://www.tripcheck.com/) · [MLIT river cameras](https://www.river.go.jp/) |
 | New York City DOT cameras | Reference · New York City · Data-sharing agreement | [New York City DOT cameras](https://www.nyc.gov/html/dot/html/about/datafeeds.shtml) |
 | Florida 511 cameras | Reference · Florida, US · Permission for redistribution | [Florida 511 cameras](https://fl511.com/privacy#disclaimer) |
+| Spain road cameras | Map data · Spain except Catalonia and the Basque Country · Keyless | [DGT National Access Point (DATEX II)](https://nap.dgt.es/) |
 
 ### Weather
 
@@ -180,6 +182,12 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | AISStream vessel tracking | Reference · Receiver coverage worldwide · New keys closed | [AISStream vessel tracking](https://aisstream.io/documentation) |
 | Baltic AIS vessels | Map data · Fintraffic receiver coverage · Keyless | [Fintraffic / Finnish Transport Infrastructure Agency](https://www.digitraffic.fi/en/marine-traffic/) |
 | River gage heights | Map data · United States, regional view · Keyless | [USGS Water Data API](https://api.waterdata.usgs.gov/docs/ogcapi) |
+| Ocean floor | Map imagery · Global · Public domain | [GEBCO Grid](https://www.gebco.net/) |
+| Ship transit counts | Map imagery · US waters, 2025 · Keyless | [NOAA Office for Coastal Management (AccessAIS)](https://marinecadastre.gov/accessais/) |
+| Ship track replay | Your file · US waters (AccessAIS extract, CSV/Parquet/zip) · Keyless | [MarineCadastre AIS](https://hub.marinecadastre.gov/pages/vesseltraffic) |
+| River flood forecast, forecast points, 100-year flood zones | Map imagery · Global · Keyless | [Copernicus GloFAS](https://global-flood.emergency.copernicus.eu/) |
+| Population density | Map imagery and counts · Global, 100 m, 2000–2020 · Keyless (a free key raises limits) | [WorldPop](https://www.worldpop.org/) |
+| Land cover | Map imagery · Global, 10 m, 2021 · Keyless · CC BY 4.0 | [ESA WorldCover](https://esa-worldcover.org/) |
 
 ### Maps & imagery
 
@@ -192,6 +200,9 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Sentinel-2 scenes | Map data · Nearby scene footprints worldwide · Keyless | [Element 84 Earth Search](https://earth-search.aws.element84.com/v1) |
 | Overture Maps | Reference · Global · Open datasets | [Overture Maps](https://docs.overturemaps.org/) |
 | Re:Earth Terrain | Reference · Global · Public terrain service | [Re:Earth Terrain](https://terrain.reearth.land/) |
+| National 3D buildings | 3D Tiles · Japan, the Netherlands, Switzerland (load by themselves below 25 km) · Keyless | [MLIT PLATEAU](https://www.mlit.go.jp/plateau/) · [3DBAG](https://3dbag.nl/) · [swisstopo swissBUILDINGS3D](https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0-beta) |
+| Building heights from satellite | Heights · Africa, South and Southeast Asia, Latin America (−56° to 42° lat) · Keyless · CC BY 4.0 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/) |
+| 1 m lidar terrain | Terrain · United States, New Zealand · Keyless | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) · [LINZ (CC BY 4.0)](https://registry.opendata.aws/nz-elevation/) |
 
 ### Street-level imagery
 

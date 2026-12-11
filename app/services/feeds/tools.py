@@ -1,6 +1,7 @@
 """Back ends for the map tools: walk and cycle routes, and recent Sentinel-2 scene previews."""
 
 from datetime import UTC, datetime, timedelta
+import asyncio
 import math
 
 from app.services.feeds.geo import finite, json_data
@@ -42,6 +43,42 @@ def direction(bearing):
     return names[round((bearing % 360) / 45) % 8]
 
 
+# Longest straight-line trip (km) each profile is asked for. OSRM routes a 1,300 km drive in about 2 s;
+# past these, a flight arc says more than a road line. nav.js keeps the same table.
+ROUTE_LIMITS_KM = {"car": 2500, "bike": 600, "foot": 150}
+# Most points a route line carries to the browser: a 1,300 km drive comes back as 17,000 points (1 MB).
+ROUTE_POINTS = 3000
+
+
+def simplify(coordinates, limit=ROUTE_POINTS):
+    """Douglas-Peucker over [lon, lat] points, the tolerance doubling from about 5 m until the line fits."""
+    if len(coordinates) <= limit:
+        return coordinates
+    tolerance = 0.00005
+    while True:
+        keep = [False] * len(coordinates)
+        keep[0] = keep[-1] = True
+        stack = [(0, len(coordinates) - 1)]
+        while stack:
+            first, last = stack.pop()
+            (ax, ay), (bx, by) = coordinates[first][:2], coordinates[last][:2]
+            dx, dy = bx - ax, by - ay
+            length = (dx * dx + dy * dy) ** 0.5 or 1e-12
+            worst, index = 0.0, None
+            for i in range(first + 1, last):
+                px, py = coordinates[i][:2]
+                distance = abs(dy * (px - ax) - dx * (py - ay)) / length
+                if distance > worst:
+                    worst, index = distance, i
+            if index is not None and worst > tolerance:
+                keep[index] = True
+                stack += [(first, index), (index, last)]
+        kept = [point for point, chosen in zip(coordinates, keep, strict=True) if chosen]
+        if len(kept) <= limit:
+            return kept
+        tolerance *= 2
+
+
 async def route_profile(client, profile, start_lat, start_lon, end_lat, end_lon):
     base = PROFILES[profile]
     data = await json_data(client, f"{base}/{start_lon},{start_lat};{end_lon},{end_lat}",
@@ -55,9 +92,13 @@ async def route_profile(client, profile, start_lat, start_lon, end_lat, end_lon)
             location = (step.get("maneuver") or {}).get("location")
             steps.append({"text": instruction(step), "distance_m": round(step.get("distance") or 0),
                           "location": location})
+    geometry = route["geometry"]
+    if geometry.get("type") == "LineString":
+        # Off the event loop: a cross-country line takes tens of milliseconds to simplify.
+        geometry = {**geometry, "coordinates": await asyncio.to_thread(simplify, geometry.get("coordinates") or [])}
     return {
         "profile": profile,
-        "geometry": route["geometry"],
+        "geometry": geometry,
         "distance_km": round(route["distance"] / 1000, 2),
         "duration_min": round(route["duration"] / 60),
         "steps": steps,

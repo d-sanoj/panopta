@@ -5,12 +5,36 @@
 // Cesium's globe tiles are geographic, the source is Web Mercator, so each terrain tile is resampled
 // (bilinear, 65×65 samples) from the one to four Mercator tiles under it. Decoding runs in workers.
 // Past MAX_LEVEL (~19 m samples, finer than the data) Cesium refines the mesh itself with no requests,
-// and imagery keeps sharpening on top.
+// and imagery keeps sharpening on top. Where national lidar is public (the United States and New Zealand)
+// the server serves the same encoding from ~1 m data, so those areas get LIDAR_LEVEL levels instead.
 
 import * as Cesium from "../vendor/cesium/index.js";
 import { withRetry } from "./robust.js";
 
 const MAX_LEVEL = 13;
+const LIDAR_LEVEL = 15;
+// The server's lidar coverage (west, south, east, north), kept in step with app/services/elevation.py.
+export const LIDAR_AREAS = [[-125.0, 24.4, -66.8, 49.5], [-170.0, 51.0, -129.9, 71.5], [-160.4, 18.8, -154.7, 22.4],
+  [-67.4, 17.8, -65.2, 18.6], [166.3, -47.4, 178.7, -34.3]];
+const RAD = 180 / Math.PI;
+
+/** The part of a 256×256 parent tile under child (x, y) `levels` zooms down, scaled up to 256×256. */
+export function upsample(parent, x, y, levels) {
+  const factor = 1 << levels, size = 256 / factor;
+  const ox = (x % factor) * size, oy = (y % factor) * size;
+  const out = new Int16Array(256 * 256);
+  for (let row = 0; row < 256; row++) {
+    const source = (oy + Math.floor(row / factor)) * 256 + ox;
+    for (let col = 0; col < 256; col++) out[row * 256 + col] = parent[source + Math.floor(col / factor)];
+  }
+  return out;
+}
+
+/** Whether a geographic rectangle (radians) touches the lidar coverage. */
+export function inLidar(rect) {
+  const w = rect.west * RAD, e = rect.east * RAD, s = rect.south * RAD, n = rect.north * RAD;
+  return LIDAR_AREAS.some(([aw, as, ae, an]) => w < ae && e > aw && s < an && n > as);
+}
 const SIZE = 65;
 const MERCATOR_MAX_LAT = 85.05112878;
 // Five names for the same public bucket: browsers open six connections per HTTP/1.1 host, so spreading
@@ -37,10 +61,10 @@ function createPool(size) {
     };
     workers.push(worker);
   }
-  return (url) => new Promise((resolve, reject) => {
+  return (url, options = {}) => new Promise((resolve, reject) => {
     const id = ++seq;
     pending.set(id, { resolve, reject });
-    workers[next++ % workers.length].postMessage({ id, url });
+    workers[next++ % workers.length].postMessage({ id, url, ...options });
   });
 }
 
@@ -48,7 +72,10 @@ function createPool(size) {
 export const terrariumUrl = (z, x, y) => `${HOSTS[(x * 7 + y * 13) % HOSTS.length]}/terrarium/${z}/${x}/${y}.png`;
 
 export class TerrariumTerrainProvider {
-  constructor({ credit } = {}) {
+  constructor({ credit, seafloor = false, lidar = true, api = "/api/v1" } = {}) {
+    this.seafloor = seafloor;
+    this.lidar = lidar;
+    this._api = api;
     this.tilingScheme = new Cesium.GeographicTilingScheme();
     this.errorEvent = new Cesium.Event();
     this.credit = credit ? new Cesium.Credit(credit, true) : undefined;
@@ -68,10 +95,13 @@ export class TerrariumTerrainProvider {
   urlFor(z, x, y) {
     return terrariumUrl(z, x, y);
   }
-  get maximumLevel() { return MAX_LEVEL; }
+  get maximumLevel() { return this.lidar ? LIDAR_LEVEL : MAX_LEVEL; }
 
   getLevelMaximumGeometricError(level) { return this._levelZeroError / (1 << level); }
-  getTileDataAvailable(x, y, level) { return level <= MAX_LEVEL; }
+  _lidarTile(x, y, level) { return this.lidar && inLidar(this.tilingScheme.tileXYToRectangle(x, y, level)); }
+  getTileDataAvailable(x, y, level) {
+    return level <= MAX_LEVEL || (level <= LIDAR_LEVEL && this._lidarTile(x, y, level));
+  }
   loadTileDataAvailability() { return undefined; }
 
   _source(z, x, y) {
@@ -83,7 +113,16 @@ export class TerrariumTerrainProvider {
       return tile;
     }
     // Keep retries in one place so one slow source cannot occupy a worker through repeated retry loops.
-    tile = withRetry(() => this._decode(this.urlFor(z, x, y)), { attempts: 2, base: 350 }).catch((error) => {
+    const options = { seafloor: this.seafloor };
+    // The global tiles stop at z15: past it, the parent tile's quarter is scaled up to this tile's grid.
+    const up = Math.max(0, z - 15);
+    const global = () => withRetry(() => this._decode(this.urlFor(z - up, x >> up, y >> up), options), { attempts: 2, base: 350 })
+      .then((heights) => (up ? upsample(heights, x, y, up) : heights));
+    // Lidar tiles come from this server, which may need several seconds for a tile it has not read before.
+    // Anything wrong with them (no data, a slow upstream) falls back to the global tiles.
+    tile = (z > MAX_LEVEL && this.lidar
+      ? this._decode(`${this._api}/terrain/lidar/${z}/${x}/${y}.png`, { ...options, timeout: 15000 }).catch(global)
+      : global()).catch((error) => {
       this._tiles.delete(key); // try again next time it's needed
       throw error;
     });
@@ -113,7 +152,9 @@ export class TerrariumTerrainProvider {
     this._active++;
     const rect = this.tilingScheme.tileXYToRectangle(x, y, level);
     // Source zoom: the Mercator tile is as wide as two of these tiles, so ~128 source pixels per 64 samples.
-    const z = Math.max(0, Math.min(level, MAX_LEVEL + 1));
+    const lidar = level > MAX_LEVEL || (level === MAX_LEVEL && this._lidarTile(x, y, level));
+    // Inside lidar coverage one zoom finer, so the ~1 m data is not averaged away (z16 is ~1.8 m a pixel).
+    const z = lidar ? Math.min(level + 1, LIDAR_LEVEL + 1) : Math.max(0, Math.min(level, MAX_LEVEL + 1));
     const world = 256 * 2 ** z;
     const lons = new Float64Array(SIZE), rows = new Float64Array(SIZE);
     const west = Cesium.Math.toDegrees(rect.west), east = Cesium.Math.toDegrees(rect.east);
@@ -155,7 +196,7 @@ export class TerrariumTerrainProvider {
         buffer: heights,
         width: SIZE,
         height: SIZE,
-        childTileMask: level < MAX_LEVEL ? 15 : 0,
+        childTileMask: level < MAX_LEVEL || (level < LIDAR_LEVEL && this._lidarTile(x, y, level)) ? 15 : 0,
         structure: { heightScale: 1, heightOffset: 0, elementsPerHeight: 1, stride: 1, elementMultiplier: 256, isBigEndian: false, lowestEncodedHeight: -1e5, highestEncodedHeight: 1e5 },
       });
     }).finally(() => { this._active--; });

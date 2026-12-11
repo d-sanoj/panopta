@@ -10,6 +10,7 @@
 // src/data/geoFileImport.js (MIT); the KML reader is Panopta's own.
 
 import { Cesium } from "./scene.js";
+import { SHIP_FILES } from "./aisreplay.js";
 
 export const ACCEPT = ".geojson,.json,.kml,.kmz,.gpx";
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -341,7 +342,7 @@ export function boundsOf(geojson) {
  * The import manager: reads files, draws each as its own Cesium data source, and lists them.
  * onChange listeners hear about every add, toggle and removal; say(text) reports problems.
  */
-export function createGeoImport(earth, { say = () => {} } = {}) {
+export function createGeoImport(earth, { say = () => {}, ships = null } = {}) {
   const { viewer } = earth;
   const files = [];
   const listeners = new Set();
@@ -386,6 +387,8 @@ export function createGeoImport(earth, { say = () => {} } = {}) {
     if (picked.length > room) say(`Only the first ${room} of those files were imported (limit ${MAX_FILES}).`);
     const added = [];
     for (const file of picked.slice(0, room)) {
+      // AIS extracts (CSV, Parquet, or the zip AccessAIS sends) go to the ship replay, read on the server.
+      if (ships && SHIP_FILES.test(file.name)) { await ships.load(file); continue; }
       try {
         const read = await readFile(file);
         const entry = { id: ++serial, ...read, color: COLORS[(serial - 1) % COLORS.length], shown: true, count: read.geojson.features.length };

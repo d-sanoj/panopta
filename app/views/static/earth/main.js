@@ -8,6 +8,7 @@ import { createBridge, VESSEL_LAYERS } from "./bridge.js";
 import { createShipFleet, createTransitFleet } from "./fleet.js";
 import { createSmartLayers } from "./smart.js";
 import { createGeoImport } from "./geoimport.js";
+import { createAisReplay } from "./aisreplay.js";
 import { createShortcuts } from "./shortcuts.js";
 import { createWorldClock, createClockUI } from "./clock.js";
 import { createHistory } from "./history.js";
@@ -134,6 +135,8 @@ async function boot() {
   const viewshed = createViewshed(earth);
   viewshed.gizmo = createCctvGizmo(earth, viewshed);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
+  // A national building model loading or leaving by itself swaps the generated buildings out or back in.
+  earth.onCityMeshChange = () => buildings.sync();
   const nav = createNavigation(earth, { api, say });
   const optics = createOptics(earth);
   const timemachine = createTimeMachine(earth, { api, say });
@@ -169,7 +172,8 @@ async function boot() {
   const storyPlayer = createStoryPlayer({ earth, layers, clock, optics, director }, { say });
   const stories = createStories({ director, say, player: storyPlayer });
   // Smart layers never retire the layer you are following or have open in the info panel.
-  const imports = createGeoImport(earth, { say });
+  const ships = createAisReplay(earth, { api, say });
+  const imports = createGeoImport(earth, { say, ships });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
   ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, sdr,
     stories, tactical, smart, imports, clock,
@@ -492,7 +496,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
+  window.earth = { earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

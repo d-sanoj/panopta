@@ -20,7 +20,10 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 OUT = Path(__file__).parent / "out"
-ARGS = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+# macOS draws WebGL on the GPU through Metal; a Linux CI runner has no GPU, so SwiftShader renders in software
+# (SMOKE_GPU=software tries that on a Mac).
+ARGS = (["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+        if sys.platform == "darwin" and os.environ.get("SMOKE_GPU") != "software" else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
 
 
 def chromium():
@@ -1119,7 +1122,7 @@ def story_player(base, page, ctx):
     assert result["rows"] >= 6 and result["first"] == ["sat-starlink"] and result["third"] == ["sat-stations"] and result["chapter"] == 3, result
     assert result["rate"] == 3600 and result["advanced"] > 0.6 and result["paused"], result
     assert result["after"] == ["earthquakes"] and result["live"] and result["hidden"], result
-    return f"6 stories; layers, chapters, clock and keys follow the story; Esc restores the person's layers and live time"
+    return "6 stories; layers, chapters, clock and keys follow the story; Esc restores the person's layers and live time"
 
 
 @check
@@ -1195,7 +1198,7 @@ def languages(base, page, ctx):
     assert result["seen"]["uk"]["panel"] != "On the map" and result["seen"]["zh-Hant"]["panel"] != "On the map", result["seen"]
     assert result["seen"]["en"]["panel"] == "On the map", result["seen"]
     assert not [l for l, n in result["sizes"].items() if n < 2], result["sizes"]
-    return f"15 languages; Hebrew right to left; Ukrainian and Traditional Chinese translated"
+    return "15 languages; Hebrew right to left; Ukrainian and Traditional Chinese translated"
 
 
 @check
@@ -1776,21 +1779,26 @@ def orbit_ring(base, page, ctx):
 
 @check
 def traffic_vehicle_models(base, page, ctx):
-    # Close to the street the nearest vehicles are small 3D bodies (cars, vans, lorries, buses) in random
-    # colours; the rest stay dots, and turning traffic off frees them.
+    # Every vehicle is a tiny 3D model (cars, vans, lorries, buses) in a random colour, drawn instanced;
+    # there are no dots, close up or from kilometres up, and turning traffic off clears them.
     page.goto(f"{base}/?welcome=0&c=51.5031,-0.1500,17.4,20,55", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("() => window.earth.traffic.set(true)")
-    page.wait_for_function("() => Object.values(window.earth.traffic.modelled).reduce((a, b) => a + b, 0) >= 10", timeout=30000)
-    kinds = page.evaluate("() => window.earth.traffic.modelled")
-    assert sum(kinds.values()) <= 150 and kinds.get("car", 0) > 0, kinds
+    page.wait_for_function("() => Object.values(window.earth.traffic.drawn).reduce((a, b) => a + b, 0) >= 200", timeout=40000)
+    kinds = page.evaluate("() => window.earth.traffic.drawn")
+    assert kinds.get("car", 0) > kinds.get("bus", 0) and len(kinds) >= 3, kinds
+    assert page.evaluate("""() => window.earth.earth.scene.primitives._primitives
+      .filter((p) => p instanceof window.earth.Cesium.BillboardCollection).every((c) => !c.length || ![...Array(c.length).keys()].some((i) => c.get(i).show && c.get(i).scaleByDistance?.near === 300))"""), "traffic dots are still drawn"
     page.wait_for_timeout(600)
     page.screenshot(path=str(OUT / "traffic-models.jpg"), type="jpeg", quality=75)
-    # From high up nobody is modelled.
-    page.evaluate("() => { const E = window.earth, C = E.Cesium; E.earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(-0.15, 51.5, 9000) }); }")
-    page.wait_for_function("() => Object.keys(window.earth.traffic.modelled).length === 0", timeout=5000)
+    # From a few kilometres up they are still models, grown to stay visible.
+    page.evaluate("() => { const E = window.earth, C = E.Cesium; E.earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(-0.13, 51.47, 2500), orientation: { pitch: -0.9 } }); }")
+    page.wait_for_function("() => Object.values(window.earth.traffic.drawn).reduce((a, b) => a + b, 0) >= 200", timeout=30000)
+    page.wait_for_timeout(1500)
+    page.screenshot(path=str(OUT / "traffic-models-far.jpg"), type="jpeg", quality=75)
     page.evaluate("() => window.earth.traffic.set(false)")
-    return f"{sum(kinds.values())} 3D vehicles near the camera: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
+    assert page.evaluate("() => Object.keys(window.earth.traffic.drawn).length") == 0
+    return f"{sum(kinds.values())} 3D vehicles: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
 
 
 @check
@@ -1814,6 +1822,166 @@ def satellite_model_on_select(base, page, ctx):
     page.evaluate("() => window.earth.space.clearOrbit()")
     assert page.evaluate("() => window.earth.space.selectedModel") is None
     return f"{model['kind']} model shown on select, gone on clear"
+
+
+def fly_and_settle(page, lon, lat, height, pitch=-0.6, heading=0.0):
+    page.evaluate(f"""() => {{ const E = window.earth, C = E.Cesium; E.earth.viewer.camera.setView({{
+      destination: C.Cartesian3.fromDegrees({lon}, {lat}, {height}), orientation: {{ heading: {heading}, pitch: {pitch} }} }});
+      E.earth.viewer.camera.moveEnd.raiseEvent(); }}""")
+
+
+def tiles_settled(page, timeout=60000):
+    page.wait_for_function("() => { const t = window.earth.earth.cityMesh; return t && t.tilesLoaded; }", timeout=timeout)
+
+
+@check
+def national_buildings(base, page, ctx):
+    # Surveyed national models load by themselves inside their country (3DBAG, swisstopo, PLATEAU), replace
+    # the generated buildings there, and go again outside it.
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    shown = []
+    for mesh, lon, lat, heading, shot in (("3dbag", 4.4777, 51.9165, 0.3, "national-3dbag.jpg"),
+                                          ("swissbuildings3d", 8.5417, 47.3700, 0.2, "national-swiss.jpg"),
+                                          ("plateau", 139.7005, 35.6860, -0.4, "national-plateau.jpg")):
+        fly_and_settle(page, lon, lat, 700, pitch=-0.5, heading=heading)
+        page.wait_for_function(f"() => window.earth.earth.cityMeshId === '{mesh}' && window.earth.earth.cityMeshAuto", timeout=30000)
+        tiles_settled(page, 90000)
+        page.wait_for_timeout(800)
+        page.screenshot(path=str(OUT / shot), type="jpeg", quality=75)
+        shown.append(mesh)
+    fly_and_settle(page, 2.3522, 48.8566, 900)
+    page.wait_for_function("() => window.earth.earth.cityMeshId === ''", timeout=20000)
+    return "auto-loaded " + ", ".join(shown) + "; unloaded over Paris"
+
+
+@check
+def lidar_terrain(base, page, ctx):
+    # In the US the globe gets two more terrain levels from 1 m USGS lidar: Half Dome's summit comes out
+    # within a few metres of its surveyed 2,694 m.
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("() => window.earth.earth.viewer.terrainProvider?.maximumLevel === 15", timeout=30000)
+    height = page.evaluate("""async () => { const E = window.earth, C = E.Cesium;
+      const [p] = await C.sampleTerrain(E.earth.viewer.terrainProvider, 15, [C.Cartographic.fromDegrees(-119.53316, 37.74604)]);
+      return p.height; }""")
+    assert 2660 < height < 2720, height
+    fly_and_settle(page, -119.555, 37.735, 2600, pitch=-0.35, heading=1.2)
+    page.wait_for_function("() => window.earth.earth.scene.globe.tilesLoaded", timeout=90000)
+    page.wait_for_timeout(1000)
+    page.screenshot(path=str(OUT / "lidar-yosemite.jpg"), type="jpeg", quality=75)
+    return f"Half Dome summit at {height:.0f} m from 3DEP lidar"
+
+
+@check
+def open_buildings_heights(base, page, ctx):
+    # Lagos: Overture has footprints without heights; Open Buildings 2.5D gives each tile a height grid.
+    request = urllib.request.Request(f"{base}/api/v1/buildings/heights/14/8346/7897")
+    with urllib.request.urlopen(request, timeout=120) as response:
+        assert response.status == 200, response.status
+        grid = response.read()
+    import gzip as _gzip
+    raw = _gzip.decompress(grid) if grid[:2] == b"\x1f\x8b" else grid
+    assert len(raw) == 256 * 256 * 2, len(raw)
+    tallest = max(int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)) / 10
+    assert tallest > 20, tallest
+    page.goto(f"{base}/?welcome=0&buildings=1", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    fly_and_settle(page, 3.392, 6.448, 900, pitch=-0.55)
+    page.wait_for_function("() => window.earth.buildings.count > 0", timeout=90000)
+    page.wait_for_timeout(2500)
+    page.screenshot(path=str(OUT / "open-buildings-lagos.jpg"), type="jpeg", quality=75)
+    return f"height grid served (tallest {tallest:.0f} m); Lagos buildings drawn"
+
+
+@check
+def spain_dgt_cameras(base, page, ctx):
+    status, data = api(base, "/api/v1/layers/spain-cameras/features")
+    assert status == 200, (status, data)
+    features = data["features"]
+    assert len(features) > 1500 and all(f["properties"].get("photo", "").startswith("https://etraffic.dgt.es/") for f in features[:50])
+    return f"{len(features)} DGT cameras with stills"
+
+
+@check
+def ndw_live_speeds(base, page, ctx):
+    # Amsterdam's ring road: the traffic simulation drives roads next to NDW sensors at the measured speed.
+    status, data = api(base, "/api/v1/traffic/ndw?west=4.85&south=52.33&east=4.95&north=52.40")
+    assert status == 200 and len(data["sensors"]) > 10, (status, data)
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    fly_and_settle(page, 4.9012, 52.3797, 1200, pitch=-0.7)
+    page.evaluate("() => window.earth.traffic.set(true)")
+    page.wait_for_function("() => window.earth.traffic.measured > 0", timeout=60000)
+    measured = page.evaluate("() => window.earth.traffic.measured")
+    assert "NDW" in page.evaluate("() => window.earth.traffic.status")
+    page.wait_for_timeout(800)
+    page.screenshot(path=str(OUT / "ndw-traffic.jpg"), type="jpeg", quality=75)
+    page.evaluate("() => window.earth.traffic.set(false)")
+    return f"{len(data['sensors'])} sensors in the box; {measured} roads at measured speeds"
+
+
+@check
+def ais_replay(base, page, ctx):
+    # An AccessAIS extract dropped on the globe plays as a ship replay with its own bar.
+    csv = ("MMSI,BaseDateTime,LAT,LON,SOG,COG,Heading,VesselName,IMO,CallSign,VesselType,Status,Length,Width,Draft,Cargo,TransceiverClass\n"
+           + "".join(f"36700000{v},2024-01-01T00:{m:02d}:00,{29.70 + v * 0.01:.4f},{-95.0 + m * 0.002:.4f},10,90,90,SHIP {v},,,{70 if v % 2 else 80},0,180,30,9,,A\n"
+                     for v in range(1, 6) for m in range(0, 50, 2)))
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    loaded = page.evaluate("async (text) => window.earth.ships.load(new File([text], 'ais-sample.csv', { type: 'text/csv' }))", csv)
+    assert loaded, "replay did not load"
+    page.wait_for_function("() => window.earth.ships.shown === 5", timeout=15000)
+    assert page.locator(".ais-player").is_visible()
+    page.evaluate("() => window.earth.ships.seek(1500)")
+    page.wait_for_timeout(2500)
+    page.screenshot(path=str(OUT / "ais-replay.jpg"), type="jpeg", quality=75)
+    page.evaluate("() => window.earth.ships.close()")
+    assert page.locator(".ais-player").count() == 0
+    return "5 vessels replayed from a CSV extract"
+
+
+@check
+def population_landcover_floods(base, page, ctx):
+    # Keyless raster layers: each one's first tile answers with a PNG, and the population query counts people.
+    status, data = api(base, "/api/v1/population?lat=6.45&lon=3.39&radius_km=1&radius_km=5")
+    assert status == 200 and data["rings"][-1]["people"] > 100000 and data["land_cover"], data
+    for path in ("/api/v1/tiles/worldpop/9/260/246.png", "/api/v1/tiles/worldcover/10/524/340.png"):
+        with urllib.request.urlopen(base + path, timeout=120) as response:
+            assert response.status == 200 and response.read(4) == b"\x89PNG", path
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    fly_and_settle(page, 4.48, 51.92, 30000, pitch=-1.4)
+    page.evaluate("() => window.earth.layers.setLayer('worldcover', true)")
+    page.wait_for_timeout(6000)
+    page.screenshot(path=str(OUT / "worldcover-rotterdam.jpg"), type="jpeg", quality=75)
+    page.evaluate("() => window.earth.layers.setLayer('worldcover', false)")
+    page.evaluate("() => window.earth.layers.setLayer('glofas-points', true)")
+    fly_and_settle(page, 90.4, 23.8, 1500000, pitch=-1.5)
+    page.wait_for_timeout(6000)
+    page.screenshot(path=str(OUT / "glofas-points.jpg"), type="jpeg", quality=75)
+    page.evaluate("() => window.earth.layers.setLayer('glofas-points', false)")
+    return f"{data['rings'][-1]['people']:,} people within 5 km of Lagos Island; land cover and flood tiles drawn"
+
+
+@check
+def seafloor_3d(base, page, ctx):
+    # The sea floor in 3D: the Puerto Rico Trench comes out thousands of metres deep, then back to sea level.
+    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("() => window.earth.earth.setSeafloor(true)")
+    page.evaluate("() => window.earth.layers.setLayer('ocean-floor', true)")
+    depth = page.evaluate("""async () => { const E = window.earth, C = E.Cesium;
+      const [p] = await C.sampleTerrain(E.earth.viewer.terrainProvider, 8, [C.Cartographic.fromDegrees(-66.0, 19.7)]);
+      return p.height; }""")
+    assert depth < -4000, depth
+    # Hawaii stands on the abyssal plain: its seamounts and flanks show the relief best.
+    fly_and_settle(page, -156.9, 18.2, 22000, pitch=-0.22, heading=0.75)
+    page.wait_for_timeout(9000)
+    page.screenshot(path=str(OUT / "seafloor.jpg"), type="jpeg", quality=75)
+    page.evaluate("() => window.earth.earth.setSeafloor(false)")
+    page.evaluate("() => window.earth.layers.setLayer('ocean-floor', false)")
+    return f"Puerto Rico Trench at {depth:.0f} m"
 
 
 @check
@@ -1975,7 +2143,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:4173")  # the dev server binds 127.0.0.1; "localhost" may resolve to ::1, another app
     parser.add_argument("--only", nargs="*", help="substrings of check names to run")
+    parser.add_argument("--skip", nargs="*", default=[], help="exact check names to leave out")
     options = parser.parse_args()
+    results = []
     OUT.mkdir(exist_ok=True)
     status, info = api(options.base, "/api/v1/assistant")
     ctx = {"assistant": status == 200 and bool((info or {}).get("available", (info or {}).get("provider")))}
@@ -1990,17 +2160,41 @@ def main():
         for fn in CHECKS:
             if options.only and not any(word in fn.__name__ for word in options.only):
                 continue
+            if fn.__name__ in options.skip:
+                continue
+            started = time.monotonic()
             try:
                 note = fn(options.base, page, ctx)
-                print(f"PASS  {fn.__name__}: {note}")
+                print(f"PASS  {fn.__name__}: {note}", flush=True)
+                results.append((fn.__name__, True, str(note), time.monotonic() - started))
             except Exception as error:  # noqa: BLE001 - report every failure and carry on
                 failures += 1
-                print(f"FAIL  {fn.__name__}: {str(error)[:300]}")
+                print(f"FAIL  {fn.__name__}: {str(error)[:300]}", flush=True)
+                results.append((fn.__name__, False, str(error)[:300], time.monotonic() - started))
         if errors:
             failures += 1
             print(f"FAIL  page errors: {errors[:3]}")
+            results.append(("page errors", False, "; ".join(errors[:3])[:300], 0.0))
         browser.close()
+    report(results)
     sys.exit(1 if failures else 0)
+
+
+def report(results):
+    """On GitHub Actions: an annotation per failure and a results table in the job summary."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    one_line = lambda text: " ".join(text.split()).replace("|", "\\|")
+    for name, ok, note, _ in results:
+        if not ok:
+            print(f"::error title=Smoke check {name} failed::{one_line(note)}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        passed = sum(ok for _, ok, _, _ in results)
+        lines = [f"### Smoke checks: {passed} of {len(results)} passed", "", "| | Check | Result | Seconds |", "|---|---|---|---|"]
+        lines += [f"| {'✅' if ok else '❌'} | {name} | {one_line(note)[:160]} | {seconds:.0f} |" for name, ok, note, seconds in results]
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

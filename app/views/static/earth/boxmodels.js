@@ -1,11 +1,11 @@
 // Tiny 3D models built in code from coloured boxes and low-sided cylinders: road vehicles for the traffic
 // simulation and one model per kind of satellite. Each is a few dozen triangles, a few kilobytes, made
-// once per kind and shared by every vehicle or satellite of that kind (Cesium caches a model's geometry by
-// its URL), so hundreds of them cost little more than the dots they replace.
+// once per kind and shared by every vehicle or satellite of that kind.
 //
-// Axes are Cesium's own (x forward, y left, z up, metres); models load with upAxis Z and forwardAxis X so
-// no axis correction applies. Light grey "paint" parts take a per-vehicle colour (Model.color, multiplied);
-// dark parts (glass, tyres) stay dark under any colour.
+// Two forms: buildMesh gives flat arrays for the instanced traffic renderer (vehicles3d.js: one draw per
+// kind for thousands of vehicles); buildGltf gives a glTF for a single Cesium Model (the selected
+// satellite). Axes are Cesium's own (x forward, y left, z up, metres), so no axis correction applies.
+// PAINT parts take each vehicle's own colour; everything else (glass, tyres, trailers) keeps its own.
 
 const GLASS = "#1b2733", TYRE = "#16181b", PAINT = "#f2f2f2", CHROME = "#9aa3ab", LAMP = "#ffe9a8";
 const PANEL = "#1f3d7a", GOLD = "#d8a93b", FOIL = "#c9ccd2", BODY = "#e4e6ea", DARK = "#30343a";
@@ -15,7 +15,7 @@ const cylinder = (radius, length, at, color, axis = "x", sides = 10, finish = {}
 
 function wheels(length, width, radius, axles) {
   const parts = [];
-  for (const x of axles) for (const side of [1, -1]) parts.push(cylinder(radius, 0.3, [x, side * (width / 2 - 0.12), radius], TYRE, "y", 8));
+  for (const x of axles) for (const side of [1, -1]) parts.push(cylinder(radius, 0.3, [x, side * (width / 2 - 0.12), radius], TYRE, "y", 6)); // six sides: a wheel is a few pixels
   return parts;
 }
 
@@ -213,6 +213,29 @@ function base64(bytes) {
   let text = "";
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return typeof btoa === "function" ? btoa(text) : Buffer.from(bytes).toString("base64");
+}
+
+/**
+ * One merged mesh of `parts` for instanced drawing: positions and normals (Float32, xyz), colours (sRGB
+ * bytes, rgba, with alpha 255 marking PAINT parts that take the instance colour), Uint16 indices, and the
+ * model's length along x (metres), which sets how far it must grow to stay visible from afar.
+ */
+export function buildMesh(parts) {
+  const out = { positions: [], normals: [], indices: [] };
+  const colors = [];
+  for (const part of parts) {
+    const before = out.positions.length / 3;
+    (part.kind === "box" ? boxGeometry : cylinderGeometry)(part, out);
+    const n = parseInt(part.color.slice(1), 16);
+    const rgba = [(n >> 16) & 255, (n >> 8) & 255, n & 255, part.color === PAINT ? 255 : 0];
+    for (let i = before; i < out.positions.length / 3; i++) colors.push(...rgba);
+  }
+  let minX = Infinity, maxX = -Infinity;
+  for (let i = 0; i < out.positions.length; i += 3) { minX = Math.min(minX, out.positions[i]); maxX = Math.max(maxX, out.positions[i]); }
+  return {
+    positions: new Float32Array(out.positions), normals: new Float32Array(out.normals),
+    colors: new Uint8Array(colors), indices: new Uint16Array(out.indices), length: maxX - minX,
+  };
 }
 
 /** A self-contained glTF 2.0 (JSON, buffer inline) of `parts`, one primitive per colour and finish. */

@@ -122,6 +122,44 @@ Not verified, and why:
 - A scene pack with real media playback (the bundled pack has GeoJSON and an image only).
 - HackRF support, which GEV has, is not included in the browser SDR.
 
+## Open data sources (December 11)
+
+Every source here is keyless. Each has unit tests (`tests/test_data_sources.py`, `tests/test_data_source_routes.py`,
+`tests/js/data-sources.test.mjs`) and a smoke check.
+
+| Source | Where | How |
+|---|---|---|
+| PLATEAU, 3DBAG, swissBUILDINGS3D | `services/building_tilesets.py`, `globe.py` city meshes, `coverage.js`, `scene.js followNationalBuildings` | Load by themselves below 25 km inside a country outline (`NATIONAL_HEIGHT`), and go above 37.5 km or outside it. PLATEAU's LOD2 and LOD1 composites are merged on the server (`/buildings/plateau/tileset.json`). Switch: "Official national buildings". |
+| Open Buildings 2.5D heights | `services/building_heights.py`, `s2cell.py`, `buildings.js readHeights` | z14 grid of heights (gzip uint16 dm) from the 2023 rasters; used when OSM has no height or levels. Disk cache `.cache/open-buildings`. |
+| 1 m lidar terrain | `services/elevation.py`, `terrain.js` | Two extra terrain levels (to 15) in the US (3DEP exportImage) and NZ (LINZ COGs on AWS, Topo50 sheets), encoded as Terrarium. Disk cache `.cache/terrain-lidar`. |
+| DGT cameras | `feeds/cameras.py spain_dgt` | Layer `spain-cameras`, DATEX II DevicePublication. |
+| NDW speeds | `feeds/ndw.py`, `traffic.js matchSensors` | Layer `ndw-speeds`; `/traffic/ndw` for the simulation, which drives roads within 60 m of a sensor (same direction on one-way roads) at the measured speed. Site table cached a day on disk. |
+| AccessAIS replay | `services/ais_replay.py`, `aisreplay.js` | Drop a CSV, Parquet or zip extract on the globe: replay bar, 15-minute wakes. Plus layer `ship-transits` (NOAA counts). |
+| GEBCO | catalog `ocean-floor`, `scene.js setSeafloor` | Colour layer, and "Sea floor in 3D" (Terrarium bathymetry, which is ETOPO1). |
+| GloFAS | catalog `glofas-*`, `flood-hazard-100y` | WMS layers. |
+| WorldPop, WorldCover | `services/rasters.py`, `/population`, `/tiles/worldpop`, `/tiles/worldcover` | WMS proxy (no CORS upstream), counts by radius (assistant tool `population_near`), and land cover rendered from the AWS COGs. |
+
+Limits found, so nobody chases them again:
+- NOAA's daily raw AIS zips all return 404 now (the index pages are stale); replay works from an AccessAIS
+  extract the user downloads and drops in.
+- LINZ's own tile service needs a key at most zooms; the public COGs on AWS do not.
+- The GloFAS API needs a Copernicus account; its WMS does not.
+- Terrascope's WorldCover WMTS resets connections from here; the AWS COGs work.
+
+## CI/CD (December 11)
+
+Workflows live in `.github/workflows/`; the README's "CI and releases" table says what runs where.
+- `ci.yml` is also a reusable workflow (`workflow_call`): `release.yml` runs it before publishing anything.
+- The end-to-end job runs only the checks in `CORE_CHECKS` (`ci.yml`): ones that depend on this server and
+  its bundled data. Add a new check there only if it needs no third-party service; everything else is
+  covered nightly. On Linux `scripts/smoke.py` renders with SwiftShader; `SMOKE_GPU=software` does the same
+  on a Mac (it is CPU-heavy: the Mac's fans spin up, so do not run the whole suite that way locally).
+- On GitHub Actions the smoke runner writes `::error` annotations and a results table to the job summary.
+- Lint rules are in `pyproject.toml` `[tool.ruff]`: mistakes only (pyflakes, bugbear, syntax), not style.
+- The Dockerfile's uv must read `uv.lock` (format revision 5 needs uv 0.13 or later).
+- Not run yet on GitHub: nothing has been pushed. The first run may surface runner differences (fonts,
+  software WebGL timing) in the core smoke checks; the job uploads screenshots and the server log.
+
 ## Architecture
 
 ```
@@ -181,8 +219,9 @@ which is why 3D cities outside well-mapped OSM areas look flat.
 
 ## State at handoff
 
-- Last commit on `main`: the Tier 3 docs commit (GEV parity Tiers 1–3 are all committed, none pushed).
-- **Uncommitted**: only the owner's own splash/brand work (`earth.html`, `earth.css`, `panopta-monogram.webp`).
+- Last commit on `main`: 3e66f76 (3D traffic and satellite models), pushed.
+- **Uncommitted**: traffic as 3D models only (no dots), the open data sources above, and the CI workflows in
+  `.github/workflows/`.
 - Earlier work, since committed:
   - `/places`: Photon and OpenStreetMap Nominatim in parallel (first with results wins, 7 s cap each),
     `near=lat,lon` ranking, 404 JSON when nothing matches; `FeedError` messages kept through the cache.

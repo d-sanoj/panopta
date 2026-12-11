@@ -1,6 +1,24 @@
 from app.models.globe import CityMesh, CityViewpoint, GlobeConfiguration, Viewpoint
-from app.services import overture
+from app.services import building_tilesets, overture
 from app.services.feeds import optional
+
+
+def _box(west, south, east, north):
+    return [(west, south), (east, south), (east, north), (west, north)]
+
+
+# Coarse outlines (a few km) of where the national building models have data, so they replace the generated
+# buildings only there and not across the border (Busan, Antwerp, Cologne, Como stay procedural).
+JAPAN = [_box(129.5, 30.9, 135.5, 36.0), _box(135.5, 33.4, 142.2, 41.4), _box(139.3, 41.3, 145.6, 45.6),
+         _box(122.9, 24.0, 131.4, 30.9)]
+NETHERLANDS = [[(3.36, 51.37), (3.8, 51.25), (4.25, 51.37), (4.8, 51.42), (5.1, 51.43), (5.5, 51.29), (5.69, 50.75),
+                (6.02, 50.76), (6.08, 50.9), (6.17, 51.17), (6.2, 51.5), (5.95, 51.8), (6.4, 51.85), (6.83, 51.98),
+                (6.7, 52.12), (7.06, 52.24), (6.9, 52.45), (7.05, 52.64), (7.2, 53.0), (7.2, 53.25), (6.9, 53.45),
+                (5.5, 53.5), (4.7, 53.2), (4.5, 52.9), (4.4, 52.2), (3.9, 51.85), (3.4, 51.55)]]
+SWITZERLAND = [[(5.96, 46.13), (6.8, 46.4), (7.0, 45.92), (7.55, 45.98), (7.9, 45.95), (8.4, 46.45), (8.75, 46.1),
+                (9.0, 45.82), (9.25, 46.3), (9.45, 46.5), (10.15, 46.23), (10.45, 46.55), (10.49, 46.85), (9.6, 47.06),
+                (9.56, 47.54), (9.0, 47.66), (8.6, 47.8), (8.4, 47.6), (7.6, 47.58), (7.0, 47.5), (6.85, 47.2),
+                (6.1, 46.6)]]
 
 
 def get_globe_configuration(countries_url: str) -> GlobeConfiguration:
@@ -42,6 +60,19 @@ def get_globe_configuration(countries_url: str) -> GlobeConfiguration:
                      tileset="https://data.grandlyon.com/files/grandlyon/2023/mesh/tileset.json",
                      attribution="Photomaillage 3D 2023 © Métropole de Lyon (Open Licence 2.0)",
                      terms="https://www.data.gouv.fr/datasets/photomaillage-3d-de-la-metropole-de-lyon"),
+            # Country-wide building models. Each one covers its whole box, so the procedural buildings step aside
+            # anywhere inside it, not only near the city it flies to.
+            CityMesh(id="plateau", name="Japan · PLATEAU (Tokyo)", longitude=139.7005, latitude=35.6905, bearing=-29,
+                     tileset="/api/v1/buildings/plateau/tileset.json", attribution=building_tilesets.PLATEAU_ATTRIBUTION,
+                     terms="https://www.mlit.go.jp/plateau/site-policy/", area=JAPAN, range_m=1600),
+            CityMesh(id="3dbag", name="Netherlands · 3DBAG (Rotterdam)", longitude=4.4777, latitude=51.9225, bearing=-20,
+                     tileset="https://data.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json",
+                     attribution="3DBAG © 3D geoinformation group, TU Delft (CC BY 4.0)", terms="https://docs.3dbag.nl/en/copyright/",
+                     area=NETHERLANDS, lit=True, range_m=1500),
+            CityMesh(id="swissbuildings3d", name="Switzerland · swissBUILDINGS3D (Zürich)", longitude=8.5417, latitude=47.3769,
+                     bearing=-24, tileset="https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json",
+                     attribution="swissBUILDINGS3D © swisstopo (open data)", terms="https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices",
+                     area=SWITZERLAND, lit=True, range_m=1500),
         ],
         street_tiles_url="https://tiles.openfreemap.org/planet",
         street_glyphs_url="https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",

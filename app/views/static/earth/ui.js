@@ -121,7 +121,7 @@ export function createUI(app) {
   // Your own files: an Import button, a row per file (show or hide, fly to, remove), and a drop hint.
   function importBox() {
     if (!imports) return null;
-    const picker = el("input", { type: "file", accept: ".geojson,.json,.kml,.kmz,.gpx", multiple: true, hidden: true,
+    const picker = el("input", { type: "file", accept: ".geojson,.json,.kml,.kmz,.gpx,.csv,.parquet,.zip", multiple: true, hidden: true,
       onchange: () => { const chosen = [...picker.files]; picker.value = ""; if (chosen.length) imports.add(chosen); } });
     const rows = imports.files.map((file) => el("li", { class: `layer${file.shown ? " is-on" : ""}`, style: `--tint:${file.color}` },
       el("label", { class: "layer-main" },
@@ -136,7 +136,7 @@ export function createUI(app) {
         el("button", { type: "button", class: "button is-quiet", onclick: () => picker.click() }, "Import…")),
       picker,
       rows.length ? el("ul", { class: "layers" }, ...rows)
-        : el("p", { class: "drawer-note" }, "GeoJSON, GPX, KML or KMZ. Pick a file or drop it on the globe; it stays in this browser."));
+        : el("p", { class: "drawer-note" }, "GeoJSON, GPX, KML or KMZ. Pick a file or drop it on the globe; it stays in this browser. A NOAA AccessAIS extract (CSV, Parquet or its zip) plays as a ship replay, read by this server."));
   }
 
   function smartSwitch() {
@@ -389,6 +389,13 @@ export function createUI(app) {
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
       cityMesh,
+      switchRow("Sea floor in 3D", earth.seafloor, async (on) => { await earth.setSeafloor(on); prefs.seafloor = on; savePrefs(); paint(); },
+        { hint: "Keyless · ocean depths as relief (Terrain Tiles bathymetry, from ETOPO1). Pair with the Ocean floor (GEBCO) layer" }),
+      switchRow("Official national buildings", earth.nationalBuildings, (on) => {
+        earth.nationalBuildings = on; prefs.nationalBuildings = on; savePrefs();
+        if (!on && earth.cityMeshAuto) earth.setCityMesh("").then(() => buildings.sync());
+        else earth.followNationalBuildings();
+      }, { hint: "Keyless · surveyed models load by themselves in Japan (PLATEAU), the Netherlands (3DBAG) and Switzerland (swisstopo)" }),
       switchRow("3D buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); },
         { hint: "Keyless · mapped roofs, courtyards and building parts with generated facades" }),
       switchRow("Cesium OSM Buildings", Boolean(earth.osmBuildings?.show), async (on) => { await earth.setOsmBuildings(on); if (on) buildings.setEnabled(false); paint(); },
@@ -659,6 +666,8 @@ export function createUI(app) {
   if (prefs.placeNames === false) earth.setPlaceNames(false);
   if (prefs.nightClose) earth.setNightClose(true);
   if (prefs.bloom) earth.setBloom(true);
+  if (prefs.nationalBuildings === false) earth.nationalBuildings = false;
+  if (prefs.seafloor) earth.setSeafloor(true).catch(() => {});
   const linkedBuildings = new URLSearchParams(location.search).get("buildings");
   if (linkedBuildings === "1" || (linkedBuildings !== "0" && prefs.buildings === true)) buildings.setEnabled(true);
   if (prefs.exaggeration) air.setExaggeration(prefs.exaggeration);
@@ -674,7 +683,7 @@ export function createUI(app) {
     prefs,
     // Scene files: the shell's share of the state.
     snapshot: () => ({ basemap: earth.basemapId, optics: optics.mode, photoreal: Boolean(earth.photoreal?.show),
-      cityMesh: earth.cityMeshId, worldTime: worldClock && !worldClock.live ? Math.round(worldClock.now()) : null }),
+      cityMesh: earth.cityMeshAuto ? "" : earth.cityMeshId, worldTime: worldClock && !worldClock.live ? Math.round(worldClock.now()) : null }),
     async restore(data) {
       if (data.basemap) earth.setBasemap(data.basemap);
       if (data.optics) optics.set(data.optics);

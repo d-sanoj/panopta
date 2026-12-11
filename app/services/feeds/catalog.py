@@ -1,7 +1,7 @@
 from functools import partial
 
 from app.models.layers import Layer, Source
-from app.services.feeds import aviation, cameras, drones, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
+from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
 
 DATA_LOADERS = {}
 LAYERS = {}
@@ -82,6 +82,11 @@ add("london-cameras", "London road cameras", "Cameras", "Greater London",
 add("washington-cameras", "Washington highway cameras", "Cameras", "Washington State, US",
     "Public camera locations and stills where the agency publishes an image URL.",
     [("WSDOT", "https://wsdot.com/travel/real-time/cameras")], loader=surface.washington_cameras, refresh=600, color="#9be3d4")
+add("ndw-speeds", "Netherlands live road speeds", "Transport", "Netherlands motorways and main roads",
+    "Speed and traffic volume measured in the last minute by about 30,000 NDW road sensors (loops and cameras), "
+    "coloured green (80 km/h and over) to red (under 25). Traffic simulation uses them for its Dutch roads.",
+    [("NDW · Nationaal Dataportaal Wegverkeer (open data)", "https://opendata.ndw.nu/")],
+    loader=ndw.layer, local=True, min_zoom=8, refresh=90, color="#3ccf7a")
 add("transit", "Transit vehicles", "Transport", "Registered cities on several continents",
     "GTFS-Realtime vehicle reports from the nearest registered operator feeds. Each marker credits the operator.",
     [("GTFS-Realtime", "https://gtfs.org/documentation/realtime/"), ("Mobility Database", "https://mobilitydatabase.org/")],
@@ -159,6 +164,45 @@ add("gibs", "NASA daily true-color imagery", "Maps & imagery", "Global with clou
     tiles=["https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/{imagery-date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpeg"],
     max_zoom=9, opacity=0.93, refresh=3600)
 
+# Population, land cover, ocean floor and river floods: keyless map services rendered as tiles.
+add("worldpop", "Population density", "Maps & imagery", "Worldwide, 100 m",
+    "People per 100 m cell (WorldPop 2020, constrained to built areas). Ask the assistant how many people live "
+    "near a place for exact counts.", [("WorldPop (CC BY 4.0)", "https://www.worldpop.org/")],
+    tiles=["/api/v1/tiles/worldpop/{z}/{x}/{y}.png"], max_zoom=14, opacity=0.75, refresh=86400)
+add("worldcover", "Land cover", "Maps & imagery", "Worldwide land, 10 m",
+    "ESA WorldCover 2021: trees, shrubs, grass, cropland, built-up, bare ground, snow, water, wetland, mangroves "
+    "and moss. Zoom in to region level to see it.", [("ESA WorldCover 2021 (CC BY 4.0)", "https://esa-worldcover.org/"),
+    ("AWS Open Data", "https://registry.opendata.aws/esa-worldcover-vito/")],
+    tiles=["/api/v1/tiles/worldcover/{z}/{x}/{y}.png"], min_zoom=7, max_zoom=16, opacity=0.7, refresh=86400)
+add("ocean-floor", "Ocean floor (GEBCO)", "Oceans & nature", "World oceans",
+    "GEBCO's latest global grid, colour-shaded by depth and height. Turn on \"Sea floor in 3D\" in the Globe panel "
+    "to see the relief itself.", [("GEBCO Compilation Group, GEBCO Grid (public domain)", "https://www.gebco.net/")],
+    tiles=["https://wms.gebco.net/mapserv?service=WMS&request=GetMap&version=1.3.0&layers=GEBCO_LATEST_2&styles="
+           "&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png"],
+    max_zoom=11, opacity=0.9, refresh=86400)
+for layer_id, name, wms_layer, description in (
+    ("glofas-floods", "River flood forecast (days 1-3)", "sumAL41EGE",
+     "Copernicus GloFAS: river reaches forecast to pass their 2, 5 or 20-year flood level in the next three days."),
+    ("glofas-floods-later", "River flood forecast (days 4-10)", "sumAL42EGE",
+     "Copernicus GloFAS: river reaches forecast to pass their 2, 5 or 20-year flood level four to ten days out."),
+    ("glofas-points", "River forecast points", "reportingPoints",
+     "Copernicus GloFAS reporting points, coloured by the highest flood alert in today's forecast."),
+    ("flood-hazard-100y", "100-year flood zones", "FloodHazard100y",
+     "Land GloFAS expects a 1-in-100-year river flood to cover, and how deep."),
+):
+    add(layer_id, name, "Hazards", "Worldwide rivers", description,
+        [("Copernicus Emergency Management Service, GloFAS", "https://global-flood.emergency.copernicus.eu/")],
+        tiles=["https://ows.globalfloods.eu/glofas-ows/ows.py?service=WMS&request=GetMap&version=1.3.0"
+               f"&layers={wms_layer}&styles=&crs=EPSG:3857&bbox={{bbox-epsg-3857}}&width=256&height=256"
+               "&format=image/png&transparent=true"], max_zoom=12, opacity=0.85, refresh=21600)
+add("ship-transits", "US ship traffic (NOAA AIS)", "Oceans & nature", "US coasts and Great Lakes",
+    "How many vessel transits each 100 m cell saw in 2025, from NOAA and BOEM's AIS records. To replay "
+    "individual ships, request a CSV or GeoParquet extract from AccessAIS and drop it on the globe.",
+    [("NOAA Office for Coastal Management, MarineCadastre (CC0)", "https://hub.marinecadastre.gov/pages/vesseltraffic"),
+     ("AccessAIS", "https://coast.noaa.gov/accessais/")],
+    tiles=["https://coast.noaa.gov/arcgis/rest/services/MarineCadastre/AISVesselTransitCounts2025/MapServer/tile/{z}/{y}/{x}"],
+    max_zoom=15, opacity=0.85, refresh=86400)
+
 # Reference entries are explicit links. A listed provider is not described as a running layer.
 add("jtwc", "JTWC cyclone warnings", "Hazards", "Indian and Pacific basins",
     "Published cyclone and formation-alert centers.", [("JTWC", "https://www.metoc.navy.mil/jtwc/jtwc.html")],
@@ -201,6 +245,10 @@ add("baltic-ais", "Baltic AIS vessels", "Oceans & nature", "Fintraffic receiver 
     "Recent public AIS positions with MMSI, course and speed where present.",
     [("Fintraffic / Finnish Transport Infrastructure Agency", "https://www.digitraffic.fi/en/marine-traffic/")],
     loader=cameras.baltic_vessels, refresh=90, color="#86cdf1")
+add("spain-cameras", "Spain road cameras", "Cameras", "Spain (not Catalonia or the Basque Country)",
+    "Nearly 2,000 DGT motorway and national-road cameras with current stills, from DGT's DATEX II feed.",
+    [("DGT · National Access Point (CC BY 4.0)", "https://nap.dgt.es/")],
+    loader=cameras.spain_dgt, refresh=3600, color="#8fe0b4")
 add("finland-cameras", "Finland road weather cameras", "Cameras", "Finland",
     "Public weather-camera station positions and the first available camera preset.",
     [("Fintraffic Digitraffic", "https://www.digitraffic.fi/en/road-traffic/")],

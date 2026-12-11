@@ -11,6 +11,7 @@
 import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
 import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
+import { NATIONAL_HEIGHT, meshCovers } from "./coverage.js";
 
 const BUDGET = deviceBudget();
 
@@ -295,10 +296,8 @@ export async function createScene(container, config) {
         terrain = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true, requestWaterMask: true });
         terrainName = "Cesium World Terrain";
       } else if (await terrariumReachable(1800)) {
-        terrain = new TerrariumTerrainProvider({
-          credit: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> · SRTM, GMTED, NED, ETOPO1',
-        });
-        terrainName = "AWS Terrain Tiles";
+        terrain = new TerrariumTerrainProvider({ credit: TERRARIUM_CREDIT, seafloor: earth.seafloor });
+        terrainName = "AWS Terrain Tiles, with 1 m lidar in the US (USGS 3DEP) and New Zealand (LINZ)";
       } else {
         terrain = await Cesium.CesiumTerrainProvider.fromUrl(REEARTH_TERRAIN, {
           requestVertexNormals: true, requestWaterMask: true,
@@ -317,12 +316,32 @@ export async function createScene(container, config) {
     }
   };
 
+  const TERRARIUM_CREDIT = '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> · SRTM, GMTED, NED, ETOPO1'
+    + ' · lidar: <a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3DEP</a>,'
+    + ' <a href="https://www.linz.govt.nz/products-services/data/types-linz-data/elevation-data" target="_blank" rel="noopener">LINZ (CC BY 4.0)</a>';
   let cityRequest = 0;
+  let nationalPending = null;
+  viewer.camera.moveEnd.addEventListener(() => earth.followNationalBuildings());
   let photoRequest = 0;
   let pendingPhoto;
   const earth = {
     viewer, scene, globe, config, firstMap,
     get terrainName() { return terrainName; },
+    // The sea floor in 3D: the Terrarium tiles carry ocean depths (from ETOPO1) that the normal
+    // view flattens to the sea surface. Works with every terrain choice by switching to those tiles.
+    seafloor: false,
+    async setSeafloor(on) {
+      earth.seafloor = Boolean(on);
+      if (on) {
+        await firstMap;
+        viewer.terrainProvider = new TerrariumTerrainProvider({ credit: TERRARIUM_CREDIT, seafloor: true });
+        terrainName = "AWS Terrain Tiles with the sea floor";
+        scene.requestRender();
+        return true;
+      }
+      await setupTerrain();
+      return false;
+    },
     get basemapLayers() { return baseLayers; },
     basemapId: "esri",
     photoreal: null, // Cesium3DTileset when on
@@ -402,8 +421,9 @@ export async function createScene(container, config) {
       globe.show = false;
       return true;
     },
-    async setCityMesh(id, { fly = false } = {}) {
+    async setCityMesh(id, { fly = false, auto = false } = {}) {
       const request = ++cityRequest;
+      if (!auto) earth.cityMeshAuto = false;
       const entry = config.city_meshes?.find((item) => item.id === id);
       if (!entry) {
         if (earth.cityMesh) scene.primitives.remove(earth.cityMesh);
@@ -417,8 +437,9 @@ export async function createScene(container, config) {
         const tileset = await Cesium.Cesium3DTileset.fromUrl(entry.tileset, {
           credit: new Cesium.Credit(`<a href="${entry.terms}" target="_blank" rel="noopener">${entry.attribution}</a>`, true),
           preloadFlightDestinations: true,
-          // These aerial textures already contain lighting. Relighting them at night obscures the buildings.
-          lightColor: new Cesium.Cartesian3(1, 1, 1),
+          // Aerial textures already contain lighting: relighting them at night obscures the buildings. Plain
+          // building models (3DBAG, swisstopo) have no texture and need the sun to show their shape.
+          ...(entry.lit ? {} : { lightColor: new Cesium.Cartesian3(1, 1, 1) }),
           maximumScreenSpaceError: 4,
           cacheBytes: BUDGET.cityMeshMB * 1024 * 1024,
           maximumCacheOverflowBytes: (BUDGET.cityMeshMB / 3) * 1024 * 1024,
@@ -430,6 +451,7 @@ export async function createScene(container, config) {
         earth.cityMesh = scene.primitives.add(tileset);
         earth.cityMeshId = id;
       }
+      earth.cityMeshAuto = auto;
       if (fly) earth.flyTo({ lon: entry.longitude, lat: entry.latitude, range: entry.range_m, heading: entry.bearing, pitch: -36 });
       scene.requestRender();
       return true;
@@ -437,8 +459,24 @@ export async function createScene(container, config) {
     cityMeshInView() {
       const entry = config.city_meshes?.find((item) => item.id === earth.cityMeshId);
       if (!entry) return false;
-      const { lat, lon } = earth.center();
-      return Math.abs(lat - entry.latitude) < 0.32 && Math.abs(lon - entry.longitude) < 0.38;
+      return meshCovers(entry, earth.center());
+    },
+    // Official national building models (PLATEAU, 3DBAG, swisstopo) load by themselves when the camera comes
+    // down inside their country, and go again when it leaves, unless the person picked a city mesh themselves.
+    nationalBuildings: true,
+    followNationalBuildings() {
+      if (earth.photoreal?.show || (earth.cityMeshId && !earth.cityMeshAuto)) return;
+      const height = earth.cameraHeight();
+      const where = height < NATIONAL_HEIGHT ? earth.center() : null;
+      const entry = earth.nationalBuildings && where
+        ? config.city_meshes?.find((item) => item.area && meshCovers(item, where)) : null;
+      const want = entry?.id ?? "";
+      // Hysteresis: keep a loaded country until the camera is well above the load height.
+      if (!want && earth.cityMeshAuto && height < NATIONAL_HEIGHT * 1.5 && earth.cityMeshInView()) return;
+      if (want === earth.cityMeshId || want === nationalPending) return;
+      nationalPending = want;
+      earth.setCityMesh(want, { auto: true }).then(() => earth.onCityMeshChange?.()).catch(() => {})
+        .finally(() => { if (nationalPending === want) nationalPending = null; });
     },
     async setOsmBuildings(on) {
       if (!config.cesium_ion_token) return false;

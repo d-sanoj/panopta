@@ -9,7 +9,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
-from app.services import aircraft_types, buildings, library, overture, place_labels, places
+from app.services import ais_replay, rasters
+from app.services import aircraft_types, building_heights, building_tilesets, buildings, elevation, library, overture, place_labels, places
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
@@ -18,7 +19,7 @@ import os
 from datetime import UTC, datetime
 
 from app.services import awareness
-from app.services.feeds import drones, iss_telemetry
+from app.services.feeds import drones, iss_telemetry, ndw
 from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS
 from app.services.feeds.http import FeedError
@@ -264,7 +265,7 @@ async def wind_global(request: Request, model: Literal["gfs", "ifs"] = "gfs",
 @router.get("/routes/{profile}", summary="Walking, cycling or driving route with turn-by-turn steps")
 async def route_with_steps(request: Request, profile: Literal["car", "foot", "bike"], start_lat: Latitude,
                            start_lon: Longitude, end_lat: Latitude, end_lon: Longitude):
-    limit = {"car": 600, "bike": 200, "foot": 60}[profile]
+    limit = tools.ROUTE_LIMITS_KM[profile]
     if surface.distance_km(start_lat, start_lon, end_lat, end_lon) > limit:
         raise HTTPException(422, f"Choose two points within {limit} km for this profile.")
     coordinates = tuple(round(value, 5) for value in (start_lat, start_lon, end_lat, end_lon))
@@ -418,6 +419,75 @@ async def read_overture_buildings(
         return Response(status_code=204, headers=headers)
     # The tile stays gzip-compressed end to end; the browser inflates it.
     return Response(body, media_type="application/x-protobuf", headers={**headers, "Content-Encoding": "gzip"})
+
+
+@router.get("/traffic/ndw", summary="Live road speeds measured by NDW sensors in the Netherlands, inside a box",
+            responses={200: {"content": {"application/json": {"example": {"sensors": [[4.901155, 52.379673, 300, 87.5, 2400]]}}}}})
+async def read_ndw_speeds(
+    request: Request,
+    west: Annotated[float, Query(ge=-180, le=180)], south: Annotated[float, Query(ge=-90, le=90)],
+    east: Annotated[float, Query(ge=-180, le=180)], north: Annotated[float, Query(ge=-90, le=90)],
+) -> dict:
+    """`sensors`: [lon, lat, travel bearing (degrees, or null), km/h averaged over lanes, vehicles an hour]
+    for every sensor in the box that measured traffic in the last minute. Empty outside the Netherlands."""
+    if west >= east or south >= north or east - west > 5 or north - south > 5:
+        raise HTTPException(422, "Give a box at most 5 degrees across, west < east and south < north.")
+    if east < 3 or west > 8 or north < 50 or south > 54:
+        return {"sensors": [], "attribution": ndw.ATTRIBUTION}
+    try:
+        rows = await ndw.speeds(request.app.state.feed_client)
+    except FeedError as error:
+        raise HTTPException(503, str(error) or "NDW speeds are unavailable right now.") from error
+    return {"sensors": [list(row[:5]) for row in ndw.within(rows, west, south, east, north)], "attribution": ndw.ATTRIBUTION}
+
+
+@router.get("/buildings/heights/14/{x}/{y}", summary="Estimated building heights (Google Open Buildings 2.5D) for one z14 tile",
+            responses={200: {"content": {"application/octet-stream": {}}}, 204: {"description": "The dataset does not cover this tile"}})
+async def read_building_heights(
+    request: Request,
+    x: Annotated[int, Path(ge=0, lt=2**14)],
+    y: Annotated[int, Path(ge=0, lt=2**14)],
+) -> Response:
+    """256 x 256 little-endian uint16 heights in decimetres, rows north to south over the Web Mercator tile,
+    gzip-compressed (the browser inflates it). Covers Africa, South and Southeast Asia and Latin America."""
+    try:
+        body = await building_heights.heights(request.app.state.feed_client, x, y)
+    except FeedError as error:
+        raise HTTPException(503, str(error) or "Open Buildings heights are unavailable right now.") from error
+    headers = {"Cache-Control": "public, max-age=2592000", "X-Attribution": building_heights.ATTRIBUTION}
+    if not body:
+        return Response(status_code=204, headers=headers)
+    return Response(body, media_type="application/octet-stream", headers={**headers, "Content-Encoding": "gzip"})
+
+
+@router.get("/buildings/plateau/tileset.json", summary="Japan's PLATEAU buildings as one 3D Tiles tileset (textured LOD2 where published, else LOD1)")
+async def read_plateau_tileset(request: Request) -> Response:
+    try:
+        body = await building_tilesets.plateau(request.app.state.feed_client)
+    except FeedError as error:
+        raise HTTPException(503, str(error) or "PLATEAU's building catalog is unavailable right now.") from error
+    return Response(body, media_type="application/json", headers={"Cache-Control": "public, max-age=21600"})
+
+
+@router.get("/terrain/lidar/{z}/{x}/{y}.png", summary="Lidar terrain (~1 m) for the United States and New Zealand as a Terrarium PNG",
+            responses={200: {"content": {"image/png": {}}}, 204: {"description": "No lidar source covers this tile"}})
+async def read_lidar_terrain(
+    request: Request,
+    z: Annotated[int, Path(ge=elevation.MIN_ZOOM, le=elevation.MAX_ZOOM)],
+    x: Annotated[int, Path(ge=0)],
+    y: Annotated[int, Path(ge=0)],
+) -> Response:
+    """Heights encoded as h = R*256 + G + B/256 - 32768, from USGS 3DEP (public domain) or LINZ's 1 m DEM
+    (CC BY 4.0). Outside both, 204: use the global Terrain Tiles."""
+    if x >= 2 ** z or y >= 2 ** z:
+        raise HTTPException(422, "That tile is outside the map at this zoom.")
+    try:
+        body = await elevation.tile(request.app.state.feed_client, z, x, y)
+    except FeedError as error:
+        raise HTTPException(503, str(error) or "The lidar terrain source is unavailable right now.") from error
+    if not body:
+        return Response(status_code=204)
+    return Response(body, media_type="image/png", headers={"Cache-Control": "public, max-age=2592000"})
 
 
 @router.get("/labels/{z}/{x}/{y}", summary="Place names (countries to neighbourhoods) in one map tile, for sharp text labels",
@@ -602,6 +672,70 @@ async def txdot_snapshot(request: Request, district: Annotated[str, Path(pattern
     except Exception as error:
         raise HTTPException(502, "TxDOT did not return a snapshot.") from error
     return Response(body, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=60"})
+
+
+@router.post("/ships/replay", summary="Vessel tracks from a NOAA AccessAIS extract (CSV, GeoParquet or a zip of either)")
+async def read_ship_replay(request: Request) -> dict:
+    """Send the file as the request body. Returns each vessel's track, one fix every 30 s, for the globe's
+    replay player. Nothing is stored."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > ais_replay.MAX_BYTES:
+            raise HTTPException(413, "The file is larger than 300 MB; request a smaller area or time range from AccessAIS.")
+    try:
+        return await run_in_threadpool(ais_replay.tracks, bytes(body), request.headers.get("x-file-name", ""))
+    except FeedError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@router.get("/tiles/worldpop/{z}/{x}/{y}.png", include_in_schema=False)
+async def worldpop_tile(request: Request, z: Annotated[int, Path(ge=0, le=14)], x: Annotated[int, Path(ge=0)],
+                        y: Annotated[int, Path(ge=0)], year: Annotated[int, Query(ge=2000, le=2020)] = 2020):
+    """WorldPop people per 100 m cell, proxied because its map server sends no CORS header."""
+    if x >= 2**z or y >= 2**z:
+        raise HTTPException(422, "Tile is outside the grid.")
+    try:
+        body = await rasters.worldpop_tile(request.app.state.feed_client, z, x, y, year)
+    except FeedError as error:
+        raise HTTPException(503, str(error)) from error
+    except Exception as error:
+        raise HTTPException(502, "WorldPop did not return a tile.") from error
+    return Response(body, media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
+
+
+@router.get("/tiles/worldcover/{z}/{x}/{y}.png", include_in_schema=False)
+async def worldcover_tile(z: Annotated[int, Path(ge=0, le=18)], x: Annotated[int, Path(ge=0)], y: Annotated[int, Path(ge=0)]):
+    """ESA WorldCover 2021 land cover, rendered from its Cloud-Optimised GeoTIFFs on AWS."""
+    if x >= 2**z or y >= 2**z:
+        raise HTTPException(422, "Tile is outside the grid.")
+    try:
+        body = await rasters.worldcover_tile(z, x, y)
+    except FeedError as error:
+        raise HTTPException(503, str(error)) from error
+    return Response(body or rasters.BLANK_PNG, media_type="image/png", headers={"Cache-Control": "public, max-age=2592000"})
+
+
+@router.get("/population", summary="People living within a few radii of a point (WorldPop, 100 m grid)")
+async def read_population(
+    request: Request,
+    lat: Annotated[float, Query(ge=-90, le=90)],
+    lon: Annotated[float, Query(ge=-180, le=180)],
+    radius_km: Annotated[list[float] | None, Query(description="Up to five radii, 0.1-100 km")] = None,
+    year: Annotated[int, Query(ge=2000, le=2020)] = 2020,
+) -> dict:
+    """Cumulative head counts per radius from WorldPop's constrained 100 m grid, the people in the 100 m cell
+    under the point, and the ESA WorldCover land-cover class there."""
+    radii = [r for r in (radius_km or [1, 5, 10]) if 0.1 <= r <= 100][:5]
+    if not radii:
+        raise HTTPException(422, "Give radius_km between 0.1 and 100.")
+    try:
+        result, cover = await asyncio.gather(
+            rasters.population(request.app.state.feed_client, lat, lon, radii, year, os.getenv("WORLDPOP_API_KEY", "").strip() or None),
+            rasters.land_cover_at(lat, lon))
+    except FeedError as error:
+        raise HTTPException(503, str(error)) from error
+    return {**result, "land_cover": cover, "land_cover_attribution": "ESA WorldCover 2021 (CC BY 4.0)"}
 
 
 @router.get("/tiles/rainviewer/{z}/{x}/{y}.png", include_in_schema=False)

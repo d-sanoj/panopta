@@ -522,6 +522,15 @@ export function createAssistant(app, { api, say }) {
         : tf("Marked {place}; it is off screen. Say “fly there” to go.", { place: named });
     },
     clear_marks: () => { placemarks.clear(); return t("Marks cleared."); },
+    population_near: async ({ place, lat, lon, radius_km }) => {
+      const found = place ? await findPlace(place, hintOf(lat, lon)) : { ...earth.center(), name: "the map center" };
+      const radius = Math.max(0.1, Math.min(100, Number(radius_km) || 5));
+      const radii = [...new Set([1, radius].filter((r) => r <= radius))];
+      const data = await getJSON(`${api}/population?lat=${found.lat}&lon=${found.lon}${radii.map((r) => `&radius_km=${r}`).join("")}`);
+      const rings = data.rings.map((ring) => `${Math.round(ring.people).toLocaleString()} within ${ring.radius_km} km`).join(", ");
+      const cover = data.land_cover ? ` The ground there is ${data.land_cover.name.toLowerCase()} (ESA WorldCover).` : "";
+      return `About ${rings} of ${found.name} (WorldPop ${data.year}).${cover}`;
+    },
     fly_to_coordinates: ({ lat, lon, altitude_m }) => earth.flyTo({ lon, lat, height: altitude_m || 5000, pitch: -50 }),
     camera: ({ action }) => {
       const { lon, lat } = earth.center();
@@ -551,7 +560,10 @@ export function createAssistant(app, { api, say }) {
       nav.setRoute(from, to);
       const result = await nav.navigate(from ?? "", to, mode, { from: hintOf(from_lat, from_lon), to: hintOf(to_lat, to_lon) });
       if (result && drive) setTimeout(() => nav.startDrive(), 2600);
-      return result ? `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km)} km, about ${result.duration_min} minutes.` : null;
+      if (!result) return null;
+      const minutes = Math.round(result.duration_min);
+      const time = minutes < 90 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+      return `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km).toLocaleString()} km, about ${time}.`;
     },
     follow_flight: ({ call_sign, view }) => filterFlights({ call_sign, follow: true, view }),
     find_features: (args) => findFeatures(args),
@@ -818,6 +830,9 @@ export function createAssistant(app, { api, say }) {
         notes.push(typeof note === "string" ? note : describe(step));
       } catch (error) { problems.push(error.message); }
     }
+    // A quick command that went wrong is not the last word when a model is set up: it reads the whole
+    // request and may understand what the parser did not.
+    if (problems.length && provider) return null;
     const reply = [...notes, ...problems].filter(Boolean).join(" ") || t("Done.");
     history.push({ role: "user", text }, { role: "assistant", text: `${reply} [did: ${plan.steps.map((a) => `${a.name}${JSON.stringify(a.args)}`).join("; ")}]` });
     if (history.length > 16) history.splice(0, history.length - 16);

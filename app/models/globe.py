@@ -19,6 +19,10 @@ class CityMesh(CityViewpoint):
     attribution: str
     terms: str
     range_m: int = 2200
+    # Outline rings ([lon, lat] in degrees) a country-wide tileset covers; None means the city box around the center.
+    area: list[list[tuple[float, float]]] | None = None
+    # Plain building models (no photo texture) take the scene's sun; photo meshes keep their baked light.
+    lit: bool = False
 
 
 class GlobeConfiguration(BaseModel):

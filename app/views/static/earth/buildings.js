@@ -287,7 +287,28 @@ function validNumber(value) {
   return Number.isFinite(num) && num >= 0 && num <= 1500 ? num : null;
 }
 
-export async function buildingParts(x, y, layers, source, minArea, cancelled = () => false) {
+/** A sampler over an Open Buildings height grid (256×256 decimetres over a z14 tile): metres at a lon/lat,
+ * or 0 where the grid saw no building. The centre pixel first, then its 3×3 neighbourhood, since a
+ * footprint's centroid can fall in a courtyard or on an edge pixel. */
+export function heightSampler(grid, x, y) {
+  const n = 2 ** Z;
+  return (lon, lat) => {
+    const s = Math.sin((lat * Math.PI) / 180);
+    const px = Math.floor(((lon + 180) / 360 * n - x) * 256);
+    const py = Math.floor(((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n - y) * 256);
+    if (px < 0 || py < 0 || px > 255 || py > 255) return 0;
+    const centre = grid[py * 256 + px];
+    if (centre) return centre / 10;
+    let best = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const qx = px + dx, qy = py + dy;
+      if (qx >= 0 && qy >= 0 && qx < 256 && qy < 256) best = Math.max(best, grid[qy * 256 + qx]);
+    }
+    return best / 10;
+  };
+}
+
+export async function buildingParts(x, y, layers, source, minArea, cancelled = () => false, heightAt = null) {
   const outlines = layers.building?.features ?? [];
   const details = layers.building_part?.features ?? [];
   const parents = new Map();
@@ -344,15 +365,18 @@ export async function buildingParts(x, y, layers, source, minArea, cancelled = (
         const roofHeight = kind === "flat" ? 0 : validNumber(p.roof_height) ??
           Math.min(kind === "dome" || kind === "onion" ? 20 : 9, width * (kind === "dome" || kind === "onion" ? 0.48 : 0.22));
         const floorHeight = /office|hotel|commercial/.test(type ?? "") ? 3.6 : 3.2;
+        // Open Buildings' satellite estimate, where a whole building has neither a height nor floors.
+        const estimated = !(mapped > 0) && !(levels > 0) && !isPart && heightAt ? heightAt(cx, cy) : 0;
         // OSM-derived Overture parts use the mapped roof elevation above ground as their height.
         const height = Math.max(base + 0.5, mapped > 0 ? (mapped > base ? mapped : base + mapped) :
+          estimated >= 2.5 ? Math.max(estimated, base + 2.5) :
           base + (levels > 0 ? levels * floorHeight : isPart ? Math.min(guessHeight({ class: type }, area, tint), 8) :
             guessHeight({ class: type }, area, tint)) + roofHeight);
         parts.push({ ring, holes, west, south, east, north, uv: uvOf(x, y, cx, cy), height, base, floors: levels,
           id: p.id, parentId: p.building_id, tint, mappedPart: isPart,
           style: styleHint ?? facadeStyle([type, parent?.["@name"]].filter(Boolean).join(" "), height - base, area),
           name: p["@name"] || parent?.["@name"],
-          measured: source === "overture" && mapped > 0, heightSource: mapped > 0 ? p["@height_source"] : levels > 0 ? "Floor count" : null,
+          measured: source === "overture" && mapped > 0, heightSource: mapped > 0 ? p["@height_source"] : levels > 0 ? "Floor count" : estimated >= 2.5 ? "Google Open Buildings 2.5D (satellite estimate)" : null,
           colour: p.colour || p.facade_color || MATERIAL_COLOURS[p.facade_material],
           roofColour: p.roof_color || MATERIAL_COLOURS[p.roof_material],
           roof: kind === "flat" ? null : { kind, shape: p.roof_shape, height: roofHeight, direction: p.roof_direction,
@@ -807,6 +831,22 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       ["building", "building_part"], 3, BUILDING_FIELDS) };
   }
 
+  // Satellite height estimates for a tile where Open Buildings covers it (Africa, South and Southeast Asia,
+  // Latin America); null elsewhere or on any failure, which only leaves the size-based guesses.
+  let heightsDown = 0;
+  function readHeights(x, y) {
+    const [, lat] = toLonLat(x, y, 0.5, 0.5, 1);
+    if (Date.now() < heightsDown || lat > 42 || lat < -56) return Promise.resolve(null);
+    return fetch(`${api}/buildings/heights/14/${x}/${y}`, { signal: AbortSignal.timeout(60000) })
+      .then(async (response) => {
+        if (response.status >= 500) heightsDown = Date.now() + 120000;
+        if (!response.ok || response.status === 204) return null;
+        const grid = new Uint16Array(await response.arrayBuffer());
+        return grid.length === 256 * 256 ? heightSampler(grid, x, y) : null;
+      })
+      .catch(() => null);
+  }
+
   // Shaped and coloured OpenStreetMap buildings for a tile (domes, spires, pitched roofs); null when
   // Overpass is busy, which only costs the tile its flat-topped stand-ins.
   let landmarksDown = 0;
@@ -844,7 +884,12 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     try {
       // Only the tiles around the view centre ask for landmark roofs.
       const near = Math.max(Math.abs(x - centreTile[0]), Math.abs(y - centreTile[1])) <= 1;
+      const heightsAsk = readHeights(x, y);
       const { source, layers } = await readTile(x, y, entry.controller.signal);
+      if (entry.cancelled) return;
+      // Heights already on the server's disk arrive with the footprints; a cold read (several seconds) is
+      // not waited for, and is ready the next time the tile loads.
+      const heightAt = await Promise.race([heightsAsk, new Promise((resolve) => setTimeout(() => resolve(null), 1500))]);
       if (entry.cancelled) return;
       const landmarksAsk = near && source === "osm" ? readLandmarks(x, y) : Promise.resolve(null);
       entry.source = source;
@@ -852,7 +897,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       // kiosks on tiles away from the view centre, and more of them when the camera is higher.
       const outer = Math.max(Math.abs(x - centreTile[0]), Math.abs(y - centreTile[1])) > 0;
       const minArea = (clearance() > 1500 ? 40 : 12) * (outer ? 2 : 1);
-      const parts = await buildingParts(x, y, layers, source, minArea, () => entry.cancelled);
+      const parts = await buildingParts(x, y, layers, source, minArea, () => entry.cancelled, heightAt);
       if (entry.cancelled) return;
       // Landmark roofs that arrive within 5 s go into the first build; later ones rebuild the tile once.
       const early = await Promise.race([landmarksAsk, new Promise((resolve) => setTimeout(() => resolve(undefined), 5000))]);

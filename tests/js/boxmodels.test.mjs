@@ -2,7 +2,7 @@
 // and that the glTF built from boxes and cylinders is valid and small.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGltf, modelUrl, SATELLITES, satelliteKind, VEHICLES, vehicleColour, vehicleKind } from "../../app/views/static/earth/boxmodels.js";
+import { buildGltf, buildMesh, modelUrl, SATELLITES, satelliteKind, VEHICLES, vehicleColour, vehicleKind } from "../../app/views/static/earth/boxmodels.js";
 
 test("vehicleKind: mostly cars, lorries on main roads, buses on bus lanes", () => {
   const count = (cls) => {
@@ -86,4 +86,18 @@ test("modelUrl is made once per name", () => {
   const a = modelUrl("test-car", VEHICLES.car);
   assert.equal(modelUrl("test-car", VEHICLES.car), a);
   assert.match(a, /^data:model\/gltf\+json;base64,/);
+});
+
+test("buildMesh merges a vehicle into one small mesh, marking the paint", () => {
+  for (const [name, parts] of Object.entries(VEHICLES)) {
+    const mesh = buildMesh(parts);
+    const vertices = mesh.positions.length / 3;
+    assert.equal(mesh.normals.length, mesh.positions.length, name);
+    assert.equal(mesh.colors.length, vertices * 4, name);
+    assert.equal(mesh.indices.length % 3, 0);
+    assert.ok(Math.max(...mesh.indices) < vertices && vertices < 1000, `${name}: ${vertices} vertices`);
+    assert.ok(mesh.length > 3 && mesh.length < 20, `${name} is ${mesh.length} m long`);
+    const painted = mesh.colors.filter((_, i) => i % 4 === 3 && mesh.colors[i] === 255).length;
+    assert.ok(painted > 0 && painted < vertices, `${name}: paint on ${painted} of ${vertices}`);
+  }
 });

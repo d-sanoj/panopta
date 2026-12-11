@@ -39,6 +39,23 @@ Follow-ups this tier surfaced:
 - [ ] Try the SDR with a real dongle, and Liveuamap and Street View with real keys, when the owner has them.
 - [ ] Owner's design pass over the placeholder panels (SDR, Street View consent, sonar, pack cards).
 
+## Open data sources (December 11)
+
+- [x] PLATEAU, 3DBAG and swissBUILDINGS3D, loading by themselves inside their countries
+- [x] Open Buildings 2.5D heights for buildings OSM has no height for
+- [x] 1 m lidar terrain: USGS 3DEP and LINZ
+- [x] DGT road cameras; NDW live speeds in the traffic simulation
+- [x] AccessAIS ship replay from a dropped file; NOAA transit counts
+- [x] GEBCO colour and sea floor in 3D; GloFAS floods; WorldPop and WorldCover
+- [x] CI: `.github/workflows/ci.yml` (lint, tests, smoke against a live server, Docker image)
+
+Follow-ups:
+- [ ] Sea floor in 3D uses Terrarium's bathymetry (ETOPO1, about 1.8 km). GEBCO's own 15" grid as terrain
+      would need a server-side Terrarium encoder over its COGs, like `elevation.py`.
+- [ ] Lidar for more countries with open 1 m COGs (Netherlands AHN, Denmark, England): add them to
+      `elevation.COVERAGE` and `terrain.js LIDAR_AREAS` together.
+- [ ] Owner's design pass over the ship replay bar (placeholder look).
+
 ## 0. Housekeeping
 
 - [ ] Commit the uncommitted work listed in HANDOFF "State at handoff" (only when the owner asks).

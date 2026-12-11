@@ -106,6 +106,8 @@ KEYS: tuple[Key, ...] = (
     Key("GEMINI_API_KEY", "Google Gemini", METERED, "The same assistant through Gemini (also the fallback when OpenAI refuses). Model: GEMINI_MODEL, default gemini-flash-lite-latest (answers in under a second).",
         "https://aistudio.google.com/apikey", "News and AI"),
     # Sensors and places
+    Key("WORLDPOP_API_KEY", "WorldPop", FREE_KEY, "Higher rate limits for population counts around a place (they work without a key at a lower limit).",
+        "https://api.worldpop.org/", "Sensors and places"),
     Key("EBIRD_API_KEY", "eBird", FREE_KEY, "Recent bird sightings near the camera.", "https://ebird.org/api/keygen", "Sensors and places"),
     Key("OPENCHARGEMAP_API_KEY", "Open Charge Map", FREE_KEY, "EV chargers near the camera.",
         "https://openchargemap.org/site/develop/api", "Sensors and places"),

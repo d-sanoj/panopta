@@ -195,3 +195,45 @@ async def baltic_vessels(client, *_):
                "Heading (°)": heading if isinstance(heading, (int, float)) and 0 <= heading < 360 else None,
                "Observed at": datetime.fromtimestamp(timestamp / 1000, UTC).isoformat()}))
     return collect(rows), "AIS reports from the last 30 minutes in Fintraffic’s receiver area."
+
+
+DGT_CAMERAS = "https://nap.dgt.es/datex2/v3/dgt/DevicePublication/camaras_datex2_v37.xml"
+
+
+def _local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def dgt_devices(body):
+    """Spain's DGT road cameras from its DATEX II v3 device publication. Tags are matched by local name:
+    the namespace prefixes are the profile's own and have changed between versions."""
+    root = ElementTree.fromstring(body)
+    for device in root.iter():
+        if _local(device.tag) != "device":
+            continue
+        values = {}
+        for child in device.iter():
+            name = _local(child.tag)
+            if name not in values and child.text and child.text.strip():
+                values[name] = child.text.strip()
+        if values.get("typeOfDevice", "camera") != "camera":
+            continue
+        road, towards = values.get("roadName", ""), values.get("roadDestination", "")
+        km, province = values.get("kilometerPoint"), (values.get("province") or "").title()
+        title = f"{road} km {km}" if road and km else road or "DGT camera"
+        where = " · ".join(part for part in (f"towards {towards.title()}" if towards else "", province) if part)
+        yield point(values.get("longitude"), values.get("latitude"), title, f"DGT road camera · {where}".rstrip(" ·"),
+            url="https://etraffic.dgt.es/etrafficWEB/", photo=values.get("deviceUrl"),
+            **{"Road": road or None, "Kilometre": km, "Province": province or None,
+               "Direction": values.get("tpegDirectionRoad"), "Camera": device.get("id"),
+               "Updated": values.get("lastUpdateOfDeviceInformation")})
+
+
+async def spain_dgt(client, *_):
+    body = await client.read(DGT_CAMERAS, max_bytes=24_000_000)
+    features = collect(dgt_devices(body))
+    if not features:
+        raise FeedError("DGT published no cameras.")
+    return features, ("DGT (Spanish traffic authority) road camera stills, refreshed by DGT every few minutes. "
+                      "Catalonia and the Basque Country run their own cameras.")
+

@@ -178,3 +178,20 @@ model in `modelview.js` (after `src/render/cesium/cardPreviews.js`). Each Planes
 photographer. Place names over the imagery are Esri's World Boundaries and Places reference tiles, the source
 God's Eye View uses for its card maps (Esri, HERE, Garmin, © OpenStreetMap contributors and the GIS user
 community).
+
+## Open data added December 11
+
+No code was copied for these; each source keeps its own terms, credited in the app where it is drawn.
+
+- PLATEAU 3D city models, Ministry of Land, Infrastructure, Transport and Tourism (Japan): PLATEAU terms
+  (CC BY 4.0 compatible). Panopta merges the published LOD2 and LOD1 composite tilesets into one tileset.
+- 3DBAG by the 3D geoinformation group, TU Delft: CC BY 4.0.
+- swissBUILDINGS3D, Federal Office of Topography swisstopo: open government data, attribution required.
+- Google Open Buildings 2.5D Temporal: CC BY 4.0. Heights are machine-learning estimates from satellite imagery.
+- USGS 3D Elevation Program: public domain. LINZ New Zealand elevation: CC BY 4.0.
+- DGT (Dirección General de Tráfico) National Access Point: Spanish public sector reuse terms.
+- NDW (Nationale Databank Wegverkeersgegevens): open data, attribution to NDW.
+- NOAA Office for Coastal Management, AccessAIS and AIS transit counts: public domain.
+- GEBCO Compilation Group, GEBCO Grid: public domain. Copernicus Emergency Management Service, GloFAS:
+  Copernicus terms, attribution required.
+- WorldPop (University of Southampton): CC BY 4.0. ESA WorldCover 2021: CC BY 4.0.

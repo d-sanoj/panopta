@@ -103,3 +103,17 @@ test("naming or asking about a place marks it; only fly, go or take me travels t
   // "where are the earthquakes" is a layer, not a place to mark.
   assert.notDeepEqual(steps("where are the earthquakes")[0]?.name, "mark_place");
 });
+
+test("directions become a route, never a place called “directions from …”", () => {
+  const steps = (line) => parseCommand(line, CATALOG).steps;
+  assert.deepEqual(steps("show the directions from Taj Mahal to charminar"), [{ name: "navigate", args: { from: "Taj Mahal", to: "charminar", mode: "car" } }]);
+  assert.deepEqual(steps("walking route to the Louvre"), [{ name: "navigate", args: { to: "the Louvre", mode: "foot" } }]);
+  assert.deepEqual(steps("how do I get from Agra to Hyderabad by plane"), [{ name: "navigate", args: { from: "Agra", to: "Hyderabad", mode: "flight" } }]);
+  assert.deepEqual(steps("from Paris to Lyon by bike"), [{ name: "navigate", args: { from: "Paris", to: "Lyon", mode: "bike" } }]);
+  assert.deepEqual(steps("route to Trinidad and Tobago"), [{ name: "navigate", args: { to: "Trinidad and Tobago", mode: "car" } }]);
+  assert.deepEqual(steps("fly to Tokyo"), [{ name: "fly_to_place", args: { place: "Tokyo", view: "city" } }], "flying the camera is not a flight route");
+  assert.deepEqual(steps("fly from London to Tokyo"), [{ name: "navigate", args: { from: "London", to: "Tokyo", mode: "flight" } }]);
+  // Route words never pass as a place name for "show …" or "where is …".
+  assert.equal(parseClause("show me the way to the nearest airport", CATALOG, STORIES), null);
+  assert.ok(needsModel("show the distance from here to delhi"));
+});

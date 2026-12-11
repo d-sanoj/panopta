@@ -268,6 +268,10 @@ TOOLS = [
      "without moving the camera. Use it whenever the user names or asks about a place but does not ask to go there.",
      {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON}, ["place"]),
     ("clear_marks", "Remove the places marked on the globe.", {}, []),
+    ("population_near", "How many people live within a few kilometres of a place (WorldPop 100 m grid, 2020) and the "
+     "land cover there (ESA WorldCover). Leave place empty for the map center.",
+     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON,
+      "radius_km": {"type": "number", "description": "Radius in km, 0.1 to 100 (default 5)."}}, []),
     ("fly_to_place", "Fly the camera to a named place (city, landmark, country, address) and mark it. Only when the user "
      "asks to go, fly, take them, zoom or travel there; \"fly there\" after a mark uses place \"there\".",
      {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON,
