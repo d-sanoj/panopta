@@ -10,7 +10,7 @@ from google.transit import gtfs_realtime_pb2
 
 from app.services.feeds import surface
 from app.services.feeds.http import FeedError
-from feedkit import answer, by_title, run, valid
+from feedkit import answer, run, valid
 
 
 async def test_singapore(feed):

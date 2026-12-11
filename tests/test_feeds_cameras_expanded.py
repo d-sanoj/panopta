@@ -2,7 +2,6 @@
 street photos, Sentinel-2 scenes, GDELT news, JTWC warnings, OSRM routes, Caltrans closures and more."""
 
 import io
-import json
 import zipfile
 from datetime import UTC, datetime
 

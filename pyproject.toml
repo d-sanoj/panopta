@@ -33,3 +33,17 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+# CI lints for mistakes, not style: undefined names, unused imports and variables, syntax-level errors and
+# bugbear's likely bugs. B023 is off because every closure it flags here runs within its own loop iteration.
+[tool.ruff]
+target-version = "py313"
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = ["E731", "E741", "B008", "B023", "B904", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+# The region tables are documented above the import that loads them.
+"app/services/feeds/media.py" = ["E402"]

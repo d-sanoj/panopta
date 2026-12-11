@@ -617,7 +617,7 @@ async def reliefweb(client, *_):
         country = fields.get("primary_country") or {}
         place = country.get("location") or {}
         features.append(point(place.get("lon"), place.get("lat"), fields.get("name"), (fields.get("primary_type") or {}).get("name") or "Disaster",
-            url=safe_link(fields.get("url_alias")) or f"https://reliefweb.int/disaster", **{"Country": country.get("name"),
+            url=safe_link(fields.get("url_alias")) or "https://reliefweb.int/disaster", **{"Country": country.get("name"),
             "Started": (fields.get("date") or {}).get("event"), "Status": fields.get("status")}))
     return collect(features), "Ongoing disasters tracked by UN OCHA's ReliefWeb, placed at the main affected country."
 

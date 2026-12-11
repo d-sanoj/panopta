@@ -6,7 +6,6 @@ import time
 
 import httpx
 import pytest
-import respx
 
 from app.services import aircraft_types as types
 from app.services.feeds import aviation

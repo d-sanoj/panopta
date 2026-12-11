@@ -40,7 +40,7 @@ def directory(entries):
     for _, _, length, _ in entries:
         data += varint(length)
     previous_end = None
-    for tile_id, offset, length, _ in entries:
+    for _tile_id, offset, length, _ in entries:
         data += varint(0 if previous_end == offset else offset + 1)
         previous_end = offset + length
     return data

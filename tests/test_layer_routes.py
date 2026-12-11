@@ -10,7 +10,6 @@ from time import time
 import pytest
 
 from app.controllers import layers as routes
-from app.models.layers import Feature
 from app.services import buildings, overture, places
 from app.services import recent_imagery as latest
 from app.services.feeds import aviation, drones, iss_telemetry, optional, orbits, tools, wind, world
@@ -380,7 +379,7 @@ async def test_search_ranks_and_pairs(feed):
     assert products[0] == ("viirs", day(1)) and products[1] == ("s2", day(2))  # newest day first
     assert ("hls-s30", day(3)) in products and sum(p == "viirs" for p, _ in products) == 7
     by_id = {r["id"]: r for r in result["results"]}
-    assert result["best"] == f"s2:S2A_31UDQ_B_0_L2A" and by_id[result["best"]]["sensor"] == "Sentinel-2A"
+    assert result["best"] == "s2:S2A_31UDQ_B_0_L2A" and by_id[result["best"]]["sensor"] == "Sentinel-2A"
     assert result["before"] == "s2:S2B_31UDQ_C_0_L2A"  # the clear scene at least a week older
     assert result["errors"] == ["hls-l30: HTTPStatusError"] and result["notes"] == []
     assert latest.HREFS["S2B_31UDQ_A_0_L2A"].endswith("/TCI.tif")

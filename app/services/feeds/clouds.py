@@ -414,8 +414,6 @@ class Clouds:
             # Read a little past the window so the feather has data to blend from.
             pad = int(FEATHER / DEG)
             c0, c1 = max(0, col0 - pad), min(WIDTH, col1 + pad)
-            w0, e0 = -180 + c0 * DEG, -180 + c1 * DEG
-            n0, s0 = 90 - row0 * DEG, 90 - row1 * DEG
             width, height = c1 - c0, row1 - row0
             step = max(1, int(TILE_DEG[kind] / DEG))
             cols = [(x, min(c1, x + step)) for x in range(c0, c1, step)]

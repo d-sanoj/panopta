@@ -1,0 +1,160 @@
+# Every push and pull request to main: lint, the Python and browser-module unit tests (no network: upstreams
+# are mocked), a core set of end-to-end checks in headless Chromium against a live server, and a Docker build
+# that must report healthy. release.yml runs this same workflow before it publishes anything.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to the same branch or pull request makes the older run pointless.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "24"
+  RUFF_VERSION: "0.17.7"
+  PLAYWRIGHT_VERSION: "1.58.0"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Ruff (rules in pyproject.toml)
+        run: uvx "ruff@${RUFF_VERSION}" check --output-format github app tests scripts
+      - name: Lock file matches pyproject.toml
+        run: uv lock --check
+      - name: Workflow files
+        run: uvx --from actionlint-py actionlint -color
+
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install
+        run: uv sync --locked
+      - name: The app imports
+        run: uv run python -c "import app.main"
+      - name: Unit tests with coverage
+        run: uv run --with pytest-cov pytest -q --cov=app --cov-report=xml --cov-report=term:skip-covered
+      - name: Coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  js:
+    name: Browser modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Every module parses
+        run: |
+          status=0
+          for f in app/views/static/earth/*.js; do node --check "$f" || status=1; done
+          exit "$status"
+      - name: Unit tests (Cesium and scene.js stubbed)
+        run: node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'
+
+  smoke:
+    name: End-to-end (core)
+    needs: [python, js]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Checks that rely on this server and its bundled data, not on third-party services being up.
+      # The full suite runs nightly (nightly-smoke.yml).
+      CORE_CHECKS: >-
+        page_loads places_api landmark_search sky_api share_current_view shortcuts world_clock languages
+        interface_language keys_panel command_bar geo_import ais_replay boot_sequence first_run_missions
+        annotation_shapes google_3d_tiles_budget device_budget realtime_voice_contract
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install
+        run: uv sync --locked
+      - name: Install Chromium
+        run: uv run --with "playwright==${PLAYWRIGHT_VERSION}" playwright install --with-deps chromium
+      - name: Start the server (no keys, like a fresh install)
+        run: |
+          nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 4173 > server.log 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4173/healthz > /dev/null; then echo "server up"; exit 0; fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+      - name: Smoke checks
+        run: |
+          # shellcheck disable=SC2086 # CORE_CHECKS is a space-separated list: word splitting is intended
+          uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173 --only $CORE_CHECKS
+      - name: Screenshots and server log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-core-output
+          path: |
+            scripts/out/
+            server.log
+          retention-days: 14
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: panopta:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: The container becomes healthy
+        run: |
+          docker run -d --name panopta -p 127.0.0.1:4173:4173 panopta:ci
+          for _ in $(seq 1 45); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' panopta)
+            if [ "$health" = "healthy" ] && curl -fsS http://127.0.0.1:4173/healthz; then echo; exit 0; fi
+            sleep 2
+          done
+          docker logs panopta
+          exit 1
+      - name: Stop the container
+        if: always()
+        run: docker rm -f panopta || true

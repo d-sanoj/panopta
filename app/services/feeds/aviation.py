@@ -13,7 +13,7 @@ import httpx
 from sgp4.api import Satrec, WGS72, jday
 
 from app.services.feeds import orbits, route_table, satcat
-from app.services.feeds.geo import collect, json_data, point, safe_link
+from app.services.feeds.geo import collect, json_data, point
 from app.services import aircraft_types, flight_history
 from app.services.feeds.http import FeedError
 
@@ -402,7 +402,6 @@ async def satellites(client, *_):
     # Cache elements independently of the 15-second position refresh.
     elements = await client.cached(("satellite-elements",), 7200, read_elements)
     # Shared with the world clock's positions at other times (orbits.positions_at).
-    from app.services.feeds import orbits
     for name, line1, line2 in elements:
         orbits.ELEMENTS.setdefault(int(line2[2:7]), (name, line1, line2))
     sizes = await satcat.table(client)

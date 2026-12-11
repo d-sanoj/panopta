@@ -6,7 +6,6 @@ from urllib.parse import quote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
-import httpx
 
 from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape
 from app.services.feeds.http import FeedError

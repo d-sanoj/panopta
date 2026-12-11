@@ -1,0 +1,50 @@
+# Known vulnerabilities in the locked Python dependencies, and secrets committed by mistake. Runs on changes,
+# and weekly so a newly published advisory is noticed even when nothing changed here.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+      - name: Export the locked dependencies
+        run: uv export --locked --no-hashes --no-emit-project --format requirements-txt > requirements-audit.txt
+      - name: pip-audit
+        # Every version is pinned by the lock file, so pip-audit checks exactly those (no resolver run).
+        run: uvx pip-audit --requirement requirements-audit.txt --no-deps --disable-pip --progress-spinner off
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read  # the action lists a pull request's commits to scan only those
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

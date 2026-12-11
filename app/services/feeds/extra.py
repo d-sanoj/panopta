@@ -6,11 +6,9 @@ photos; power plants; space weather; and refugee figures for the country card.""
 import asyncio
 import csv
 import io
-import json
 import re
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
-from time import time
 from urllib.parse import quote
 
 from google.protobuf.message import DecodeError

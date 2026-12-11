@@ -292,7 +292,7 @@ async def outages(client, *_):
         regions = sorted(filter(None, entry["regions"]))
         features.append(point(lon, lat, f"Internet outage signal: {name}",
             f"{level} · {'national' if entry['national'] else f'{len(regions)} region(s)'}",
-            url=f"https://ioda.inetintel.cc.gatech.edu/dashboard",
+            url="https://ioda.inetintel.cc.gatech.edu/dashboard",
             **{"Level": level, "Regions": ", ".join(regions[:12]) + ("…" if len(regions) > 12 else "") or None,
                "Signals": ", ".join(sorted(filter(None, entry["sources"]))),
                "Latest alert (UTC)": datetime.fromtimestamp(entry["latest"], UTC).isoformat(timespec="minutes") if entry["latest"] else None,
@@ -414,7 +414,7 @@ async def airport_delays(client, *_):
             continue
         name, lat, lon = places[code]
         features.append(point(lon, lat, f"{code} · {name}", items[0].split(":")[0],
-            url=f"https://nasstatus.faa.gov/", **{f"Status {i + 1}": text for i, text in enumerate(items[:6])}))
+            url="https://nasstatus.faa.gov/", **{f"Status {i + 1}": text for i, text in enumerate(items[:6])}))
     return collect(features), f"FAA National Airspace System status, updated {root.findtext('Update_Time')}."
 
 

@@ -11,7 +11,7 @@ from app.controllers import premium as routes
 from app.services import realtime
 from app.services.feeds import premium
 from app.services.feeds.http import FeedError
-from feedkit import answer, by_title, run, valid
+from feedkit import answer, run, valid
 
 PNG = b"\x89PNG\r\n\x1a\n tile"
 

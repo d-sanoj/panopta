@@ -99,6 +99,26 @@ docker compose up --build
 
 The compose file publishes the app on `127.0.0.1:4173`, reads `.env` if present, and keeps the satellite element cache in a volume.
 
+## CI and releases
+
+GitHub Actions (`.github/workflows/`) checks every push and pull request to `main`:
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | push, pull request | Ruff, `uv lock --check`, actionlint; Python tests with coverage; browser-module tests; a core set of end-to-end checks in headless Chromium against a keyless server; the Docker image must report healthy. |
+| `nightly-smoke.yml` | nightly, on demand | The full end-to-end suite; screenshots kept 7 days. Never blocks a pull request. |
+| `codeql.yml` | push, pull request, weekly | Code scanning for Python and JavaScript (public repositories only). |
+| `security.yml` | push, pull request, weekly | pip-audit over the locked dependencies; gitleaks over the history. |
+| `release.yml` | tag `v*`, on demand | Runs CI, then publishes `ghcr.io/<owner>/panopta` (amd64 and arm64, with provenance and an SBOM) and a GitHub release. |
+
+Dependabot (`.github/dependabot.yml`) opens weekly updates for Python, Actions and the Docker base image.
+To release: `git tag v0.2.0 && git push origin v0.2.0`.
+
+Actions minutes are free and unlimited on public repositories (Settings → General → Danger Zone → Change
+visibility). On a private repository they count against the account's monthly allowance and CodeQL is skipped.
+`.env` is git-ignored and the workflows use no secrets beyond GitHub's own token: check `git log -p` for keys
+before making the repository public, and rotate any key that was ever committed.
+
 ## Public data
 
 Turn feeds on from the layer groups in the left rail, or search for a layer by name. Each layer's ⓘ lists its provider, coverage and access terms; **More sources** in each group lists the ones that need a key or are not built yet.

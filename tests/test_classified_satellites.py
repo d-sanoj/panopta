@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-import respx
 
 from app.services.feeds import orbits
 from app.services.feeds.http import FeedError

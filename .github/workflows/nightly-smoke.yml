@@ -1,0 +1,66 @@
+# The full end-to-end suite, every night and on demand. Many checks read live public services (flights,
+# satellites, cameras, imagery), so a failure here can be an upstream outage: read the summary table and
+# the screenshots before blaming the code. It never blocks a pull request.
+name: Nightly end-to-end
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Check names (or parts of names) to run, space-separated; empty runs everything"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Full smoke suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      PLAYWRIGHT_VERSION: "1.58.0"
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - name: Install
+        run: uv sync --locked
+      - name: Install Chromium
+        run: uv run --with "playwright==${PLAYWRIGHT_VERSION}" playwright install --with-deps chromium
+      - name: Start the server
+        run: |
+          nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 4173 > server.log 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4173/healthz > /dev/null; then echo "server up"; exit 0; fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+      - name: Smoke checks
+        run: |
+          if [ -n "$ONLY" ]; then
+            # shellcheck disable=SC2086 # a space-separated list of names
+            uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173 --only $ONLY
+          else
+            uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173
+          fi
+      - name: Screenshots and server log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-full-output
+          path: |
+            scripts/out/
+            server.log
+          retention-days: 7
