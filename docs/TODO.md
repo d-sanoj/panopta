@@ -22,7 +22,6 @@ Tiers 1, 2 and 3 are done (see HANDOFF "Parity"). Tier 3:
 - [x] 19 Keyless command bar
 - [x] 20 Radio tuner
 - [x] 21 CCTV calibration gizmo
-- [x] 22 Pinokio launcher
 - [x] 23 Realtime voice (key-gated): session cap and idle hang-up
 - [x] 24 Analyst queries
 - [x] 25 Data Library expansion

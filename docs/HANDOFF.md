@@ -82,13 +82,11 @@ Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke
 | 20 Radio tuner | d2d189f | `radiotuner.js`: the Live radio stations in view on a dial with tuning static; R, [ and ]. |
 | — | c8b7cbd | Fix: Live radio skips Radio Browser mirrors that answer with an empty list (it was empty for 12 h). |
 | 21 CCTV gizmo | 4d3cd29 | `cctvgizmo.js`: drag rings, arrows and knobs on a camera to set heading, pitch, position, mast, range and FOV. |
-| 22 Pinokio | 6dc0660 | `pinokio/` + `scripts/pinokio.py`: install, start (127.0.0.1 only, sharing refused), update, repair. |
 
 Placeholder look for every new panel (first-run card, tuner, gizmo, drone check, awareness panel); the owner decides
 the design.
 
-Not verified: Pinokio itself is not installed here (the helper was run directly and its ready line matches
-`start.js`); ISS telemetry stays off on this server (the relay was checked live with a script); new UI strings since
+ISS telemetry stays off on this server (the relay was checked live with a script). New UI strings since
 item 9 are English until `scripts/translate_strings.py` runs again.
 
 ## Parity, Tier 3 (December 10)

@@ -2036,11 +2036,22 @@ def boot_sequence(base, page, ctx):
     # right after, the opening camera move may already be asking for new tiles.)
     assert log[-1]["tiles"] is True, ("the loading screen lifted before the view was drawn", log[-1])
     assert all(k in timings for k in ("settings", "engine", "layers", "view", "ready", "total")), timings
+    home = page.get_by_role("link", name="Panopta home")
+    assert home.inner_text() == "" and home.get_attribute("href") == "/"
+    assert home.locator("img").evaluate("img => img.complete && img.naturalWidth > 0 && img.currentSrc.endsWith('panopta-pin.webp')")
+    page.screenshot(path=str(OUT / "panopta-header.jpg"), type="jpeg", quality=85)
     # A slow server: the settings stage says why it is waiting. The settings request is held open (not slept
     # on: a sleeping handler would stall this script too) until the hint has shown, then let through.
     held = []
     page.route("**/api/v1/globe", lambda route: held.append(route))
+    page.emulate_media(reduced_motion="no-preference")
     page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    splash_asset = "name => { const img = document.querySelector('.splash-logo'); return img?.complete && img.naturalWidth > 0 && img.currentSrc.endsWith(name); }"
+    page.wait_for_function(splash_asset, arg="panopta-pin-loading.webp", timeout=5000)
+    page.screenshot(path=str(OUT / "panopta-loading.jpg"), type="jpeg", quality=85)
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_function(splash_asset, arg="panopta-pin.webp", timeout=5000)
+    page.emulate_media(reduced_motion=None)
     page.wait_for_function("(s => s?.dataset.slow !== undefined && s.dataset.stage === 'settings')(document.querySelector('#splash'))", timeout=12000)
     hint = page.evaluate("document.querySelector('.splash-step').textContent")
     for route in held:

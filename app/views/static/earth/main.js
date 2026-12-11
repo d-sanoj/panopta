@@ -28,6 +28,7 @@ import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings } from "./buildings.js";
 import { createOptics } from "./optics.js";
+import { openFacingVisitor } from "./startview.js";
 import { createTimeMachine } from "./timemachine.js";
 import { createDirector } from "./director.js";
 import { createUI, say } from "./ui.js";
@@ -117,7 +118,7 @@ async function boot() {
       const ground = await groundHeight(viewer, linked.lon, linked.lat, 1800);
       if (Math.abs(ground) > 3 && Cesium.Cartesian3.distance(startingPosition, viewer.camera.positionWC) < 2) aim(ground);
     }).catch(() => {});
-  } else viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(home.longitude, home.latitude, 1.6e7) });
+  } else openFacingVisitor({ Cesium, viewer, home });
 
   bootSequence.stage("layers");
   const layers = createLayers(earth, { api, say });

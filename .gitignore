@@ -7,11 +7,6 @@ __pycache__/
 .cache/
 scripts/out/
 
-# Pinokio launcher state and keys (pinokio/_ENVIRONMENT is the template)
-pinokio/ENVIRONMENT
-pinokio/.installed
-pinokio/env/
-
 # Your own Data Library entries (MAP_LIBRARY_DIR)
 /library/
 /packs/

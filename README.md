@@ -81,16 +81,6 @@ claude mcp add panopta -- uv run --directory /path/to/panopta python -m app.mcp_
 
 Set `GLOBE_URL` if the app is not on `http://127.0.0.1:4173`, and `ANNOTATIONS_TOKEN` on both sides to require a token for writing pins.
 
-## Pinokio (one click)
-
-[Pinokio](https://pinokio.computer) can install and run Panopta without a terminal: add this repository's
-folder in Pinokio, press **Install** (uv and the locked packages), then **Start** and **Open Panopta**. It runs
-on 127.0.0.1 only. Keys are optional: Install copies `pinokio/_ENVIRONMENT` to `pinokio/ENVIRONMENT` (git-ignored,
-readable by you only); uncomment what you need there and Stop/Start. Pinokio's sharing must stay off; the
-launcher refuses to start while it is on. **Update** fast-forwards the code when there are no local changes;
-**Repair installation** rebuilds the Python environment and keeps your keys. The scripts are in `pinokio/` and
-call `scripts/pinokio.py`.
-
 ## Docker
 
 ```sh

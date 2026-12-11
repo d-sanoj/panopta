@@ -227,6 +227,5 @@ Every feature, what it does and its status.
 | Feature | Reason |
 |---|---|
 | Nepal flood scene | Bundled non-commercial dataset for one demo; the scene director covers the capability |
-| Pinokio launcher | Platform-specific installer for the reference's Node stack |
 | CCTV calibration gizmo | The projection plane has heading, pitch and range controls. Terrain-aware calibration is pending |
 | Codex/ChatGPT OAuth voice | Tied to the OpenAI voice feature |
