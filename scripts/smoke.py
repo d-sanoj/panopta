@@ -22,8 +22,31 @@ from playwright.sync_api import sync_playwright
 OUT = Path(__file__).parent / "out"
 # macOS draws WebGL on the GPU through Metal; a Linux CI runner has no GPU, so SwiftShader renders in software
 # (SMOKE_GPU=software tries that on a Mac).
+SOFTWARE_GL = not (sys.platform == "darwin" and os.environ.get("SMOKE_GPU") != "software")
 ARGS = (["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
-        if sys.platform == "darwin" and os.environ.get("SMOKE_GPU") != "software" else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        if not SOFTWARE_GL else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+
+
+# Software rendering starts the globe several times slower: every wait stretches by this factor there
+# (SMOKE_TIMEOUT_SCALE overrides), so the same checks pass on a CI runner without loosening them on a Mac.
+TIMEOUT_SCALE = float(os.environ.get("SMOKE_TIMEOUT_SCALE") or (3 if SOFTWARE_GL else 1))
+
+
+def stretch_timeouts(scale):
+    """Multiply the timeout of every Playwright wait and navigation by `scale`."""
+    if scale == 1:
+        return
+    from playwright.sync_api import Locator, Page
+
+    def scaled(method, default):
+        def wrapper(*args, **kwargs):
+            kwargs["timeout"] = (kwargs.get("timeout") or default) * scale
+            return method(*args, **kwargs)
+        return wrapper
+
+    for cls, name in ((Page, "goto"), (Page, "reload"), (Page, "wait_for_function"), (Page, "wait_for_selector"),
+                      (Page, "wait_for_load_state"), (Page, "wait_for_url"), (Locator, "wait_for")):
+        setattr(cls, name, scaled(getattr(cls, name), 30000))
 
 
 def chromium():
@@ -1998,7 +2021,8 @@ def boot_sequence(base, page, ctx):
     watch = """window.__bootLog = []; new MutationObserver(() => { const s = document.querySelector('#splash');
       if (s && s.dataset.stage && window.__bootLog.at(-1)?.stage !== s.dataset.stage)
         window.__bootLog.push({ stage: s.dataset.stage, progress: s.style.getPropertyValue('--boot-progress'), now: s.getAttribute('aria-valuenow'),
-          text: s.querySelector('.splash-step')?.textContent, slow: 'slow' in s.dataset }); })
+          text: s.querySelector('.splash-step')?.textContent, slow: 'slow' in s.dataset,
+          tiles: window.earth?.earth?.globe?.tilesLoaded ?? null }); })
       .observe(document, { subtree: true, attributes: true, childList: true });"""
     page.add_init_script(watch)
     page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
@@ -2008,18 +2032,19 @@ def boot_sequence(base, page, ctx):
     stages = [entry["stage"] for entry in log]
     assert stages == ["settings", "engine", "layers", "view", "ready", "done"], log
     assert [e["now"] for e in log] == ["0", "1", "2", "3", "4", "5"] and log[-1]["progress"] == "1", log
-    # It opens finished: the opening imagery is loaded by the time the loading screen goes.
-    assert page.evaluate("window.earth.earth.globe.tilesLoaded"), "the loading screen lifted before the view was drawn"
+    # It opens finished: the opening imagery was loaded when the loading screen went. (Read at that moment:
+    # right after, the opening camera move may already be asking for new tiles.)
+    assert log[-1]["tiles"] is True, ("the loading screen lifted before the view was drawn", log[-1])
     assert all(k in timings for k in ("settings", "engine", "layers", "view", "ready", "total")), timings
-    # A slow server: the settings stage says why it is waiting.
-    def slow(route):
-        import time as _t
-        _t.sleep(7)
-        route.continue_()
-    page.route("**/api/v1/globe", slow)
+    # A slow server: the settings stage says why it is waiting. The settings request is held open (not slept
+    # on: a sleeping handler would stall this script too) until the hint has shown, then let through.
+    held = []
+    page.route("**/api/v1/globe", lambda route: held.append(route))
     page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
-    page.wait_for_function("document.querySelector('#splash')?.dataset.slow !== undefined", timeout=12000)
+    page.wait_for_function("(s => s?.dataset.slow !== undefined && s.dataset.stage === 'settings')(document.querySelector('#splash'))", timeout=12000)
     hint = page.evaluate("document.querySelector('.splash-step').textContent")
+    for route in held:
+        route.continue_()
     page.unroute("**/api/v1/globe")
     assert "server" in hint and "settings" in hint, hint
     # A failing server: a readable failure that names the part that failed.
@@ -2150,6 +2175,7 @@ def main():
     status, info = api(options.base, "/api/v1/assistant")
     ctx = {"assistant": status == 200 and bool((info or {}).get("available", (info or {}).get("provider")))}
     failures = 0
+    stretch_timeouts(TIMEOUT_SCALE)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=chromium(), args=ARGS)
         page = browser.new_page(viewport={"width": 1440, "height": 900})
