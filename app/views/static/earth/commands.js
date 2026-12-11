@@ -7,7 +7,7 @@
 // Pure: no page, no Cesium, so it can be tested on its own. A line is split into clauses; each clause is
 // a camera move, a visual style, layers on or off, something to follow, a panel or tool, a time shift, a
 // story, or a place. The plan runs the camera first, so layers load for the new view, and following last.
-// The approach follows God's Eye View's src/ui/omnibarIntent.js (MIT); the vocabulary is Panopta's.
+// The approach follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the vocabulary is Panopta's.
 
 const CAMERA = [
   [/^(zoom in|closer|get closer)$/, "zoom_in"],

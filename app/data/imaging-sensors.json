@@ -1,5 +1,5 @@
 {
- "about": "Imaging sensors of Earth-observation satellites: swath widths, pointing reach and radar geometry, matched by NORAD number or CelesTrak name. Specification facts cited per entry in `sources`. Adapted from God's Eye View's imaging sensor pack (src/data/local_data/imaging_sensors, compiled 2026-11-04, extended 2026-12-07); see THIRD_PARTY_NOTICES.md.",
+ "about": "Imaging sensors of Earth-observation satellites: swath widths, pointing reach and radar geometry, matched by NORAD number or CelesTrak name. Specification facts cited per entry in `sources`. Adapted from an MIT-licensed imaging sensor pack (compiled 2026-11-04, extended 2026-12-07); see THIRD_PARTY_NOTICES.md.",
  "entries": [
   {
    "id": "landsat-8-9",

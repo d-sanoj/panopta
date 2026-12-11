@@ -7,7 +7,7 @@
 // One scene serves every card and both views: a browser keeps only a handful of WebGL contexts and drops the
 // oldest (the globe's) when there are too many. It is made on first use, moved into whichever card shows
 // it, draws at most 30 times a second and only while it is on screen, and is destroyed (its GPU memory
-// freed) when no card has shown it for a while. The idea follows God's Eye View's card previews
+// freed) when no card has shown it for a while. The idea follows MIT-licensed card previews (THIRD_PARTY_NOTICES.md)
 // (src/render/cesium/cardPreviews.js) and cockpit view (FlightCockpitView.vue), MIT; the code is Panopta's.
 import { BASEMAPS, Cesium, imageryProvider } from "./scene.js";
 

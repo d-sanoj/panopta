@@ -4,7 +4,7 @@
 // yellow handle at the far edge sets the range and the two white handles at its corners set the field
 // of view. Values are saved per camera with the viewshed's own aim.
 // The drag math (ray to axis closest point, ray to plane with a grazing guard, ring angles) is adapted
-// from God's Eye View's src/data/cctvGizmo.js (MIT). Placeholder look; the owner decides the design.
+// from MIT-licensed prior work (THIRD_PARTY_NOTICES.md). Placeholder look; the owner decides the design.
 
 import { Cesium } from "./scene.js";
 

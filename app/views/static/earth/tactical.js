@@ -6,7 +6,7 @@
 // screen size. The budget is shared between the layers on screen by a weight that changes with height
 // (satellites matter from orbit, transit and cameras close up), and any share a layer cannot use flows to
 // the others. Brackets fade away from the middle of the screen (the "keyhole"), aircraft less so.
-// The budgets, weights and keyhole are adapted from God's Eye View's src/data/detectionPolicy.js (MIT).
+// The budgets, weights and keyhole are adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md).
 
 import { Cesium } from "./scene.js";
 import { AIR_LAYERS } from "./air.js";

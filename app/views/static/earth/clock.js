@@ -5,8 +5,8 @@
 // (Cesium's clock), satellites (SGP4 positions from the server at that time) and the weather radar
 // follow it. Aircraft, ships and cameras are live feeds and stay at now; the timeline says so.
 //
-// The model of one clock with live / seek / play / rate follows God's Eye View's src/time/worldClock.js
-// (MIT); the timeline bar is Panopta's own (placeholder look; the owner decides the design).
+// The model of one clock with live / seek / play / rate follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md);
+// the timeline bar is Panopta's own (placeholder look; the owner decides the design).
 
 import { Cesium } from "./scene.js";
 

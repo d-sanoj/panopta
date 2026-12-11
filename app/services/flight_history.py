@@ -1,7 +1,7 @@
 """Flight history: every aircraft position Panopta receives, kept for 48 hours, so the world clock can
 replay traffic with trails (aircraft streaming out of an airport or a base) instead of only showing now.
 
-No keyless source offers worldwide flight history (God's Eye View's keyless aircraft source has none
+No keyless source offers worldwide flight history (the keyless aircraft source in comparable open globes has none
 either; OpenSky's history needs an account), so Panopta records its own:
 
 - Everything the live feeds already bring in is stored: OpenSky's worldwide snapshot (one every few

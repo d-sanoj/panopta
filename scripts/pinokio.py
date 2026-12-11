@@ -5,7 +5,7 @@ pinokio/ENVIRONMENT file (copied from pinokio/_ENVIRONMENT on install); this hel
 Panopta works with no keys at all, so every key there starts commented out.
 
 Sharing stays off: Pinokio's tunnel sharing can expose the app and logs login passcodes, so start refuses
-to run when it is switched on. The launcher design follows God's Eye View's pinokio/ scripts (MIT).
+to run when it is switched on. The launcher design follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md).
 """
 
 from __future__ import annotations

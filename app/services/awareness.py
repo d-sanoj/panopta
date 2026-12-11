@@ -1,7 +1,7 @@
 """Military context around a point: military aircraft, military vessels and mapped military installations
 within a radius, each with distance and bearing, nearest first.
 
-Follows the idea of God's Eye View's awareness layer and militaryAwarenessEngine.js (MIT): a fixed
+Follows the idea of an MIT-licensed awareness engine (THIRD_PARTY_NOTICES.md): a fixed
 250 km radius around the selected subject or the view centre, one cohort per source, and a cohort whose
 feed cannot answer reported as unknown rather than zero. Panopta reads its own feeds: adsb.lol military
 aircraft, AIS vessels whose ship type is Military (Fintraffic and Norway receivers), and OpenStreetMap

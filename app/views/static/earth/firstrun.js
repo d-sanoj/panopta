@@ -1,7 +1,7 @@
 // First-run missions: after the first view is drawn, a new visitor gets one compact choice of where to
 // start, each a set of keyless layers and a camera move, or a story, or exploring alone.
 //
-// Show policy, after God's Eye View's src/firstRunExperience.js (MIT):
+// Show policy, after MIT-licensed prior work (THIRD_PARTY_NOTICES.md):
 //   - a share link (a place, layers, a mesh or a #story/#tour) never shows it: its author chose the view;
 //   - ?welcome=0 suppresses it and ?welcome=1 replays it, over everything else;
 //   - "Don't show this again" is the only durable suppression (localStorage);

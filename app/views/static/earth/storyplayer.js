@@ -9,7 +9,7 @@
 // Stories here are Panopta's own, built on its keyless live layers, so what they show is what the feeds
 // say now; the captions describe what to look for, not a fixed picture. The person's own story (the
 // Stories panel) plays through the same player. The idea of a story browser with pins and a scrub-able
-// player follows God's Eye View's src/stories (MIT); none of its content is used.
+// player follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md); none of its content is used.
 
 import { Cesium } from "./scene.js";
 

@@ -79,4 +79,4 @@ uv run --with playwright==1.58.0 python scripts/perf.py --write
 ```
 
 The raw numbers are saved to `scripts/out/perf.json`. To measure a new layer or scene, add it to `LAYERS` or
-`SCENES` at the top of the script. Method adapted from God's Eye View's performance baseline (MIT).
+`SCENES` at the top of the script. Method adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md).

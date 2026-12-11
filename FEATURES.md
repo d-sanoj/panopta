@@ -1,6 +1,6 @@
 # Feature list
 
-A feature-by-feature comparison with [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view).
+Every feature, what it does and its status.
 
 > **December 2026:** This list includes legacy MapLibre features. See [the work queue](docs/TODO.md) for the latest verified Cesium additions and remaining parity work.
 

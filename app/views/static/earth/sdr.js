@@ -1,8 +1,8 @@
 // Browser SDR: decode aircraft from your own RTL-SDR USB dongle, with no software but the browser.
 // WebUSB (desktop Chrome or Edge) opens the dongle through the vendored @jtarrio/webrtlsdr driver
 // (Apache-2.0), tunes it to 1090 MHz at 2 Msps, and streams raw samples to sdr.worker.js, which
-// decodes ADS-B (adsb.js). Nothing leaves the browser. Feature modelled on God's Eye View's src/sdr
-// (MIT). Panopta's other path, a decoder you already run (SDR_AIRCRAFT_URL), is unchanged.
+// decodes ADS-B (adsb.js). Nothing leaves the browser. Feature modelled on MIT-licensed prior work (THIRD_PARTY_NOTICES.md).
+// Panopta's other path, a decoder you already run (SDR_AIRCRAFT_URL), is unchanged.
 import { Cesium } from "./scene.js";
 import { CENTER_FREQUENCY, SAMPLE_RATE, hexToBytes, synthesize } from "./adsb.js";
 

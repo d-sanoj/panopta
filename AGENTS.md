@@ -29,14 +29,14 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
 
 ## Rules from the owner
 
-1. **God's Eye View (`github.com/bilawalsidhu/gods-eye-view`, MIT) is a reference, not a template.**
-   Keep a read-only clone at `../gev-reference` (next to this repo, never inside it) and never modify it.
+1. **The MIT-licensed reference project is a reference, not a template.** Its read-only clone sits next to
+   this repo (never inside it; the owner knows where), and is never modified. Never name it in this repo.
    - **Features, data handling and performance work:** read its code first; you may copy, adapt or take
      inspiration from its MIT code and its procedural fleet GLBs (`public/models/`), with credit in
-     `THIRD_PARTY_NOTICES` style. Fit what you take into Panopta's own structure; never copy the project
+     `THIRD_PARTY_NOTICES.md` (its MIT notice is already there). Fit what you take into Panopta's own structure; never copy the project
      wholesale.
-   - **UI and visual design are the owner's call.** Do not copy GEV's layout, styling, HUD look or
-     animations. Propose a design (or show GEV's for comparison) and build what the owner chooses.
+   - **UI and visual design are the owner's call.** Do not copy its layout, styling, HUD look or
+     animations. Propose a design (or show its design for comparison) and build what the owner chooses.
    - Do not copy its non-commercial data (the Nepal flood pack) or build on its dead or paid services
      (AISStream, Google Street View, LiveUAMap) without the owner's go-ahead.
 2. **Keyless first.** Every feature must work without an account. A key may only add or upgrade
@@ -44,7 +44,7 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
 3. **Never print, log or commit key values.** `.env` is git-ignored. Keep the owner's name, email and
    other personal details out of code, commits and requests to outside services.
 4. **Commit or push only when the owner asks.**
-5. **Full builds, not patches.** The owner wants GEV-level depth and robustness: handle failures of every
+5. **Full builds, not patches.** The owner wants reference-level depth and robustness: handle failures of every
    upstream (timeouts, 429s, HTML error pages, empty answers) and give a readable message, never a crash.
 6. Prefer free, documented, public sources; respect their rate limits (cache on the server).
 

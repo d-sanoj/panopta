@@ -1,7 +1,7 @@
 """Which aircraft type each ICAO address is, so the globe can draw the right model and symbol.
 
 OpenSky's worldwide snapshot, where almost every aircraft on the globe comes from, carries no type, only
-the ADS-B emitter category. Types come from two places, as God's Eye View does it:
+the ADS-B emitter category. Types come from two places:
 
 - adsb.lol's live rows already name each aircraft's type, registration and description. Every one seen is
   remembered here at no extra cost, so an aircraft keeps its type after it leaves adsb.lol's range and is

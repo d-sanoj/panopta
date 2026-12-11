@@ -4,7 +4,7 @@
 // User-Agent names no contact, and asks that each thumbnail be shown with its photographer credited and
 // linked to the photo's page. Only images on Planespotters' own image host and links to its own pages
 // are accepted, so nothing else is ever shown or linked. Pure apart from `photoFor`'s one request.
-// The checks follow God's Eye View's src/data/planespottersPhoto.js (MIT).
+// The checks follow MIT-licensed prior work (THIRD_PARTY_NOTICES.md).
 import { getJSON } from "./net.js";
 
 export const PHOTOS_API = "https://api.planespotters.net/pub/photos/hex/";

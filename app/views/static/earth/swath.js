@@ -2,8 +2,8 @@
 // and its reach (as far to either side as it can point), as bands across its ground track.
 //
 // Pure: no Cesium, no page. On a sphere. A band is a signed cross-track distance in km, positive to the
-// right of the direction of flight. The geometry is adapted from God's Eye View's src/cockpitSwath.js
-// (MIT): ground range from an off-nadir angle, off-nadir from an incidence angle, and radar bands.
+// right of the direction of flight. The geometry is adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md):
+// ground range from an off-nadir angle, off-nadir from an incidence angle, and radar bands.
 
 const R_KM = 6371.0088;
 const rad = (deg) => (deg * Math.PI) / 180;

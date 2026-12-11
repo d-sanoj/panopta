@@ -248,7 +248,7 @@ These register only when the key is set in the environment (see `.env.example`).
 | Global wind, temperature and pressure | [NOAA GFS 1°](https://nomads.ncep.noaa.gov/) via NOMADS or [ECMWF IFS](https://www.ecmwf.int/en/forecasts/datasets/open-data) via indexed GRIB ranges | NOAA US government data. ECMWF CC BY 4.0 |
 | Keyless textured 3D city tiles | [Hong Kong Lands Department](https://p1hosting.csdi.gov.hk/csdi-webpage/apidoc/3d-visualisation-map-api), [City of Helsinki](https://www.hel.fi/en/decision-making/information-on-helsinki/maps-and-geospatial-data/helsinki-3d), [Métropole de Lyon](https://www.data.gouv.fr/datasets/photomaillage-3d-de-la-metropole-de-lyon) | Provider attribution in scene credits |
 | Historical interactive street panoramas | [Google Maps Embed API](https://developers.google.com/maps/documentation/embed/embedding-map) | Requires a browser key and provider terms |
-| Data Library | Provider metadata adapted from the [God's Eye View catalog](https://github.com/bilawalsidhu/gods-eye-view/tree/68a87085bf0d036b8dd814698fa9ee35254057a9/src/library) | Catalog MIT notice in `app/data/map-library-LICENSE.txt`. The provider terms of each map or dataset still apply |
+| Data Library | Provider metadata adapted from an MIT-licensed catalog | Catalog MIT notice in `app/data/map-library-LICENSE.txt`. The provider terms of each map or dataset still apply |
 | Weather timeline frames | [NOAA nowCOAST](https://nowcoast.noaa.gov/) WMS `TIME` | U.S. government public data |
 | OSM place queries, ALPR, installations | Public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) mirrors (mail.ru, overpass-api.de, kumi, private.coffee) | ODbL; mirrors can be busy |
 | Satellite orbits and passes | [CelesTrak](https://celestrak.org/) GP elements, SGP4 | Cached two hours on disk to respect download limits |
@@ -262,6 +262,6 @@ These register only when the key is set in the environment (see `.env.example`).
 
 ## Transit provenance
 
-The manifest contains **60 regional GTFS-Realtime feeds**. It was seeded from public operator metadata documented in [God's Eye View's MIT-licensed transit registry](https://github.com/bilawalsidhu/gods-eye-view/blob/main/src/data/transitFeeds.js). Each operator retains its own terms and attribution. The map chooses at most three nearby operator feeds per view and caches each operator's positions across nearby views.
+The manifest contains **60 regional GTFS-Realtime feeds**. It was seeded from public operator metadata documented in an MIT-licensed transit registry (see `THIRD_PARTY_NOTICES.md`). Each operator retains its own terms and attribution. The map chooses at most three nearby operator feeds per view and caches each operator's positions across nearby views.
 
 A live check of the original 57 feeds on 2026-12-07 found vehicles in 54 feeds and valid empty responses in two. One feed returned an incomplete GTFS-Realtime envelope. Entur, MiWay and Adelaide Metro returned vehicles on 2026-12-09. Operators may pause or change their feeds.

@@ -3,8 +3,7 @@
 // stations, and letting go opens the station under the needle (its card plays the stream). The dial
 // follows the view, so flying somewhere new retunes it to that region's stations.
 // The dial model (a virtual tape of ticks around a continuous coordinate, the needle snapping to the
-// nearest station on release) and the synthesized tuning static follow God's Eye View's
-// radioTunerModel.js and tuningNoise.js (MIT). Placeholder look; the owner decides the design.
+// nearest station on release) and the synthesized tuning static follow MIT-licensed prior work (THIRD_PARTY_NOTICES.md). Placeholder look; the owner decides the design.
 
 import { Cesium } from "./scene.js";
 

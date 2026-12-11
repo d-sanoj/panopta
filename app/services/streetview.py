@@ -3,7 +3,7 @@
 Street View's metadata endpoint is not billed (Google documents metadata requests as "no charge"), so this
 lookup never spends money. Viewing then goes through the Maps Embed API, also free, in the browser
 (GOOGLE_STREET_VIEW_EMBED_KEY), or through a plain Google Maps link without any key. The billed Maps
-JavaScript panorama that God's Eye View uses is not loaded. The server key (GOOGLE_MAPS_API_KEY) rides in
+JavaScript panorama is not loaded. The server key (GOOGLE_MAPS_API_KEY) rides in
 the query string, so no error carries the URL.
 """
 

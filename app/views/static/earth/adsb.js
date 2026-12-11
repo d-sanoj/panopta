@@ -1,7 +1,6 @@
 // ADS-B (1090 MHz Mode S extended squitter) decoding from raw radio samples: the pure part of the
 // browser SDR. Unsigned 8-bit I/Q pairs at 2 million samples a second in; aircraft tracks out.
-// Runs in a worker (sdr.worker.js) and in Node tests. Structure follows God's Eye View's
-// src/sdr/adsbDecoder.js (MIT); the method is the classic dump1090 one: magnitude, preamble,
+// Runs in a worker (sdr.worker.js) and in Node tests. Structure follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the method is the classic dump1090 one: magnitude, preamble,
 // pulse-position bits, CRC-24, then DF17/18 fields with CPR position decoding.
 
 export const SAMPLE_RATE = 2_000_000;

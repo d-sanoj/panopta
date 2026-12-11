@@ -9,7 +9,7 @@ Off by default: the feed publishes no terms of use, so nothing here contacts it 
 ISS_TELEMETRY_ENABLED=1. Without the flag the route answers {"configured": false}. With it, the session
 opens on the first request and closes again after two minutes with no one asking.
 
-Follows God's Eye View's server/providers/space/issTelemetry.js (MIT): the items, the update decoding
+Follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md): the items, the update decoding
 and the signal and retry rules."""
 
 import asyncio
@@ -29,7 +29,7 @@ FIELDS = ("TimeStamp", "Value", "Status.Class")
 SIGNAL_ITEM = "TIME_000001"  # the station clock; it ticks only while the ground has signal
 SIGNAL_CLASS = "24"          # Status.Class of an item received with signal
 
-# name -> (label, unit, group). Joints as GEV relays them, plus a few cabin readings.
+# name -> (label, unit, group). Joints as the station relays them, plus a few cabin readings.
 ITEMS = {
     "S0000004": ("Port solar alpha joint", "°", "Solar arrays"),
     "S0000003": ("Starboard solar alpha joint", "°", "Solar arrays"),

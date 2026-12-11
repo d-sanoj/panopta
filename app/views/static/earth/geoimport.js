@@ -6,8 +6,7 @@
 // limits stop a huge or hostile file before it can freeze the page (50 MB, 250,000 positions, 20,000
 // features, and a KMZ may not unpack past 120 MB).
 //
-// The limits, format sniffing, zip reader and GPX reading are adapted from God's Eye View's
-// src/data/geoFileImport.js (MIT); the KML reader is Panopta's own.
+// The limits, format sniffing, zip reader and GPX reading are adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the KML reader is Panopta's own.
 
 import { Cesium } from "./scene.js";
 import { SHIP_FILES } from "./aisreplay.js";

@@ -2,7 +2,7 @@
 // packs and each shot names the packs it shows; moving to a shot loads those and releases the rest.
 // Every file is size- and SHA-256-checked before it is drawn, and a pack can only come from the
 // server's pack folder (by manifest, never a free URL) or be written inline in the scene file.
-// Adapted from God's Eye View's Director data packs (MIT); the bundled pack is Panopta's own.
+// Adapted from MIT-licensed data packs (THIRD_PARTY_NOTICES.md); the bundled pack is Panopta's own.
 
 import { getJSON } from "./net.js";
 import { Cesium } from "./scene.js";

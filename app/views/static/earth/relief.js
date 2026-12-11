@@ -1,7 +1,6 @@
 // Shaded relief from Terrarium elevation tiles (Mapterhorn and the like). A Terrarium tile stores a
 // height in each pixel's colour, so drawn as it is it looks like noise; this decodes the height,
-// colours it by elevation band and lights it from the north-west. Adapted from God's Eye View's
-// src/library/relief.js (MIT). Pure functions plus one Cesium wrapper.
+// colours it by elevation band and lights it from the north-west. Adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md). Pure functions plus one Cesium wrapper.
 
 export const RELIEF_BANDS = [
   { below: 250, color: "#fee1d6", label: "Below 250 m" },

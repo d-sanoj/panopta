@@ -387,7 +387,7 @@ export async function createScene(container, config) {
       if (!earth.photorealSource) return false;
       cityRequest++;
       if (!earth.photoreal) {
-        // Streaming as God's Eye View does it: Cesium loads a fly-to's destination while the camera is
+        // Streaming ahead: Cesium loads a fly-to's destination while the camera is
         // still in the air, sharpens the centre of the screen first and settles for less detail far away,
         // with a cache big enough that coming back to a place is instant.
         const lowMemory = BUDGET.tier !== "high";

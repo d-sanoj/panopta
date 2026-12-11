@@ -288,7 +288,7 @@ async def read_json(client, url, params, max_bytes):
 
 
 # --- GeoParquet (one file, or files partitioned across an S3-style bucket) ------------------------
-# Adapted from God's Eye View's src/library/parquet.js (MIT): list the bucket, read each file's footer
+# Adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md): list the bucket, read each file's footer
 # with a range request for the bounding box in its "geo" metadata, then read only the files that
 # overlap the view, only the columns the entry shows. The footer index is saved for a week.
 MAX_PARTITIONS = 4

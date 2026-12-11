@@ -1,5 +1,5 @@
 // Panopta's Pinokio launcher (pinokio.computer): one-click install, start, update and repair.
-// The menu follows God's Eye View's pinokio/pinokio.js (MIT); the scripts call scripts/pinokio.py.
+// The menu follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the scripts call scripts/pinokio.py.
 module.exports = {
   version: "3.6",
   title: "Panopta",

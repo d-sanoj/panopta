@@ -782,7 +782,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   const KEEP = earth.budget?.buildingTiles ?? KEEP_DEFAULT;
   let template = null;
   // Off by default: over sharp satellite imagery the photo itself reads as 3D (buildings lean in it,
-  // as in God's Eye View's keyless mode). The switch turns on these generated buildings.
+  // as comparable open globes do without a key). The switch turns on these generated buildings.
   let enabled = false;
   let busy = 0;
   let centreTile = [0, 0];

@@ -32,7 +32,7 @@ OPENSKY_CLIENT_SECRET = os.environ.get("OPENSKY_CLIENT_SECRET", "").strip()
 # Anonymous OpenSky allows 400 credits a day and a worldwide call costs 4: about 100 calls. A free account
 # gets 4,000. Without a known balance the refresh is one per 20 minutes anonymously, 90 s with an account;
 # once OpenSky reports the balance (X-Rate-Limit-Remaining), the rest of the day's calls are spread evenly
-# until the midnight UTC reset (credit governor after God's Eye View's server/providers/aircraft/opensky.js).
+# until the midnight UTC reset (credit governor after MIT-licensed prior work (THIRD_PARTY_NOTICES.md)).
 OPENSKY_ANON_TTL = 1200
 OPENSKY_ACCOUNT_TTL = 90
 OPENSKY_MIN_TTL = {False: 120, True: 30}

@@ -825,7 +825,7 @@ def overture_buildings(base, page, ctx):
 
 @check
 def fleet_models(base, page, ctx):
-    # The life-size fleet set (GEV, MIT): type tables load and pick the right model per vehicle.
+    # The life-size fleet set (MIT, see THIRD_PARTY_NOTICES.md): type tables load and pick the right model per vehicle.
     picks = page.evaluate("""async () => {
       const fs = await import('/static/earth/fleetset.js');
       if (!await fs.loadFleetSet()) return null;

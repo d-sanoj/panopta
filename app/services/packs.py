@@ -3,7 +3,7 @@
 A pack folder holds a manifest.json and the files it names. The manifest is checked strictly
 (the same rules the browser applies to packs inside a scene file), every file's size and SHA-256
 must match, and only files a manifest names can be served: a scene cannot reach anything else.
-Adapted from God's Eye View's Director data packs (MIT); the bundled pack is Panopta's own.
+Adapted from MIT-licensed data packs (THIRD_PARTY_NOTICES.md); the bundled pack is Panopta's own.
 """
 
 import hashlib

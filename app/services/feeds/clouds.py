@@ -12,8 +12,8 @@ weather agencies build their world composites:
 
 Every source is turned into a brightness temperature (GIBS draws a colour scale, published as a colour
 map; nowCOAST and EUMETSAT draw grey, calibrated here against GIBS over the same scene), then into cloud
-cover: warm ground and sea are clear, cold cloud tops opaque. That is the "cloud key" (God's Eye View
-does the same in src/layers/weather/infraredAlpha.js): clear sky becomes transparent instead of a grey
+cover: warm ground and sea are clear, cold cloud tops opaque. That is the "cloud key":
+clear sky becomes transparent instead of a grey
 wash over the map. Each geostationary window is feathered into the hourly base, which also fills the
 poles (beyond 62 degrees the disks are too oblique) and any source that does not answer.
 

@@ -2,8 +2,7 @@
 // no new fetch. "How many flights over Texas?", "the strongest earthquake near Tokyo", "which airline has
 // the most flights here", "average speed of ships in view", and follow-ups on the last answer ("which of
 // those is fastest"). Pure: plain GeoJSON features in, rows and numbers out, so it can be tested alone.
-// The engine/surface split, scope kinds, field checks and follow-up memory follow God's Eye View's
-// src/data/analystEngine.js (MIT); the field model fits Panopta's display-named properties.
+// The engine/surface split, scope kinds, field checks and follow-up memory follow MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the field model fits Panopta's display-named properties.
 
 const EARTH_KM = 6371;
 const RAD = Math.PI / 180;

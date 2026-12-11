@@ -88,7 +88,7 @@ async def world_news(client, lat, lon):
 # Conflict events Liveuamap has placed on its maps in the last day. The key is metered, so the layer
 # reads at most once per refresh (5 min) and at most LIVEUAMAP_DAILY_READS times a UTC day (default 300).
 # The key rides in the query string: no error or log line may carry the URL, so upstream errors are
-# replaced by plain messages. Request format follows God's Eye View's server/providers/news/upstream.js (MIT).
+# replaced by plain messages. Request format follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md).
 _lum = {"day": None, "reads": 0}
 
 

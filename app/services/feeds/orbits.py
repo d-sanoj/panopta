@@ -259,7 +259,7 @@ def orbit_ring(model, epoch, period_min, steps=360):
     own time drifts west by the Earth's turn during the orbit (about 24 degrees for a low orbit) and never
     closes; this does, at the satellite's real height all round (an elliptical orbit is not a circle). The
     browser turns it with the Earth (7.292e-5 rad/s about the pole) as time passes since `epoch`, so the
-    satellite stays on it (as God's Eye View does). The ring drifts only by the slow J2 precession."""
+    satellite stays on it. The ring drifts only by the slow J2 precession."""
     jd0, fraction0 = julian(epoch)
     sidereal = gmst(jd0, fraction0)
     span = min(period_min, 24 * 60) * 60

@@ -9,8 +9,8 @@ A browser globe at `/` (CesiumJS, real terrain and imagery) showing live public 
 (aircraft, ships, satellites, weather, quakes, fires, cameras, news, TV, radio, infrastructure, transit),
 plus tools: an AI assistant, recent satellite imagery, an imagery time machine with a swipe compare,
 directions, a director (drawings, camera shots, tours), traffic simulation, weather animation, camera
-viewsheds and the Sun, Moon and planets at true positions. The owner's goal is parity with God's Eye View
-(GEV). Panopta keeps its FastAPI and Cesium architecture. The Data Library adapts the upstream catalog
+viewsheds and the Sun, Moon and planets at true positions. The owner's goal is parity with the best open
+globes. Panopta keeps its FastAPI and Cesium architecture. The Data Library adapts the upstream catalog
 under its MIT notice and preserves provider terms. `FEATURES.md` predates the removal of the old 2D page.
 See `docs/TODO.md` for current parity status.
 
@@ -27,7 +27,7 @@ See `docs/TODO.md` for current parity status.
   satellite ride, local Stories and feature labels are wired into the globe. Realtime voice is optional
   and loopback-only. `scripts/smoke.py` contains individual checks and writes screenshots to `scripts/out/`.
 
-## December 9 second pass (GEV gaps)
+## December 9 second pass (parity gaps)
 
 - Overture buildings (keyless PMTiles reader, disk cache) where OSM is thin; procedural aircraft
   (9 kinds) and ship (7 kinds) glTF models chosen from ICAO type, ADS-B category and AIS ship type;
@@ -41,13 +41,13 @@ See `docs/TODO.md` for current parity status.
   board; share links restore searches and the selection; cockpit moving map and weather briefing.
 - `uv run pytest` (about 950 tests, network blocked) and new smoke checks for each of the above.
 
-## GEV parity, Tier 1 (December 9–10)
+## Parity, Tier 1 (December 9–10)
 
 One commit per item, author Sanoj D, never pushed. Each has a smoke check.
 
 | Item | Commit | What |
 |---|---|---|
-| 1 Fleet models | d8c786b | Transit vehicles (tram, bus, articulated bus, ferry) join aircraft and ships as procedural GLBs adapted from GEV. |
+| 1 Fleet models | d8c786b | Transit vehicles (tram, bus, articulated bus, ferry) join aircraft and ships as procedural GLBs adapted from MIT-licensed models. |
 | 2 MCP tools | f3fe842 | 47 tools in `app/mcp_server.py`; `/aircraft/search`, `/vessels/{id}/track` (in-memory trails, `tracks.py`). |
 | 3 Smart layers | b20c49f | `smart.js`: layers switch on and off by altitude band with hysteresis, coverage boxes and a budget; off by default; "auto" chips pin. |
 | 4 Detection | f114fd3 | `tactical.js`: density stops 0–100 with per-kind budgets, HUD band and track count, FPS meter. |
@@ -61,7 +61,7 @@ Panopta's current style; the owner decides the design.
 Not verified: first-time landmark fetches (Overpass was busy during testing, cached tiles were used);
 smart layers over a long real flight; KMZ files with ZIP64 or encryption are refused by design.
 
-## GEV parity, Tier 2 (December 10)
+## Parity, Tier 2 (December 10)
 
 Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke check each.
 
@@ -91,7 +91,7 @@ Not verified: Pinokio itself is not installed here (the helper was run directly 
 `start.js`); ISS telemetry stays off on this server (the relay was checked live with a script); new UI strings since
 item 9 are English until `scripts/translate_strings.py` runs again.
 
-## GEV parity, Tier 3 (December 10)
+## Parity, Tier 3 (December 10)
 
 Same rules: one commit per item, author Sanoj D, never pushed, a smoke check each. Nothing here spends money
 unless the owner adds a key; every key path has a daily or per-hour cap and readable errors without the key.
@@ -120,7 +120,7 @@ Not verified, and why:
   messages and synthesized samples); no Liveuamap or Google keys on this server (both checked against mocked
   answers, and the Street View consent flow with Google stubbed out); no live microphone voice session.
 - A scene pack with real media playback (the bundled pack has GeoJSON and an image only).
-- HackRF support, which GEV has, is not included in the browser SDR.
+- HackRF support is not included in the browser SDR.
 
 ## Open data sources (December 11)
 
@@ -257,9 +257,3 @@ which is why 3D cities outside well-mapped OSM areas look flat.
 - The intro flight overrides `camera.setView` for about 5 s after load: wait or `cancelFlight()` in tests.
 - A module named like a route function shadows it (`recent_imagery` was imported `as latest`).
 
-## How GEV compares (December 2026 snapshot)
-
-GEV: about 1,960 source files, 1,840 test files, 1,360 assets (TypeScript/JS, Vue panels, Node server).
-Panopta: 73 code files (about 14,700 lines), 162 layers, 1 test file. Breadth of data is comparable;
-GEV's size is depth. Its photoreal 3D is Google Photorealistic 3D Tiles through a Cesium ion token or a
-Google key, exactly like ours. The gaps are the tasks in `docs/TODO.md`.

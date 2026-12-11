@@ -7,8 +7,7 @@
 // touches it again. Regional sources (AIS, road cameras, transit) start only when the view looks at their
 // coverage, and a layer that failed waits 15 s, 60 s, then 5 min before it is tried again.
 //
-// The band ladder, roles, priorities, budget and retry rules are adapted from God's Eye View's
-// src/smartLayers/policy.js and src/data/viewBands.js (MIT), mapped onto Panopta's own layer ids.
+// The band ladder, roles, priorities, budget and retry rules are adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md), mapped onto Panopta's own layer ids.
 
 import { getJSON } from "./net.js";
 

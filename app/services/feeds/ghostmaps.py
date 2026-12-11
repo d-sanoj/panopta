@@ -8,7 +8,7 @@ ref advertisement (half a kilobyte, outside GitHub's REST rate limit) at most ev
 GHOSTMAPS_POLL_SECONDS (default 15, at least 5). Only a new commit costs REST calls (one tree listing,
 cached on disk by commit). Each product's newest edition is fetched by a commit-pinned raw URL and kept
 on disk by blob sha, then read here into GeoJSON features: KML placemarks with their name, folder,
-time, colour and plain-text description. Adapted from God's Eye View's server/providers/ghostMaps.js
+time, colour and plain-text description. Adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md)
 and src/layers/ghostMaps/catalog.js (MIT); the KML reader is Panopta's own.
 """
 

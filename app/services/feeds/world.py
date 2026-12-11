@@ -1,4 +1,4 @@
-"""Keyless layers added for God's Eye View parity: military and emergency aircraft, GNSS
+"""Keyless layers: military and emergency aircraft, GNSS
 interference, active fires, launches, rail, bikeshare, conflict events, cyclone forecasts,
 infrastructure, OpenStreetMap queries, camera packs and an optional local SDR receiver."""
 

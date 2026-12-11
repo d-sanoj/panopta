@@ -53,4 +53,4 @@ Every pack needs attribution `text` and `license`. Sharing a pack never changes 
 - A shot's packs must load within 15 seconds.
 - If any of a shot's packs fails, none of that shot's packs show, and the reason appears in the app.
 
-Adapted from God's Eye View's Director data packs (MIT). Its non-commercial Nepal flood pack is not used.
+Adapted from MIT-licensed data packs (THIRD_PARTY_NOTICES.md); no third-party pack content is used.

@@ -13,8 +13,8 @@ free 1,000) with a readable 429 until the month turns over.
 Speed: a browser opens at most 6 HTTP/1.1 connections to this server, so a city view of ~1,200 small
 tiles queued 6 at a time and took 25 s to settle. With GOOGLE_3DTILES_DIRECT on (the default), the root
 still comes from here (counted and shared) but its child links point at tile.googleapis.com with the
-session and key, so the browser fetches the free renderer tiles from Google over HTTP/2, as God's Eye
-View's browser-key setup does. That hands the key to the browser that opened Panopta: restrict it to the
+session and key, so the browser fetches the free renderer tiles from Google over HTTP/2.
+That hands the key to the browser that opened Panopta: restrict it to the
 Map Tiles API (and to your referrer) in Google Cloud, or set GOOGLE_3DTILES_DIRECT=0 to keep every tile
 on this server at the slower pace.
 """

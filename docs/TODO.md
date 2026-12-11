@@ -5,9 +5,9 @@ Ordered by value to the owner. Each task says what "done" means; prove it with a
 this up next (Claude or Codex) knows exactly where things stand. Rules: `AGENTS.md`. Context:
 `docs/HANDOFF.md`.
 
-## GEV parity brief (December 2026)
+## Parity brief (December 2026)
 
-Tiers 1, 2 and 3 are done (see HANDOFF "GEV parity"). Tier 3:
+Tiers 1, 2 and 3 are done (see HANDOFF "Parity"). Tier 3:
 
 - [x] 9 Languages: 15 locales
 - [x] 10 World clock
@@ -35,7 +35,7 @@ Tiers 1, 2 and 3 are done (see HANDOFF "GEV parity"). Tier 3:
 
 Follow-ups this tier surfaced:
 - [ ] Shade relief tiles in a worker: they cost about 10 FPS while moving (PERFORMANCE.md).
-- [ ] HackRF One in the browser SDR (GEV has it; only RTL-SDR is supported).
+- [ ] HackRF One in the browser SDR (only RTL-SDR is supported).
 - [ ] Try the SDR with a real dongle, and Liveuamap and Street View with real keys, when the owner has them.
 - [ ] Owner's design pass over the placeholder panels (SDR, Street View consent, sonar, pack cards).
 
@@ -62,7 +62,7 @@ Follow-ups:
 - [ ] Re-audit `FEATURES.md` against the 3D globe (its rows predate removing the 2D page); mark what is
       really in the globe now.
 
-## 1. Offline landmark search (GEV: `src/search`, `src/data/local_data/wikidata_places`)
+## 1. Offline landmark search
 
 Famous places must resolve with no web request, so the assistant and the search bar never depend on
 Photon or Nominatim being up.
@@ -111,7 +111,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 - [ ] Then verify Photoreal in "Globe & 3D" at Hyderabad and Apple Park, and that the assistant's
       `toggle_photoreal` turns it on. Add bounded retries for failed tiles.
 
-## 4. Annotations drawn on the globe (GEV: `src/annotations`)
+## 4. Annotations drawn on the globe
 
 - [x] Poll the shared pin board while the app is visible. Draw selectable, labeled Cesium pins and
       reflect deletions.
@@ -120,7 +120,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
       browser polls only while the stream is down). MCP tools `add_drawing` and `remove_annotation`.
       Streams end on SIGINT/SIGTERM so `fastapi dev` reloads do not wait on open pages.
 
-## 5. Share links, scenes and stories (GEV: `src/share`, `src/scenes`, `src/stories`, `src/director`)
+## 5. Share links, scenes and stories
 
 - [x] Top bar Share action uses the Director's existing scene links. Restore camera, layers, city mesh,
       optics, imagery dates and drawings.
@@ -131,14 +131,14 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
       individual chapters.
 - [ ] Add media and narrative timelines, published episodes, and assistant authoring.
 
-## 6. Map library (GEV: `src/library`, 96 entries)
+## 6. Map library
 
 - [x] Search and filter 96 catalog entries, with attribution, terms and coverage. Enable 54 entries
       by default through imagery and feature adapters. Verify GSI imagery, EPA, NOAA and Smithsonian data.
 - [ ] Add specialized renderers for the remaining eligible datasets and terrain packs. Verify per-source
       legends, regional coverage, date options, and eligibility before promoting entries.
 
-## 7. Realtime voice (GEV: `src/voice`, about 50 modules)
+## 7. Realtime voice
 
 - [x] Optional OpenAI Realtime WebRTC, short-lived session credentials, captions and local map actions.
       Browser contract tested with a simulated provider.
@@ -152,7 +152,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 - [x] A cost meter: tokens and a list-price estimate per answer, totalled for the browser session
       (`ASSISTANT_PRICE` overrides). Narration of results was already done by the action notes.
 
-## 8. Cockpit mode (GEV: `src/ui/cockpit*`, about 40 files)
+## 8. Cockpit mode
 
 - [x] Cockpit attitude and instruments, vessel bridge, persistent satellite ride and nadir view.
 - [x] Cockpit moving map (track up, range rings, trail, route to destination, traffic with relative
@@ -160,26 +160,26 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
       pressure level with head/crosswind, nearest and destination METARs).
 - [ ] Persistent orbital sensor footprints, launch replay, fully integrated ISS telemetry and media scenes.
 
-## 9. Vehicle model fleet (GEV: `public/models/fleet`)
+## 9. Vehicle model fleet
 
 - [x] Procedural glTF models by type (narrow-body, wide-body, regional jet, turboprop, helicopter, light
       aircraft, military; cargo ship, tanker, container ship, ferry, sailboat), chosen from the feed's type
       fields, built in `models.js` (no downloaded assets unless licence-clean).
 
-## 10. Languages (GEV: `src/i18n`, 14 locales)
+## 10. Languages
 
 - [x] Move every interface string to `app/views/static/earth/i18n/en.json`, add a locale picker, and ship at
       least es, fr, de, hi, ja, zh-CN, ar (right-to-left). The assistant answers in the interface language.
       `scripts/extract_strings.py` rebuilds the catalogue and reports coverage;
       `scripts/translate_strings.py` fills gaps with Gemini and caches them in `i18n/<locale>.json`.
 
-## 11. Rendering robustness (GEV: `src/render`)
+## 11. Rendering robustness
 
 - [x] Memory budgets for tilesets by `navigator.deviceMemory`, retry of failed imagery/terrain tiles with
       back-off on 429, a frame-rate monitor that lowers detail (`robust.js`).
 - [ ] Horizon culling for large point layers.
 
-## 12. Tests (GEV: about 1,840 test files)
+## 12. Tests
 
 - [x] `pytest` for the backend: every data layer and upstream-backed route under seven failure modes
       (timeout, refused connection, 429, HTML 502, HTML 200, empty body, empty JSON), plus unit tests for

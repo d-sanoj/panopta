@@ -3,7 +3,7 @@
 //
 // A spotlight spec is { layer, match, field, op, value }: words a feature must contain, and optionally a
 // comparison on one numeric property. Airline names in `match` become their ICAO call-sign prefixes
-// ("delta" also matches DAL123). Modelled on God's Eye View's src/data/spotlight.js (MIT), much smaller.
+// ("delta" also matches DAL123). Modelled on MIT-licensed prior work (THIRD_PARTY_NOTICES.md), much smaller.
 
 export const MATCH_COLOR = "#3bff7a";
 export const DIM_ALPHA = 0.16;

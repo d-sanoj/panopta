@@ -1,6 +1,6 @@
 // Life-size vehicle models: which model draws an aircraft, helicopter, ship, aid to navigation or
 // transit vehicle, and at what scale. The models and their type tables (static/models/fleet/) are the
-// procedural fleet set from God's Eye View (MIT, see LICENSE-gods-eye-view.txt there); the resolvers
+// procedural fleet set from MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the resolvers
 // below are adapted from its src/data/fleetModels.js.
 //
 // Every model is metres, glTF Y-up, nose toward its own -X, origin on the body axis (an aircraft's
