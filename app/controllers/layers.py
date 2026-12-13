@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
-from app.services import ais_replay, rasters, vegetation
+from app.services import ais_replay, rasters
 from app.services import aircraft_types, building_heights, building_tilesets, buildings, elevation, library, overture, place_labels, places
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
@@ -726,19 +726,6 @@ async def worldcover_tile(z: Annotated[int, Path(ge=0, le=18)], x: Annotated[int
     except FeedError as error:
         raise HTTPException(503, str(error)) from error
     return Response(body or rasters.BLANK_PNG, media_type="image/png", headers={"Cache-Control": "public, max-age=2592000"})
-
-
-@router.get("/vegetation/{x}/{y}", summary="Read a nearby 64×64 canopy height grid in metres (z16)")
-async def vegetation_tile(request: Request, x: Annotated[int, Path(ge=0, lt=2**vegetation.ZOOM)],
-                          y: Annotated[int, Path(ge=0, lt=2**vegetation.ZOOM)], detail: bool = False) -> Response:
-    try:
-        body, encoding = await vegetation.tile(request.app.state.feed_client, x, y, detail)
-    except FeedError as error:
-        raise HTTPException(503, "Canopy data is temporarily unavailable.") from error
-    headers = {"X-Canopy-Format": encoding, "Cache-Control": "public, max-age=86400" if body else "public, max-age=900"}
-    if not body:
-        return Response(status_code=204, headers=headers)
-    return Response(body, media_type="application/octet-stream", headers=headers)
 
 
 @router.get("/population", summary="People living within a few radii of a point (WorldPop, 100 m grid)")

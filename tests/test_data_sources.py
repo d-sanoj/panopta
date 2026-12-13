@@ -6,13 +6,12 @@ import io
 import json
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from feedkit import answer, run, valid
-from app.services import ais_replay, building_heights, building_tilesets, elevation, globe, rasters, s2cell, vegetation
+from app.services import ais_replay, building_heights, building_tilesets, elevation, globe, rasters, s2cell
 from app.services.feeds import cameras, ndw
 from app.services.feeds.http import FeedError
 
@@ -333,39 +332,6 @@ def test_worldcover_file_names():
     assert files == [f"{rasters.WORLDCOVER}/ESA_WorldCover_10m_2021_v200_N51E003_Map.tif"]
     south = rasters.worldcover_files(10, 521, 493)  # Lagos
     assert any("N06E003" in name for name in south)
-
-
-def test_vegetation_fills_missing_canopy_but_preserves_measured_clearings(monkeypatch):
-    canopy = np.ma.masked_all((1, 64, 64), dtype=np.uint8)
-    canopy[0, 0, :3] = [0, 22, 2]
-    cover = np.ma.array(np.full((1, 64, 64), 10, dtype=np.uint8))
-    cover[0, 0, 4:6] = [95, 50]
-
-    class Canopy:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            pass
-
-        def tile(self, x, y, zoom, tilesize):
-            return SimpleNamespace(array=canopy)
-
-    monkeypatch.setattr(vegetation, "Reader", lambda *_args, **_kwargs: Canopy())
-    monkeypatch.setattr(rasters, "read_worldcover", lambda *_args: (SimpleNamespace(array=cover), {}))
-    grid, encoding = vegetation._read(10597, 22910)
-    assert encoding == "grid" and grid[:6] == bytes([0, 22, 0, 14, 8, 0])
-
-
-def test_crown_points_pack_several_trees_inside_canopy_and_ignore_isolated_noise():
-    heights = np.zeros((256, 256), dtype=np.uint8)
-    heights[40:54, 60:77] = 14
-    heights[20, 33] = 25
-    points = np.frombuffer(vegetation.crown_points(heights), dtype=np.uint8).reshape(-1, 3)
-    assert len(points) > 4
-    assert all(40 <= y < 54 and 60 <= x < 77 and height == 14 for x, y, height in points)
-    for i, (x, y, _) in enumerate(points.astype(int)):
-        assert all(max(abs(x - xx), abs(y - yy)) > 2 for xx, yy, _ in points[i + 1:].astype(int))
 
 
 async def test_worldpop_tile_rejects_service_exceptions(feed):

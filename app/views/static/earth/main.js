@@ -27,7 +27,6 @@ import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
 import { createBuildings, insideFootprint } from "./buildings.js";
-import { createVegetation } from "./vegetation.js";
 import { createOptics } from "./optics.js";
 import { openFacingVisitor } from "./startview.js";
 import { createTimeMachine } from "./timemachine.js";
@@ -137,7 +136,6 @@ async function boot() {
   const viewshed = createViewshed(earth);
   viewshed.gizmo = createCctvGizmo(earth, viewshed);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
-  const vegetation = createVegetation(earth, { api });
   // A national building model loading or leaving by itself swaps the generated buildings out or back in.
   earth.onCityMeshChange = () => buildings.sync();
   let ui;
@@ -178,7 +176,7 @@ async function boot() {
   const ships = createAisReplay(earth, { api, say });
   const imports = createGeoImport(earth, { say, ships });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
-  ui = createUI({ earth, layers, air, space, buildings, vegetation, optics, timemachine, director, nav, api, weather, traffic, sky, sdr,
+  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, sdr,
     stories, tactical, smart, imports, clock,
     inspect: (layer, feature) => {
       const kind = AIR_LAYERS.has(layer.id) ? "aircraft"
@@ -595,7 +593,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, vegetation, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
+  window.earth = { earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

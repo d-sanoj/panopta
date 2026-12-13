@@ -1873,96 +1873,30 @@ def camera_view_presets(base, page, ctx):
 
 
 @check
-def nearby_vegetation(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0&c=47.522,-121.785,17,30,61", wait_until="domcontentloaded")
+def still_water_and_no_trees(base, page, ctx):
+    # Trees and moving water were removed: the ocean must not keep the renderer busy, and nothing may ask
+    # for canopy tiles or the old water mask.
+    status, _ = api(base, "/api/v1/vegetation/1/1")
+    assert status == 404, status
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.goto(base + "/?welcome=0&buildings=0&c=25,-46,12,0,40", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
-    page.evaluate("""async () => {
-      const { Cesium, earth } = window.earth;
-      await earth.terrainReady;
-      const { groundHeight } = await import("/static/earth/scene.js");
-      const ground = await groundHeight(earth.viewer, -121.785, 47.522);
-      const camera = earth.scene.camera;
-      camera.lookAt(Cesium.Cartesian3.fromDegrees(-121.785, 47.522, ground),
-        new Cesium.HeadingPitchRange(0.5, -0.6, 400));
-      camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
-      earth.scene.requestRender();
+    page.wait_for_function("window.earth?.earth.globe.tilesLoaded", timeout=30000)
+    state = page.evaluate("""() => {
+      const e = window.earth.earth;
+      return { mask: e.globe.terrainProvider.hasWaterMask, effect: e.globe.showWaterEffect,
+               trees: "vegetation" in window.earth };
     }""")
-    page.wait_for_function("window.earth?.vegetation.renderedTiles > 0", timeout=30000)
-    count = page.evaluate("window.earth.vegetation.renderedTiles")
-    assert 0 < count <= 9, count
-    page.evaluate("""() => {
-      const { Cesium, earth } = window.earth;
-      earth.viewer.clock.currentTime = Cesium.JulianDate.fromIso8601("2026-06-30T20:00:00Z");
-      earth.viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER;
-      earth.viewer.clock.shouldAnimate = false;
-      earth.scene.requestRender();
-    }""")
-    page.wait_for_timeout(1000)
-    page.screenshot(path=str(OUT / "nearby-vegetation.jpg"), type="jpeg", quality=85)
-    page.evaluate("""() => {
-      const { Cesium, earth } = window.earth;
-      earth.scene.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(-121.785, 47.522, 15000) });
-      earth.scene.requestRender();
-    }""")
-    page.wait_for_function("window.earth.vegetation.renderedTiles === 0")
-    return f"{count} nearby forest batches rendered from live data and released on zoom-out"
-
-
-@check
-def water_follows_mapped_shorelines(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0&c=45.43584,12.335,16,0,56", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=30000)
-    page.wait_for_function("""() => {
-      const globe = window.earth?.earth.globe;
-      const uniforms = globe?.material?.uniforms;
-      return uniforms?.useShorelines === 1 && uniforms.waveStrength > 0;
-    }""", timeout=25000)
-    sampled = page.evaluate("""async () => {
-      const { drawShorelineTile } = await import("/static/earth/water.js");
-      const canvas = new OffscreenCanvas(10, 10);
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "white";
-      drawShorelineTile(ctx, { extent: 10, features: [{ properties: {}, rings: [
-        [1, 1, 9, 1, 9, 9, 1, 9], [4, 4, 6, 4, 6, 6, 4, 6],
-      ] }] }, 0, 0, 10);
-      return [[0, 0], [2, 2], [5, 5]].map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[3]);
-    }""")
-    assert sampled == [0, 255, 0], sampled
-    page.screenshot(path=str(OUT / "shoreline-ripples.jpg"), type="jpeg", quality=85)
-    return "Venice uses mapped water polygons, with dry banks and islands excluded"
-
-
-@check
-def water_animates_only_in_view(base, page, ctx):
-    globe_config = "**/api/v1/globe"
-
-    def keyless(route):
-        response = route.fetch()
-        route.fulfill(json={**response.json(), "cesium_ion_token": None})
-
-    page.route(globe_config, keyless)
-    try:
-        page.goto(base + "/?welcome=0&buildings=0&c=25,-46,12,0,40", wait_until="domcontentloaded")
-        page.locator("#splash").wait_for(state="detached", timeout=30000)
-        page.wait_for_function("""() => {
-          const e = window.earth.earth;
-          return e.globe.terrainProvider.hasWaterMask && [10, 18].includes(e.governor.rate) &&
-            e.globe._surface._tilesToRender.some((tile) => tile.data?.waterMaskTexture);
-        }""", timeout=30000)
-        frame = page.evaluate("window.earth.earth.scene.frameState.frameNumber")
-        page.wait_for_function("(frame) => window.earth.earth.scene.frameState.frameNumber > frame + 2", arg=frame)
-        page.screenshot(path=str(OUT / "animated-water.jpg"), type="jpeg", quality=85)
-        page.evaluate("""() => {
-          const { Cesium, earth } = window.earth;
-          earth.scene.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(22, 22, 13000),
-            orientation: { heading: 0, pitch: Cesium.Math.toRadians(-80), roll: 0 } });
-          earth.scene.requestRender();
-        }""")
-        page.wait_for_function("window.earth.earth.globe.tilesLoaded && window.earth.earth.governor.rate === 0",
-                               timeout=30000)
-    finally:
-        page.unroute(globe_config, keyless)
-    return "keyless ocean water advances frames at idle, and inland views stop requesting animation frames"
+    assert state == {"mask": False, "effect": False, "trees": False}, state
+    page.wait_for_function("window.earth.earth.governor.rate === 0", timeout=30000)
+    frame = page.evaluate("window.earth.earth.scene.frameState.frameNumber")
+    page.wait_for_timeout(1500)
+    idle = page.evaluate("window.earth.earth.scene.frameState.frameNumber") - frame
+    assert idle <= 2, idle
+    assert not any("water-mask" in url or "/vegetation/" in url for url in requests)
+    page.screenshot(path=str(OUT / "still-ocean.jpg"), type="jpeg", quality=85)
+    return f"open ocean renders {idle} frames in 1.5 s at rest; no canopy or water-mask requests"
 
 
 @check

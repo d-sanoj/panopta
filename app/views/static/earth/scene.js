@@ -12,7 +12,6 @@ import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
 import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
 import { NATIONAL_HEIGHT, meshCovers } from "./coverage.js";
-import { animateWater, loadWaterMasks } from "./water.js";
 
 const BUDGET = deviceBudget();
 
@@ -242,6 +241,8 @@ export async function createScene(container, config) {
   globe.dynamicAtmosphereLightingFromSun = true;
   globe.showGroundAtmosphere = true;
   globe.depthTestAgainstTerrain = true;
+  // Water is drawn still: Cesium's animated wave effect needs a frame every tick near any coast.
+  globe.showWaterEffect = false;
   const lowDetail = BUDGET.tier === "low";
   const settledError = lowDetail ? 3 : 2;
   function updateGlobeDetail(moving) {
@@ -307,15 +308,14 @@ export async function createScene(container, config) {
     try {
       let terrain;
       if (config.cesium_ion_token) {
-        terrain = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true, requestWaterMask: true });
+        terrain = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true, requestWaterMask: false });
         terrainName = "Cesium World Terrain";
       } else if (await terrariumReachable(1800)) {
-        const waterMask = earth.seafloor ? undefined : await loadWaterMasks();
-        terrain = new TerrariumTerrainProvider({ credit: TERRARIUM_CREDIT, seafloor: earth.seafloor, waterMask });
+        terrain = new TerrariumTerrainProvider({ credit: TERRARIUM_CREDIT, seafloor: earth.seafloor });
         terrainName = "AWS Terrain Tiles, with 1 m lidar in the US (USGS 3DEP) and New Zealand (LINZ)";
       } else {
         terrain = await Cesium.CesiumTerrainProvider.fromUrl(REEARTH_TERRAIN, {
-          requestVertexNormals: true, requestWaterMask: true,
+          requestVertexNormals: true, requestWaterMask: false,
           credit: new Cesium.Credit('<a href="https://terrain.reearth.land/" target="_blank" rel="noopener">Re:Earth Terrain</a> · Mapterhorn · EGM2008', true),
         });
         terrainName = "Re:Earth Terrain";
@@ -578,7 +578,6 @@ export async function createScene(container, config) {
   earth.frames = createFrameMonitor(earth);
   earth.prefetch = createPrefetch(earth);
   earth.terrainReady = setupTerrain();
-  animateWater(earth, Cesium);
   return earth;
 }
 

@@ -35,7 +35,7 @@ const ICONS = {
 };
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, vegetation, optics, timemachine, director, nav, api, weather, traffic, sky, sdr, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
+  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, sdr, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
   const rail = document.querySelector("#rail");
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
@@ -398,8 +398,6 @@ export function createUI(app) {
       }, { hint: "Keyless · surveyed models load by themselves in Japan (PLATEAU), the Netherlands (3DBAG) and Switzerland (swisstopo)" }),
       switchRow("3D buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); },
         { hint: "Keyless · mapped roofs, courtyards and building parts with generated facades" }),
-      switchRow("3D vegetation", vegetation.enabled, (on) => { vegetation.setEnabled(on); prefs.vegetation = on; savePrefs(); },
-        { hint: "Keyless · nearby trees generated from mapped canopy cover and height" }),
       switchRow("Cesium OSM Buildings", Boolean(earth.osmBuildings?.show), async (on) => { await earth.setOsmBuildings(on); if (on) buildings.setEnabled(false); paint(); },
         { disabled: !ion, hint: ion ? "Cesium ion" : "Needs CESIUM_ION_TOKEN" }),
       switchRow("Photorealistic 3D cities", Boolean(earth.photoreal?.show), async (on) => {
@@ -672,7 +670,7 @@ export function createUI(app) {
   if (prefs.seafloor) earth.setSeafloor(true).catch(() => {});
   const linkedBuildings = new URLSearchParams(location.search).get("buildings");
   if (linkedBuildings === "1" || (linkedBuildings !== "0" && prefs.buildings === true)) buildings.setEnabled(true);
-  if (prefs.vegetation === false) vegetation.setEnabled(false);
+  delete prefs.vegetation; // 3D trees were removed; forget the old switch
   if (prefs.exaggeration) air.setExaggeration(prefs.exaggeration);
   if (prefs.resolution) { earth.viewer.resolutionScale = prefs.resolution; earth.frames?.rebase(); }
   if (prefs.photoreal && earth.photorealSource) earth.setPhotoreal(true).then(() => buildings.sync()).catch(() => {});

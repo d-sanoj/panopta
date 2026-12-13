@@ -74,15 +74,15 @@ function createPool(size) {
 export const terrariumUrl = (z, x, y) => `${HOSTS[(x * 7 + y * 13) % HOSTS.length]}/terrarium/${z}/${x}/${y}.png`;
 
 export class TerrariumTerrainProvider {
-  constructor({ credit, seafloor = false, lidar = true, api = "/api/v1", waterMask } = {}) {
+  constructor({ credit, seafloor = false, lidar = true, api = "/api/v1" } = {}) {
     this.seafloor = seafloor;
     this.lidar = lidar;
     this._api = api;
     this.tilingScheme = new Cesium.GeographicTilingScheme();
     this.errorEvent = new Cesium.Event();
     this.credit = credit ? new Cesium.Credit(credit, true) : undefined;
-    this.waterMask = seafloor ? undefined : waterMask;
-    this.hasWaterMask = Boolean(this.waterMask);
+    // No water mask: the globe draws still water (no animated waves, no per-frame shader time).
+    this.hasWaterMask = false;
     this.hasVertexNormals = false;
     this.availability = undefined;
     this.ready = true;
@@ -203,7 +203,6 @@ export class TerrariumTerrainProvider {
       }
       return new Cesium.HeightmapTerrainData({
         buffer: heights,
-        waterMask: this.waterMask?.(rect),
         width: SIZE,
         height: SIZE,
         childTileMask: level < MAX_LEVEL || (level < LIDAR_LEVEL && this._lidarTile(x, y, level)) ? 15 : 0,
