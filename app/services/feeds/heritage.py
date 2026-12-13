@@ -3,9 +3,11 @@ Roman world (Pleiades), where the world's languages are spoken (Glottolog) and h
 (Globe at Night).
 
 The ancient places run to 40,000 rows, so the full table is downloaded once a week into the shared cache
-and the layer serves the few hundred near the map center from that copy.
+and the layer serves the few hundred near the map center from that copy. Big tables are parsed on a worker
+thread so a monthly download never pauses the server for the other layers.
 """
 
+import asyncio
 import re
 
 from app.services.feeds.datasets import column, distance_km, nearest, read_text, table
@@ -44,7 +46,7 @@ def _mass(grams):
 
 
 async def meteorites(client, *_):
-    features = meteorite_features(await read_text(client, METEORITES, max_bytes=20_000_000))
+    features = await asyncio.to_thread(meteorite_features, await read_text(client, METEORITES, max_bytes=20_000_000))
     if not features:
         raise FeedError("The meteorite table was empty.")
     return features, "Meteorites seen falling, and finds of 1 kg or more, from The Meteoritical Society via NASA's open data portal."
@@ -71,7 +73,7 @@ def pleiades_places(text):
 
 async def _pleiades(client):
     async def load():
-        places = pleiades_places(await read_text(client, PLEIADES, max_bytes=60_000_000))
+        places = await asyncio.to_thread(pleiades_places, await read_text(client, PLEIADES, max_bytes=60_000_000))
         if not places:
             raise FeedError("The Pleiades table had no located places.")
         return places
@@ -111,7 +113,7 @@ def language_features(text):
 
 
 async def languages(client, *_):
-    features = language_features(await read_text(client, GLOTTOLOG, max_bytes=20_000_000))
+    features = await asyncio.to_thread(language_features, await read_text(client, GLOTTOLOG, max_bytes=20_000_000))
     if not features:
         raise FeedError("The Glottolog table had no languages.")
     return features, "Where the world's languages are spoken, one point per language, from Glottolog 5.4 (CC BY 4.0)."
@@ -143,7 +145,7 @@ def sky_darkness(text):
 
 
 async def night_sky(client, *_):
-    features = sky_darkness(await read_text(client, GLOBE_AT_NIGHT, max_bytes=30_000_000, encoding="utf-8-sig"))
+    features = await asyncio.to_thread(sky_darkness, await read_text(client, GLOBE_AT_NIGHT, max_bytes=30_000_000, encoding="utf-8-sig"))
     if not features:
         raise FeedError("The Globe at Night file had no observations.")
     return features, "2025 citizen observations of how many stars can be seen, from Globe at Night (NOIRLab, CC BY 4.0). Blue points mark dark skies; yellow and orange mark skies brightened by light pollution."

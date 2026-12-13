@@ -52,7 +52,7 @@ def _argo_time(text):
 
 
 async def argo(client, *_):
-    features = argo_floats(await read_text(client, ARGO_INDEX, max_bytes=40_000_000))
+    features = await asyncio.to_thread(argo_floats, await read_text(client, ARGO_INDEX, max_bytes=40_000_000))
     return features, "Argo floats that surfaced this week, at their latest profile (Argo GDAC, Ifremer; free and open data)."
 
 
@@ -181,7 +181,7 @@ def ports(text):
 
 
 async def world_ports(client, *_):
-    features = ports(await read_text(client, WPI, max_bytes=30_000_000))
+    features = await asyncio.to_thread(ports, await read_text(client, WPI, max_bytes=30_000_000))
     if not features:
         raise FeedError("The World Port Index file had no ports in it.")
     return features, "About 3,800 ports from the World Port Index (NGA Pub. 150; US government)."

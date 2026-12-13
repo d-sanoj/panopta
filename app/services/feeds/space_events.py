@@ -105,7 +105,7 @@ def gmn_trajectories(text, limit=2500):
 
 async def meteors(client, *_):
     text = await read_text(client, GMN, max_bytes=30_000_000)
-    return gmn_trajectories(text), "Yesterday's meteor trajectories measured by the Global Meteor Network's cameras, drawn at their true height (CC BY 4.0)."
+    return await asyncio.to_thread(gmn_trajectories, text), "Yesterday's meteor trajectories measured by the Global Meteor Network's cameras, drawn at their true height (CC BY 4.0)."
 
 
 # --- SatNOGS ground stations ---------------------------------------------------------------------------------

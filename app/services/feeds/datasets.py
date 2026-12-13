@@ -7,6 +7,7 @@ upstream through these helpers and the FeedClient, never with its own HTTP code.
 
 import asyncio
 import csv
+import functools
 import gzip
 import io
 import math
@@ -36,21 +37,40 @@ async def read_text(client, url, params=None, *, max_bytes=16_000_000, headers=N
 
 
 def table(text, *, delimiter=",", comment="#"):
-    """Rows of a delimited text table as dicts, skipping comment lines before the header."""
+    """Rows of a delimited text table as dicts, skipping comment lines before the header.
+
+    Each row also carries its columns under their folded names ("Lat (deg)" as "latdeg"), worked out once
+    for the header, so `column` finds a value with a dictionary lookup instead of re-folding every key of
+    every row: on a 45,000-row file that is the difference between seconds and a fraction of one."""
     lines = [line for line in text.splitlines() if line.strip() and not (comment and line.lstrip().startswith(comment))]
-    return list(csv.DictReader(io.StringIO("\n".join(lines)), delimiter=delimiter))
+    reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter)
+    header = next(reader, None)
+    if not header:
+        return []
+    header = [name.strip() for name in header]
+    extra = [(index, _fold(name)) for index, name in enumerate(header) if _fold(name) and _fold(name) != name]
+    rows = []
+    for cells in reader:
+        row = dict(zip(header, cells, strict=False))
+        for index, folded in extra:
+            if index < len(cells) and folded not in row:
+                row[folded] = cells[index]
+        rows.append(row)
+    return rows
 
 
 def column(row, *names):
     """The first non-empty value among several possible column names (case and spacing ignored)."""
-    folded = {_fold(key): value for key, value in row.items() if key is not None}
     for name in names:
-        value = folded.get(_fold(name))
+        value = row.get(name)
+        if value in (None, ""):
+            value = row.get(_fold(name))
         if value not in (None, ""):
             return value.strip() if isinstance(value, str) else value
     return None
 
 
+@functools.lru_cache(maxsize=512)
 def _fold(name):
     return "".join(ch for ch in str(name).lower() if ch.isalnum())
 
