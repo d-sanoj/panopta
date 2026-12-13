@@ -26,7 +26,8 @@ import { createCctvGizmo } from "./cctvgizmo.js";
 import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
 import { createInfo } from "./info.js";
-import { createBuildings } from "./buildings.js";
+import { createBuildings, insideFootprint } from "./buildings.js";
+import { createVegetation } from "./vegetation.js";
 import { createOptics } from "./optics.js";
 import { openFacingVisitor } from "./startview.js";
 import { createTimeMachine } from "./timemachine.js";
@@ -45,7 +46,7 @@ import { createClouds } from "./clouds.js";
 import { createTraffic } from "./traffic.js";
 import { createSky, SKY_LAYER } from "./planets.js";
 import * as icons from "./icons.js";
-import { getJSON } from "./net.js";
+import { distanceKm, getJSON } from "./net.js";
 import { localePicker, startI18n, t, tf } from "./i18n.js";
 
 const api = document.body.dataset.api || "/api/v1";
@@ -136,9 +137,11 @@ async function boot() {
   const viewshed = createViewshed(earth);
   viewshed.gizmo = createCctvGizmo(earth, viewshed);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
+  const vegetation = createVegetation(earth, { api });
   // A national building model loading or leaving by itself swaps the generated buildings out or back in.
   earth.onCityMeshChange = () => buildings.sync();
-  const nav = createNavigation(earth, { api, say });
+  let ui;
+  const nav = createNavigation(earth, { api, say, onTilt: () => ui?.enableDefaultBuildings() });
   const optics = createOptics(earth);
   const timemachine = createTimeMachine(earth, { api, say });
   const weather = createWeather(earth, { api, layers, say });
@@ -146,7 +149,6 @@ async function boot() {
   const sky = createSky(earth, { api, say });
   const sdr = createSdr(earth, { say });
   const traffic = createTraffic(earth, { config, say });
-  let ui;
   const director = createDirector(earth, {
     say,
     getScene: () => ({
@@ -176,7 +178,7 @@ async function boot() {
   const ships = createAisReplay(earth, { api, say });
   const imports = createGeoImport(earth, { say, ships });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
-  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, sdr,
+  ui = createUI({ earth, layers, air, space, buildings, vegetation, optics, timemachine, director, nav, api, weather, traffic, sky, sdr,
     stories, tactical, smart, imports, clock,
     inspect: (layer, feature) => {
       const kind = AIR_LAYERS.has(layer.id) ? "aircraft"
@@ -188,21 +190,31 @@ async function boot() {
   const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say });
   await Promise.resolve(); // Let the splash expose the layer setup stage before switching to the map.
   bootSequence.stage("view");
-  // The loading screen stays until the opening view is finished, not just begun: terrain in place, the
-  // sharp imagery settled, the layers loaded and the aircraft model set ready. Loading that behind the
-  // screen means the globe opens complete instead of popping in and stuttering while it is used. It never
-  // waits more than READY_MS, so a slow network cannot keep the globe closed.
+  // Finish the current view first, then give nearby assets a short head start. Slow providers
+  // can miss the deadline and continue loading after the splash lifts.
   const READY_MS = 10000;
-  const imagerySettled = () => new Promise((resolve) => {
-    const check = () => { if (earth.globe.tilesLoaded) { off(); resolve(); } else earth.scene.requestRender(); };
-    const off = earth.scene.postRender.addEventListener(check);
-    earth.scene.requestRender();
+  const waitForFrame = (ready, timeout) => new Promise((resolve) => {
+    const finish = (finished) => { clearTimeout(timer); off(); resolve(finished); };
+    const off = scene.postRender.addEventListener(() => { if (ready()) finish(true); });
+    const timer = setTimeout(() => finish(false), timeout);
+    scene.requestRender();
   });
+  async function warmOpeningView() {
+    await earth.terrainReady;
+    earth.refineMap();
+    if (!await waitForFrame(() => earth.globe.tilesLoaded, READY_MS)) return;
+    const nearAssetsReady = () => earth.labels.ready &&
+      (!buildings.tiles.size || [...buildings.tiles.values()].some((tile) => tile.status !== "loading"));
+    await Promise.race([
+      Promise.allSettled([nav.warmFirstZoom(), waitForFrame(nearAssetsReady, 1400)]),
+      new Promise((resolve) => setTimeout(resolve, 1400)),
+    ]);
+  }
   const layersLoaded = layers.load(catalog);
   const openingView = earth.firstMap.then(async () => {
     bootSequence.stage("ready");
     await Promise.race([
-      Promise.allSettled([earth.terrainReady.then(imagerySettled), layersLoaded, loadFleetSet()]),
+      Promise.allSettled([warmOpeningView(), layersLoaded, loadFleetSet()]),
       new Promise((resolve) => setTimeout(resolve, READY_MS)),
     ]);
     bootSequence.done();
@@ -348,16 +360,49 @@ async function boot() {
     return [{ label: layer.category === "Cameras" ? "Fly to the camera" : "Fly here", primary: true, run: () => flyToFeature(feature, layer) }];
   }
 
+  function buildingTarget({ properties, footprint, address }, coordinates, isLandmark = false) {
+    const name = properties.title?.trim();
+    const buildingName = !name || /^(?:building(?:\s*#?\s*\d+)?|#?\s*\d+)$/i.test(name) ? null : name;
+    const coordinateText = coordinates && `${coordinates[1].toFixed(5)}, ${coordinates[0].toFixed(5)}`;
+    const title = address || buildingName || coordinateText || "Building";
+    return { kind: "building", addressPoint: address ? null : coordinates, footprint, isLandmark, buildingName,
+      feature: { properties: { ...properties,
+        title,
+        Name: address ? buildingName : undefined,
+        Address: address || coordinates ? undefined : "Street address unavailable",
+        Coordinates: title === coordinateText ? undefined : coordinateText }, geometry: null },
+      layer: { id: "buildings", name: "3D building", color: "#d9d4c7", sources: [{ name: "Overture Maps", url: "https://overturemaps.org/" }, { name: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright" }] } };
+  }
+
+  function mapCoordinates(position) {
+    const spot = position && Cesium.Cartographic.fromCartesian(position);
+    return spot ? [Cesium.Math.toDegrees(spot.longitude), Cesium.Math.toDegrees(spot.latitude)] : null;
+  }
+
+  function pickedCoordinates(at) {
+    const position = scene.pickPositionSupported && scene.pickPosition(at);
+    const ray = !position && viewer.camera.getPickRay(at);
+    return mapCoordinates(position || (ray && scene.globe.pick(ray, scene)));
+  }
+
   function resolve(picked, at) {
     if (!Cesium.defined(picked)) return null;
+    if (earth.osmBuildings && picked.tileset === earth.osmBuildings && typeof picked.getProperty === "function") {
+      if (!at) return { kind: "building" };
+      const number = picked.getProperty("addr:housenumber");
+      const street = picked.getProperty("addr:street") || picked.getProperty("addr:place");
+      return buildingTarget({ properties: { title: picked.getProperty("name") || "Building", Source: "OpenStreetMap" },
+        address: number && street ? `${number} ${street}` : null }, pickedCoordinates(at));
+    }
     let id = picked.id;
     if (id instanceof Cesium.Entity) id = id.pick;
     if (!id || id.kind === "drawing") return null;
     if (id.kind === "building") {
+      if (!at) return { kind: "building" };
+      const coordinates = id.coordinates ?? pickedCoordinates(at);
       // A building tile is one mesh: find the footprint under the click.
-      const properties = id.properties ?? buildings.describe(id.tile, at && scene.pickPositionSupported ? scene.pickPosition(at) : null);
-      return { kind: "building", feature: { properties, geometry: null },
-        layer: { id: "buildings", name: "3D building", color: "#d9d4c7", sources: [{ name: "Overture Maps", url: "https://overturemaps.org/" }, { name: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright" }] } };
+      const description = id.properties ? { properties: id.properties } : buildings.describe(id.tile, coordinates);
+      return buildingTarget(description, coordinates, !!id.coordinates);
     }
     if (id.kind === "sky") return id.feature ? { kind: "sky", layer: SKY_LAYER, feature: id.feature, key: id.key } : null;
     if (id.kind === "annotation") return id;
@@ -402,7 +447,51 @@ async function boot() {
     select({ layer: st.layer, feature, kind, key: kind === "aircraft" ? String(feature.properties["ICAO address"] ?? "") : keyOfFeature(feature) });
   }
 
+  let addressLookup = null;
+  async function showBuildingAddress(target) {
+    const [lon, lat] = target.addressPoint;
+    const controller = new AbortController();
+    addressLookup = controller;
+    const current = () => !controller.signal.aborted && selected === target && info.current?.feature === target.feature;
+    const matches = [];
+    await Promise.all(["photon", "overture"].map(async (source) => {
+      const query = new URLSearchParams({ lat: lat.toFixed(5), lon: lon.toFixed(5), source });
+      const found = await getJSON(`${api}/places/reverse?${query}`, { signal: controller.signal }).catch(() => []);
+      if (!current() || !found?.length) return;
+      matches.push(...found);
+      renderBuildingAddress(target, matches);
+    }));
+    if (current() && !matches.length) {
+      target.feature.properties.Address = "Street address unavailable";
+      info.show({ layer: target.layer, feature: target.feature });
+    }
+  }
+
+  function renderBuildingAddress(target, matches) {
+    const [lon, lat] = target.addressPoint;
+    const p = target.feature.properties;
+    const ranked = matches.map(({ properties, geometry }) => {
+      const coordinates = geometry.coordinates;
+      const [candidateLon, candidateLat] = coordinates;
+      return { properties, coordinates, distance: distanceKm({ lon, lat }, { lon: candidateLon, lat: candidateLat }) };
+    }).sort((a, b) => a.distance - b.distance);
+    const match = ranked.find(({ properties, coordinates }) => properties.address &&
+      (target.footprint ? insideFootprint(target.footprint, ...coordinates) :
+        target.isLandmark && target.buildingName && properties.name?.toLowerCase() === target.buildingName.toLowerCase()));
+    const nearAddress = ranked.find(({ properties, distance }) => properties.address && distance <= 0.06);
+    const nearby = ranked.find(({ properties }) => properties.street);
+    const chosen = match?.properties ?? nearAddress?.properties ?? nearby?.properties;
+    if (!chosen) return;
+    const title = match ? chosen.address : `Near ${nearAddress ? chosen.address : chosen.street}`;
+    const status = match ? undefined : nearAddress ? "Nearest mapped address" : "Nearby street";
+    if (title === p.title && status === p.Address && chosen.subtitle === p.subtitle) return;
+    Object.assign(p, { title, subtitle: chosen.subtitle, Address: status, Name: target.buildingName,
+      Coordinates: `${lat.toFixed(5)}, ${lon.toFixed(5)}`, "Address data": chosen.source });
+    info.show({ layer: target.layer, feature: target.feature });
+  }
+
   function select(target) {
+    addressLookup?.abort();
     selected = target;
     transitTrail.stop();
     if (target.layer.id === "transit" && target.feature.geometry?.type === "Point") transitTrail.start(target.feature);
@@ -420,6 +509,7 @@ async function boot() {
     } : null;
     info.show({ layer: target.layer, feature: target.feature, actions: actionsFor(target), extra });
     ringAt(target);
+    if (target.addressPoint) void showBuildingAddress(target);
     if (target.kind === "satellite") space.showOrbit(target.feature);
   }
 
@@ -427,7 +517,14 @@ async function boot() {
   handler.setInputAction((click) => {
     if (document.body.classList.contains("is-drawing")) return;
     // A forgiving 15-pixel pick box: aircraft and satellites are small and moving.
-    const target = resolve(scene.pick(click.position, 15, 15), click.position);
+    let target = resolve(scene.pick(click.position, 15, 15), click.position);
+    if (!target && buildings.enabled) {
+      // The imagery can show a mapped building before its mesh is visible.
+      const ray = viewer.camera.getPickRay(click.position);
+      const coordinates = ray && mapCoordinates(scene.globe.pick(ray, scene));
+      const description = coordinates && buildings.onGround(coordinates);
+      if (description) target = buildingTarget(description, coordinates);
+    }
     if (!target) return;
     // In flight view, clicking another aircraft hops straight into its flight view.
     const following = air.following;
@@ -454,6 +551,7 @@ async function boot() {
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
   document.addEventListener("earth:deselect", () => {
+    addressLookup?.abort();
     selected = null; clearRing(); space.clearOrbit(); viewshed.clear(); transitTrail.stop(); nav.focus = null;
   });
   document.addEventListener("earth:layeroff", (event) => {
@@ -497,7 +595,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
+  window.earth = { earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, vegetation, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

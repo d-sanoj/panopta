@@ -246,9 +246,12 @@ export function createLabels(earth) {
     }
   });
   // The last tile choice while moving may be up to TILE_MS old: choose again where the camera stops.
-  viewer.camera.moveEnd.addEventListener(() => { if (visible()) { chooseTiles(); scene.requestRender(); } });
+  const refreshView = () => { if (visible()) { chooseTiles(); scene.requestRender(); } };
+  viewer.camera.moveEnd.addEventListener(refreshView);
+  earth.zoomSettled.addEventListener(refreshView);
 
   return {
+    get ready() { return !visible() || wanted.some((key) => tiles.has(key) && tiles.get(key) !== "loading"); },
     get count() { return candidates.filter((c) => c.on).length; },
     shownNames: () => candidates.filter((c) => c.on).map((c) => c.name),
     refresh: () => { dirty = true; scene.requestRender(); },

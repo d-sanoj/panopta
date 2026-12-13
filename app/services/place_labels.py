@@ -11,7 +11,6 @@ Licence: ODbL (OpenStreetMap) plus the sources Overture lists for divisions.
 import asyncio
 import gzip
 import json
-import math
 import re
 import struct
 import time
@@ -21,7 +20,7 @@ from pathlib import Path
 import httpx
 
 from app.services import overture
-from app.services.building_mvt import fields
+from app.services.building_mvt import point_features
 from app.services.feeds.http import FeedError
 from app.services.pmtiles import Archive, decompress
 
@@ -74,43 +73,6 @@ def rank(kind, prominence):
     return KIND_RANK.get(kind, 0) + (3 if kind == "locality" else 1) * (prominence or 0)
 
 
-def _zigzag(n):
-    return (n >> 1) ^ -(n & 1)
-
-
-def _packed_varints(data):
-    out, pos = [], 0
-    while pos < len(data):
-        value, shift = 0, 0
-        while True:
-            byte = data[pos]
-            pos += 1
-            value |= (byte & 127) << shift
-            shift += 7
-            if byte < 128:
-                break
-        out.append(value)
-    return out
-
-
-def _value(raw):
-    """One MVT Value message as a Python value."""
-    for tag, value, whole in fields(raw):
-        if tag == 10:  # string
-            return value.decode("utf-8", "replace")
-        if tag == 17:  # float
-            return struct.unpack("<f", whole[-4:])[0]
-        if tag == 25:  # double
-            return struct.unpack("<d", whole[-8:])[0]
-        if tag in (32, 40):  # int64, uint64
-            return value
-        if tag == 48:  # sint64
-            return _zigzag(value)
-        if tag == 56:  # bool
-            return bool(value)
-    return None
-
-
 def _common_name(props, lang):
     """The place's everyday name in `lang` (Germany, not Deutschland), when Overture has one."""
     raw = props.get("names")
@@ -128,43 +90,15 @@ def decode(body, z, x, y, lang="en"):
     """Label points in one uncompressed division tile: [lon, lat, name, kind, prominence], named in `lang`
     where Overture knows the place's common name in it, else by its local name."""
     labels = []
-    for tag, layer, _ in fields(body):
-        if tag != 26:  # Tile.layers
+    for lon, lat, props in point_features(body, b"division", z, x, y):
+        name = props.get("@name")
+        subtype = props.get("subtype")
+        if not isinstance(name, str) or not name.strip() or subtype not in KINDS:
             continue
-        records = list(fields(layer))
-        if next((value for t, value, _ in records if t == 10), None) != b"division":
-            continue
-        keys = [value.decode() for t, value, _ in records if t == 26]
-        values = [_value(value) for t, value, _ in records if t == 34]
-        extent = next((value for t, value, _ in records if t == 40), 4096)
-        scale = 2 ** z
-        for t, feature, _ in records:
-            if t != 18:  # Layer.features
-                continue
-            tags, geometry, kind = [], [], None
-            for ft, fv, _ in fields(feature):
-                if ft == 18:
-                    tags = _packed_varints(fv)
-                elif ft == 34:  # Feature.geometry
-                    geometry = _packed_varints(fv)
-                elif ft == 24:
-                    kind = fv
-            if kind != 1 or len(geometry) < 3 or geometry[0] & 7 != 1:  # a point: MoveTo(1)
-                continue
-            props = {keys[tags[i]]: values[tags[i + 1]] for i in range(0, len(tags) - 1, 2)
-                     if tags[i] < len(keys) and tags[i + 1] < len(values)}
-            name = props.get("@name")
-            subtype = props.get("subtype")
-            if not isinstance(name, str) or not name.strip() or subtype not in KINDS:
-                continue
-            name = _common_name(props, lang) or name
-            px, py = _zigzag(geometry[1]), _zigzag(geometry[2])
-            lon = (x + px / extent) / scale * 360 - 180
-            n = math.pi - 2 * math.pi * (y + py / extent) / scale
-            lat = math.degrees(math.atan(math.sinh(n)))
-            prominence = props.get("@prominence")
-            labels.append([round(lon, 5), round(lat, 5), name.strip(), subtype,
-                           int(prominence) if isinstance(prominence, (int, float)) else 0])
+        name = _common_name(props, lang) or name
+        prominence = props.get("@prominence")
+        labels.append([round(lon, 5), round(lat, 5), name.strip(), subtype,
+                       int(prominence) if isinstance(prominence, (int, float)) else 0])
     labels.sort(key=lambda label: -rank(label[3], label[4]))
     return labels[:MAX_PER_TILE]
 

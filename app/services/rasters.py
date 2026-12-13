@@ -88,7 +88,7 @@ def worldcover_files(z, x, y):
     return files
 
 
-def _render_worldcover(hrefs, z, x, y):
+def read_worldcover(hrefs, z, x, y, size=256):
     from rasterio.errors import RasterioIOError
     from rio_tiler.errors import EmptyMosaicError, TileOutsideBounds
     from rio_tiler.io import Reader
@@ -104,11 +104,16 @@ def _render_worldcover(hrefs, z, x, y):
             return src.tile(*args, **kwargs)
 
     try:
-        image, _ = mosaic_reader(hrefs, read, x, y, z, tilesize=256, resampling_method="nearest",
+        image, _ = mosaic_reader(hrefs, read, x, y, z, tilesize=size, resampling_method="nearest",
                                  allowed_exceptions=(TileOutsideBounds, RasterioIOError))
     except (EmptyMosaicError, TileOutsideBounds, RasterioIOError):
-        return b""
-    if not isinstance(image, ImageData):
+        return None, colormap
+    return image if isinstance(image, ImageData) else None, colormap
+
+
+def _render_worldcover(hrefs, z, x, y):
+    image, colormap = read_worldcover(hrefs, z, x, y)
+    if image is None:
         return b""
     return image.render(img_format="PNG", colormap=colormap or None)
 

@@ -245,6 +245,31 @@ def test_osm_places_route(client, monkeypatch):
     assert client.get("/api/v1/osm-places", params={"q": "hospitals", "lat": 1.5, "lon": 1}).json()["features"][0]["properties"]["title"] == "St Mary's"
 
 
+def test_reverse_addresses(app_with, monkeypatch):
+    rows = [
+        {"geometry": {"type": "Point", "coordinates": [-97.33, 32.75]},
+         "properties": {"housenumber": "12A", "street": "Main Street", "city": "Fort Worth"}},
+        {"geometry": {"type": "Point", "coordinates": [-97.3301, 32.75]},
+         "properties": {"name": "Main Street", "type": "street"}},
+    ]
+    monkeypatch.setattr(places, "overture_addresses", returns([]))
+    client = app_with(("GET", r"photon\.komoot\.io/reverse", answer({"features": rows})))
+    url = "/api/v1/places/reverse"
+    response = client.get(url, params={"lat": 32.75, "lon": -97.33})
+    assert response.status_code == 200
+    house, street = response.json()
+    assert house["properties"]["address"] == "12A Main Street"
+    assert house["properties"]["subtitle"] == "Fort Worth"
+    assert house["geometry"]["coordinates"] == [-97.33, 32.75]
+    assert "address" not in street["properties"] and street["properties"]["street"] == "Main Street"
+    photon = client.get(url, params={"lat": 32.75, "lon": -97.33, "source": "photon"})
+    assert photon.json() == response.json()
+    assert photon.headers["cache-control"] == "private, max-age=900"
+    overture = client.get(url, params={"lat": 32.75, "lon": -97.33, "source": "overture"})
+    assert overture.json() == [] and overture.headers["cache-control"] == "private, max-age=60"
+    assert client.get(url, params={"lat": 100, "lon": 0}).status_code == 422
+
+
 def test_place_search_falls_back_to_the_network(app_with, monkeypatch):
     monkeypatch.setattr(places, "local_places", lambda q, near=None: [])
     photon = {"features": [{"geometry": {"type": "Point", "coordinates": [-89.65, 39.8]}, "properties": {"name": "Springfield", "state": "Illinois"}},

@@ -1,5 +1,6 @@
 """Keyless lookup of coordinates, cities, airports and Wikidata landmarks."""
 
+import asyncio
 import gzip
 import json
 import math
@@ -10,8 +11,12 @@ from functools import lru_cache
 from threading import Lock
 
 from app.core.config import DATA_DIR
+from app.services.building_mvt import point_features
 from app.services.feeds.geo import point
+from app.services.feeds.http import FeedError
 from app.services.grid_coordinates import CoordinateError, grid_reference, is_plus_code, is_short_plus_code, plus_code
+from app.services.overture import FALLBACK_RELEASE
+from app.services.pmtiles import Archive, decompress
 
 COORDINATE = re.compile(
     r"^\s*(?:geo:)?\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*([NSns])?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([EWew])?\s*(?:;.*)?$"
@@ -20,6 +25,99 @@ _landmark_lock = Lock()
 # Landmark rows whose type says they are a whole town or region are framed like a city, not a building.
 SETTLEMENT_KIND = re.compile(r"\b(city|town|village|capital|municipalit|county|district|province|administrative|"
                              r"country|sovereign state|settlement|region|territory)\b", re.I)
+
+
+ADDRESS_TILES = Archive(f"https://tiles.overturemaps.org/{FALLBACK_RELEASE}/addresses.pmtiles")
+ADDRESS_ZOOM = 14
+
+
+async def overture_addresses(client, lat, lon):
+    scale = 2 ** ADDRESS_ZOOM
+
+    def tile_x(longitude):
+        return math.floor((longitude + 180) / 360 * scale)
+
+    def tile_y(latitude):
+        return math.floor((1 - math.asinh(math.tan(math.radians(latitude))) / math.pi) / 2 * scale)
+
+    async def tile(x, y):
+        async def load():
+            data, compression = await ADDRESS_TILES.tile(client, ADDRESS_ZOOM, x, y)
+            if not data:
+                return []
+            return await asyncio.to_thread(decode_address_tile, data, compression, x, y)
+
+        return await client.cached(("overture-addresses", x, y), 7 * 86400, load)
+
+    # Include tiles across a seam within walking distance of the click.
+    metres_lon = 111320 * math.cos(math.radians(lat))
+    dx, dy = 120 / metres_lon, 120 / 110540
+    tiles = await asyncio.gather(*(tile(x % scale, y) for x in range(tile_x(lon - dx), tile_x(lon + dx) + 1)
+                                   for y in range(tile_y(lat + dy), tile_y(lat - dy) + 1)),
+                                 return_exceptions=True)
+    if all(isinstance(result, Exception) for result in tiles):
+        raise FeedError("Overture address tiles are temporarily unavailable.")
+    matches = []
+    seen = set()
+    for result in tiles:
+        if isinstance(result, Exception):
+            continue
+        for lon_, lat_, address, street, locality in result:
+            distance = math.hypot(math.remainder(lon_ - lon, 360) * metres_lon, (lat_ - lat) * 110540)
+            key = (lon_, lat_, address)
+            if distance <= 120 and key not in seen:
+                seen.add(key)
+                matches.append((distance, point(lon_, lat_, address, locality, address=address, street=street,
+                                                source="Overture Maps")))
+    matches.sort(key=lambda match: match[0])
+    return [feature for _, feature in matches[:64] if feature]
+
+
+def decode_address_tile(data, compression, x, y):
+    matches = []
+    for lon, lat, props in point_features(decompress(data, compression), b"address", ADDRESS_ZOOM, x, y):
+        street, number = props.get("street"), props.get("number")
+        if not street or not number:
+            continue
+        locality = ", ".join(str(props[key]) for key in ("postal_city", "postcode", "country") if props.get(key))
+        matches.append((round(lon, 6), round(lat, 6), f"{number} {street}", street, locality))
+    return matches
+
+
+async def photon_addresses(client, lat, lon):
+    lat, lon = round(lat, 5), round(lon, 5)
+
+    async def load():
+        params = {"lat": lat, "lon": lon, "limit": 16, "radius": 0.12, "layer": ["house", "street"]}
+        data = json.loads(await client.read("https://photon.komoot.io/reverse", params, max_bytes=100_000))
+        matches = []
+        for row in data["features"]:
+            props = row["properties"]
+            street = props.get("street") or (props.get("name") if props.get("type") == "street" else None)
+            number = props.get("housenumber")
+            if not street:
+                continue
+            lon_, lat_ = row["geometry"]["coordinates"]
+            locality = ", ".join(dict.fromkeys(str(props[key]) for key in ("city", "state", "postcode", "country")
+                                               if props.get(key)))
+            address = f"{number} {street}" if number else None
+            match = point(lon_, lat_, address or street, locality, address=address, street=street,
+                          name=props.get("name"), source="© OpenStreetMap contributors")
+            if match:
+                matches.append(match)
+        return matches
+
+    return await client.cached(("reverse-addresses", lat, lon), 86400, load)
+
+
+async def reverse_addresses(client, lat, lon, source="all"):
+    providers = {"photon": photon_addresses, "overture": overture_addresses}
+    loaders = providers.values() if source == "all" else [providers[source]]
+    results = await asyncio.gather(*(asyncio.wait_for(load(client, lat, lon), 5) for load in loaders),
+                                   return_exceptions=True)
+    if all(isinstance(result, Exception) for result in results):
+        raise FeedError("Address sources are temporarily unavailable.")
+    return [feature for result in results if not isinstance(result, Exception) for feature in result]
 
 
 def fold(text):

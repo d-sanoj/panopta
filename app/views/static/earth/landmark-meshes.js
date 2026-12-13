@@ -48,7 +48,7 @@ export function createLandmarkMeshes(earth) {
       url: `/static/models/landmarks/${site.file}-${detail}.glb`, modelMatrix: makeMatrix(site, ground),
       upAxis: Cesium.Axis.Z, forwardAxis: Cesium.Axis.X, shadows: Cesium.ShadowMode.DISABLED,
       enableVerticalExaggeration: false, incrementallyLoadTextures: false,
-      id: { kind: "building", lod: detail, properties: { title: site.name, Source: site.source, url: site.url,
+      id: { kind: "building", lod: detail, coordinates: [site.lon, site.lat], properties: { title: site.name, Source: site.source, url: site.url,
         "Height (m)": String(site.height), Model: "Landmark reconstruction" } },
     });
     if (record.cancelled) { model.destroy(); return false; }

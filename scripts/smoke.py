@@ -847,6 +847,95 @@ def overture_buildings(base, page, ctx):
 
 
 @check
+def procedural_residential_roofs(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=1&c=32.6594,-97.3831,16,25,47")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("""() => [...window.earth.buildings.tiles.values()].some((tile) =>
+      tile.primitive?.ready && tile.primitive.show && tile.footprints?.some((part) => part.roofInferred))""", timeout=45000)
+    heights = page.evaluate("""async () => {
+      const { Cesium } = window.earth;
+      const { meshOf } = await import("/static/earth/buildings.js");
+      const west = -97.39, east = -97.3899, south = 32.65, north = 32.6501;
+      const ring = [west, south, east, south, east, north, west, north];
+      const part = {ring, uv: [0.5, 0.5], base: 0, height: 8, tint: 0};
+      const { geometry } = await meshOf([part], () => 110, () => false, (lon) => lon === west ? 98 : 112);
+      return [0, 3, 6, 9].map((i) => Math.round(Cesium.Cartographic.fromCartesian(
+        Cesium.Cartesian3.fromArray(geometry.attributes.position.values, i)).height));
+    }""")
+    assert heights == [96, 108, 118, 118], heights
+    page.evaluate("""() => {
+      const { Cesium, earth } = window.earth;
+      earth.viewer.clock.currentTime = Cesium.JulianDate.fromIso8601("2026-12-11T18:00:00Z");
+      earth.viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER;
+      earth.viewer.clock.shouldAnimate = false;
+      earth.scene.requestRender();
+    }""")
+    page.screenshot(path=str(OUT / "procedural-residential-roofs.jpg"), type="jpeg", quality=88)
+    return "a residential view draws pitched roofs and wall bases reach the ground on a slope"
+
+
+@check
+def building_street_address(base, page, ctx):
+    path = "**/api/v1/places/reverse?*"
+    candidates = [
+        {"geometry": {"coordinates": [-97.3302, 32.75]},
+         "properties": {"address": "10 Main Street", "street": "Main Street"}},
+        {"geometry": {"coordinates": [-97.33, 32.75]},
+         "properties": {"address": "12 Main Street", "street": "Main Street", "subtitle": "Fort Worth, Texas"}},
+    ]
+
+    delayed = []
+
+    def addresses(route):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)
+        lon, source = query["lon"][0], query["source"][0]
+        if lon == "-97.33000" and source == "overture":
+            delayed.append(route)
+            return
+        route.fulfill(json=candidates[:1] if lon in ("-97.33000", "-97.32999") else [])
+
+    page.route(path, addresses)
+    try:
+        page.goto(base + "/?welcome=0&c=32.75,-97.33,16,0,35", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        # Keep the address test independent of remote building tiles and terrain.
+        page.evaluate("""() => {
+          const { earth: { scene }, Cesium } = window.earth;
+          const west = -97.33005, east = -97.32995, south = 32.74995, north = 32.75005;
+          const footprint = { west, east, south, north, height: 14, name: "Building #123",
+            ring: [west, south, east, south, east, north, west, north] };
+          const pick = scene.pick, pickPosition = scene.pickPosition;
+          window.mockBuilding = (offset) => {
+            scene.pick = () => ({ id: { kind: "building", tile: { footprints: [footprint] } } });
+            scene.pickPosition = () => Cesium.Cartesian3.fromDegrees(-97.33 + offset, 32.75);
+          };
+          window.restoreBuildingPick = () => { scene.pick = pick; scene.pickPosition = pickPosition; };
+          window.mockBuilding(0);
+        }""")
+        page.mouse.click(720, 450)
+        panel = page.locator(".info-panel")
+        panel.get_by_role("heading", name="Near 10 Main Street", exact=True).wait_for()
+        with page.expect_request_finished(lambda request: "source=overture" in request.url):
+            delayed.pop().fulfill(json=candidates[1:])
+        panel.get_by_role("heading", name="12 Main Street", exact=True).wait_for()
+        panel.get_by_text("Fort Worth, Texas", exact=True).wait_for()
+        page.screenshot(path=str(OUT / "building-street-address.jpg"), type="jpeg", quality=85)
+        page.evaluate("window.mockBuilding(0.00001)")
+        page.mouse.click(715, 445)
+        panel.get_by_role("heading", name="Near 10 Main Street", exact=True).wait_for()
+        panel.get_by_text("Nearest mapped address", exact=True).wait_for()
+        page.evaluate("window.mockBuilding(0.00002)")
+        page.mouse.click(710, 440)
+        panel.get_by_role("heading", name="32.75000, -97.32998", exact=True).wait_for()
+        panel.get_by_text("Street address unavailable", exact=True).wait_for()
+        page.evaluate("window.restoreBuildingPick()")
+        panel.get_by_role("button", name="Close", exact=True).click()
+    finally:
+        page.unroute(path, addresses)
+    return "the first source updates the card immediately, and the delayed exact address replaces the nearby result"
+
+
+@check
 def fleet_models(base, page, ctx):
     # The life-size fleet set (MIT, see THIRD_PARTY_NOTICES.md): type tables load and pick the right model per vehicle.
     picks = page.evaluate("""async () => {
@@ -1607,16 +1696,52 @@ def browser_sdr(base, page, ctx):
 
 
 @check
+def matching_glass_toolbars(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=0")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    rail = page.get_by_role("navigation", name="Panels")
+    original = page.viewport_size
+    try:
+        for width, height in ((1440, 900), (390, 780)):
+            page.set_viewport_size({"width": width, "height": height})
+            layout = rail.evaluate("""(rail) => {
+              const a = getComputedStyle(rail), b = getComputedStyle(document.querySelector(".nav-controls"));
+              const properties = ["background", "borderColor", "backdropFilter", "boxShadow"];
+              return {
+                width: rail.getBoundingClientRect().width,
+                sameGlass: properties.every((key) => a[key] === b[key]),
+                buttonHeight: rail.querySelector("button").getBoundingClientRect().height,
+              };
+            }""")
+            assert layout == {"width": 46, "sameGlass": True, "buttonHeight": 44}, layout
+            rail.get_by_role("button", name="Cameras", exact=True).click()
+            drawer = page.locator("#drawer")
+            assert drawer.is_visible() and drawer.bounding_box()["x"] >= rail.bounding_box()["x"] + layout["width"]
+            drawer.get_by_role("button", name="Close panel").click()
+            page.screenshot(path=str(OUT / f"glass-toolbars-{width}.jpg"), type="jpeg", quality=85)
+    finally:
+        if original:
+            page.set_viewport_size(original)
+    return "left toolbar is 46 px wide and shares the horizontal controls' glass on desktop and mobile"
+
+
+@check
 def street_view(base, page, ctx):
     status, body = api(base, "/api/v1/streetview/nearest?lat=51.5&lon=-0.12")
     assert status in (200, 404, 503) and (status == 200 or "detail" in body), (status, body)
     page.goto(f"{base}/?welcome=0&c=51.5007,-0.1246,17,0,0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
-    # Keyless: a Google Maps link, no request to Google from the page.
+    # Keyless: both actions fit within a narrow drawer, even when the primary label wraps.
     if not page.evaluate("window.earth.earth.config.street_view_browser_key"):
         page.evaluate("window.earth.ui.show('cameras')")
         link = page.locator("a.button", has_text="Street View here")
         link.wait_for(timeout=5000)
+        actions = link.locator("..")
+        actions.evaluate("row => { row.style.width = '180px'; }")
+        primary = link.bounding_box()
+        secondary = actions.get_by_role("button", name="Show it inside Panopta").bounding_box()
+        assert primary["height"] > 32 and primary["y"] + primary["height"] < secondary["y"], (primary, secondary)
+        page.screenshot(path=str(OUT / "street-view-controls.jpg"), type="jpeg", quality=85)
         link.dispatch_event("click")
         href = link.get_attribute("href")
         assert href.startswith("https://www.google.com/maps/@?") and "viewpoint=51.5" in href and "map_action=pano" in href, href
@@ -1663,6 +1788,255 @@ def local_map_first_frame(base, page, ctx):
         cdp.send("Fetch.disable")
         cdp.detach()
     return "with the layer list and every remote map provider pending, the globe still opens on bundled imagery within 10 s"
+
+
+@check
+def sharp_orbital_imagery(base, page, ctx):
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Emulation.setDeviceMetricsOverride", {
+        "width": 1440, "height": 900, "deviceScaleFactor": 2, "mobile": False,
+    })
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=30,-95,0,0,0")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.wait_for_function("window.earth?.earth")
+        page.evaluate("""() => {
+          const { earth } = window.earth;
+          if (earth.basemapId !== "esri") earth.setBasemap("esri");
+        }""")
+        # Cesium exposes the imagery actually drawn on each terrain tile. Check the visible result,
+        # since setting a lower error alone does not guarantee the imagery ever resolves.
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const tiles = earth.globe._surface._tilesToRender;
+          const mosaic = earth.basemapLayers[1];
+          const detailed = tiles.filter((tile) => tile.data?.imagery?.some(({readyImagery}) =>
+            readyImagery?.imageryLayer === mosaic && readyImagery.level >= 3)).length;
+          return earth.cameraHeight() > 2e7 && detailed >= 8 && detailed >= tiles.length / 2;
+        }""", timeout=20000)
+        page.screenshot(path=str(OUT / "sharp-orbital-imagery.jpg"), type="jpeg", scale="css", quality=88)
+    finally:
+        cdp.send("Emulation.clearDeviceMetricsOverride")
+        cdp.detach()
+    return "refined satellite tiles fill the visible globe at 25,000 km with buildings off"
+
+
+@check
+def camera_view_presets(base, page, ctx):
+    page.goto(base + "/?welcome=0&c=32.75,-97.33,16,0,20")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("window.earth?.earth.globe.tilesLoaded")
+    before = page.evaluate("""() => {
+      const { Cesium, earth } = window.earth;
+      const { camera, globe, canvas } = earth.scene;
+      window.viewRange = () => {
+        const ray = camera.getPickRay(new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2));
+        const hit = globe.pick(ray, earth.scene);
+        return hit && Cesium.Cartesian3.distance(camera.positionWC, hit);
+      };
+      const place = Cesium.Cartographic.fromDegrees(-97.33, 32.75);
+      const target = Cesium.Cartesian3.fromRadians(place.longitude, place.latitude, globe.getHeight(place) ?? 0);
+      camera.lookAt(target, new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-70), 120));
+      camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+      return window.viewRange();
+    }""")
+    assert 50 < before < 200, before
+    three_d = page.get_by_role("button", name="3D", exact=True)
+    two_d = page.get_by_role("button", name="2D", exact=True)
+    three_d.click()
+    page.wait_for_function("Math.abs(window.earth.Cesium.Math.toDegrees(window.earth.earth.scene.camera.pitch) + 26) < 0.5")
+    assert abs(page.evaluate("window.viewRange()") - before) < 20
+    assert three_d.get_attribute("aria-pressed") == "true"
+    assert page.evaluate("window.earth.buildings.enabled")
+    page.screenshot(path=str(OUT / "camera-3d-preset.jpg"), type="jpeg", quality=85)
+    page.wait_for_function("!window.earth.earth.scene.camera._currentFlight")
+    orbit = page.get_by_role("button", name="Orbit view")
+    pivot = orbit.bounding_box()
+    assert pivot
+    x, y = pivot["x"] + pivot["width"] / 2, pivot["y"] + pivot["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 70, y + 24, steps=6)
+    page.mouse.up()
+    page.wait_for_function("""() => {
+      const { Cesium, earth } = window.earth;
+      return Cesium.Math.toDegrees(earth.scene.camera.heading) > 20 &&
+        Cesium.Math.toDegrees(earth.scene.camera.pitch) > -21;
+    }""")
+    assert abs(page.evaluate("window.viewRange()") - before) < 20
+    two_d.click()
+    page.wait_for_function("window.earth.earth.scene.camera.pitch < -1.55")
+    assert abs(page.evaluate("window.viewRange()") - before) < 20
+    assert two_d.get_attribute("aria-pressed") == "true"
+    page.screenshot(path=str(OUT / "camera-view-presets.jpg"), type="jpeg", quality=85)
+    return "3D, an orbit drag and the 2D preset all preserve street-level zoom"
+
+
+@check
+def nearby_vegetation(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=0&c=47.522,-121.785,17,30,61", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("""async () => {
+      const { Cesium, earth } = window.earth;
+      await earth.terrainReady;
+      const { groundHeight } = await import("/static/earth/scene.js");
+      const ground = await groundHeight(earth.viewer, -121.785, 47.522);
+      const camera = earth.scene.camera;
+      camera.lookAt(Cesium.Cartesian3.fromDegrees(-121.785, 47.522, ground),
+        new Cesium.HeadingPitchRange(0.5, -0.6, 400));
+      camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+      earth.scene.requestRender();
+    }""")
+    page.wait_for_function("window.earth?.vegetation.renderedTiles > 0", timeout=30000)
+    count = page.evaluate("window.earth.vegetation.renderedTiles")
+    assert 0 < count <= 9, count
+    page.evaluate("""() => {
+      const { Cesium, earth } = window.earth;
+      earth.viewer.clock.currentTime = Cesium.JulianDate.fromIso8601("2026-06-30T20:00:00Z");
+      earth.viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER;
+      earth.viewer.clock.shouldAnimate = false;
+      earth.scene.requestRender();
+    }""")
+    page.wait_for_timeout(1000)
+    page.screenshot(path=str(OUT / "nearby-vegetation.jpg"), type="jpeg", quality=85)
+    page.evaluate("""() => {
+      const { Cesium, earth } = window.earth;
+      earth.scene.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(-121.785, 47.522, 15000) });
+      earth.scene.requestRender();
+    }""")
+    page.wait_for_function("window.earth.vegetation.renderedTiles === 0")
+    return f"{count} nearby forest batches rendered from live data and released on zoom-out"
+
+
+@check
+def water_follows_mapped_shorelines(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=0&c=45.43584,12.335,16,0,56", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("""() => {
+      const globe = window.earth?.earth.globe;
+      const uniforms = globe?.material?.uniforms;
+      return uniforms?.useShorelines === 1 && uniforms.waveStrength > 0;
+    }""", timeout=25000)
+    sampled = page.evaluate("""async () => {
+      const { drawShorelineTile } = await import("/static/earth/water.js");
+      const canvas = new OffscreenCanvas(10, 10);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      drawShorelineTile(ctx, { extent: 10, features: [{ properties: {}, rings: [
+        [1, 1, 9, 1, 9, 9, 1, 9], [4, 4, 6, 4, 6, 6, 4, 6],
+      ] }] }, 0, 0, 10);
+      return [[0, 0], [2, 2], [5, 5]].map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[3]);
+    }""")
+    assert sampled == [0, 255, 0], sampled
+    page.screenshot(path=str(OUT / "shoreline-ripples.jpg"), type="jpeg", quality=85)
+    return "Venice uses mapped water polygons, with dry banks and islands excluded"
+
+
+@check
+def water_animates_only_in_view(base, page, ctx):
+    globe_config = "**/api/v1/globe"
+
+    def keyless(route):
+        response = route.fetch()
+        route.fulfill(json={**response.json(), "cesium_ion_token": None})
+
+    page.route(globe_config, keyless)
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=25,-46,12,0,40", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.wait_for_function("""() => {
+          const e = window.earth.earth;
+          return e.globe.terrainProvider.hasWaterMask && [10, 18].includes(e.governor.rate) &&
+            e.globe._surface._tilesToRender.some((tile) => tile.data?.waterMaskTexture);
+        }""", timeout=30000)
+        frame = page.evaluate("window.earth.earth.scene.frameState.frameNumber")
+        page.wait_for_function("(frame) => window.earth.earth.scene.frameState.frameNumber > frame + 2", arg=frame)
+        page.screenshot(path=str(OUT / "animated-water.jpg"), type="jpeg", quality=85)
+        page.evaluate("""() => {
+          const { Cesium, earth } = window.earth;
+          earth.scene.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(22, 22, 13000),
+            orientation: { heading: 0, pitch: Cesium.Math.toRadians(-80), roll: 0 } });
+          earth.scene.requestRender();
+        }""")
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded && window.earth.earth.governor.rate === 0",
+                               timeout=30000)
+    finally:
+        page.unroute(globe_config, keyless)
+    return "keyless ocean water advances frames at idle, and inland views stop requesting animation frames"
+
+
+@check
+def wheel_zoom_refines_immediately(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=0&c=41.88,-87.63,4,0,0")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("window.earth?.earth.globe.tilesLoaded")
+    for direction in (-1, 1):
+        result = page.evaluate("""async (direction) => {
+          const { earth } = window.earth;
+          const { camera, canvas } = earth.scene;
+          const start = earth.cameraHeight();
+          const quality = earth.globe.maximumScreenSpaceError;
+          const rect = canvas.getBoundingClientRect();
+          let moveEnded = false;
+          const offMove = camera.moveEnd.addEventListener(() => { moveEnded = true; });
+          let offZoom, timer;
+          try {
+            return await new Promise((resolve, reject) => {
+              timer = setTimeout(() => reject(new Error("wheel zoom did not finish")), 3000);
+              offZoom = earth.zoomSettled.addEventListener(() => resolve({
+                moveEnded, direction: Math.sign(earth.cameraHeight() - start),
+                fullQuality: earth.globe.maximumScreenSpaceError === quality,
+              }));
+              canvas.dispatchEvent(new WheelEvent("wheel", {
+                cancelable: true, deltaY: direction * 850,
+                clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
+              }));
+            });
+          } finally { offMove(); offZoom?.(); clearTimeout(timer); }
+        }""", direction)
+        assert result == {"moveEnded": False, "direction": direction, "fullQuality": True}, result
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=15000)
+        # Let the native event finish before starting a second gesture.
+        page.wait_for_timeout(600)
+    return "wheel zoom in and out restore full detail before Cesium's delayed move-end event"
+
+
+@check
+def close_satellite_imagery_with_slow_lidar(base, page, ctx):
+    # Match a tilted city zoom with buildings disabled. Keep every LiDAR response pending
+    # so the test measures what the viewer draws when the elevation service is slow.
+    lidar_requests = []
+    cdp = page.context.new_cdp_session(page)
+    cdp.on("Fetch.requestPaused", lambda event: lidar_requests.append(event["request"]["url"]))
+    cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "*/terrain/lidar/*"}]})
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=32.7531,-97.2945,6,328,55")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.wait_for_function("window.earth?.earth")
+        page.evaluate("""() => {
+          const { Cesium, earth } = window.earth;
+          if (earth.basemapId !== "esri") earth.setBasemap("esri");
+          earth.viewer.camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(-97.2945, 32.7531, 1301),
+            orientation: { heading: Cesium.Math.toRadians(328), pitch: Cesium.Math.toRadians(-35) },
+            duration: 0.8,
+          });
+        }""")
+        page.wait_for_function("Math.abs(window.earth.earth.cameraHeight() - 1301) < 2", timeout=5000)
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const tiles = earth.globe._surface._tilesToRender;
+          const esri = earth.basemapLayers[0];
+          const detailed = tiles.filter((tile) => tile.data?.imagery?.some(({ readyImagery }) =>
+            readyImagery?.imageryLayer === esri && readyImagery.level >= 15)).length;
+          return detailed >= 8 && detailed >= tiles.length * 0.75;
+        }""", timeout=4500)
+        assert lidar_requests, "the test must intercept LiDAR before accepting the satellite imagery"
+        page.screenshot(path=str(OUT / "fort-worth-satellite.jpg"), type="jpeg", quality=90)
+    finally:
+        cdp.send("Fetch.disable")
+        cdp.detach()
+    return "detailed satellite tiles cover the tilted Fort Worth view while LiDAR is withheld"
 
 
 @check

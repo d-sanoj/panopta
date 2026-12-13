@@ -53,6 +53,39 @@ test("city tiles keep building parts, roof metadata and courtyards", async () =>
   assert.equal(result[2].measured, false);
 });
 
+test("inferred roofs keep building heights and respect mapped flat roofs", async () => {
+  const ring = [20, 20, 42, 20, 42, 36, 20, 36];
+  const feature = (id, properties) => ({ properties: { id, height: 7, ...properties }, rings: [ring] });
+  const [home, flat, shop, tall] = await buildingParts(8192, 8192, { building: {
+    extent: 4096,
+    features: [
+      feature("home", { subtype: "house" }),
+      feature("flat", { subtype: "house", roof_shape: "flat" }),
+      feature("shop", { class: "commercial" }),
+      feature("tall", { subtype: "house", height: 17 }),
+    ],
+  } }, "overture", 4);
+  assert.equal(home.height, 7);
+  assert.equal(home.roof.inferred, true);
+  assert.ok(["gabled", "hipped"].includes(home.roof.kind));
+  assert.equal(flat.roof, null);
+  assert.equal(shop.roof, null);
+  assert.equal(tall.roof, null);
+});
+
+test("Overture buffers draw an intact footprint once and retain edge fragments", async () => {
+  const feature = (id, west, east) => ({
+    properties: { id, height: 7 }, rings: [[west, 100, east, 100, east, 145, west, 145]],
+  });
+  const parts = (x, features) => buildingParts(x, 8192, { building: { extent: 4096, features } }, "overture", 4);
+  const left = await parts(8192, [feature("shared", 4090, 4130), feature("clipped", 3950, 4160)]);
+  const right = await parts(8193, [
+    feature("shared", -6, 34), feature("clipped", -64, 90), feature("buffer-only", -50, -10),
+  ]);
+  assert.deepEqual(left.map(({ id }) => id), ["clipped"]);
+  assert.deepEqual(right.map(({ id }) => id), ["shared", "clipped"]);
+});
+
 test("landmark parts get sensible heights, styles and roofs", () => {
   const [dome, glass, plain] = landmarkParts(8186, 5448, [
     { id: 1, ring: square(0, 51, 0.0005), roof_shape: "dome", type: "church" },

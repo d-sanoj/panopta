@@ -169,8 +169,8 @@ _inflight: dict = {}
 
 async def tile(client, z, x, y):
     """Terrarium PNG bytes for a lidar tile, or None outside coverage. Raises FeedError when the source fails.
-    A read runs to the end even if the browser stops waiting (it falls back to coarser tiles after 15 s), so
-    the tile is on disk the next time; two requests for one tile share one read."""
+    A read runs to the end even if the browser falls back to global tiles, so the tile is on disk
+    the next time. Two requests for one tile share one read."""
     source = coverage(z, x, y)
     if not source:
         return None

@@ -1,6 +1,8 @@
 """Reduce an Overture tile to the MVT layers and attributes used to draw it."""
 
 import gzip
+import math
+import struct
 from io import BytesIO
 
 from app.services.pmtiles import _varint
@@ -102,3 +104,74 @@ def compact(body):
             if layer:
                 out.extend(packed(26, layer))
     return gzip.compress(out, compresslevel=5, mtime=0) if out else b""
+
+
+def _zigzag(n):
+    return (n >> 1) ^ -(n & 1)
+
+
+def _packed_varints(data):
+    out, pos = [], 0
+    while pos < len(data):
+        value, shift = 0, 0
+        while True:
+            byte = data[pos]
+            pos += 1
+            value |= (byte & 127) << shift
+            shift += 7
+            if byte < 128:
+                break
+        out.append(value)
+    return out
+
+
+def _value(raw):
+    """One MVT Value message as a Python value."""
+    for tag, value, whole in fields(raw):
+        if tag == 10:  # string
+            return value.decode("utf-8", "replace")
+        if tag == 17:  # float
+            return struct.unpack("<f", whole[-4:])[0]
+        if tag == 25:  # double
+            return struct.unpack("<d", whole[-8:])[0]
+        if tag in (32, 40):  # int64, uint64
+            return value
+        if tag == 48:  # sint64
+            return _zigzag(value)
+        if tag == 56:  # bool
+            return bool(value)
+    return None
+
+
+def point_features(body, layer_name, z, x, y):
+    """Yield longitude, latitude, and properties for each point in a vector tile layer."""
+    for tag, layer, _ in fields(body):
+        if tag != 26:  # Tile.layers
+            continue
+        records = list(fields(layer))
+        if next((value for t, value, _ in records if t == 10), None) != layer_name:
+            continue
+        keys = [value.decode() for t, value, _ in records if t == 26]
+        values = [_value(value) for t, value, _ in records if t == 34]
+        extent = next((value for t, value, _ in records if t == 40), 4096)
+        scale = 2 ** z
+        for t, feature, _ in records:
+            if t != 18:  # Layer.features
+                continue
+            tags, geometry, kind = [], [], None
+            for ft, fv, _ in fields(feature):
+                if ft == 18:
+                    tags = _packed_varints(fv)
+                elif ft == 34:  # Feature.geometry
+                    geometry = _packed_varints(fv)
+                elif ft == 24:
+                    kind = fv
+            if kind != 1 or len(geometry) < 3 or geometry[0] & 7 != 1:  # a point: MoveTo(1)
+                continue
+            props = {keys[tags[i]]: values[tags[i + 1]] for i in range(0, len(tags) - 1, 2)
+                     if tags[i] < len(keys) and tags[i + 1] < len(values)}
+            px, py = _zigzag(geometry[1]), _zigzag(geometry[2])
+            lon = (x + px / extent) / scale * 360 - 180
+            n = math.pi - 2 * math.pi * (y + py / extent) / scale
+            lat = math.degrees(math.atan(math.sinh(n)))
+            yield lon, lat, props

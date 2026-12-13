@@ -13,6 +13,8 @@ import { withRetry } from "./robust.js";
 
 const MAX_LEVEL = 13;
 const LIDAR_LEVEL = 15;
+const LIDAR_TIMEOUT = 350;
+const LIDAR_CONCURRENCY = 6;
 // The server's lidar coverage (west, south, east, north), kept in step with app/services/elevation.py.
 export const LIDAR_AREAS = [[-125.0, 24.4, -66.8, 49.5], [-170.0, 51.0, -129.9, 71.5], [-160.4, 18.8, -154.7, 22.4],
   [-67.4, 17.8, -65.2, 18.6], [166.3, -47.4, 178.7, -34.3]];
@@ -72,14 +74,15 @@ function createPool(size) {
 export const terrariumUrl = (z, x, y) => `${HOSTS[(x * 7 + y * 13) % HOSTS.length]}/terrarium/${z}/${x}/${y}.png`;
 
 export class TerrariumTerrainProvider {
-  constructor({ credit, seafloor = false, lidar = true, api = "/api/v1" } = {}) {
+  constructor({ credit, seafloor = false, lidar = true, api = "/api/v1", waterMask } = {}) {
     this.seafloor = seafloor;
     this.lidar = lidar;
     this._api = api;
     this.tilingScheme = new Cesium.GeographicTilingScheme();
     this.errorEvent = new Cesium.Event();
     this.credit = credit ? new Cesium.Credit(credit, true) : undefined;
-    this.hasWaterMask = false;
+    this.waterMask = seafloor ? undefined : waterMask;
+    this.hasWaterMask = Boolean(this.waterMask);
     this.hasVertexNormals = false;
     this.availability = undefined;
     this.ready = true;
@@ -89,6 +92,7 @@ export class TerrariumTerrainProvider {
     this._tiles = new Map(); // "z/x/y" → Promise<Int16Array>, oldest first
     this._cacheLimit = (navigator.deviceMemory || 8) <= 4 || matchMedia("(pointer: coarse)").matches ? 120 : 240;
     this._active = 0;
+    this._lidarActive = 0;
   }
 
   // The source tile (Web Mercator z/x/y) for a terrain level, spread over the bucket's host names.
@@ -118,10 +122,13 @@ export class TerrariumTerrainProvider {
     const up = Math.max(0, z - 15);
     const global = () => withRetry(() => this._decode(this.urlFor(z - up, x >> up, y >> up), options), { attempts: 2, base: 350 })
       .then((heights) => (up ? upsample(heights, x, y, up) : heights));
-    // Lidar tiles come from this server, which may need several seconds for a tile it has not read before.
-    // Anything wrong with them (no data, a slow upstream) falls back to the global tiles.
-    tile = (z > MAX_LEVEL && this.lidar
-      ? this._decode(`${this._api}/terrain/lidar/${z}/${x}/${y}.png`, { ...options, timeout: 15000 }).catch(global)
+    // Cesium cannot display a child tile's sharp imagery until the terrain mesh is drawable.
+    // Give cached lidar a short chance and let slower reads finish on the server for future visits.
+    const read = z > MAX_LEVEL && this.lidar && this._lidarActive < LIDAR_CONCURRENCY;
+    if (read) this._lidarActive++;
+    tile = (read
+      ? this._decode(`${this._api}/terrain/lidar/${z}/${x}/${y}.png`, { ...options, timeout: LIDAR_TIMEOUT })
+        .finally(() => { this._lidarActive--; }).catch(global)
       : global()).catch((error) => {
       this._tiles.delete(key); // try again next time it's needed
       throw error;
@@ -133,6 +140,7 @@ export class TerrariumTerrainProvider {
 
   // Fetch and decode, ahead of need, the source tiles under a point for these levels (a few around it).
   warm(lon, lat, levels, radius = 1) {
+    const requests = new Set();
     for (const level of levels) {
       const z = Math.max(0, Math.min(level, MAX_LEVEL));
       const n = 2 ** z;
@@ -141,9 +149,10 @@ export class TerrariumTerrainProvider {
       const cy = Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n);
       for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
         const x = ((cx + dx) % n + n) % n, y = cy + dy;
-        if (y >= 0 && y < n) this._source(z, x, y).catch(() => {});
+        if (y >= 0 && y < n) requests.add(this._source(z, x, y));
       }
     }
+    return Promise.allSettled(requests);
   }
 
   requestTileGeometry(x, y, level, request) {
@@ -152,7 +161,7 @@ export class TerrariumTerrainProvider {
     this._active++;
     const rect = this.tilingScheme.tileXYToRectangle(x, y, level);
     // Source zoom: the Mercator tile is as wide as two of these tiles, so ~128 source pixels per 64 samples.
-    const lidar = level > MAX_LEVEL || (level === MAX_LEVEL && this._lidarTile(x, y, level));
+    const lidar = level > MAX_LEVEL;
     // Inside lidar coverage one zoom finer, so the ~1 m data is not averaged away (z16 is ~1.8 m a pixel).
     const z = lidar ? Math.min(level + 1, LIDAR_LEVEL + 1) : Math.max(0, Math.min(level, MAX_LEVEL + 1));
     const world = 256 * 2 ** z;
@@ -194,6 +203,7 @@ export class TerrariumTerrainProvider {
       }
       return new Cesium.HeightmapTerrainData({
         buffer: heights,
+        waterMask: this.waterMask?.(rect),
         width: SIZE,
         height: SIZE,
         childTileMask: level < MAX_LEVEL || (level < LIDAR_LEVEL && this._lidarTile(x, y, level)) ? 15 : 0,

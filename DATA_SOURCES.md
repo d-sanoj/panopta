@@ -188,6 +188,7 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | River flood forecast, forecast points, 100-year flood zones | Map imagery · Global · Keyless | [Copernicus GloFAS](https://global-flood.emergency.copernicus.eu/) |
 | Population density | Map imagery and counts · Global, 100 m, 2000–2020 · Keyless (a free key raises limits) | [WorldPop](https://www.worldpop.org/) |
 | Land cover | Map imagery · Global, 10 m, 2021 · Keyless · CC BY 4.0 | [ESA WorldCover](https://esa-worldcover.org/) |
+| 3D vegetation | Procedural trees from detected canopy peaks up close, with 10 m estimates farther out · Keyless · CC BY 4.0 | [Meta and WRI canopy height](https://registry.opendata.aws/dataforgood-fb-forestsv2/) · [ESA WorldCover fallback](https://esa-worldcover.org/) |
 
 ### Maps & imagery
 
@@ -203,6 +204,8 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | National 3D buildings | 3D Tiles · Japan, the Netherlands, Switzerland (load by themselves below 25 km) · Keyless | [MLIT PLATEAU](https://www.mlit.go.jp/plateau/) · [3DBAG](https://3dbag.nl/) · [swisstopo swissBUILDINGS3D](https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0-beta) |
 | Building heights from satellite | Heights · Africa, South and Southeast Asia, Latin America (−56° to 42° lat) · Keyless · CC BY 4.0 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/) |
 | 1 m lidar terrain | Terrain · United States, New Zealand · Keyless | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) · [LINZ (CC BY 4.0)](https://registry.opendata.aws/nz-elevation/) |
+| Keyless water mask | Terrain · Generalized ocean, lakes and reservoirs · Public domain | [Natural Earth ocean](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-ocean/) · [Natural Earth lakes](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-lakes/) |
+| Detailed animated shorelines | Terrain shading · Mapped water polygons in close-up views · Keyless | [OpenFreeMap](https://openfreemap.org/) · [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) |
 
 ### Street-level imagery
 

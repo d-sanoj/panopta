@@ -45,7 +45,7 @@
   --map-label-local: #f2f0ea;
   --radius: 12px;
   --top: 56px;
-  --rail: 58px;
+  --rail: 46px;
   --drawer: 348px;
   --status: 28px;
   --font: "Avenir Next", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -112,12 +112,13 @@ body.is-drawing #viewer canvas { cursor: crosshair !important; }
 #share-view { flex: none; padding-inline: 10px; }
 
 /* --- Rail and drawer ------------------------------------------------------------------------- */
-.rail { position: fixed; top: var(--top); left: 10px; bottom: calc(var(--status) + 10px); z-index: 20; width: var(--rail) ; display: flex; flex-direction: column; gap: 4px; padding: 6px;
-  background: var(--glass); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(14px); overflow-y: auto; scrollbar-width: none; align-self: start; height: max-content; max-height: calc(100vh - var(--top) - var(--status) - 20px); }
-.rail hr { width: 70%; border: 0; border-top: 1px solid var(--line); margin: 6px auto; }
-.rail-button { position: relative; width: 44px; height: 44px; border-radius: 11px; border: 1px solid transparent; background: none; cursor: pointer; display: grid; place-items: center; color: var(--muted); transition: background 0.15s, color 0.15s; }
-.rail-button:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); }
-.rail-button[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: var(--line-strong); }
+.rail { position: fixed; top: var(--top); left: 10px; bottom: calc(var(--status) + 10px); z-index: 20;
+  width: var(--rail); display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 23px;
+  overflow-y: auto; scrollbar-width: none; height: max-content; max-height: calc(100vh - var(--top) - var(--status) - 20px); }
+.rail hr { width: 70%; border: 0; border-top: 1px solid var(--glass-edge); margin: 6px auto; }
+.rail-button { position: relative; width: 100%; min-height: 44px; flex: none; border-radius: 18px; border: 1px solid transparent; background: none; cursor: pointer; display: grid; place-items: center; color: var(--text); transition: background 0.15s, color 0.15s; }
+.rail-button:hover, .rail-button:focus-visible, .rail-button[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.rail-button[aria-expanded="true"] { border-color: var(--glass-edge); }
 .rail-icon { font-size: 19px; line-height: 1; }
 .rail-badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; line-height: 16px; }
 .rail-button.is-busy::after { content: ""; position: absolute; bottom: 5px; width: 4px; height: 4px; border-radius: 50%; background: var(--warn); animation: pulse 1s infinite alternate; }
@@ -137,6 +138,8 @@ body.has-drawer .rail-button::before { display: none; }
 .drawer-sub { margin: 16px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); font-weight: 600; }
 .drawer-sub:first-child { margin-top: 4px; }
 .drawer-tools { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; color: var(--muted); font-size: 12.5px; }
+.street-view-actions { flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.street-view-actions > .button { max-width: 100%; height: auto; min-height: 32px; padding-block: 6px; }
 .filter { width: 100%; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: color-mix(in srgb, var(--shadow) 25%, transparent); margin-bottom: 8px; outline: none; }
 .filter:focus { border-color: var(--accent); }
 
@@ -401,7 +404,8 @@ body.is-following .info-panel { display: none; }
 /* Map controls (compass, 2D/3D, zoom, whole Earth, all satellites): one clear glass bar centred under the
    top bar, over the globe's own width (it moves right with an open drawer, as the weather timeline does). */
 .nav-controls { position: fixed; top: calc(var(--top) + 6px); left: 50%; translate: -50% 0; z-index: 18;
-  display: flex; flex-direction: row; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 999px;
+  display: flex; flex-direction: row; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 999px; }
+.rail, .nav-controls {
   background: var(--glass-sheen), var(--glass-clear); border: 1px solid var(--glass-edge);
   -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
   box-shadow: inset 0 1px 0 var(--glass-highlight), 0 10px 30px color-mix(in srgb, var(--shadow) 35%, transparent); }
@@ -409,8 +413,10 @@ body.has-drawer .nav-controls { left: calc(50% + (var(--rail) + var(--drawer)) /
 .nav-button { width: 34px; height: 34px; border-radius: 50%; border: 0; background: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--text); display: grid; place-items: center; transition: background 0.15s, color 0.15s; }
 .nav-button:hover, .nav-button:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); outline: none; }
 /* A hairline between the view buttons (compass, 2D/3D) and the zoom buttons. */
-.nav-3d + .nav-button { margin-left: 9px; position: relative; overflow: visible; }
-.nav-3d + .nav-button::before { content: ""; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 1px; background: var(--glass-edge); }
+.nav-orbit { cursor: grab; touch-action: none; }
+.nav-orbit:active { cursor: grabbing; }
+.nav-orbit + .nav-button { margin-left: 9px; position: relative; overflow: visible; }
+.nav-orbit + .nav-button::before { content: ""; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 1px; background: var(--glass-edge); }
 .nav-compass span { display: inline-block; font-size: 15px; color: var(--accent); transform: rotate(-90deg); transition: transform 0.1s linear; }
 .top-link { margin-left: auto; }
 
@@ -502,7 +508,8 @@ body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer
 .recent-badge { position: absolute; top: 6px; left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font-size: 10.5px; font-weight: 700; }
 .recent-ab { position: absolute; top: 6px; right: 6px; min-width: 26px; padding: 2px 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--on-accent-light); font-size: 11px; cursor: pointer; }
 .recent-ab:hover { border-color: var(--warn); color: var(--warn); }
-.nav-3d { font: 700 12px var(--font); letter-spacing: 0.02em; color: var(--accent); }
+.nav-view { font: 700 12px var(--font); letter-spacing: 0.02em; }
+.nav-view[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
 
 /* Interface language picker (top bar) */
 .locale-picker { background: color-mix(in srgb, var(--bg) 72%, transparent); color: var(--muted); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);

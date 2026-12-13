@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services import place_labels
+from app.services import place_labels, places
 from app.services.building_mvt import packed, varint
 from app.services.feeds.http import FeedError
 
@@ -63,6 +63,28 @@ def test_decode_reads_points_names_kinds_and_positions():
     assert (lon, kind, prominence) == (-90.0, "locality", 99)
     assert math.isclose(lat, 66.51326, abs_tol=1e-4)  # the middle of tile 1/0/0 in Web Mercator
     assert labels[1][:2] == [-180.0, 85.05113]
+
+
+@pytest.mark.asyncio
+async def test_reverse_addresses_uses_overture_when_photon_is_down(feed, monkeypatch):
+    z = places.ADDRESS_ZOOM
+    center = 2 ** (z - 1)
+    body = tile([(0, 0, {"number": "42", "street": "Main Street", "postal_city": "Example", "country": "US"})],
+                layer_name=b"address")
+
+    async def address_tile(client, zoom, x, y):
+        assert zoom == z
+        return (gzip.compress(body), 2) if (x, y) == (center, center) else (None, 2)
+
+    async def photon_down(*args):
+        raise FeedError("Photon unavailable")
+
+    monkeypatch.setattr(places.ADDRESS_TILES, "tile", address_tile)
+    monkeypatch.setattr(places, "photon_addresses", photon_down)
+    matches = await places.reverse_addresses(feed, 0.0001, -0.0001)
+    assert len(matches) == 1
+    assert matches[0].properties["address"] == "42 Main Street"
+    assert matches[0].properties["source"] == "Overture Maps"
 
 
 def test_names_follow_the_language_and_fall_back_to_the_local_name():

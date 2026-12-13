@@ -21,7 +21,7 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-export function createNavigation(earth, { api, say }) {
+export function createNavigation(earth, { api, say, onTilt }) {
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   const canvas = scene.canvas;
@@ -32,6 +32,7 @@ export function createNavigation(earth, { api, say }) {
   // --- Zoom ------------------------------------------------------------------------------------
   let pending = 0; // natural log of the distance scale still to apply
   let anchor = null;
+  let zoomTarget;
   let raf = 0;
   const scratchDir = new Cesium.Cartesian3();
 
@@ -45,7 +46,7 @@ export function createNavigation(earth, { api, say }) {
     return ray ? scene.globe.pick(ray, scene) : null;
   }
 
-  function zoomBy(logScale, point) {
+  function zoomBy(logScale) {
     // Locked on something (flight view, a route drive): move closer to or farther from it.
     if (!Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) {
       const distance = Cesium.Cartesian3.magnitude(camera.position);
@@ -54,7 +55,9 @@ export function createNavigation(earth, { api, say }) {
       return;
     }
     const position = camera.positionWC;
-    const target = groundAt(point);
+    // Keep the selected point fixed while the terrain under the cursor is refining.
+    if (zoomTarget === undefined) zoomTarget = groundAt(anchor);
+    const target = zoomTarget;
     const height = camera.positionCartographic.height;
     if (target) {
       const distance = Cesium.Cartesian3.distance(position, target);
@@ -75,18 +78,26 @@ export function createNavigation(earth, { api, say }) {
 
   function frame() {
     raf = 0;
-    if (Math.abs(pending) < 1e-4) { pending = 0; return; }
-    // Ease: apply part of what is left each frame, so a mouse wheel's big steps glide and a trackpad's
-    // stream of small ones tracks the fingers.
-    const step = pending * 0.45;
+    const step = Math.abs(pending) < 0.004 ? pending : pending * 0.68;
     pending -= step;
-    zoomBy(step, anchor);
-    raf = requestAnimationFrame(frame);
+    if (step) zoomBy(step);
+    if (pending) {
+      scene.requestRender();
+      raf = requestAnimationFrame(frame);
+    } else {
+      clearTimeout(lookTimer);
+      lookTimer = 0;
+      earth.refineMap();
+      earth.zoomSettled.raiseEvent();
+    }
   }
   function queue(logScale, point) {
     pending += logScale;
     pending = Math.max(-4, Math.min(4, pending));
-    anchor = point;
+    if (!raf || !anchor || Cesium.Cartesian2.distanceSquared(anchor, point) > 9) {
+      anchor = point;
+      zoomTarget = undefined;
+    }
     if (!raf) raf = requestAnimationFrame(frame);
     lookAhead();
   }
@@ -98,7 +109,7 @@ export function createNavigation(earth, { api, say }) {
     lookTimer = setTimeout(() => {
       lookTimer = 0;
       if (pending >= 0 || !Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return;
-      const hit = groundAt(anchor);
+      const hit = zoomTarget === undefined ? groundAt(anchor) : zoomTarget;
       if (!hit) return;
       // Where the camera ends up: the same line towards the anchor, shortened by the pending zoom.
       const end = Cesium.Cartesian3.lerp(hit, camera.positionWC, Math.exp(pending), new Cesium.Cartesian3());
@@ -129,8 +140,15 @@ export function createNavigation(earth, { api, say }) {
   canvas.addEventListener("gestureend", (event) => event.preventDefault());
 
   const center = () => new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
-  function zoomIn() { queue(-0.9, center()); }
-  function zoomOut() { queue(0.9, center()); }
+  const zoomStep = 0.9;
+  function zoomIn() { queue(-zoomStep, center()); }
+  function zoomOut() { queue(zoomStep, center()); }
+  function warmFirstZoom() {
+    const hit = groundAt(center());
+    if (!hit) return;
+    const end = Cesium.Cartesian3.lerp(hit, camera.positionWC, Math.exp(-zoomStep), new Cesium.Cartesian3());
+    return earth.prefetch.warmView(end, camera.heading, camera.pitch, { terrain: true });
+  }
 
   // Far out, past the geostationary belt: every satellite in one view.
   function wholeSky() {
@@ -148,37 +166,109 @@ export function createNavigation(earth, { api, say }) {
     camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), { offset: new Cesium.HeadingPitchRange(0, camera.pitch, distance), duration: 0.8 });
   }
 
-  // 2D ⇄ 3D: tilt the view about the selected camera (so its coverage cone shows) or the screen centre,
-  // keeping the distance; from a tilt, back to looking straight down.
+  // Reframe around the selected camera or the screen centre without changing the zoom distance.
   let focus = null; // () => Cartesian3 of the selected thing, set by the app
   const flat = () => camera.pitch < -75 * RAD;
-  function toggle3D() {
+  function stopZoom() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    pending = 0;
+    clearTimeout(lookTimer);
+    lookTimer = 0;
+  }
+  function setViewMode(mode) {
+    stopZoom();
     const target = focus?.() ?? groundAt(center());
-    if (!target) { camera.flyTo({ destination: camera.positionWC, orientation: { heading: camera.heading, pitch: flat() ? -35 * RAD : -90 * RAD, roll: 0 }, duration: 1 }); return; }
-    const distance = Math.max(250, Cesium.Cartesian3.distance(camera.positionWC, target));
-    const tilt = flat();
+    const distance = target ? Cesium.Cartesian3.distance(camera.positionWC, target) : camera.positionCartographic.height;
+    // Keep enough downward angle to see the ground while exposing building sides.
+    const far = Cesium.Math.clamp((distance - 500) / 4500, 0, 1);
+    const pitch = (mode === "3D" ? Cesium.Math.lerp(-26, -22, far) : -89.9) * RAD;
+    if (mode === "3D") onTilt?.();
+    if (!target) {
+      camera.flyTo({ destination: camera.positionWC, orientation: { heading: camera.heading, pitch, roll: 0 }, duration: 0.55 });
+      return;
+    }
     camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
-      offset: new Cesium.HeadingPitchRange(camera.heading, tilt ? -32 * RAD : -89.9 * RAD, tilt ? distance * 1.15 : distance), duration: 1.2,
+      offset: new Cesium.HeadingPitchRange(camera.heading, pitch, Math.max(MIN_HEIGHT * 1.5, distance)), duration: 0.55,
     });
+  }
+  function toggle3D() { setViewMode(flat() ? "3D" : "2D"); }
+
+  function orbitAnchor() {
+    if (!controller.enableInputs) return null;
+    camera.cancelFlight();
+    if (!Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return null;
+    const target = groundAt(center());
+    if (!target) return null;
+    stopZoom();
+    return { target, heading: camera.heading, pitch: camera.pitch,
+      range: Cesium.Cartesian3.distance(camera.positionWC, target) };
+  }
+
+  function orbitFrom(view, yaw, tilt) {
+    const pitch = Cesium.Math.clamp(view.pitch + tilt, -89.9 * RAD, -15 * RAD);
+    camera.lookAt(view.target, new Cesium.HeadingPitchRange(view.heading + yaw, pitch, view.range));
+    camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    scene.requestRender();
   }
 
   // Zoom control on the map.
   const compass = el("button", { type: "button", class: "nav-button nav-compass", title: "North up", "aria-label": "Turn north up", onclick: northUp },
     el("span", { "aria-hidden": "true" }, "➤"));
+  const topDown = el("button", { type: "button", class: "nav-button nav-view", title: "Look straight down (2D)",
+    onclick: () => setViewMode("2D") }, "2D");
+  const tilted = el("button", { type: "button", class: "nav-button nav-view nav-3d", title: "Tilt to 3D (around the selected camera, if any)",
+    onclick: () => setViewMode("3D") }, "3D");
+  const orbit = el("button", { type: "button", class: "nav-button nav-orbit", title: "Drag to rotate and tilt the view",
+    "aria-label": "Orbit view" }, "⤾");
+  let orbitDrag = null, orbitMoved = false;
+  orbit.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    orbitMoved = false;
+    const view = orbitAnchor();
+    if (!view) return;
+    orbitDrag = { ...view, x: event.clientX, y: event.clientY };
+    orbit.setPointerCapture(event.pointerId);
+  });
+  orbit.addEventListener("pointermove", (event) => {
+    if (!orbitDrag) return;
+    const dx = event.clientX - orbitDrag.x, dy = event.clientY - orbitDrag.y;
+    if (!orbitMoved && Math.hypot(dx, dy) < 3) return;
+    orbitMoved = true;
+    orbitFrom(orbitDrag, dx * 0.45 * RAD, dy * 0.30 * RAD);
+  });
+  orbit.addEventListener("lostpointercapture", () => {
+    orbitDrag = null;
+    if (orbitMoved) earth.refineMap();
+  });
+  orbit.addEventListener("click", () => {
+    if (orbitMoved) { orbitMoved = false; return; }
+    const view = orbitAnchor();
+    if (view) orbitFrom(view, 20 * RAD, 0);
+  });
+  orbit.addEventListener("keydown", (event) => {
+    const delta = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    const view = orbitAnchor();
+    if (view) orbitFrom(view, delta[0] * RAD, delta[1] * RAD);
+  });
   const controls = el("div", { class: "nav-controls", role: "group", "aria-label": "Zoom" },
-    compass,
-    el("button", { type: "button", class: "nav-button nav-3d", title: "Tilt to 3D (around the selected camera, if any)", "aria-label": "Switch between 2D and 3D view", onclick: toggle3D }, "3D"),
+    compass, topDown, tilted, orbit,
     el("button", { type: "button", class: "nav-button", title: "Zoom in", "aria-label": "Zoom in", onclick: zoomIn }, "+"),
     el("button", { type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
     el("button", { type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),
     el("button", { type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, "✦"));
   document.body.append(controls);
-  const tiltButton = controls.querySelector(".nav-3d");
-  camera.changed.addEventListener(() => {
+  function updateControls() {
     compass.firstChild.style.transform = `rotate(${-90 - camera.heading / RAD}deg)`;
-    const label = flat() ? "3D" : "2D";
-    if (tiltButton.textContent !== label) { tiltButton.textContent = label; tiltButton.title = flat() ? "Tilt to 3D (around the selected camera, if any)" : "Look straight down (2D)"; }
-  });
+    const isFlat = flat();
+    topDown.setAttribute("aria-pressed", String(isFlat));
+    tilted.setAttribute("aria-pressed", String(!isFlat));
+  }
+  updateControls();
+  camera.changed.addEventListener(updateControls);
+  camera.moveEnd.addEventListener(updateControls);
   camera.percentageChanged = Math.min(camera.percentageChanged, 0.01);
 
   // --- Routes ----------------------------------------------------------------------------------
@@ -357,9 +447,8 @@ export function createNavigation(earth, { api, say }) {
   }
 
   return {
-    toggle3D,
     set focus(provider) { focus = provider; },
-    panel, navigate, clearRoute, startDrive, stopDrive, zoomIn, zoomOut, zoomBy: (factor) => queue(Math.log(factor), center()), wholeSky, wholeEarth, northUp, toggle3D,
+    panel, navigate, clearRoute, startDrive, stopDrive, zoomIn, zoomOut, warmFirstZoom, zoomBy: (factor) => queue(Math.log(factor), center()), wholeSky, wholeEarth, northUp, toggle3D,
     setRoute(from, to) { fromInput.value = from ?? ""; toInput.value = to ?? ""; },
   };
 }

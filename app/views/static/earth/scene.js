@@ -12,6 +12,7 @@ import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
 import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
 import { NATIONAL_HEIGHT, meshCovers } from "./coverage.js";
+import { animateWater, loadWaterMasks } from "./water.js";
 
 const BUDGET = deviceBudget();
 
@@ -224,6 +225,8 @@ export async function createScene(container, config) {
 
   const scene = viewer.scene;
   const globe = scene.globe;
+  // Native pinch, drag and fly-to can refine sooner once their camera stops.
+  scene.cameraEventWaitTime = 180;
   const firstMap = new Promise((resolve) => {
     let timer;
     const done = () => { clearTimeout(timer); remove(); resolve(); };
@@ -239,10 +242,21 @@ export async function createScene(container, config) {
   globe.dynamicAtmosphereLightingFromSun = true;
   globe.showGroundAtmosphere = true;
   globe.depthTestAgainstTerrain = true;
-  const settledError = BUDGET.tier === "low" ? 3 : 2;
-  globe.maximumScreenSpaceError = settledError;
-  scene.camera.moveStart.addEventListener(() => { globe.maximumScreenSpaceError = settledError * 2; });
-  scene.camera.moveEnd.addEventListener(() => { globe.maximumScreenSpaceError = settledError; scene.requestRender(); });
+  const lowDetail = BUDGET.tier === "low";
+  const settledError = lowDetail ? 3 : 2;
+  function updateGlobeDetail(moving) {
+    // Cesium selects imagery from the terrain tiles it draws. From orbit, a lower error keeps
+    // coastlines sharp. Relax it during movement so tile downloads do not compete with navigation.
+    const height = scene.camera.positionCartographic.height;
+    const orbit = Cesium.Math.clamp((height - 2e6) / 3e6, 0, 1);
+    const orbitError = lowDetail ? 1.5 : 1;
+    const error = moving ? settledError * 2 : Cesium.Math.lerp(settledError, orbitError, orbit);
+    if (globe.maximumScreenSpaceError === error) return;
+    globe.maximumScreenSpaceError = error;
+    scene.requestRender();
+  }
+  updateGlobeDetail(false);
+  scene.camera.moveStart.addEventListener(() => updateGlobeDetail(true));
   // Tiles kept ready to draw after they leave the screen: coming back to them is instant (~60 ms).
   // Phones and small-memory devices keep fewer.
   globe.tileCacheSize = BUDGET.globeTiles;
@@ -296,7 +310,8 @@ export async function createScene(container, config) {
         terrain = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true, requestWaterMask: true });
         terrainName = "Cesium World Terrain";
       } else if (await terrariumReachable(1800)) {
-        terrain = new TerrariumTerrainProvider({ credit: TERRARIUM_CREDIT, seafloor: earth.seafloor });
+        const waterMask = earth.seafloor ? undefined : await loadWaterMasks();
+        terrain = new TerrariumTerrainProvider({ credit: TERRARIUM_CREDIT, seafloor: earth.seafloor, waterMask });
         terrainName = "AWS Terrain Tiles, with 1 m lidar in the US (USGS 3DEP) and New Zealand (LINZ)";
       } else {
         terrain = await Cesium.CesiumTerrainProvider.fromUrl(REEARTH_TERRAIN, {
@@ -534,19 +549,36 @@ export async function createScene(container, config) {
   applyLighting();
   earth.governor = createGovernor(viewer);
   let settling = 0;
-  const stopRefining = () => { clearTimeout(settling); settling = 0; earth.governor.release("map-refinement"); };
-  const refine = () => {
+  let readyFrames = 0;
+  const stopRefining = () => {
+    if (!settling) return;
+    clearTimeout(settling);
+    settling = 0;
+    earth.governor.release("map-refinement");
+  };
+  earth.refineMap = () => {
+    updateGlobeDetail(false);
+    scene.requestRender();
     if (settling) return;
-    earth.governor.hold("map-refinement", 24);
+    readyFrames = 0;
+    earth.governor.hold("map-refinement", 30);
     settling = setTimeout(stopRefining, 6000);
   };
-  firstMap.then(refine);
-  scene.camera.moveEnd.addEventListener(() => { stopRefining(); refine(); });
-  globe.tileLoadProgressEvent.addEventListener((count) => { if (count === 0) stopRefining(); });
+  firstMap.then(earth.refineMap);
+  scene.camera.moveStart.addEventListener(stopRefining);
+  scene.camera.moveEnd.addEventListener(earth.refineMap);
+  scene.postRender.addEventListener(() => {
+    if (!settling) return;
+    // Cached views may stay at zero queued tiles and never emit a progress event.
+    readyFrames = globe.tilesLoaded ? readyFrames + 1 : 0;
+    if (readyFrames >= 3) stopRefining();
+  });
   earth.budget = BUDGET;
+  earth.zoomSettled = new Cesium.Event();
   earth.frames = createFrameMonitor(earth);
   earth.prefetch = createPrefetch(earth);
   earth.terrainReady = setupTerrain();
+  animateWater(earth, Cesium);
   return earth;
 }
 
@@ -604,6 +636,7 @@ function createPrefetch(earth) {
   const LIMIT = 12;
   let controller = new AbortController();
   let queue = [], active = 0, focus = "";
+  let completion, complete;
   let usingSphere = false;
 
   function mapPoint(lon, lat, level) {
@@ -626,11 +659,13 @@ function createPrefetch(earth) {
         .catch(() => {})
         .finally(() => { active--; pump(); });
     }
+    if (!active && !queue.length) complete?.();
   }
 
-  function prioritize(lon, lat, distance, context = []) {
+  function prioritize(lon, lat, distance, context = [], { terrain = false } = {}) {
     if (!globe.show || document.hidden) return;
-    const layer = earth.basemapLayers[+(earth.basemapLayers.length > 1 && distance > 80000)];
+    const [near, far] = earth.basemapLayers;
+    const layer = far && distance >= far.fade[1] ? far : near;
     const provider = layer?.imageryProvider;
     if (!(provider instanceof Cesium.UrlTemplateImageryProvider) || !provider.url.includes("{z}")) return;
     const scale = 2 * Math.tan((camera.frustum.fovy || 1) / 2);
@@ -640,9 +675,10 @@ function createPrefetch(earth) {
     const target = Math.max(0, Math.min(provider.maximumLevel ?? 20, Math.round(Math.log2(world / (pixel * 256)))));
     const [cx, cy] = mapPoint(lon, lat, Math.max(0, target - 2)).map(Math.floor);
     const key = provider.url + ":" + target + "/" + cx + "/" + cy;
-    if (focus === key) return;
+    if (focus === key) return completion;
     focus = key;
     controller.abort();
+    complete?.();
     controller = new AbortController();
     const urls = new Set();
     function add(lng, latitude, z, dx = 0, dy = 0) {
@@ -660,10 +696,15 @@ function createPrefetch(earth) {
     for (const p of context) add(p.lon, p.lat, target);
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) add(lon, lat, target, dx, dy);
     queue = [...urls];
+    completion = new Promise((resolve) => { complete = resolve; });
     pump();
+    const providerTerrain = viewer.terrainProvider;
+    return terrain && providerTerrain.warm
+      ? Promise.all([completion, providerTerrain.warm(lon, lat, [target - 2, target - 1], 0)])
+      : completion;
   }
 
-  function warmView(position, heading, pitch) {
+  function warmView(position, heading, pitch, options) {
     if (!position || !globe.show) return;
     ghost.frustum = camera.frustum.clone();
     ghost.setView({ destination: position, orientation: { heading, pitch, roll: 0 } });
@@ -678,7 +719,7 @@ function createPrefetch(earth) {
       const ground = ellipsoid.cartesianToCartographic(Cesium.Ray.getPoint(ray, hit.start));
       if (ground) hits.push({ lon: Cesium.Math.toDegrees(ground.longitude), lat: Cesium.Math.toDegrees(ground.latitude), distance: hit.start });
     }
-    if (hits.length) prioritize(hits[0].lon, hits[0].lat, hits[0].distance, hits.slice(1));
+    if (hits.length) return prioritize(hits[0].lon, hits[0].lat, hits[0].distance, hits.slice(1), options);
   }
 
   const flyTo = camera.flyTo.bind(camera);
