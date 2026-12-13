@@ -207,14 +207,20 @@ export async function createScene(container, config) {
   }));
   let baseLayers = basemapLayers(BASEMAPS.esri);
   baseLayers.forEach((layer, i) => viewer.imageryLayers.add(layer, i + 1));
+  let flightView = false;
+  let cruiseMosaic = false;
   // The far mosaic fades with camera height; fully faded it is hidden, so its tiles stop loading.
   const updateBasemap = () => {
     const height = viewer.scene.camera.positionCartographic.height;
-    const far = baseLayers[1];
+    const [near, far] = baseLayers;
     if (!far) return;
-    const alpha = farMosaicAlpha(height, far.fade);
+    // A low-angle cruise sees many Esri zoom levels at once, often from different surveys.
+    // Keep one mosaic from the foreground to the horizon and let its parent tiles fill in.
+    cruiseMosaic = flightView && height >= (cruiseMosaic ? 2500 : 3500);
+    const alpha = cruiseMosaic ? 1 : farMosaicAlpha(height, far.fade);
     far.alpha = alpha;
     far.show = alpha > 0.01;
+    near.show = !cruiseMosaic;
   };
   updateBasemap();
   viewer.scene.preRender.addEventListener(updateBasemap);
@@ -251,7 +257,7 @@ export async function createScene(container, config) {
     const height = scene.camera.positionCartographic.height;
     const orbit = Cesium.Math.clamp((height - 2e6) / 3e6, 0, 1);
     const orbitError = lowDetail ? 1.5 : 1;
-    const error = moving ? settledError * 2 : Cesium.Math.lerp(settledError, orbitError, orbit);
+    const error = moving && !flightView ? settledError * 2 : Cesium.Math.lerp(settledError, orbitError, orbit);
     if (globe.maximumScreenSpaceError === error) return;
     globe.maximumScreenSpaceError = error;
     scene.requestRender();
@@ -359,6 +365,13 @@ export async function createScene(container, config) {
     },
     get basemapLayers() { return baseLayers; },
     basemapId: "esri",
+    setFlightImagery(on) {
+      if (flightView === on) return;
+      flightView = on;
+      updateBasemap();
+      updateGlobeDetail(false);
+      scene.requestRender();
+    },
     photoreal: null, // Cesium3DTileset when on
     cityMesh: null,
     cityMeshId: "",
@@ -661,10 +674,10 @@ function createPrefetch(earth) {
     if (!active && !queue.length) complete?.();
   }
 
-  function prioritize(lon, lat, distance, context = [], { terrain = false } = {}) {
+  function prioritize(lon, lat, distance, context = [], { terrain = false, flight = false } = {}) {
     if (!globe.show || document.hidden) return;
     const [near, far] = earth.basemapLayers;
-    const layer = far && distance >= far.fade[1] ? far : near;
+    const layer = far && (!near.show || (!flight && distance >= far.fade[1])) ? far : near;
     const provider = layer?.imageryProvider;
     if (!(provider instanceof Cesium.UrlTemplateImageryProvider) || !provider.url.includes("{z}")) return;
     const scale = 2 * Math.tan((camera.frustum.fovy || 1) / 2);
@@ -673,7 +686,7 @@ function createPrefetch(earth) {
     const pixel = Math.max(1, distance) * scale / Math.max(400, scene.canvas.height);
     const target = Math.max(0, Math.min(provider.maximumLevel ?? 20, Math.round(Math.log2(world / (pixel * 256)))));
     const [cx, cy] = mapPoint(lon, lat, Math.max(0, target - 2)).map(Math.floor);
-    const key = provider.url + ":" + target + "/" + cx + "/" + cy;
+    const key = provider.url + ":" + target + "/" + cx + "/" + cy + (flight ? "/flight" : "");
     if (focus === key) return completion;
     focus = key;
     controller.abort();
@@ -689,10 +702,17 @@ function createPrefetch(earth) {
       if (!requested.has(url) && urls.size < LIMIT) urls.add(url);
     }
     add(lon, lat, Math.max(0, target - 3));
+    if (flight) {
+      // Warm coarser ground toward the horizon first. The visible tile scheduler still owns detail.
+      for (const p of context) {
+        const levels = Math.max(0, Math.round(Math.log2(p.distance / distance)));
+        add(p.lon, p.lat, Math.max(0, target - levels - 1));
+      }
+    }
     const nearer = Math.max(0, target - 1);
-    for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) add(lon, lat, nearer, dx, dy);
     add(lon, lat, target);
-    for (const p of context) add(p.lon, p.lat, target);
+    for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) add(lon, lat, nearer, dx, dy);
+    if (!flight) for (const p of context) add(p.lon, p.lat, target);
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) add(lon, lat, target, dx, dy);
     queue = [...urls];
     completion = new Promise((resolve) => { complete = resolve; });
@@ -709,7 +729,9 @@ function createPrefetch(earth) {
     ghost.setView({ destination: position, orientation: { heading, pitch, roll: 0 } });
     const { clientWidth: width, clientHeight: height } = scene.canvas;
     const hits = [];
-    for (const [u, v] of [[0.5, 0.54], [0.3, 0.62], [0.7, 0.62], [0.5, 0.73]]) {
+    const samples = [[0.5, 0.54], [0.3, 0.62], [0.7, 0.62], [0.5, 0.73]];
+    if (options?.flight) samples.push([0.5, 0.38], [0.25, 0.46], [0.75, 0.46]);
+    for (const [u, v] of samples) {
       point.x = width * u;
       point.y = height * v;
       const ray = ghost.getPickRay(point);

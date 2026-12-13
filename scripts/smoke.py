@@ -596,6 +596,52 @@ def place_names_and_marks(base, page, ctx):
 
 
 @check
+def flight_imagery_stays_consistent(base, page, ctx):
+    path = "**/api/v1/aircraft/abc123/track"
+    page.route(path, lambda route: route.fulfill(json={"path": []}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=55.1935,87.7557,12,121,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.evaluate("""() => {
+          const { air, earth } = window.earth;
+          earth.setBasemap("esri");
+          earth.refineMap();
+          window.settledFlightDetail = earth.globe.maximumScreenSpaceError;
+          const warm = earth.prefetch.warmView;
+          window.flightWarmCount = 0;
+          earth.prefetch.warmView = (...args) => {
+            if (args[3]?.flight) window.flightWarmCount++;
+            return warm(...args);
+          };
+          air.follow("flights", {
+            geometry: { type: "Point", coordinates: [87.7557, 55.1935] },
+            properties: { title: "SMOKE842", "ICAO address": "abc123", "Track (°)": 122,
+              "Barometric altitude (ft)": 39000, "Ground speed (kt)": 505 },
+          }, "chase");
+        }""")
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const [near, mosaic] = earth.basemapLayers;
+          return window.flightWarmCount > 0 && !near.show && mosaic.show && mosaic.alpha === 1 &&
+            earth.globe.maximumScreenSpaceError === window.settledFlightDetail;
+        }""", timeout=20000)
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const mosaic = earth.basemapLayers[1];
+          const tiles = earth.globe._surface._tilesToRender;
+          const covered = tiles.filter(tile => tile.data?.imagery?.some(item => item.readyImagery?.imageryLayer === mosaic));
+          return tiles.length > 0 && covered.length / tiles.length >= 0.95;
+        }""", timeout=25000)
+        page.screenshot(path=str(OUT / "flight-imagery-consistent.jpg"), type="jpeg", quality=85)
+        page.get_by_role("button", name="Free", exact=True).click()
+        page.wait_for_function("window.earth.earth.basemapLayers[0].show")
+        page.get_by_role("button", name="Leave flight view").click()
+    finally:
+        page.unroute(path)
+    return "chase uses one mosaic and full terrain refinement, warms the ground ahead, and restores Esri in free view"
+
+
+@check
 def cockpit_instruments(base, page, ctx):
     path = "**/api/v1/aircraft/abc123/track"
     page.route(path, lambda route: route.fulfill(json={"path": []}))

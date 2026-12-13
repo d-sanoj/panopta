@@ -756,6 +756,7 @@ export function createAir(earth, layers, { api, say }) {
     follow.engaged = true;
     if (wasFlying && cancelFlight) viewer.camera.cancelFlight();
     follow.mode = mode;
+    earth.setFlightImagery(mode !== "free");
     const entering = instruments.hidden && mode === "cockpit";
     instruments.hidden = mode !== "cockpit";
     navDisplay.hidden = mode !== "cockpit";
@@ -797,6 +798,7 @@ export function createAir(earth, layers, { api, say }) {
         if (follow.live.length > 3000) follow.live.shift();
       },
     };
+    earth.setFlightImagery(mode !== "free");
     follow.live.push([Date.now() / 1000, follow.plane.lon, follow.plane.lat, follow.plane.alt, follow.plane.track]);
     const position = new Cesium.CallbackPositionProperty(() => {
       const here = now3();
@@ -876,6 +878,7 @@ export function createAir(earth, layers, { api, say }) {
     const item = byLayer.get(layerId)?.planes.get(key);
     if (item) item.billboard.show = true;
     follow = null;
+    earth.setFlightImagery(false);
     briefFor = null;
     if (flying) viewer.camera.cancelFlight();
     pace();
@@ -921,6 +924,15 @@ export function createAir(earth, layers, { api, say }) {
         destination: Cesium.Cartesian3.fromDegrees(lon, lat, altitude),
         orientation: { heading: track * RAD, pitch: Math.atan2((vs * FEET) / 60, Math.max(40, follow.plane.speed)) - 4 * RAD, roll: 0 },
       });
+    }
+    if (follow.engaged && follow.mode !== "free" && follow.plane.speed > 30 &&
+        Number.isFinite(follow.plane.track) && t >= (follow.nextMapWarm ?? 0)) {
+      follow.nextMapWarm = t + 4500;
+      const camera = viewer.camera;
+      const spot = camera.positionCartographic;
+      const [lon, lat] = travel(spot.longitude / RAD, spot.latitude / RAD, follow.plane.track, follow.plane.speed * 15);
+      const ahead = Cesium.Cartesian3.fromDegrees(lon, lat, spot.height);
+      earth.prefetch.warmView(ahead, camera.heading, camera.pitch, { flight: true });
     }
   });
   document.addEventListener("keydown", (event) => {
