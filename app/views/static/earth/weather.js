@@ -10,6 +10,7 @@
 import { Cesium } from "./scene.js";
 import { LinePrimitive } from "./sky.js";
 import { getJSON } from "./net.js";
+import { BANDS, placeImagery } from "./layermodel.js";
 
 const STEP_MIN = 10;
 const HISTORY_MIN = 180;
@@ -219,7 +220,8 @@ export function createWeather(earth, { api, layers, say }) {
         credit: new Cesium.Credit(field.source),
       });
       if (revision !== imageryRevision) return;
-      imagery = earth.viewer.imageryLayers.addImageryProvider(provider);
+      // The colour field sits over the map and the data overlays, under the streaks drawn above them.
+      imagery = placeImagery(earth.viewer.imageryLayers, new Cesium.ImageryLayer(provider), BANDS.field);
       imagery.alpha = 0.46;
       scene.requestRender();
     } catch {

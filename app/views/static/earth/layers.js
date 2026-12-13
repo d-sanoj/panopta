@@ -5,6 +5,7 @@
 import { reliefProvider } from "./relief.js";
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
+import { BANDS, buildGrid, featureSignature, indicesInView, isTimed, nextTileChange, placeImagery, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
 import { getJSON } from "./net.js";
 import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
 
@@ -60,19 +61,10 @@ export function createLayers(earth, { api, say }) {
   // --- Raster layers ---------------------------------------------------------------------------
   // nowCOAST layers can show a past frame (the weather timeline); null is the latest.
   let tileTime = null;
-  const isTimed = (layer) => layer.mode === "tiles" && layer.tiles.some((url) => url.includes("nowcoast.noaa.gov"));
-
-  function tileUrl(layer, template) {
-    const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
-    let url = (template.startsWith("/") ? location.origin + template : template)
-      .replace("{imagery-date}", day)
-      .replace("{bbox-epsg-3857}", "{westProjected},{southProjected},{eastProjected},{northProjected}")
-      .replace("{-y}", "{reverseY}");
-    if (url.includes("nowcoast.noaa.gov")) {
-      url += tileTime ? `&TIME=${encodeURIComponent(tileTime)}` : `&_refresh=${Math.floor(Date.now() / (layer.refresh * 1000))}`;
-    }
-    return url;
-  }
+  const tileUrl = (layer, template) => buildTileUrl(layer, template, { tileTime, origin: location.origin });
+  // Each overlay keeps the place its catalog position gives it, whatever order layers are turned on in
+  // and however often they refresh, so radar never ends up under the sea marks it was over a minute ago.
+  const rankFor = (layer) => rankOf(catalog.indexOf(layer), catalog.length);
 
   // A module can draw a tile layer its own way (clouds: a moving layer above the globe). It returns
   // false when it cannot, and the plain tiles show instead.
@@ -87,15 +79,20 @@ export function createLayers(earth, { api, say }) {
         return;
       }
     }
+    const url = tileUrl(layer, layer.tiles[0]);
+    // The same URL means the same tiles: a timer tick on a fixed overlay keeps what is already loaded.
+    if (st.imagery && st.imageryUrl === url) return;
     // A new frame is laid over the old one, which goes once the new tiles have had time to arrive:
     // the timeline never flashes empty ground between frames.
     if (crossfade && st.imagery) {
       const old = st.imagery;
       st.imagery = null;
-      setTimeout(() => { if (viewer.imageryLayers.contains(old)) viewer.imageryLayers.remove(old, true); }, 1500);
+      // Each outgoing frame has its own timer, so quick timeline steps never strand an old frame.
+      (st.fading ??= new Set()).add(old);
+      setTimeout(() => dropFaded(st, old), 1500);
     } else hideRaster(st);
     const provider = new Cesium.UrlTemplateImageryProvider({
-      url: tileUrl(layer, layer.tiles[0]),
+      url,
       tileWidth: layer.tile_size || 256,
       tileHeight: layer.tile_size || 256,
       maximumLevel: layer.max_zoom ?? 18,
@@ -105,7 +102,8 @@ export function createLayers(earth, { api, say }) {
     });
     provider.errorEvent.addEventListener((error) => { error.retry = false; });
     if (layer.encoding === "terrarium") reliefProvider(provider, layer.tile_size || 256);
-    st.imagery = viewer.imageryLayers.addImageryProvider(provider);
+    st.imagery = placeImagery(viewer.imageryLayers, new Cesium.ImageryLayer(provider), BANDS.overlay, rankFor(layer));
+    st.imageryUrl = url;
     st.imagery.alpha = layer.opacity ?? 0.85;
     // Overlays that only make sense up close (sea marks, ski pistes) fade in near their minimum zoom.
     if (layer.min_zoom > 3) st.imagery.minimumTerrainLevel = Math.max(0, layer.min_zoom - 2);
@@ -113,15 +111,24 @@ export function createLayers(earth, { api, say }) {
     st.count = null;
   }
 
+  function dropFaded(st, old) {
+    if (!st.fading?.delete(old)) return;
+    if (viewer.imageryLayers.contains(old)) viewer.imageryLayers.remove(old, true);
+    scene.requestRender();
+  }
+
   function hideRaster(st) {
+    for (const old of st.fading ?? []) dropFaded(st, old);
     if (st.overridden) { rasterOverrides.get(st.layer.id)?.hide(st); st.overridden = false; }
     if (st.imagery) viewer.imageryLayers.remove(st.imagery, true);
     st.imagery = null;
+    st.imageryUrl = null;
   }
 
   // --- Feature layers --------------------------------------------------------------------------
   function clearDrawing(st) {
     st.signature = null;
+    st.grid = null;
     if (st.renderer) st.renderer.clear(st);
     st.renderer = null;
     if (st.billboards) { scene.primitives.remove(st.billboards); st.billboards = null; }
@@ -206,12 +213,9 @@ export function createLayers(earth, { api, say }) {
       return;
     }
     // A refresh that brought the same features back changes nothing on screen: skip the rebuild.
-    let signature = features.length;
-    for (const feature of features) {
-      const c = feature.geometry?.coordinates;
-      const first = Array.isArray(c?.[0]) ? (Array.isArray(c[0][0]) ? c[0][0] : c[0]) : c;
-      signature = (signature * 31 + (first?.[0] ?? 0) * 1e5 + (first?.[1] ?? 0) * 7e4 + String(feature.properties?.title ?? "").length) % 1e15;
-    }
+    // The fingerprint covers every property and both ends of each shape, so a changed magnitude, status
+    // or colour redraws. It is taken after the filter, so changing a search redraws too.
+    const signature = featureSignature(features);
     if (st.signature === signature && (st.billboards || st.source || st.ground)) return;
     st.signature = signature;
     clearDrawing(st);
@@ -250,7 +254,13 @@ export function createLayers(earth, { api, say }) {
           disableDepthTestDistance: isCamera ? Number.POSITIVE_INFINITY : clamp ? 6e3 : 3e5,
         });
       }
-      if (!clamp) liftSoon();
+      // Icons at sea level are lifted onto the terrain near the view; a grid finds the ones in view fast.
+      if (!clamp) {
+        const positions = new Array(st.billboards.length);
+        for (let i = 0; i < st.billboards.length; i++) positions[i] = st.billboards.get(i).id?.feature?.geometry?.coordinates;
+        st.grid = buildGrid(positions, 1);
+        liftSoon();
+      }
       // Names near the camera for small layers.
       if (points.length <= MAX_LABELS) {
         st.labels = scene.primitives.add(new Cesium.LabelCollection({ scene }));
@@ -328,8 +338,11 @@ export function createLayers(earth, { api, say }) {
         const polygons = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
         for (const line of lines) {
           if (line.length < 2) continue;
+          const material = own(feature, 0.95);
           const entity = st.source.entities.add({
-            polyline: { positions: ring(line), width, material: own(feature, 0.95), clampToGround: drape },
+            // Lines too many to drape run on the ellipsoid; where a hill rises over them they still show
+            // (drawn through the terrain) instead of vanishing under it.
+            polyline: { positions: ring(line), width, material, clampToGround: drape, ...(drape ? {} : { depthFailMaterial: material, arcType: Cesium.ArcType.GEODESIC }) },
           });
           entity.pick = { layerId: layer.id, feature };
         }
@@ -361,10 +374,19 @@ export function createLayers(earth, { api, say }) {
     const rect = viewer.camera.computeViewRectangle();
     if (!rect) return;
     const pad = 0.01;
+    const view = {
+      west: Cesium.Math.toDegrees(rect.west), south: Cesium.Math.toDegrees(rect.south),
+      east: Cesium.Math.toDegrees(rect.east), north: Cesium.Math.toDegrees(rect.north),
+    };
+    let lifted = 0;
     for (const st of states.values()) {
       if (!st.selected || !st.billboards || st.clamped) continue;
       const collection = st.billboards;
-      for (let i = 0; i < collection.length; i++) {
+      const indices = st.grid ? indicesInView(st.grid, view, Cesium.Math.toDegrees(pad)) : null;
+      const count = indices ? indices.length : collection.length;
+      for (let k = 0; k < count; k++) {
+        const i = indices ? indices[k] : k;
+        if (i >= collection.length) continue;
         const billboard = collection.get(i);
         const [lon, lat] = billboard.id?.feature?.geometry?.coordinates ?? [];
         if (!Number.isFinite(lon)) continue;
@@ -375,9 +397,10 @@ export function createLayers(earth, { api, say }) {
         if (height === undefined || Math.abs((billboard.liftedTo ?? 0) - height) < 1) continue;
         billboard.liftedTo = height;
         billboard.position = Cesium.Cartesian3.fromRadians(x, y, height);
+        lifted += 1;
       }
     }
-    scene.requestRender();
+    if (lifted) scene.requestRender();
   }
   let liftTimer = 0;
   const liftSoon = () => { clearTimeout(liftTimer); liftTimer = setTimeout(liftNearView, 120); };
@@ -397,7 +420,9 @@ export function createLayers(earth, { api, say }) {
     if (layer.mode === "tiles") {
       showRaster(st);
       notify();
-      st.timer = setTimeout(() => refresh(st), Math.max(60, layer.refresh) * 1000);
+      // Wake when the URL can next change (the next refresh period, or the next imagery day), not on a
+      // fixed beat that would rebuild unchanged overlays.
+      st.timer = setTimeout(() => refresh(st), nextTileChange(layer));
       return;
     }
     if (layer.mode !== "data") return;

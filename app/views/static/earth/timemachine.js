@@ -12,6 +12,7 @@
 
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
+import { BANDS, placeImagery } from "./layermodel.js";
 
 const GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
 const day = (offset) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
@@ -119,7 +120,7 @@ export function createTimeMachine(earth, { api, say }) {
     try { made = await Promise.resolve(provider(side)); } catch { made = null; }
     if (!made) return;
     // Dated imagery sits just above the basemap, below data overlays.
-    side.layer = viewer.imageryLayers.addImageryProvider(made, 1);
+    side.layer = placeImagery(viewer.imageryLayers, new Cesium.ImageryLayer(made), BANDS.dated);
     side.layer.splitDirection = compare ? (sideName === "before" ? Cesium.SplitDirection.LEFT : Cesium.SplitDirection.RIGHT) : Cesium.SplitDirection.NONE;
     made.errorEvent?.addEventListener((error) => { error.retry = false; });
   }

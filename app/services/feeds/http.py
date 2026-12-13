@@ -15,6 +15,13 @@ class FeedError(Exception):
 
 
 class FeedClient:
+    # Every data layer keeps one snapshot per place it was asked about, so the cache holds a few hundred
+    # entries: enough for every global layer plus the local layers around a few recent views, without
+    # one busy layer pushing the others out and sending each of them back to its provider.
+    CACHE_ENTRIES = 400
+    # Distinct upstream refreshes running at once; past this a request gets a readable "busy" answer.
+    MAX_INFLIGHT = 64
+
     def __init__(self):
         self.http = httpx.AsyncClient(
             headers={"User-Agent": "GlobeWorkbench/0.1 (public geographic data)"},
@@ -50,7 +57,7 @@ class FeedClient:
             return previous[2]
 
         if key not in self.inflight:
-            if len(self.inflight) >= 32:
+            if len(self.inflight) >= self.MAX_INFLIGHT:
                 raise FeedError("The server is already refreshing other data.")
             self.inflight[key] = asyncio.create_task(self._refresh(key, ttl, loader, previous, mark_stale))
         return await asyncio.shield(self.inflight[key])
@@ -78,5 +85,12 @@ class FeedClient:
     def _remember(self, key, until, discard_at, snapshot):
         self.cache[key] = (until, discard_at, snapshot)
         self.cache.move_to_end(key)
-        if len(self.cache) > 160:
+        if len(self.cache) > self.CACHE_ENTRIES:
+            self._prune(monotonic())
+
+    def _prune(self, now):
+        """Drop entries too old to serve even as stale, then the least recently used until it fits."""
+        for key in [key for key, entry in self.cache.items() if entry[1] <= now]:
+            del self.cache[key]
+        while len(self.cache) > self.CACHE_ENTRIES:
             self.cache.popitem(last=False)
