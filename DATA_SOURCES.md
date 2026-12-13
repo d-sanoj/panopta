@@ -97,6 +97,19 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Satellites · Debris | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/elements/) |
 | Space missions | Map data · Global launch sites · Keyless | [The Space Devs Launch Library 2](https://thespacedevs.com/llapi) |
 | My SDR receiver | Map data · Your local antenna · Your receiver | [readsb](https://github.com/wiedehopf/readsb) |
+| SIGMETs and weather advisories | Map data · Worldwide (advisories over the US) · Keyless | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) |
+| G-AIRMETs (US) | Map data · Contiguous United States · Keyless | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) |
+| Pilot reports (PIREPs) | Reference · Mostly North America · Opt-in, set AWC_PIREPS_ENABLED=1 | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) |
+| Gliders and paragliders | Map data · Worldwide, near the map center · Keyless | [Open Glider Network (ODbL)](https://www.glidernet.org/) |
+| Fireballs | Map data · Worldwide · Keyless | [NASA CNEOS](https://cneos.jpl.nasa.gov/fireballs/) |
+| Meteor trajectories | Map data · Worldwide (where cameras are) · Keyless | [Global Meteor Network (CC BY 4.0)](https://globalmeteornetwork.org/data/) |
+| Satellite ground stations | Map data · Worldwide · Keyless | [SatNOGS Network (CC BY-SA 4.0)](https://network.satnogs.org/) |
+| Whole-Earth photos (DSCOVR) | Map data · The sunlit side of Earth · Keyless | [NASA EPIC](https://epic.gsfc.nasa.gov/) |
+| Where the Moon is overhead | Map data · Worldwide · Keyless | [NASA SVS Dial-A-Moon](https://svs.gsfc.nasa.gov/gallery/moonphase/) |
+| Solar flares and storms | Map data · The Sun, drawn over the place it was overhead · Keyless | [NASA DONKI (CCMC)](https://kauai.ccmc.gsfc.nasa.gov/DONKI/) |
+| Neutrino alerts (IceCube) | Map data · The sky, drawn over the place it was overhead · Keyless | [IceCube via NASA GCN](https://gcn.gsfc.nasa.gov/amon_icecube_gold_bronze_events.html) |
+| Wandering magnetic poles | Map data · The Arctic and the Southern Ocean · Keyless | [NOAA NCEI](https://www.ncei.noaa.gov/products/wandering-geomagnetic-poles) |
+| Ionosphere electron content | Reference · Worldwide · Opt-in, set GLOTEC_ENABLED=1 | [NOAA SWPC GloTEC](https://www.swpc.noaa.gov/products/glotec) |
 
 ### Hazards
 
@@ -109,6 +122,14 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | JTWC cyclone warnings | Map data · Indian and Pacific basins · Keyless | [JTWC](https://www.metoc.navy.mil/jtwc/jtwc.html) |
 | Active fires | Map data · Global, last 24 hours · Keyless | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) |
 | Cyclone tracks and cones | Map data · Atlantic and eastern/central Pacific · Keyless | [NOAA NHC](https://www.nhc.noaa.gov/gis/) |
+| Disaster damage mapping (Copernicus) | Map data · Worldwide · Keyless | [Copernicus Emergency Management Service](https://rapidmapping.emergency.copernicus.eu/) |
+| NSW bush fires | Map data · New South Wales, Australia · Keyless | [NSW Rural Fire Service (CC BY 4.0)](https://www.rfs.nsw.gov.au/news-and-media/stay-up-to-date/feeds) |
+| Avalanche danger | Map data · Switzerland and US mountain ranges · Keyless | [WSL Institute for Snow and Avalanche Research SLF (CC BY 4.0)](https://www.slf.ch/en/services-and-products/slf-data-service/) · [Avalanche.org](https://avalanche.org/) |
+| US drought | Map data · United States · Keyless | [US Drought Monitor (NDMC, USDA, NOAA)](https://droughtmonitor.unl.edu/) |
+| Japan earthquakes | Map data · Japan · Keyless | [P2PQuake (JMA data)](https://www.p2pquake.net/develop/json_api_v2/) |
+| New Zealand earthquakes | Map data · New Zealand · Keyless | [GeoNet (CC BY 3.0 NZ)](https://api.geonet.org.nz/) |
+| New Zealand volcano alerts | Map data · New Zealand · Keyless | [GeoNet (CC BY 3.0 NZ)](https://www.geonet.org.nz/volcano) |
+| Smoke plumes | Reference · North America · Opt-in, set HMS_SMOKE_ENABLED=1 | [NOAA Hazard Mapping System](https://www.ospo.noaa.gov/products/land/hms.html) |
 
 ### Transport
 
@@ -188,6 +209,14 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | River flood forecast, forecast points, 100-year flood zones | Map imagery · Global · Keyless | [Copernicus GloFAS](https://global-flood.emergency.copernicus.eu/) |
 | Population density | Map imagery and counts · Global, 100 m, 2000–2020 · Keyless (a free key raises limits) | [WorldPop](https://www.worldpop.org/) |
 | Land cover | Map imagery · Global, 10 m, 2021 · Keyless · CC BY 4.0 | [ESA WorldCover](https://esa-worldcover.org/) |
+| Argo floats | Map data · World ocean · Keyless | [Argo GDAC (Ifremer)](https://argo.ucsd.edu/data/) |
+| Coral bleaching alerts | Map tiles · Tropical seas · Keyless | [NOAA Coral Reef Watch](https://coralreefwatch.noaa.gov/product/5km/) |
+| Waves and currents | Map data · World ocean, near the map center · Keyless | [Open-Meteo Marine (CC BY 4.0, non-commercial)](https://open-meteo.com/en/docs/marine-weather-api) |
+| Ocean gliders | Map data · Mostly US waters · Keyless | [US IOOS Glider DAC](https://gliders.ioos.us/) |
+| Marine species sightings | Map data · World ocean · Keyless | [OBIS](https://obis.org/) |
+| World ports | Map data · Worldwide · Keyless | [NGA World Port Index (Pub. 150)](https://msi.nga.mil/Publications/WPI) |
+| Antarctic icebergs | Map data · Southern Ocean · Keyless | [US National Ice Center](https://usicecenter.gov/Products/AntarcIcebergs) |
+| Meteorite landings | Map data · Worldwide · Keyless | [The Meteoritical Society via NASA](https://data.nasa.gov/) |
 
 ### Maps & imagery
 
@@ -203,6 +232,9 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | National 3D buildings | 3D Tiles · Japan, the Netherlands, Switzerland (load by themselves below 25 km) · Keyless | [MLIT PLATEAU](https://www.mlit.go.jp/plateau/) · [3DBAG](https://3dbag.nl/) · [swisstopo swissBUILDINGS3D](https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0-beta) |
 | Building heights from satellite | Heights · Africa, South and Southeast Asia, Latin America (−56° to 42° lat) · Keyless · CC BY 4.0 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/) |
 | 1 m lidar terrain | Terrain · United States, New Zealand · Keyless | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) · [LINZ (CC BY 4.0)](https://registry.opendata.aws/nz-elevation/) |
+| Africa surface water | Map tiles · Africa · Keyless | [Digital Earth Africa](https://www.digitalearthafrica.org/platform-resources/services) |
+| Africa cropland | Map tiles · Africa · Keyless | [Digital Earth Africa](https://www.digitalearthafrica.org/platform-resources/services) |
+| Roman Empire map | Map tiles · The Roman world · Keyless | [Digital Atlas of the Roman Empire (CC BY 4.0, Johan Åhlfeldt)](https://imperium.ahlfeldt.se/) |
 
 ### Street-level imagery
 
@@ -228,6 +260,19 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Dams | Map data · Global, uneven · Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) · [Open Infrastructure Map](https://openinframap.org/) |
 | Submarine cables | Map data · Global · Keyless · CC BY-NC-SA 3.0 | [TeleGeography](https://www.submarinecablemap.com/) |
 | Mapped installations | Map data · Worldwide where mapped · Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) |
+| European power mix | Map data · 38 European countries · Keyless | [Energy-Charts, Fraunhofer ISE (CC BY 4.0)](https://api.energy-charts.info/) |
+| Wind turbines (US) | Map data · United States, near the map center · Keyless | [US Wind Turbine Database (USGS, LBNL, ACP)](https://energy.usgs.gov/uswtdb/) |
+| Amateur radio signals | Map data · Worldwide · Keyless | [PSKReporter](https://pskreporter.info/) |
+| Tor relays | Map data · Worldwide · Keyless | [Tor Project Onionoo (CC0)](https://metrics.torproject.org/onionoo.html) |
+| Internet route collectors | Map data · Worldwide · Keyless | [RIPE NCC RIS via RIPEstat](https://stat.ripe.net/docs/data_api) |
+
+### Society
+
+| Layer | Status and coverage | Provider |
+|---|---|---|
+| Ancient places | Map data · The Greek and Roman world, near the map center · Keyless | [Pleiades (CC BY 3.0)](https://pleiades.stoa.org/) |
+| World languages | Map data · Worldwide · Keyless | [Glottolog (CC BY 4.0)](https://glottolog.org/) |
+| Night sky darkness | Map data · Worldwide · Keyless | [Globe at Night (NOIRLab, CC BY 4.0)](https://globeatnight.org/) |
 
 ### Optional layers with a free key
 
@@ -238,6 +283,27 @@ These register only when the key is set in the environment (see `.env.example`).
 | Street-level images | `MAPILLARY_CLIENT_TOKEN` | [Mapillary Graph API](https://www.mapillary.com/developer/api-documentation) |
 | Air quality monitors | `OPENAQ_API_KEY` | [OpenAQ v3](https://docs.openaq.org/) |
 | Live traffic flow | `TOMTOM_API_KEY` (tiles are proxied by the server) | [TomTom raster flow tiles](https://developer.tomtom.com/traffic-api/documentation/traffic-flow/raster-flow-tiles) |
+
+### Checked and not built
+
+These were checked for this round and left out; each stays in the in-app catalog with its reason so nobody adds it by mistake.
+
+| Source | Why not |
+|---|---|
+| [Asteroid close approaches](https://ssd-api.jpl.nasa.gov/doc/cad.html) | JPL lists asteroids passing Earth but gives no sky position, so there is no honest place to put them on the globe. |
+| [Gravitational-wave alerts](https://gracedb.ligo.org/superevents/public/) | LIGO, Virgo and KAGRA publish each event's sky area as a FITS probability map, which needs a sky view rather than a point. |
+| [Neutron monitors (cosmic rays)](https://www.nmdb.eu/) | NMDB data are free for non-commercial use only and have no documented JSON service. |
+| [Lightning flashes from orbit (GOES GLM)](https://registry.opendata.aws/noaa-goes/) | Flashes arrive as NetCDF files every 20 seconds; reading them needs a new scientific file library. |
+| [Home seismometers (Raspberry Shake)](https://raspberryshake.org/) | Raspberry Shake's terms do not allow its data to be integrated into another back end and passed on. |
+| [Magnetic observatories](https://intermagnet.org/) | INTERMAGNET minute data are CC BY-NC 4.0, so commercial use needs permission. |
+| [Bird song detections](https://app.birdweather.com/) | BirdWeather publishes no terms of use for its API. |
+| [Whale-listening buoys](https://dcs.whoi.edu/) | WHOI's buoys report through per-deployment tables, and no public list of the buoys now at sea could be confirmed. |
+| [Hydrothermal vents](https://vents-data.interridge.org/) | The InterRidge vent database is CC BY-NC-SA 4.0 and has no stable download address. |
+| [Landslide reports](https://gpm.nasa.gov/landslides/) | NASA's Cooperative Open Online Landslide Repository could not be confirmed at a stable map service address. |
+| [Food insecurity (IPC)](https://fews.net/) | FEWS NET sets a usage policy per dataset, so each would need its own review. |
+| [Weather stations (Meteostat)](https://dev.meteostat.net/) | Meteostat's bulk data come as Parquet files per station, which need a new file library. |
+| [Internet censorship tests](https://ooni.org/data/) | OONI's measurements are CC BY-NC-SA, so commercial use is not allowed. |
+| [Sea ice extent](https://nsidc.org/data/g02135) | NSIDC's daily images are in polar stereographic projection and their paths could not be confirmed. |
 
 ### Tools and bundled data
 

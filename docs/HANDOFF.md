@@ -144,6 +144,53 @@ Limits found, so nobody chases them again:
 - The GloFAS API needs a Copernicus account; its WMS does not.
 - Terrascope's WorldCover WMTS resets connections from here; the AWS COGs work.
 
+## Open data round (December 13, branch `duetedits_feature`)
+
+Forty new layers from the open data list, the 3D trees and animated water taken out, and a set of layer
+fixes. Every new layer is keyless; DATA_SOURCES.md lists each one with its provider and refresh.
+
+Where the code is:
+
+| Module | Layers |
+|---|---|
+| `feeds/datasets.py` | Shared helpers: CSV tables with folded headers (`table`, `column`), time parsing, Maidenhead grid squares. |
+| `feeds/aviation_hazards.py` | SIGMETs, G-AIRMETs (AWC), gliders (OGN), pilot reports (opt-in). |
+| `feeds/space_events.py` | Fireballs (JPL), meteors (GMN), SatNOGS stations, astronaut photos, the Moon, solar storms (DONKI), neutrino alerts (IceCube via AMON), magnetic poles (NOAA WMM), ionosphere (opt-in). |
+| `feeds/disasters.py` | Copernicus EMS activations, NSW fires, avalanche danger, US Drought Monitor, Japan and New Zealand quakes, NZ volcanoes, smoke plumes (opt-in). |
+| `feeds/power.py` | Europe power mix (Fraunhofer ISE's Energy-Charts), wind turbines (USWTDB, local, zoom 8+). |
+| `feeds/networks.py` | Radio spots (PSKReporter), Tor relays, BGP route collectors. |
+| `feeds/seas.py` | Argo floats, marine forecast, ocean gliders, marine life (OBIS), ports, icebergs. |
+| `feeds/heritage.py` | Meteorite landings, ancient places (Pleiades), languages, night-sky brightness. |
+| `catalog.py` (end of file) | Registration, the `switch()` helper for opt-in sources, `wms_3857()` for WMS servers that need a Web Mercator bbox, four tile layers (coral bleaching, Africa water and crops, Roman empire) and the "Not built:" references. |
+| `earth/heights.js` | Draws what sits above the ground: meteor streaks at their height and wind turbine masts with a rotor ring. |
+| `earth/layermodel.js` | Pure functions the renderers share: imagery bands, tile URL templates, redraw signatures, the icon grid. |
+
+Removed completely: `vegetation.js`, `water.js`, `services/vegetation.py`, the `/vegetation` route, the water mask
+(`data/water-mask.bin.gz`, 903 KB) and its build script. `tests/test_removed_features.py` keeps them out.
+
+Layer fixes:
+- Dated imagery (time machine) was ordered below the basemaps and never showed; imagery now goes into named bands
+  (`layermodel.BANDS`).
+- Crossfading tile layers leaked a frame listener each time a fade was cut short.
+- The redraw check compared only feature count and ids, so a changed magnitude or colour did not redraw.
+- Lifting icons near the camera walked every icon each frame; a grid now finds the visible ones.
+- Point layers that colour each feature with `_color` (power plants) were drawn in the layer colour.
+- FeedClient's cache is pruned by age and size (`CACHE_ENTRIES`).
+
+Opt-in sources (off unless their variable is `1`; each is in `.env.example`): pilot reports
+(`AWC_PIREPS_ENABLED`), ionosphere (`GLOTEC_ENABLED`) and smoke plumes (`HMS_SMOKE_ENABLED`). They are off because
+their endpoints could not be confirmed from the build machine. The fourteen sources left out are in
+DATA_SOURCES.md under "Checked and not built", each with its reason.
+
+Traps found this round:
+- `space.js` claims any layer whose features carry "Altitude (km)"; use another key for heights.
+- Big tables (meteorites, Pleiades, languages, night sky, Argo, ports, meteors) parse in a worker thread
+  (`asyncio.to_thread`); parsing them on the event loop stalled every other request for up to 2 s.
+- DONKI answers from `ccmc.gsfc.nasa.gov`; `kauai.ccmc.gsfc.nasa.gov` is only the fallback.
+- IceCube's AMON notices write dates as YY/MM/DD (`space_events.amon_time`).
+- ERDDAP's WMS 1.1.1 wants `srs=EPSG:4326` with a lon/lat bbox: the template token `{bbox-epsg-4326}` makes
+  `layers.js` use a geographic tiling scheme.
+
 ## CI/CD (December 11)
 
 Workflows live in `.github/workflows/`; the README's "CI and releases" table says what runs where.

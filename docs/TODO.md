@@ -38,6 +38,20 @@ Follow-ups this tier surfaced:
 - [ ] Try the SDR with a real dongle, and Liveuamap and Street View with real keys, when the owner has them.
 - [ ] Owner's design pass over the placeholder panels (SDR, Street View consent, sonar, pack cards).
 
+## Open data round (December 13)
+
+- [x] 33 data layers, 4 tile layers and the heights renderer (see HANDOFF)
+- [x] 3D trees and animated water removed
+- [x] Layer stacking, redraw and icon lifting fixes
+
+Follow-ups:
+- [ ] Run `scripts/perf.py` in a browser on this branch and on `main` and compare frame times. It was not run
+      for this round because it needs Playwright and a browser installed.
+- [ ] Check the pilot report, GloTEC and smoke plume endpoints live, then turn them on by default if they answer.
+- [ ] Watch IceCube's AMON date format (YY/MM/DD); if it changes, `amon_time` drops the alerts.
+- [ ] Owner's design pass over the new layers' colours and the turbine and meteor drawing in `heights.js`.
+- [ ] Revisit the "Checked and not built" list if a licence or a stable address changes.
+
 ## Open data sources (December 11)
 
 - [x] PLATEAU, 3DBAG and swissBUILDINGS3D, loading by themselves inside their countries
