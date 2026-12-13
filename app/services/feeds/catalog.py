@@ -2,7 +2,7 @@ from functools import partial
 
 from app.models.layers import Layer, Source
 from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
-from app.services.feeds import aviation_hazards, disasters, heritage, networks, power, seas, space_events
+from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, open_earth, open_space, power, seas, space_events
 
 DATA_LOADERS = {}
 LAYERS = {}
@@ -854,17 +854,11 @@ add("night-sky", "Night sky darkness", "Society", "Worldwide",
     refresh=30 * 86400, color="#5c7cfa")
 
 # Checked and not built, with the reason (shown in the layer list so nobody adds them by mistake).
-ref("close-approaches", "Asteroid close approaches", "Flights & space", "Near Earth", "Not built: no position to draw",
-    "JPL lists asteroids passing Earth but gives no sky position, so there is no honest place to put them on the globe.",
-    "https://ssd-api.jpl.nasa.gov/doc/cad.html")
 ref("gravitational-waves", "Gravitational-wave alerts", "Flights & space", "The sky", "Not built: sky maps only",
     "LIGO, Virgo and KAGRA publish each event's sky area as a FITS probability map, which needs a sky view rather than a point.",
     "https://gracedb.ligo.org/superevents/public/")
 ref("neutron-monitors", "Neutron monitors (cosmic rays)", "Flights & space", "Worldwide", "Not built: non-commercial terms",
     "NMDB data are free for non-commercial use only and have no documented JSON service.", "https://www.nmdb.eu/")
-ref("goes-lightning", "Lightning flashes from orbit (GOES GLM)", "Weather", "The Americas", "Not built: NetCDF files",
-    "Flashes arrive as NetCDF files every 20 seconds; reading them needs a new scientific file library.",
-    "https://registry.opendata.aws/noaa-goes/")
 ref("home-seismometers", "Home seismometers (Raspberry Shake)", "Hazards", "Worldwide", "Not built: licence forbids",
     "Raspberry Shake's terms do not allow its data to be integrated into another back end and passed on.",
     "https://raspberryshake.org/")
@@ -877,15 +871,130 @@ ref("whale-buoys", "Whale-listening buoys", "Oceans & nature", "US Atlantic coas
     "https://dcs.whoi.edu/")
 ref("hydrothermal-vents", "Hydrothermal vents", "Oceans & nature", "World ocean floor", "Not built: non-commercial terms",
     "The InterRidge vent database is CC BY-NC-SA 4.0 and has no stable download address.", "https://vents-data.interridge.org/")
-ref("landslides", "Landslide reports", "Hazards", "Worldwide", "Not built: service address unconfirmed",
-    "NASA's Cooperative Open Online Landslide Repository could not be confirmed at a stable map service address.",
-    "https://gpm.nasa.gov/landslides/")
 ref("food-security", "Food insecurity (IPC)", "Society", "Countries FEWS NET covers", "Not built: terms set per dataset",
     "FEWS NET sets a usage policy per dataset, so each would need its own review.", "https://fews.net/")
 ref("weather-stations", "Weather stations (Meteostat)", "Weather", "Worldwide", "Not built: Parquet files",
     "Meteostat's bulk data come as Parquet files per station, which need a new file library.", "https://dev.meteostat.net/")
 ref("internet-censorship", "Internet censorship tests", "Infrastructure", "Worldwide", "Not built: non-commercial terms",
     "OONI's measurements are CC BY-NC-SA, so commercial use is not allowed.", "https://ooni.org/data/")
-ref("sea-ice", "Sea ice extent", "Oceans & nature", "Arctic and Antarctic", "Not built: polar projection",
-    "NSIDC's daily images are in polar stereographic projection and their paths could not be confirmed.",
-    "https://nsidc.org/data/g02135")
+
+
+# Keyless public data. These layers stay idle until selected.
+add("meteor-showers", "Meteor showers tonight", "Flights & space", "At the map center",
+    "Annual showers with a radiant above the horizon during the next 24 hours of local darkness. Click a marker for UTC time, compass bearing, elevation and moonlight.",
+    [("IAU Meteor Data Center", "https://iaumdc.astro.sk/downloads"), ("US Naval Observatory", "https://aa.usno.navy.mil/data/api"),
+     ("IMO viewing calendar", "https://www.imo.net/calendar/")],
+    loader=open_space.meteor_showers, local=True, precision=1, refresh=3600, color="#d3adff")
+add("meteor-archive", "Meteor tracks · recent archive", "Flights & space", "Worldwide camera coverage",
+    "Up to 250 observed 3D trajectories per day from the seven most recent GMN archive files. Each card gives the observing timestamp and shower when known.",
+    [("Global Meteor Network (CC BY 4.0)", "https://globalmeteornetwork.org/data/")],
+    loader=open_space.meteor_archive, refresh=21600, color="#9ddcff")
+add("orbital-fireballs", "Fireballs seen from orbit", "Flights & space", "GOES satellite coverage",
+    "Published bright-meteor detections from GOES lightning mappers, with time, estimated location, duration, and confidence where available.",
+    [("NASA GOES GLM Bolides", open_space.BOLIDES),
+     ("NASA All Sky fireball footage", "https://fireballs.ndc.nasa.gov/Site/Welcome.html")],
+    loader=open_space.satellite_fireballs, refresh=21600, color="#ffa656")
+add("close-approaches", "Asteroid close approaches · 3D", "Flights & space", "Near Earth",
+    "Up to five close approaches in the next 30 days, rendered as 48-hour Earth-centered paths from JPL Horizons.",
+    [("NASA JPL Close Approach Data", "https://ssd-api.jpl.nasa.gov/doc/cad.html"),
+     ("NASA JPL Horizons", "https://ssd-api.jpl.nasa.gov/doc/horizons.html"),
+     ("ESA Near-Earth Object Coordination Centre", "https://neo.ssa.esa.int/close-approaches")],
+    loader=open_space.asteroid_flybys, refresh=21600, color="#ffbf80")
+add("solar-eclipses", "Solar eclipse paths", "Flights & space", "Upcoming central eclipses worldwide",
+    "NASA's centerline and visibility boundaries for upcoming total and annular eclipses. Select a path for its date and the full timing table.",
+    [("NASA Eclipse Catalog", "https://eclipse.gsfc.nasa.gov/solar.html")],
+    loader=open_space.eclipse_paths, refresh=86400, color="#f5d16d")
+add("solar-measurements", "Solar wind and X-rays", "Flights & space", "Sun-facing side of Earth",
+    "Latest NOAA GOES X-ray flux and upstream solar-wind measurements, displayed at the subsolar point for their measurement time.",
+    [("NOAA Space Weather Prediction Center", "https://www.swpc.noaa.gov/products-and-data"),
+     ("Helioviewer solar imagery", "https://helioviewer.org/")],
+    loader=open_space.solar_measurements, refresh=300, color="#ffcc75")
+
+add("global-volcanoes", "Global volcano catalog", "Hazards", "Worldwide",
+    "Holocene volcanoes from the Smithsonian, with volcano type, elevation, and last known eruption year where available.",
+    [("Smithsonian Global Volcanism Program (CC0)", open_earth.GVP_CREDIT)],
+    loader=open_earth.volcanoes, refresh=86400, color="#ff855f")
+add("landslides", "Historical landslides", "Hazards", "Worldwide, historical through March 2016",
+    "Historical NASA catalog of reported rainfall-triggered landslides. Locations and reporting coverage vary.",
+    [("NASA Global Landslide Catalog", "https://catalog.data.gov/dataset/global-landslide-catalog-export"),
+     ("Kirschbaum et al. (2010)", "https://doi.org/10.1007/s11069-009-9401-4"),
+     ("Stanley & Kirschbaum (2016)", "https://doi.org/10.1016/j.geomorph.2015.03.016")],
+    loader=open_earth.landslides, local=True, min_zoom=4, precision=1, refresh=7 * 86400, color="#e4b189")
+add("historical-tsunamis", "Historical tsunami origins", "Hazards", "Worldwide, since 1900",
+    "Reported tsunami source locations and maximum water heights where known. Open an event for NOAA's coastal run-up records.",
+    [("NOAA NCEI Global Historical Tsunami Database", "https://www.ngdc.noaa.gov/hazel/view/hazards/tsunami/event-data")],
+    loader=open_earth.historical_tsunamis, refresh=86400, color="#6ca9ff")
+add("global-tide-gauges", "Global sea-level gauges", "Oceans & nature", "International tide gauge network",
+    "Research-quality UHSLC tide gauge stations. Select one to open its measured water-level archive.",
+    [("University of Hawaii Sea Level Center and NOAA", "https://uhslc.soest.hawaii.edu/datainfo/")],
+    loader=open_earth.world_tide_gauges, refresh=86400, color="#82d9fa")
+add("climate-stations", "Historical weather stations", "Weather", "Worldwide, near map center",
+    "NOAA GHCN daily observations, with links to download each nearby station's temperature, rain and snowfall records.",
+    [("NOAA NCEI GHCN Daily", "https://www.ncei.noaa.gov/pub/data/ghcn/daily/")],
+    loader=open_earth.weather_records, local=True, min_zoom=5, refresh=86400, color="#b8d8ea")
+add("atmospheric-co2", "Atmospheric CO₂ · Mauna Loa", "Weather", "Mauna Loa, Hawaii",
+    "NOAA's latest monthly mean and deseasonalized measurements, with a link to the complete historical CSV.",
+    [("NOAA Global Monitoring Laboratory", "https://gml.noaa.gov/ccgg/trends/data.html")],
+    loader=open_earth.atmospheric_co2, refresh=86400, color="#ffe28b")
+add("gbif-occurrences", "Biodiversity records (GBIF)", "Oceans & nature", "Worldwide, near map center",
+    "Nearby species observations and specimens from the last five years. Original occurrence records carry their own credit and license.",
+    [("Global Biodiversity Information Facility", "https://techdocs.gbif.org/en/openapi/v1/occurrence")],
+    loader=open_earth.gbif_occurrences, local=True, min_zoom=7, precision=2, refresh=21600, color="#a9df78")
+add("british-stations", "Great Britain rail, metro and ferry stops", "Transport", "Great Britain",
+    "National Public Transport Access Nodes for railway, metro, tram and ferry access.",
+    [("UK Department for Transport (Open Government Licence)", "https://naptan.dft.gov.uk/")],
+    loader=open_earth.british_stops, min_zoom=5, refresh=86400, color="#cbb9ff")
+
+
+def gibs_overlay(identifier, title, category, product, level, description, *, date="{archive-date}", opacity=0.85, min_zoom=0):
+    times = f"{date}/" if date else ""
+    add(identifier, title, category, "Global where available", description,
+        [("NASA GIBS", "https://nasa-gibs.github.io/gibs-api-docs/access-basics/")],
+        tiles=[f"https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/{product}/default/{times}"
+               f"GoogleMapsCompatible_Level{level}/{{z}}/{{y}}/{{x}}.png"],
+        max_zoom=level, min_zoom=min_zoom, opacity=opacity, refresh=3600)
+
+
+gibs_overlay("earth-night-lights", "Earth at night · city lights", "Maps & imagery",
+    "VIIRS_Black_Marble", 8, "Static NASA Black Marble 2016 nighttime lights composite.", date="2016-01-01", opacity=.96)
+gibs_overlay("night-radiance", "Nighttime satellite radiance", "Maps & imagery",
+    "VIIRS_NOAA20_DayNightBand", 7, "Daily nighttime radiance from NOAA-20. Moonlight and reflected light can also appear.")
+gibs_overlay("volcanic-so2", "Volcanic sulfur dioxide", "Weather",
+    "OMPS_NOAA20_SO2_Upper_Troposphere_and_Stratosphere", 6, "Satellite observations of sulfur dioxide in the upper troposphere and stratosphere.")
+gibs_overlay("satellite-floods", "Flood water · satellite observations", "Hazards",
+    "MODIS_Combined_Flood_3-Day", 9, "MODIS three-day flood-water detection. Cloud or missing coverage can obscure events.")
+gibs_overlay("surface-water-satellite", "Surface water · Landsat and Sentinel-2", "Oceans & nature",
+    "OPERA_L3_Dynamic_Surface_Water_Extent-HLS", 12, "NASA OPERA water extent mapped from harmonized Landsat and Sentinel-2 observations.", min_zoom=5)
+gibs_overlay("sea-ice", "Daily sea ice concentration", "Oceans & nature",
+    "GHRSST_L4_MUR_Sea_Ice_Concentration", 7, "Daily estimated sea ice concentration in both polar regions. The Web Mercator view ends at 85°.")
+gibs_overlay("sea-temperature", "Daily sea surface temperature", "Oceans & nature",
+    "GHRSST_L4_MUR25_Sea_Surface_Temperature", 6, "Daily MUR sea-surface temperature analysis at approximately 25 km grid resolution.")
+gibs_overlay("settlement-extent", "Built-up areas · Landsat", "Maps & imagery",
+    "Landsat_Human_Built-up_And_Settlement_Extent", 12, "Global Human Built-up and Settlement Extent derived from Landsat.", date=None, min_zoom=4)
+
+add("goes-lightning", "Lightning flashes from orbit", "Weather", "GOES-East and GOES-West coverage",
+    "Twenty-second samples of observed lightning flashes, with UTC timestamps and detected optical energy.",
+    [("NOAA GOES open archive", lightning.SOURCE)], loader=lightning.goes_lightning, refresh=180, color="#efdc61")
+
+add("tectonic-plate-boundaries", "Tectonic plate boundaries", "Hazards", "Worldwide",
+    "The Peter Bird PB2002 plate boundaries for context alongside volcanoes and earthquakes.",
+    [("Peter Bird, Hugo Ahlenius and csterling (ODC-By)", "https://github.com/fraxen/tectonicplates")],
+    loader=open_earth.tectonic_boundaries, refresh=7 * 86400, color="#f9b85c")
+add("rivers-and-lakes", "Major rivers and lakes", "Oceans & nature", "Worldwide",
+    "Names and generalized geometry of major rivers and lakes from Natural Earth.",
+    [("Natural Earth (public domain)", "https://www.naturalearthdata.com/about/terms-of-use/")],
+    loader=open_earth.rivers_and_lakes, refresh=7 * 86400, color="#65bded")
+add("forest-cover-loss", "Tree cover loss · 2001–2024", "Oceans & nature", "Worldwide",
+    "Hansen/UMD tree-cover loss. Choose any archive date in 2001–2024 to display that year alone. Tree-cover loss can have many causes.",
+    [("Hansen/UMD/Google/USGS/NASA", "https://storage.googleapis.com/earthenginepartners-hansen/GFC-2024-v1.12/download.html"),
+     ("Global Forest Watch tiles", "https://tiles.globalforestwatch.org/")],
+    tiles=["https://tiles.globalforestwatch.org/umd_tree_cover_loss/v1.12/dynamic/{z}/{x}/{y}.png?tree_cover_density_threshold=30{archive-year}"],
+    max_zoom=12, opacity=0.85, refresh=86400)
+add("french-rail-stations", "France · SNCF passenger stations", "Transport", "France",
+    "Open SNCF passenger station locations, with UIC identifiers and links to the national schedule feed.",
+    [("SNCF Open Data", "https://data.sncf.com/explore/dataset/liste-des-gares/")],
+    loader=open_earth.french_stations, refresh=86400, color="#ffa0cc")
+add("osm-power-network", "Power transmission lines and substations", "Infrastructure", "Worldwide, near map center",
+    "Publicly mapped electricity transmission lines and substations, with voltage and operator where contributed.",
+    [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")],
+    loader=open_earth.power_network, local=True, min_zoom=11, precision=15, refresh=86400, color="#ffb0f4")

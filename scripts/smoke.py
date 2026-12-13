@@ -84,6 +84,47 @@ def check(fn):
 
 
 @check
+def keyless_earth_space_layers(base, page, ctx):
+    status, catalog = api(base, "/api/v1/layers")
+    assert status == 200
+    layers = {layer["id"]: layer for layer in catalog}
+    for key in ("meteor-archive", "close-approaches", "goes-lightning", "landslides", "sea-ice", "forest-cover-loss"):
+        assert layers[key]["access"] == "Keyless" and layers[key]["mode"] != "reference"
+    archive = "**/api/v1/layers/meteor-archive/features*"
+    watch = "**/api/v1/space/watch/scout"
+    fetched = []
+    def meteor(route):
+        fetched.append(route.request.url)
+        selected = "day=" in route.request.url
+        route.fulfill(json={"fetched_at": "2026-12-13T12:00:00Z",
+            "note": "One observed track.", "features": [{"type": "Feature",
+                "geometry": {"type": "LineString", "coordinates": [[-97.2, 32.7, 95000], [-97.1, 32.71, 80000]]},
+                "properties": {"title": "Selected meteor date" if selected else "Recent meteor"}}]})
+    page.route(archive, meteor)
+    page.route(watch, lambda route: route.fulfill(json={"title": "NASA Scout", "url": "https://cneos.jpl.nasa.gov/scout/",
+        "note": "New observations pending confirmation.", "rows": [{"name": "Test candidate",
+            "detail": "12 observations · NEO score 90", "url": "https://cneos.jpl.nasa.gov/scout/"}]}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=32.7,-97.2,450,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        assert not fetched
+        page.get_by_role("button", name="Air & space", exact=True).click()
+        page.get_by_role("checkbox", name="Meteor tracks · recent archive", exact=True).check()
+        page.wait_for_function("window.earth.layers.state('meteor-archive')?.features?.[0]?.properties.title === 'Recent meteor'")
+        date_input = page.get_by_label("Archive date (UTC)")
+        date_input.fill("2026-12-12")
+        page.wait_for_function("window.earth.layers.state('meteor-archive')?.features?.[0]?.properties.title === 'Selected meteor date'")
+        assert any("day=2026-12-12" in url for url in fetched)
+        page.get_by_text("Near-Earth watchlists", exact=True).click()
+        page.get_by_text("Test candidate", exact=True).wait_for()
+        page.screenshot(path=str(OUT / "keyless-earth-space.jpg"), type="jpeg", quality=85)
+    finally:
+        page.unroute(archive)
+        page.unroute(watch)
+    return "keyless layers are opt-in, meteor dates fetch the selected day, and the near-Earth watchlist expands"
+
+
+@check
 def places_api(base, page, ctx):
     status, data = api(base, "/api/v1/places?q=DFW")
     assert status == 200 and data and near((data[0]["geometry"]["coordinates"][1], data[0]["geometry"]["coordinates"][0]), 32.9, -97.04, 10), data
@@ -492,9 +533,26 @@ def aircraft_card_photo_and_model(base, page, ctx):
           const L = window.earth.layers;
           const layer = (L.layers ?? L.catalog ?? []).find?.((l) => l.id === 'flights') ?? L.get?.('flights');
           window.earth.select({ layer, feature: { type: 'Feature', geometry: { type: 'Point', coordinates: [7.9, 54.1] },
-            properties: { title: 'NHC47', 'ICAO address': '3d0f9c', Category: 'A7' } } });
+            properties: { title: 'NHC47', 'ICAO address': '3d0f9c', Category: 'A7',
+              From: 'BRE · Bremen', To: 'HAM · Hamburg', 'Estimated arrival': '19:06 UTC',
+              'Barometric altitude (ft)': 35000, Position: 'Estimated from an OpenSky report' } } });
         }""")
+        info = page.locator(".info-panel")
+        info.get_by_text("HAM · Hamburg", exact=True).wait_for()
+        info.get_by_text("19:06 UTC", exact=True).wait_for()
+        assert not info.get_by_text("Barometric altitude (ft)", exact=True).is_visible()
+        assert not info.get_by_text("ICAO address", exact=True).is_visible()
+        info.get_by_text("BRE · Bremen", exact=True).wait_for()
+        assert info.locator("details").last.locator("summary").inner_text() == "Registration details"
+        info.get_by_text("Tracking details", exact=True).click()
+        info.get_by_text("Estimated from an OpenSky report", exact=True).wait_for()
+        info.get_by_text("Tracking details", exact=True).click()
+        info.get_by_text("Registration details", exact=True).click()
+        info.get_by_text("D-HOAE", exact=True).wait_for()
+        info.get_by_text("Registration details", exact=True).click()
         hero = page.locator(".aircraft-hero")
+        assert not hero.is_visible()
+        page.get_by_text("Aircraft preview", exact=True).click()
         hero.locator(".aircraft-hero-credit").get_by_text("Photo © Smoke Tester").wait_for(timeout=15000)
         assert hero.locator("a.aircraft-hero-photo").get_attribute("href") == "https://www.planespotters.net/photo/1/smoke"
         page.screenshot(path=str(OUT / "aircraft-card-photo.jpg"), type="jpeg", quality=80)
@@ -524,6 +582,7 @@ def aircraft_card_cockpit(base, page, ctx):
       window.earth.select({ layer: st.layer, feature: f, kind: 'aircraft', key: f.properties['ICAO address'] }); }""")
     before = center(page)
     hero = page.locator(".aircraft-hero")
+    page.get_by_text("Aircraft preview", exact=True).click()
     hero.get_by_role("tab", name="Cockpit").click()
     hero.locator(".aircraft-hero-label").get_by_text(" kt · ").wait_for(timeout=10000)
     page.wait_for_timeout(2500)
@@ -639,6 +698,63 @@ def flight_imagery_stays_consistent(base, page, ctx):
     finally:
         page.unroute(path)
     return "chase uses one mosaic and full terrain refinement, warms the ground ahead, and restores Esri in free view"
+
+
+@check
+def concise_feature_and_flight_details(base, page, ctx):
+    registry = "**/api/v1/aircraft/abc123"
+    track = "**/api/v1/aircraft/abc123/track"
+    now = time.time()
+    page.route(registry, lambda route: route.fulfill(json={"details": {"Registration": "N842PT", "Manufacturer": "Airbus"}}))
+    page.route(track, lambda route: route.fulfill(json={"path": [
+        [now - 100, 87.58, 55.19, 11850, 90],
+        [now - 25, 87.67, 55.19, 11887, 90],
+        [now - 4, 87.82, 55.19, 11887, 90],
+    ]}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=55.19,87.7,13,90,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.evaluate("""() => {
+          const { select, air } = window.earth;
+          select({ kind: "feature", layer: { id: "example", name: "Earthquake", category: "Hazards" },
+            feature: { geometry: null, properties: { title: "Example quake", Magnitude: 5.7, Provider: "USGS", Catalog: "Regional" } } });
+          window.testDetailsFlight = () => air.follow("flights", { geometry: { type: "Point", coordinates: [87.7, 55.19] },
+            properties: { title: "PAN842", "ICAO address": "abc123", "Track (°)": 90, "Barometric altitude (ft)": 39000,
+              "Ground speed (kt)": 505, From: "VIE · Vienna", To: "PEK · Beijing", _to_lon: 116.6, _to_lat: 40.1 },
+          }, "chase");
+        }""")
+        info = page.locator(".info-panel")
+        info.get_by_text("5.7", exact=True).wait_for()
+        assert not info.get_by_text("Regional", exact=True).is_visible()
+        info.get_by_text("More details", exact=True).click()
+        info.get_by_text("Regional", exact=True).wait_for()
+        page.evaluate("window.testDetailsFlight()")
+        hud = page.get_by_role("region", name="Flight telemetry")
+        hud.get_by_text("PEK · Beijing", exact=True).wait_for()
+        hud.get_by_text("Approx.", exact=False).wait_for()
+        assert not hud.get_by_text("Altitude", exact=True).is_visible()
+        hud.get_by_text("VIE · Vienna", exact=True).wait_for()
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const tiles = earth.globe._surface._tilesToRender;
+          return earth.viewer.trackedEntity && tiles.length &&
+            tiles.filter(tile => tile.data?.imagery?.some(item => item.readyImagery?.imageryLayer === earth.basemapLayers[1])).length / tiles.length >= 0.95;
+        }""")
+        page.screenshot(path=str(OUT / "flight-details-collapsed.jpg"), type="jpeg", quality=86)
+        hud.get_by_text("Tracking details", exact=True).click()
+        hud.get_by_text("Altitude", exact=True).wait_for()
+        hud.get_by_text("Registration details", exact=True).click()
+        hud.get_by_text("N842PT", exact=True).wait_for()
+        page.wait_for_function("""() => {
+          const { Cesium, earth } = window.earth;
+          return earth.viewer.entities.values.some(e => e.polyline?.arcType?.getValue() === Cesium.ArcType.GEODESIC &&
+            e.polyline.positions.getValue()?.length === 2) && !earth.viewer.entities.values.some(e => e.wall);
+        }""")
+        page.get_by_role("button", name="Leave flight view").click()
+    finally:
+        page.unroute(registry)
+        page.unroute(track)
+    return "destination and approximate arrival stay visible, secondary details expand, and Chase draws only valid flown fixes"
 
 
 @check
@@ -758,7 +874,8 @@ def bridge_and_orbital_views(base, page, ctx):
     path = "**/api/v1/layers/iss/features"
     fixture = {"type": "FeatureCollection", "fetched_at": "2026-12-09T20:00:00Z", "features": [{
         "type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.5, 47.6]},
-        "properties": {"title": "ISS test", "NORAD ID": 25544, "Altitude (km)": 412},
+        "properties": {"title": "ISS test", "NORAD ID": 25544, "Altitude (km)": 412,
+                       "_time": time.time(), "_next_seconds": 60, "_next_lon": -118.35, "_next_lat": 47.6, "_next_alt_km": 412},
     }]}
     page.route(path, lambda route: route.fulfill(json=fixture))
     try:
@@ -772,20 +889,35 @@ def bridge_and_orbital_views(base, page, ctx):
           });
         }""")
         page.get_by_role("heading", name="Test ferry").wait_for()
+        page.locator(".flight-hud:visible").get_by_text("Tracking details", exact=True).click()
         page.get_by_text("12.0 kt", exact=True).wait_for()
         page.get_by_role("button", name="Leave bridge view").click()
         page.wait_for_function("() => window.earth.layers.features('iss').length === 1")
         page.evaluate("() => window.earth.space.ride(window.earth.layers.features('iss')[0])")
         page.get_by_role("heading", name="ISS test").wait_for()
+        movements = page.evaluate("""() => new Promise((resolve) => {
+          const { Cesium, earth: { scene } } = window.earth;
+          let previous = Cesium.Cartesian3.clone(scene.camera.positionWC);
+          const samples = [];
+          const stop = scene.postRender.addEventListener(() => {
+            const next = scene.camera.positionWC;
+            samples.push(Cesium.Cartesian3.distance(previous, next));
+            Cesium.Cartesian3.clone(next, previous);
+            if (samples.length === 24) { stop(); resolve(samples); }
+          });
+          setTimeout(() => { stop(); resolve(samples); }, 5000);
+        })""")
+        assert len(movements) == 24 and sum(step > 1 for step in movements[1:]) >= 20, movements
         page.get_by_role("button", name="Look down").click()
         assert page.get_by_role("button", name="Look down").get_attribute("aria-pressed") == "true"
+        page.locator(".flight-hud:visible").get_by_text("Tracking details", exact=True).click()
         page.get_by_text("412 km altitude", exact=False).wait_for()
         page.screenshot(path=str(OUT / "orbital-view.jpg"), type="jpeg", quality=80)
         page.get_by_role("button", name="Leave orbital view").click()
         assert page.evaluate("() => window.earth.earth.scene.screenSpaceCameraController.enableInputs")
     finally:
         page.unroute(path)
-    return "AIS bridge, sustained satellite view, look-down mode and camera release"
+    return "AIS bridge details are collapsed, the satellite camera moves every frame, and look-down and exit work"
 
 
 @check

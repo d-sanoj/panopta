@@ -5,6 +5,7 @@ import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { LinePrimitive, rgbOf } from "./sky.js";
 import { getJSON } from "./net.js";
+import { detailRows, detailSection, featureDetails } from "./feature-details.js";
 import { swathBands, bandPolygons } from "./swath.js";
 import { modelUrl, SATELLITES, satelliteKind } from "./boxmodels.js";
 
@@ -42,10 +43,16 @@ export function createSpace(earth, layers, { api }) {
   orbitalPanel.hidden = true;
   orbitalPanel.innerHTML = `<header><p class="kicker">Orbital view</p>
     <button type="button" class="icon-button" aria-label="Leave orbital view">×</button></header>
-    <h2 class="flight-hud-title"></h2><p class="flight-hud-route"></p>
+    <h2 class="flight-hud-title"></h2>
     <div class="actions"><button type="button" class="button" data-view="orbit">Orbit</button>
     <button type="button" class="button" data-view="ground">Look down</button></div>`;
   document.querySelector("#panels").append(orbitalPanel);
+  const orbitalReadout = document.createElement("p");
+  orbitalReadout.className = "flight-hud-route";
+  const orbitalTracking = detailSection("Tracking details", orbitalReadout);
+  const orbitalExtra = detailSection("More details", detailRows([]));
+  const orbitalRegistration = detailSection("Registration details", detailRows([]));
+  orbitalPanel.append(orbitalTracking, orbitalExtra, orbitalRegistration);
   // Each satellite trails a short fading line along its path (the last four minutes in low orbit).
   const trails = scene.primitives.add(new LinePrimitive({ radius: 5e7 }));
   const rgbCache = new Map();
@@ -156,6 +163,7 @@ export function createSpace(earth, layers, { api }) {
     worldTime = time;
     worldStarted = performance.now();
     worldRate = rate;
+    if (riding) riding.position = null;
     if (time == null) {
       // Back to now: the next live refresh replaces these, and until then positions run from now.
       if (wasShifted) for (const [layerId, entry] of byLayer) { worldTime = Date.now(); fetchAt(layerId, entry); worldTime = null; }
@@ -391,7 +399,8 @@ export function createSpace(earth, layers, { api }) {
     // On the dot exactly (the dots step every 90 ms; a model run from the live clock would drift off it
     // by hundreds of metres at orbital speed), facing along the path.
     const wall = clockNow();
-    const here = shownSat.item.billboard?.position ?? at(shownSat.item, wall, new Cesium.Cartesian3()).position;
+    const tracked = riding?.item === shownSat.item ? riding.position : null;
+    const here = tracked ?? shownSat.item.billboard?.position ?? at(shownSat.item, wall, new Cesium.Cartesian3()).position;
     const now = at(shownSat.item, wall, new Cesium.Cartesian3()).position;
     Cesium.Cartesian3.clone(at(shownSat.item, wall + 2000, ahead).position, ahead);
     Cesium.Cartesian3.subtract(ahead, now, sf);
@@ -407,7 +416,6 @@ export function createSpace(earth, layers, { api }) {
     m[12] = here.x; m[13] = here.y; m[14] = here.z; m[15] = 1;
     shownSat.model.modelMatrix = m;
   }
-  scene.preRender.addEventListener(() => { if (shownSat?.model) placeSatellite(); });
 
   function hideSatelliteModel() {
     if (shownSat?.model) shownSat.model.show = false;
@@ -450,25 +458,47 @@ export function createSpace(earth, layers, { api }) {
     for (const button of orbitalPanel.querySelectorAll("[data-view]")) button.setAttribute("aria-pressed", String(button.dataset.view === mode));
   }
 
-  let lastRideFrame = 0;
+  const rideTarget = new Cesium.Cartesian3();
+  const rideOffset = new Cesium.Cartesian3();
+  const rideLocation = new Cesium.Cartographic();
+  const ridePitch = new Cesium.HeadingPitchRange();
   let lastReading = 0;
   scene.preRender.addEventListener(() => {
     const now = performance.now();
-    if (!riding || now - lastRideFrame < 65) return;
-    lastRideFrame = now;
+    if (!riding) return;
     const current = find(riding.feature);
     if (!current) { stopRide(); return; }
-    const [lon, lat, altitude] = current.item.now;
+    const { item } = current;
+    // Only the ridden satellite needs a fresh position every frame.
+    at(item, clockNow(), rideTarget);
+    if (!riding.position) {
+      riding.position = Cesium.Cartesian3.clone(rideTarget);
+      riding.correctedAt = -Infinity;
+    } else if (item !== riding.item || item.start !== riding.start) {
+      Cesium.Cartesian3.subtract(riding.position, rideTarget, riding.correction);
+      riding.correctedAt = now;
+    }
+    riding.item = item;
+    riding.start = item.start;
+    const fraction = Math.min(1, (now - riding.correctedAt) / 1800);
+    const blend = 1 - fraction * fraction * (3 - 2 * fraction);
+    Cesium.Cartesian3.multiplyByScalar(riding.correction, blend, rideOffset);
+    Cesium.Cartesian3.add(rideTarget, rideOffset, riding.position);
+    Cesium.Cartographic.fromCartesian(riding.position, undefined, rideLocation);
+    const altitude = rideLocation.height;
     const down = riding.mode === "ground";
-    const target = Cesium.Cartesian3.fromDegrees(lon, lat, down ? 0 : altitude);
-    const range = down ? Math.max(2000, altitude) : Cesium.Math.clamp(altitude * 0.065, 2500, 1e6);
-    viewer.camera.lookAt(target, new Cesium.HeadingPitchRange(0, down ? -Math.PI / 2 : -25 * RAD, range));
-    if (now - lastReading > 400) {
+    const target = down ? Cesium.Cartesian3.fromRadians(rideLocation.longitude, rideLocation.latitude, 0, undefined, rideTarget)
+      : riding.position;
+    ridePitch.pitch = down ? -Math.PI / 2 : -25 * RAD;
+    ridePitch.range = down ? Math.max(2000, altitude) : Cesium.Math.clamp(altitude * 0.065, 2500, 1e6);
+    viewer.camera.lookAt(target, ridePitch);
+    if (orbitalTracking.open && now - lastReading > 400) {
       lastReading = now;
-      orbitalPanel.querySelector(".flight-hud-route").textContent =
-        `${Math.round(altitude / 1000).toLocaleString()} km altitude · Subpoint ${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+      orbitalReadout.textContent =
+        `${Math.round(altitude / 1000).toLocaleString()} km altitude · Subpoint ${(rideLocation.latitude / RAD).toFixed(2)}°, ${(rideLocation.longitude / RAD).toFixed(2)}°`;
     }
   });
+  scene.preRender.addEventListener(() => { if (shownSat?.model) placeSatellite(); });
   orbitalPanel.querySelector("[aria-label]").addEventListener("click", stopRide);
   for (const button of orbitalPanel.querySelectorAll("[data-view]")) button.addEventListener("click", () => cameraMode(button.dataset.view));
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") stopRide(); });
@@ -493,13 +523,19 @@ export function createSpace(earth, layers, { api }) {
     ride(feature) {
       const current = find(feature);
       if (!current) return;
-      riding = { feature, layerId: current.layerId };
+      riding = { feature, layerId: current.layerId, correction: new Cesium.Cartesian3() };
       viewer.camera.cancelFlight();
       scene.screenSpaceCameraController.enableInputs = false;
       orbitalPanel.querySelector("h2").textContent = feature.properties.title || "Satellite";
+      const groups = featureDetails(feature.properties, { registered: true });
+      orbitalExtra.hidden = !groups.extra.length;
+      orbitalExtra.lastElementChild.replaceWith(detailRows(groups.extra));
+      orbitalRegistration.hidden = !groups.registration.length;
+      orbitalRegistration.lastElementChild.replaceWith(detailRows(groups.registration));
+      orbitalTracking.open = orbitalExtra.open = orbitalRegistration.open = false;
       orbitalPanel.hidden = false;
       cameraMode("orbit");
-      governor.hold("orbital-view", 15);
+      governor.hold("orbital-view", earth.budget.tier === "low" ? 30 : 60);
     },
   };
 }

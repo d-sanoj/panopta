@@ -1,13 +1,14 @@
 // Aircraft at their real altitude: plane symbols turned to their track, moved forward between feed
 // updates, 3D airliners for the ones near the camera, and a flight view (chase or cockpit camera,
-// flown path as a glowing ribbon with a curtain to the ground, and a telemetry panel).
+// recorded flight path, and a telemetry panel).
 
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { aircraftKind, modelUrl } from "./models.js";
 import { aircraftSpec, loadFleetSet } from "./fleetset.js";
 import { LinePrimitive, rgbOf } from "./sky.js";
-import { getJSON } from "./net.js";
+import { distanceKm, getJSON } from "./net.js";
+import { detailRows, featureDetails, flightSummary } from "./feature-details.js";
 
 export const AIR_LAYERS = new Set(["flights", "military-flights", "emergency-squawks", "sdr"]);
 const KNOTS = 0.514444;
@@ -50,6 +51,42 @@ function nearness(zoom) {
   return x * x * (3 - 2 * x);
 }
 
+// Preserve actual fixes and real turns. Missing reports and implausible jumps break the line.
+export function flownLegs(rows, now) {
+  const ordered = rows.filter((row) => Array.isArray(row) && row.length >= 4 &&
+    row.slice(0, 4).every(Number.isFinite) && row[0] <= now &&
+    Math.abs(row[1]) <= 180 && Math.abs(row[2]) <= 90)
+    .sort((a, b) => a[0] - b[0]).slice(-1500);
+  const legs = [];
+  let leg = [];
+  for (const row of ordered) {
+    const last = leg.at(-1);
+    if (last) {
+      const elapsed = row[0] - last[0];
+      if (elapsed < 1) continue;
+      const distance = distanceKm({ lon: last[1], lat: last[2] }, { lon: row[1], lat: row[2] });
+      if (elapsed > 240 || distance > elapsed * 0.43 + 0.3) {
+        if (leg.length > 1) legs.push(leg);
+        leg = [];
+      } else if (distance < 0.015 && Math.abs(last[3] - row[3]) < 10) {
+        // A stationary refresh is the new time for the same point.
+        leg[leg.length - 1] = row;
+        continue;
+      }
+    }
+    leg.push(row);
+  }
+  if (leg.length) legs.push(leg);
+  return legs.slice(-12);
+}
+
+export function fixIsBehind(fix, here, heading) {
+  if (!Number.isFinite(heading)) return true;
+  const east = (((fix[1] - here[0] + 540) % 360) - 180) * Math.cos(here[1] * RAD);
+  const north = fix[2] - here[1];
+  return east * Math.sin(heading * RAD) + north * Math.cos(heading * RAD) <= 0;
+}
+
 function planeFrom(feature, now = performance.now()) {
   const p = feature.properties;
   const [lon, lat] = feature.geometry.coordinates;
@@ -71,6 +108,12 @@ function planeFrom(feature, now = performance.now()) {
     vs: Number(p["Vertical rate (ft/min)"]),
     t0: now,
   };
+}
+
+function reportedFix(plane, properties) {
+  const age = Number(properties["Seconds since position"]);
+  const seconds = Number.isFinite(age) && age > 0 ? age : 0;
+  return [Date.now() / 1000 - seconds, plane.lon, plane.lat, plane.alt, plane.track];
 }
 
 function positionAt(plane, now) {
@@ -291,7 +334,8 @@ export function createAir(earth, layers, { api, say }) {
   function moveAll(now) {
     const zoom = earth.zoom();
     const far = earth.cameraHeight() > 4e7;
-    tails.show = bows.show = !far && !replaying;
+    tails.show = !far && !replaying;
+    bows.show = tails.show && !follow;
     if (far || replaying) return;
     view = { near: nearness(zoom), tailKm: Math.max(3, Math.min(900, 900 / 2 ** (zoom - 2))) };
     tails.buffer.reset();
@@ -306,7 +350,7 @@ export function createAir(earth, layers, { api, say }) {
       }
     }
     tails.commit();
-    if (bowsDirty || Math.abs(view.near - bowsNear) > 0.04) buildBows();
+    if (!follow && (bowsDirty || Math.abs(view.near - bowsNear) > 0.04)) buildBows();
   }
 
   // How often aircraft need to move to look smooth from here: a few times a second from orbit, more
@@ -495,7 +539,8 @@ export function createAir(earth, layers, { api, say }) {
       </div>
       <button type="button" class="icon-button flight-hud-close" aria-label="Leave flight view">×</button></header>
     <h2 class="flight-hud-title"></h2>
-    <p class="flight-hud-route"></p>
+    <dl class="props flight-summary"></dl>
+    <details class="feature-disclosure flight-tracking"><summary>Tracking details</summary>
     <dl class="flight-hud-stats">
       <div><dt>Altitude</dt><dd data-k="alt"></dd></div>
       <div><dt>Ground speed</dt><dd data-k="gs"></dd></div>
@@ -504,10 +549,22 @@ export function createAir(earth, layers, { api, say }) {
     </dl>
     <figure class="flight-hud-chart"><figcaption>Altitude · reported fixes</figcaption>
       <svg viewBox="0 0 320 110" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <div class="flight-hud-axis"></div></figure>`;
+      <div class="flight-hud-axis"></div></figure></details>
+    <details class="feature-disclosure flight-extra"><summary>More details</summary><div></div></details>
+    <details class="feature-disclosure flight-registration"><summary>Registration details</summary><div></div></details>`;
   document.querySelector("#panels").append(hud);
   hud.querySelector(".flight-hud-close").addEventListener("click", () => stopFollow());
   for (const button of hud.querySelectorAll("[data-mode]")) button.addEventListener("click", () => setMode(button.dataset.mode));
+  const tracking = hud.querySelector(".flight-tracking");
+  const extraDetails = hud.querySelector(".flight-extra");
+  const registration = hud.querySelector(".flight-registration");
+  const summary = hud.querySelector(".flight-summary");
+  const summaryRows = detailRows(flightSummary({}));
+  summary.replaceChildren(...summaryRows.children);
+  const summaryValues = summary.querySelectorAll("dd");
+  tracking.addEventListener("toggle", () => { if (tracking.open) renderHud(); });
+  registration.addEventListener("toggle", () => { if (registration.open) void loadRegistration(); });
+
   const instruments = document.createElement("div");
   instruments.className = "cockpit-instruments";
   instruments.hidden = true;
@@ -682,14 +739,21 @@ export function createAir(earth, layers, { api, say }) {
   function renderHud() {
     if (!follow) return;
     const here = now3();
-    const set = (k, html) => { hud.querySelector(`[data-k="${k}"]`).innerHTML = html; };
-    set("alt", follow.plane.onGround ? "Ground" : `${Math.round(here[2] / FEET).toLocaleString()}<small>ft</small>`);
-    set("gs", `${Math.round(follow.plane.speed / KNOTS)}<small>kt</small>`);
+    const p = follow.feature.properties;
+    flightSummary(p, here, follow.plane.speed).forEach(([, value], index) => {
+      const field = summaryValues[index];
+      if (field.textContent !== value) field.textContent = value;
+    });
     const vs = verticalSpeed();
-    const node = hud.querySelector('[data-k="vs"]');
-    node.className = vs > 150 ? "is-up" : vs < -150 ? "is-down" : "";
-    set("vs", vs === null ? "—" : `${vs > 0 ? "+" : ""}${Math.round(vs).toLocaleString()}<small>ft/min</small>`);
-    set("hdg", Number.isFinite(follow.plane.track) ? `${Math.round(follow.plane.track)}<small>°</small>` : "—");
+    if (tracking.open) {
+      const set = (k, html) => { hud.querySelector(`[data-k="${k}"]`).innerHTML = html; };
+      set("alt", follow.plane.onGround ? "Ground" : `${Math.round(here[2] / FEET).toLocaleString()}<small>ft</small>`);
+      set("gs", `${Math.round(follow.plane.speed / KNOTS)}<small>kt</small>`);
+      const node = hud.querySelector('[data-k="vs"]');
+      node.className = vs > 150 ? "is-up" : vs < -150 ? "is-down" : "";
+      set("vs", vs === null ? "—" : `${vs > 0 ? "+" : ""}${Math.round(vs).toLocaleString()}<small>ft/min</small>`);
+      set("hdg", Number.isFinite(follow.plane.track) ? `${Math.round(follow.plane.track)}<small>°</small>` : "—");
+    }
     if (!instruments.hidden) {
       const track = Number.isFinite(follow.plane.track) ? String(Math.round(follow.plane.track) % 360).padStart(3, "0") : "—";
       trackReadout.textContent = `${track}°`;
@@ -703,7 +767,8 @@ export function createAir(earth, layers, { api, say }) {
       instrumentDetail.textContent = `${vertical}${remain == null ? "" : ` · ${remain.toLocaleString()} km to destination`}`;
       drawMap(here);
     }
-    const svg = hud.querySelector("svg");
+    if (!tracking.open) return;
+    const svg = hud.querySelector(".flight-hud-chart svg");
     const axis = hud.querySelector(".flight-hud-axis");
     const list = trailPoints();
     if (list.length < 2) { svg.innerHTML = ""; axis.textContent = "Loading the flight's history…"; return; }
@@ -719,35 +784,69 @@ export function createAir(earth, layers, { api, say }) {
     axis.innerHTML = `<span>${clock(t0)}</span><span>${clock(t0 + (t1 - t0) / 2)}</span><span>${clock(t1)} UTC</span>`;
   }
 
+  const trailColor = Cesium.Color.fromCssColorString("#84dbe9");
   function drawTrail() {
     if (!follow) return;
-    const list = trailPoints();
-    if (list.length < 2) return;
-    // Long tracks: keep the last 1,500 points so the ribbon stays light.
-    // The history is rebuilt once a second; its last point is the aircraft and moves every frame (livePositions).
-    const points = list.slice(-1500);
-    follow.trailPositions = Cesium.Cartesian3.fromDegreesArrayHeights(points.flatMap((row) => [row[1], row[2], row[3] * exaggeration]));
-  }
-
-  // The trail with its newest point exactly under the aircraft as drawn this frame, so the ribbon
-  // stays attached to the tail instead of catching up once a second.
-  function livePositions() {
-    const list = follow?.trailPositions;
-    if (!list?.length) return [];
+    const now = Date.now() / 1000;
     const here = now3();
-    if (!here) return list;
-    list[list.length - 1] = Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration, undefined, list[list.length - 1]);
-    return list;
+    const legs = follow.track ??= flownLegs([...(follow.path ?? []), ...follow.live], now);
+    const newest = (legs.at(-1) ?? []).slice();
+    // A corrected live position can land behind a recently reported fix.
+    while (newest.length && now - newest.at(-1)[0] < 120 &&
+           !fixIsBehind(newest.at(-1), here, follow.plane.track)) newest.pop();
+    follow.lastTrailFix = newest.at(-1);
+    const drawn = [...legs.slice(0, -1), newest].filter((leg) => leg.length > 1);
+    const signature = `${follow.trackRevision}/${newest.length}/${exaggeration}`;
+    if (signature === follow.trailSignature) return;
+    follow.trailSignature = signature;
+    for (const entity of follow.recordedTrails) viewer.entities.remove(entity);
+    follow.recordedTrails = drawn.map((leg) => viewer.entities.add({
+      show: follow.mode !== "cockpit",
+      polyline: {
+        positions: Cesium.Cartesian3.fromDegreesArrayHeights(leg.flatMap((row) => [row[1], row[2], row[3] * exaggeration])),
+        width: 2.5,
+        material: trailColor.withAlpha(0.64),
+        arcType: Cesium.ArcType.GEODESIC,
+      },
+    }));
   }
 
-  async function loadPath(hex) {
+  const liveLine = [new Cesium.Cartesian3(), new Cesium.Cartesian3()];
+  function livePositions() {
+    const last = follow?.lastTrailFix;
+    if (!last || Date.now() / 1000 - last[0] > 120) return [];
+    const here = now3();
+    const track = follow.plane.track;
+    if (!Number.isFinite(track) || !fixIsBehind(last, here, track)) return [];
+    const [lon, lat] = travel(here[0], here[1], track + 180, 34);
+    if (!fixIsBehind(last, [lon, lat], track)) return [];
+    Cesium.Cartesian3.fromDegrees(last[1], last[2], last[3] * exaggeration, undefined, liveLine[0]);
+    Cesium.Cartesian3.fromDegrees(lon, lat, here[2] * exaggeration, undefined, liveLine[1]);
+    return liveLine;
+  }
+
+  async function loadPath(ride) {
     try {
-      const data = await getJSON(`${api}/aircraft/${hex}/track`);
-      if (!follow || follow.hex !== hex) return;
-      follow.path = (data.path ?? []).filter((row) => Number.isFinite(row[1]) && Number.isFinite(row[2]));
+      const data = await getJSON(`${api}/aircraft/${ride.hex}/track`);
+      if (follow !== ride) return;
+      ride.path = flownLegs(data.path ?? [], Date.now() / 1000).flat();
+      ride.track = null;
+      ride.trackRevision++;
       drawTrail();
       renderHud();
     } catch { /* live samples still draw */ }
+  }
+
+  async function loadRegistration() {
+    const ride = follow;
+    if (!ride || ride.registryRequested) return;
+    ride.registryRequested = true;
+    const data = await getJSON(`${api}/aircraft/${ride.hex}`).catch(() => null);
+    if (follow !== ride) return;
+    const entries = [...new Map([...featureDetails(ride.feature.properties, { aircraft: true }).registration,
+      ...Object.entries(data?.details ?? {})])];
+    if (entries.length) registration.lastElementChild.replaceChildren(detailRows(entries));
+    else registration.lastElementChild.textContent = "Registration data unavailable";
   }
 
   function setMode(mode, cancelFlight = true) {
@@ -762,6 +861,8 @@ export function createAir(earth, layers, { api, say }) {
     navDisplay.hidden = mode !== "cockpit";
     placeNavDisplay();
     follow.entity.show = mode !== "cockpit";
+    follow.trail.show = mode !== "cockpit";
+    for (const entity of follow.recordedTrails) entity.show = mode !== "cockpit";
     if (entering) loadBriefing();
     for (const button of hud.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
     const controller = scene.screenSpaceCameraController;
@@ -785,7 +886,8 @@ export function createAir(earth, layers, { api, say }) {
     const key = keyOf(feature);
     const p = feature.properties;
     follow = {
-      key, hex, layerId, feature, plane: planeFrom(feature), path: null, live: [], correction: null, mode, engaged: false,
+      key, hex, layerId, feature, plane: planeFrom(feature), path: null, live: [], recordedTrails: [],
+      track: null, trackRevision: 0, correction: null, mode, engaged: false,
       update(next) {
         const t = performance.now();
         const before = now3();
@@ -794,12 +896,16 @@ export function createAir(earth, layers, { api, say }) {
         const after = positionAt(follow.plane, t);
         const jump = Math.hypot((before[0] - after[0]) * Math.cos(after[1] * RAD), before[1] - after[1]) * 111000;
         follow.correction = jump < 4000 ? { at: t, dlon: before[0] - after[0], dlat: before[1] - after[1], dalt: before[2] - after[2] } : null;
-        follow.live.push([Date.now() / 1000, follow.plane.lon, follow.plane.lat, follow.plane.alt, follow.plane.track]);
-        if (follow.live.length > 3000) follow.live.shift();
+        follow.live.push(reportedFix(follow.plane, next.properties));
+        if (follow.live.length > 1500) follow.live.shift();
+        follow.track = null;
+        follow.trackRevision++;
+        drawTrail();
       },
     };
     earth.setFlightImagery(mode !== "free");
-    follow.live.push([Date.now() / 1000, follow.plane.lon, follow.plane.lat, follow.plane.alt, follow.plane.track]);
+    bows.show = false;
+    follow.live.push(reportedFix(follow.plane, p));
     const position = new Cesium.CallbackPositionProperty(() => {
       const here = now3();
       return here ? Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration) : undefined;
@@ -820,18 +926,12 @@ export function createAir(earth, layers, { api, say }) {
     });
     follow.entity.pick = { layerId, feature, kind: "aircraft", key };
     follow.trail = viewer.entities.add({
+      show: mode !== "cockpit",
       polyline: {
         positions: new Cesium.CallbackProperty(livePositions, false),
-        width: 9,
-        material: new Cesium.PolylineGlowMaterialProperty({ glowPower: 0.22, taperPower: 1, color: Cesium.Color.fromCssColorString("#5fd8ff") }),
+        width: 2.5,
+        material: trailColor.withAlpha(0.80),
         arcType: Cesium.ArcType.NONE,
-      },
-    });
-    follow.curtain = viewer.entities.add({
-      wall: {
-        positions: new Cesium.CallbackProperty(livePositions, false),
-        material: Cesium.Color.fromCssColorString("#5fd8ff").withAlpha(0.1),
-        outline: false,
       },
     });
     // Hide the moving symbol of the followed plane; the model replaces it.
@@ -839,20 +939,17 @@ export function createAir(earth, layers, { api, say }) {
     const item = entry?.planes.get(key);
     if (item) item.billboard.show = false;
     hud.querySelector(".flight-hud-title").textContent = String(p.title ?? hex.toUpperCase()).trim();
-    const from = p._from_code || String(p.From ?? "").split(" · ")[0];
-    const to = p._to_code || String(p.To ?? "").split(" · ")[0];
-    // Feed text goes in as text, never as markup.
-    const route = hud.querySelector(".flight-hud-route");
-    const extra = [p.Type, p.Registration, ...(from && to ? [] : [p.subtitle])].filter(Boolean).join(" · ");
-    const part = (tag, text) => { const node = document.createElement(tag); node.textContent = text; return node; };
-    route.replaceChildren(...(from && to ? [part("b", from), part("span", " → "), part("b", to)] : []),
-      ...(extra || !(from && to) ? [part("small", extra || "Route unknown")] : []));
+    const groups = featureDetails(p, { aircraft: true, coordinates: feature.geometry.coordinates });
+    extraDetails.hidden = !groups.extra.length;
+    extraDetails.lastElementChild.replaceChildren(detailRows(groups.extra));
+    registration.lastElementChild.replaceChildren(groups.registration.length ? detailRows(groups.registration) : "Loading registration…");
+    for (const group of [tracking, extraDetails, registration]) group.open = false;
     hud.hidden = false;
     document.body.classList.add("is-following");
     pace();
     drawTrail();
     renderHud();
-    loadPath(hex);
+    loadPath(follow);
     // Fly in close first, then lock on.
     const here = now3();
     const track = Number.isFinite(follow.plane.track) ? follow.plane.track : 0;
@@ -874,7 +971,7 @@ export function createAir(earth, layers, { api, say }) {
     scene.screenSpaceCameraController.enableInputs = true;
     viewer.entities.remove(follow.entity);
     viewer.entities.remove(follow.trail);
-    viewer.entities.remove(follow.curtain);
+    for (const entity of follow.recordedTrails) viewer.entities.remove(entity);
     const item = byLayer.get(layerId)?.planes.get(key);
     if (item) item.billboard.show = true;
     follow = null;

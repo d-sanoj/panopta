@@ -19,6 +19,13 @@ from app.services.feeds.http import FeedError
 
 # --- NASA CNEOS fireballs -------------------------------------------------------------------------------------
 FIREBALLS = "https://ssd-api.jpl.nasa.gov/fireball.api"
+_jpl_slot = asyncio.Lock()
+
+
+async def read_jpl(client, url, params):
+    # JPL asks clients to submit only one request at a time across its SSD APIs.
+    async with _jpl_slot:
+        return await json_data(client, url, params)
 
 
 def jpl_rows(data):
@@ -31,7 +38,7 @@ def jpl_rows(data):
 
 async def fireballs(client, *_):
     since = (datetime.now(UTC) - timedelta(days=3 * 365)).strftime("%Y-%m-%d")
-    rows = jpl_rows(await json_data(client, FIREBALLS, {"date-min": since, "req-loc": "true", "sort": "-date"}))
+    rows = jpl_rows(await read_jpl(client, FIREBALLS, {"date-min": since, "req-loc": "true", "sort": "-date"}))
     features = []
     for row in rows:
         lat, lon = finite(row.get("lat")), finite(row.get("lon"))
@@ -73,10 +80,13 @@ def gmn_columns(header_lines):
     raise FeedError("The meteor summary has no recognisable header.")
 
 
-def gmn_trajectories(text, limit=2500):
+def gmn_trajectories(text, limit=2500, *, sample=False):
     lines = text.splitlines()
     columns = gmn_columns([line for line in lines if line.startswith("#")])
     features = []
+    if sample:
+        lines = [line for line in lines if line.strip() and not line.startswith("#")]
+        lines = lines[::max(1, (len(lines) + limit - 1) // limit)]
     for line in lines:
         if line.startswith("#") or not line.strip():
             continue

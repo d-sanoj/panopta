@@ -41,6 +41,9 @@ export function rankOf(position, total) {
 
 // --- Tile URLs -------------------------------------------------------------------------------------
 
+export const hasArchiveDate = (layer) => layer?.id === "meteor-archive" ||
+  (layer?.tiles ?? []).some((url) => url.includes("{archive-date}") || url.includes("{archive-year}"));
+
 export const isTimed = (layer) => layer?.mode === "tiles" && (layer.tiles ?? []).some((url) => url.includes("nowcoast.noaa.gov"));
 
 /** Whether a tile layer's pictures change while it is on. Our own tile proxies (radar, traffic, fishing)
@@ -57,10 +60,14 @@ export const isGeographic = (template = "") => template.includes("{bbox-epsg-432
 
 /** The URL Cesium fetches for a tile layer. Only the parts that really change (the imagery day, a live
  * layer's refresh period, the weather timeline's frame) change it, so the same URL means the same tiles. */
-export function tileUrl(layer, template, { now = Date.now(), tileTime = null, origin = "" } = {}) {
+export function tileUrl(layer, template, { now = Date.now(), tileTime = null, archiveDay = null, origin = "" } = {}) {
   const day = new Date(now - 2 * 86400000).toISOString().slice(0, 10);
+  const year = Number(archiveDay?.slice(0, 4));
+  const forestYear = year >= 2001 && year <= 2024 ? `&start_year=${year}&end_year=${year}` : "";
   let url = (template.startsWith("/") ? origin + template : template)
     .replace("{imagery-date}", day)
+    .replace("{archive-date}", archiveDay || day)
+    .replace("{archive-year}", forestYear)
     .replace("{bbox-epsg-3857}", "{westProjected},{southProjected},{eastProjected},{northProjected}")
     .replace("{bbox-epsg-4326}", "{westDegrees},{southDegrees},{eastDegrees},{northDegrees}")
     .replace("{-y}", "{reverseY}");

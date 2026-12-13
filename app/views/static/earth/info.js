@@ -2,6 +2,7 @@
 // actions for its kind, and every property the source reports.
 
 import { getJSON } from "./net.js";
+import { detailRows, detailSection, featureDetails } from "./feature-details.js";
 import { aircraftSpec, loadFleetSet } from "./fleetset.js";
 import { aircraftKind } from "./models.js";
 import { hideModel, showCockpit, showModel } from "./modelview.js";
@@ -13,7 +14,6 @@ sheet.rel = "stylesheet";
 sheet.href = new URL("./aircraft-card.css", import.meta.url).href;
 document.head.append(sheet);
 
-const HIDDEN = new Set(["title", "subtitle", "photo", "Live HLS", "YouTube", "Live embed", "Live audio", "url", "Capture time", "Position time"]);
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function el(tag, text, className) {
@@ -204,25 +204,11 @@ export function createInfo({ api, flightOf = () => null }) {
   }
 
   // --- Panel -----------------------------------------------------------------------------------
-  function details(feature) {
-    const list = el("dl", null, "props");
-    for (const [key, value] of Object.entries(feature.properties)) {
-      if (key.startsWith("_") || HIDDEN.has(key) || value === null || value === undefined || value === "") continue;
-      const dt = el("dt", key);
-      const dd = el("dd");
-      const link = typeof value === "string" && /^https?:\/\//.test(value) ? webUrl(value) : null;
-      if (link) {
-        const a = el("a", "Open ↗");
-        a.href = link; a.target = "_blank"; a.rel = "noopener noreferrer";
-        dd.append(a);
-      } else dd.textContent = typeof value === "number" ? value.toLocaleString() : String(value);
-      list.append(dt, dd);
-    }
-    return list;
-  }
-
   /** Show a feature. `actions` is a list of { label, run, primary } for its kind. */
   function show({ layer, feature, actions = [], extra }) {
+    const openSections = current?.feature === feature
+      ? new Set([...panel.querySelectorAll("details[open] > summary")].map((summary) => summary.textContent))
+      : new Set();
     for (const stop of cleanup) stop();
     cleanup = [];
     current = { layerId: layer.id, feature };
@@ -236,8 +222,13 @@ export function createInfo({ api, flightOf = () => null }) {
     close_.setAttribute("aria-label", "Close");
     close_.addEventListener("click", close);
     head.append(kicker, title, close_);
-    if (p.subtitle) head.append(el("p", p.subtitle, "info-sub"));
+    const hex = p["ICAO address"];
+    const aircraft = typeof hex === "string" && /^[0-9a-f]{6}$/i.test(hex);
+    if (p.subtitle && !aircraft) head.append(el("p", p.subtitle, "info-sub"));
     const body = el("div", null, "info-body");
+    const groups = featureDetails(p, { aircraft, coordinates: feature.geometry?.coordinates,
+      registered: p.MMSI != null || p["NORAD ID"] != null });
+    if (groups.primary.length) body.append(detailRows(groups.primary));
     const player = media(feature, layer);
     if (player) body.append(player);
     if (actions.length) {
@@ -251,7 +242,8 @@ export function createInfo({ api, flightOf = () => null }) {
       body.append(row);
     }
     if (extra) body.append(extra);
-    body.append(details(feature));
+    if (groups.tracking.length) body.append(detailSection("Tracking details", detailRows(groups.tracking)));
+    if (groups.extra.length) body.append(detailSection("More details", detailRows(groups.extra)));
     const link = webUrl(p.url);
     const footer = el("footer", null, "info-foot");
     if (link) { const a = el("a", "Source page ↗"); a.href = link; a.target = "_blank"; a.rel = "noopener noreferrer"; footer.append(a); }
@@ -259,23 +251,35 @@ export function createInfo({ api, flightOf = () => null }) {
     if (source) { const a = el("a", source.name); a.href = source.url; a.target = "_blank"; a.rel = "noopener noreferrer"; footer.append(a); }
     panel.replaceChildren(head, body, footer);
     panel.hidden = false;
-    // Aircraft: a photo of this very airframe and its type's model, then registry details.
-    const hex = p["ICAO address"];
-    if (hex && /^[0-9a-f]{6}$/i.test(hex)) {
+    let registration;
+    if (groups.registration.length) {
+      registration = detailSection("Registration details", detailRows(groups.registration));
+      body.append(registration);
+    }
+    if (aircraft) {
       const hero = aircraftHero(feature);
-      body.prepend(hero.node);
+      const preview = detailSection("Aircraft preview", hero.node);
+      body.insertBefore(preview, registration ?? null);
       cleanup.push(hero.stop);
-      photoFor(hex).then((photo) => hero.photo(photo), () => hero.photo(undefined));
+      let photoRequested = false;
+      preview.addEventListener("toggle", () => {
+        hero.setExpanded(preview.open);
+        if (preview.open && !photoRequested) {
+          photoRequested = true;
+          photoFor(hex).then((photo) => hero.photo(photo), () => hero.photo(undefined));
+        }
+      });
       getJSON(`${api}/aircraft/${hex}`).catch(() => null).then((data) => {
         if (current?.feature !== feature) return;
         hero.typed(data?.type_code);
-        if (!data) return;
-        const more = Object.entries(data.details ?? {});
-        if (more.length) {
-          const list = body.querySelector(".props");
-          for (const [key, value] of more) list.prepend(el("dt", key), el("dd", String(value)));
-        }
+        const entries = [...new Map([...groups.registration, ...Object.entries(data?.details ?? {})])];
+        if (!entries.length) return;
+        if (registration) registration.lastElementChild.replaceWith(detailRows(entries));
+        else body.append(detailSection("Registration details", detailRows(entries)));
       }).catch(() => {});
+    }
+    for (const section of panel.querySelectorAll(".feature-disclosure")) {
+      if (openSections.has(section.firstElementChild.textContent)) section.open = true;
     }
   }
 
@@ -304,6 +308,7 @@ export function createInfo({ api, flightOf = () => null }) {
     function modelSpec() {
       return aircraftSpec(typeCode, p.Category, p.Callsign ?? p.title, aircraftKind(typeCode, p.Category));
     }
+    let expanded = false;
     function select(next) {
       if (stopped) return;
       view = next;
@@ -313,6 +318,7 @@ export function createInfo({ api, flightOf = () => null }) {
       stage.querySelector(".aircraft-hero-photo")?.toggleAttribute("hidden", next !== "photo");
       modelBox.hidden = modelLabel.hidden = next !== "model" && next !== "cockpit";
       credit.hidden = next !== "photo" || !photo;
+      if (!expanded) return;
       if (next === "model") {
         const fleet = modelSpec();
         const kind = aircraftKind(typeCode, p.Category);
@@ -383,17 +389,25 @@ export function createInfo({ api, flightOf = () => null }) {
         const source = el("a", "Planespotters.net");
         source.href = data.link; source.target = "_blank"; source.rel = "noopener noreferrer";
         credit.append(source);
-        select(view === "model" ? "model" : "photo");
+        link.hidden = credit.hidden = view !== "photo";
+        if (view === "photo") select("photo");
       } else {
         photo = null;
         status.textContent = data === null ? "No photo of this aircraft on Planespotters." : "Planespotters did not answer.";
         status.hidden = view !== "photo";
         // Without a photo the model is the better picture, once the set has loaded.
-        loadFleetSet().then((set) => { if (!stopped && view !== "model") { if (set) select("model"); else select("photo"); } });
+        loadFleetSet().then((set) => { if (!stopped && view === "photo") select(set ? "model" : "photo"); });
       }
     }
     select("photo");
-    return { node, photo: found, typed, stop() { stopped = true; hideModel(); } };
+    return { node, photo: found, typed,
+      setExpanded(on) {
+        expanded = on;
+        if (on) select(view);
+        else if (view !== "photo") hideModel();
+      },
+      stop() { stopped = true; hideModel(); },
+    };
   }
 
   document.addEventListener("keydown", (event) => {

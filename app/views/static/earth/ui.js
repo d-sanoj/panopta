@@ -2,6 +2,7 @@
 // machine, director, keys); a search box flies to places, aircraft and layers; a status bar shows
 // where the camera is; toasts report what happened.
 
+import { hasArchiveDate } from "./layermodel.js";
 import { DENSITY_NAMES, DENSITY_STOPS } from "./tactical.js";
 import { Cesium, BASEMAPS } from "./scene.js";
 import { GROUPS } from "./layers.js";
@@ -166,6 +167,42 @@ export function createUI(app) {
           st.error ? el("p", { class: "layer-error" }, st.error) : null)));
   }
 
+  const watchSource = el("select", { "aria-label": "Space watch source" },
+    ...[["scout", "NASA Scout · unconfirmed objects"], ["sentry", "NASA Sentry · impact monitoring"],
+      ["esa", "ESA NEOCC · impact monitoring"], ["decays", "CelesTrak · orbital decays"]]
+      .map(([value, name]) => el("option", { value }, name)));
+  const watchContent = el("div", { "aria-live": "polite" });
+  let watchRequest;
+  let watchLoaded;
+  const watchPanel = el("details", { class: "reference" }, el("summary", {}, "Near-Earth watchlists"),
+    watchSource, watchContent);
+  async function loadSpaceWatch() {
+    const source = watchSource.value;
+    if (!watchPanel.open || source === watchLoaded) return;
+    watchRequest?.abort();
+    const controller = new AbortController();
+    watchRequest = controller;
+    watchContent.replaceChildren(el("p", { class: "drawer-note" }, "Loading watchlist…"));
+    try {
+      const data = await getJSON(`${api}/space/watch/${source}`, { signal: controller.signal });
+      if (watchRequest !== controller) return;
+      watchLoaded = source;
+      watchContent.replaceChildren(el("div", {},
+        el("p", { class: "drawer-note" }, data.note),
+        el("ul", { class: "layers" }, ...data.rows.map((row) => el("li", { class: "layer" },
+          el("a", { href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.name),
+          el("span", { class: "layer-meta" }, row.detail)))),
+        data.rows.length ? null : el("p", { class: "drawer-note" }, "No entries from this source."),
+        el("a", { href: data.url, target: "_blank", rel: "noopener noreferrer" }, data.title)));
+    } catch (error) {
+      if (watchRequest === controller && error.name !== "AbortError") {
+        watchContent.replaceChildren(el("p", { class: "layer-error" }, error.message));
+      }
+    }
+  }
+  watchPanel.addEventListener("toggle", loadSpaceWatch);
+  watchSource.addEventListener("change", () => { watchLoaded = null; void loadSpaceWatch(); });
+
   function renderGroup(group) {
     const states = layers.inGroup(group.id).map((layer) => layers.state(layer.id));
     const usable = states.filter((st) => st.layer.mode !== "reference");
@@ -177,6 +214,11 @@ export function createUI(app) {
       motion,
       group.id === "cameras" ? streetViewControls() : null,
       group.id === "air" ? sdr?.panel : null,
+      group.id === "air" ? watchPanel : null,
+      usable.some((st) => st.selected && hasArchiveDate(st.layer)) ? el("label", { class: "drawer-tools" },
+        el("span", {}, "Archive date (UTC)"),
+        el("input", { type: "date", value: layers.archiveDay ?? "", max: new Date().toISOString().slice(0, 10),
+          "aria-label": "Archive date (UTC)", onchange: (event) => layers.setArchiveDay(event.target.value || null) })) : null,
       el("div", { class: "drawer-tools" },
         el("span", { class: "drawer-count" }, `${onCount} of ${usable.length} on`),
         onCount ? el("button", { type: "button", class: "link", onclick: () => { for (const st of usable) layers.setLayer(st.layer.id, false); } }, "Turn all off") : null),

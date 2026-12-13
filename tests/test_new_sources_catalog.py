@@ -10,12 +10,17 @@ NEW_DATA = ["sigmets", "g-airmets", "gliders", "fireballs", "meteors", "satnogs"
             "neutrinos", "magnetic-poles", "copernicus-ems", "nsw-fires", "avalanche-danger", "us-drought", "japan-quakes",
             "nz-quakes", "nz-volcanoes", "europe-power", "wind-turbines", "radio-spots", "tor-relays", "route-collectors",
             "argo-floats", "marine-forecast", "ocean-gliders", "marine-life", "ports", "icebergs", "meteorites",
-            "ancient-places", "languages", "night-sky"]
-NEW_TILES = ["coral-bleaching", "africa-water", "africa-crops", "roman-empire"]
+            "ancient-places", "languages", "night-sky", "meteor-showers", "meteor-archive", "orbital-fireballs",
+            "close-approaches", "solar-eclipses", "solar-measurements", "global-volcanoes", "landslides",
+            "historical-tsunamis", "global-tide-gauges", "climate-stations", "atmospheric-co2", "gbif-occurrences",
+            "british-stations", "goes-lightning", "tectonic-plate-boundaries", "rivers-and-lakes", "french-rail-stations",
+            "osm-power-network"]
+NEW_TILES = ["coral-bleaching", "africa-water", "africa-crops", "roman-empire", "earth-night-lights", "night-radiance", "volcanic-so2",
+             "satellite-floods", "surface-water-satellite", "sea-ice", "sea-temperature", "settlement-extent", "forest-cover-loss"]
 OPT_IN = {"pilot-reports": "AWC_PIREPS_ENABLED", "ionosphere": "GLOTEC_ENABLED", "smoke-plumes": "HMS_SMOKE_ENABLED"}
-SKIPPED = ["close-approaches", "gravitational-waves", "neutron-monitors", "goes-lightning", "home-seismometers",
-           "magnetic-observatories", "bird-song", "whale-buoys", "hydrothermal-vents", "landslides", "food-security",
-           "weather-stations", "internet-censorship", "sea-ice"]
+SKIPPED = ["gravitational-waves", "neutron-monitors", "home-seismometers",
+           "magnetic-observatories", "bird-song", "whale-buoys", "hydrothermal-vents", "food-security",
+           "weather-stations", "internet-censorship"]
 CATEGORIES = {"Flights & space", "Oceans & nature", "Hazards", "Weather", "Cameras", "Street-level imagery", "Transport",
               "Infrastructure", "News", "Society", "Live TV & radio", "Maps & imagery"}
 

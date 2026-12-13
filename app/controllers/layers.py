@@ -16,10 +16,10 @@ from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
 from app.services.grid_coordinates import CoordinateError
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from app.services import awareness
-from app.services.feeds import drones, iss_telemetry, ndw
+from app.services.feeds import drones, iss_telemetry, ndw, open_space
 from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS, local_precision
 from app.services.feeds.http import FeedError
@@ -45,7 +45,7 @@ async def list_transit_sources():
 
 
 @router.get("/layers/{layer_id}/features", summary="Read a cached provider snapshot")
-async def read_layer(request: Request, layer_id: str, lat: Annotated[float | None, Query(ge=-85, le=85)] = None, lon: Annotated[float | None, Query(ge=-180, le=180)] = None) -> LayerSnapshot:
+async def read_layer(request: Request, layer_id: str, lat: Annotated[float | None, Query(ge=-85, le=85)] = None, lon: Annotated[float | None, Query(ge=-180, le=180)] = None, day: date | None = None) -> LayerSnapshot:
     info = LAYERS.get(layer_id) or library.LAYERS.get(layer_id)
     loader = DATA_LOADERS.get(layer_id) or library.LOADERS.get(layer_id)
     if not info or not loader:
@@ -64,7 +64,11 @@ async def read_layer(request: Request, layer_id: str, lat: Annotated[float | Non
     client = request.app.state.feed_client
     started = time()
     try:
-        snapshot = await client.snapshot((layer_id, *location), info.refresh, lambda: loader(client, *location))
+        if layer_id == "meteor-archive" and day is not None:
+            snapshot = await client.snapshot((layer_id, day), 86400,
+                lambda: open_space.meteor_archive(client, day=day))
+        else:
+            snapshot = await client.snapshot((layer_id, *location), info.refresh, lambda: loader(client, *location))
     except FeedError as error:
         STATUS[layer_id] = {"ok": False, "checked": started, "error": str(error), "ms": round((time() - started) * 1000)}
         raise HTTPException(502, str(error)) from error
@@ -786,3 +790,13 @@ async def flight_weather(
         return await flight_briefing.briefing(request.app.state.feed_client, lat, lon, altitude_ft, track, dest_lat, dest_lon)
     except FeedError as error:
         raise HTTPException(503, str(error)) from error
+
+
+@router.get("/space/watch/{source}", summary="Read a keyless near-Earth object or orbital decay watchlist")
+async def space_watch(request: Request, source: Literal["scout", "sentry", "esa", "decays"]):
+    client = request.app.state.feed_client
+    try:
+        return await client.cached(("space-watch", source), 900 if source == "scout" else 21600,
+            lambda: open_space.watchlist(client, source))
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error

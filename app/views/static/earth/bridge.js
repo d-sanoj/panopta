@@ -1,4 +1,5 @@
 import { Cesium } from "./scene.js";
+import { detailRows, detailSection, featureDetails } from "./feature-details.js";
 
 export const VESSEL_LAYERS = new Set(["baltic-ais", "norway-ships", "wa-ferries"]);
 
@@ -24,6 +25,10 @@ export function createBridge(earth, { layers, air }) {
   document.querySelector("#panels").append(panel);
   const title = panel.querySelector("h2");
   const [speed, heading] = panel.querySelectorAll("dd");
+  const tracking = detailSection("Tracking details", panel.querySelector(".flight-hud-stats"));
+  const registration = detailSection("Registration details", detailRows([]));
+  const extra = detailSection("More details", detailRows([]));
+  panel.append(tracking, extra, registration);
   const offset = new Cesium.Cartesian3();
   const destination = new Cesium.Cartesian3();
   let selection = null;
@@ -51,6 +56,12 @@ export function createBridge(earth, { layers, air }) {
     const type = String(properties["Vessel type"] ?? properties.Type ?? "").toLowerCase();
     selection.height = /cargo|tanker|passenger/.test(type) ? 25 : 12;
     title.textContent = properties.title || "Vessel";
+    panel.querySelector(".flight-hud-route").textContent = properties.Destination || properties.To || properties.subtitle || "";
+    const details = featureDetails(properties, { registered: true });
+    for (const [section, rows] of [[registration, details.registration], [extra, details.extra]]) {
+      section.hidden = !rows.length;
+      section.lastElementChild.replaceWith(detailRows(rows));
+    }
     speed.textContent = selection.speed == null ? "—" : `${selection.speed.toFixed(1)} kt`;
     heading.textContent = selection.heading == null ? "—" : `${String(Math.round(selection.heading) % 360).padStart(3, "0")}°`;
   }
@@ -61,6 +72,7 @@ export function createBridge(earth, { layers, air }) {
     air.stop();
     viewer.camera.cancelFlight();
     selection = { layer, id: feature.properties.MMSI ?? feature.properties.title, startingHeading };
+    tracking.open = registration.open = extra.open = false;
     update(feature);
     scene.screenSpaceCameraController.enableInputs = false;
     panel.hidden = false;

@@ -164,3 +164,14 @@ test("a 20,000-point grid answers a city-sized view quickly", () => {
   for (let i = 0; i < 200; i++) indicesInView(grid, { west: 10, south: 45, east: 10.4, north: 45.3 });
   assert.ok(performance.now() - start < 200);
 });
+
+
+test("archive dates request the selected imagery day and supported forest year", () => {
+  const layer = { mode: "tiles", refresh: 86400 };
+  assert.equal(tileUrl(layer, "https://example.com/{archive-date}/{z}", { archiveDay: "2021-03-20" }),
+    "https://example.com/2021-03-20/{z}");
+  const forest = "https://example.com/{z}?density=30{archive-year}";
+  assert.equal(tileUrl(layer, forest, { archiveDay: "2021-03-20" }),
+    "https://example.com/{z}?density=30&start_year=2021&end_year=2021");
+  assert.equal(tileUrl(layer, forest, { archiveDay: "2026-12-13" }), "https://example.com/{z}?density=30");
+});

@@ -284,26 +284,38 @@ These register only when the key is set in the environment (see `.env.example`).
 | Air quality monitors | `OPENAQ_API_KEY` | [OpenAQ v3](https://docs.openaq.org/) |
 | Live traffic flow | `TOMTOM_API_KEY` (tiles are proxied by the server) | [TomTom raster flow tiles](https://developer.tomtom.com/traffic-api/documentation/traffic-flow/raster-flow-tiles) |
 
+### Keyless Earth and near-Earth sources
+
+The new layers load when selected. Use the **Archive date (UTC)** control for recent GMN tracks and date-aware imagery. At a supported date, the tree-cover-loss layer uses the selected year. **Near-Earth watchlists** in Air & space opens the Scout, Sentry, ESA and CelesTrak feeds on demand.
+
+| Layers | Data and access |
+|---|---|
+| Meteor showers tonight and recent meteor tracks | [IAU established showers](https://iaumdc.astro.sk/downloads), [US Naval Observatory](https://aa.usno.navy.mil/data/api), [Global Meteor Network](https://globalmeteornetwork.org/data/) (CC BY 4.0) |
+| Orbital fireballs, asteroid flybys and eclipse tracks | [NASA GOES Bolides](https://neo-bolide.ndc.nasa.gov/), [JPL close approaches](https://ssd-api.jpl.nasa.gov/doc/cad.html) and [Horizons](https://ssd-api.jpl.nasa.gov/doc/horizons.html), [NASA eclipse paths](https://eclipse.gsfc.nasa.gov/solar.html) |
+| Solar wind, X-rays and observed lightning | [NOAA SWPC](https://www.swpc.noaa.gov/products-and-data), [NASA SDO](https://sdo.gsfc.nasa.gov/), [NOAA GOES open archive](https://registry.opendata.aws/noaa-goes/). Lightning uses a bounded 20-second sample from each satellite and shows the observed time. |
+| Near-Earth watchlists | [NASA Scout](https://cneos.jpl.nasa.gov/scout/), [NASA Sentry](https://cneos.jpl.nasa.gov/sentry/), [ESA NEOCC](https://neo.ssa.esa.int/risk-list), [CelesTrak](https://celestrak.org/satcat/decayed-with-last.php). Candidate scores, model probabilities and reported decay dates remain in their original contexts. |
+| Volcanoes, landslides, historical tsunamis and plate boundaries | [Smithsonian GVP](https://volcano.si.edu/database/webservices.cfm) (CC0), [NASA Global Landslide Catalog](https://catalog.data.gov/dataset/global-landslide-catalog-export) with citations in the layer, [NOAA NCEI](https://www.ngdc.noaa.gov/hazel/view/hazards/tsunami/event-data), [Peter Bird PB2002 as adapted by Hugo Ahlenius and csterling](https://github.com/fraxen/tectonicplates) (ODC-By) |
+| Weather stations, CO₂, worldwide tide gauges, rivers and lakes | [NOAA GHCN](https://www.ncei.noaa.gov/pub/data/ghcn/daily/), [NOAA Global Monitoring Laboratory](https://gml.noaa.gov/ccgg/trends/data.html), [University of Hawaii Sea Level Center](https://uhslc.soest.hawaii.edu/datainfo/), [Natural Earth](https://www.naturalearthdata.com/) (public domain) |
+| Biodiversity, rail stations and electricity infrastructure | [GBIF](https://techdocs.gbif.org/en/openapi/v1/occurrence) (CC0 and CC BY occurrence records), [NaPTAN](https://naptan.dft.gov.uk/) (Open Government Licence), [SNCF Open Data](https://data.sncf.com/explore/dataset/liste-des-gares/), [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) |
+| Night lights, volcanic SO₂, floods, surface water, sea ice, sea temperature and settlement extent | [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/access-basics/) public map tiles |
+| Tree-cover loss by year | [Hansen/UMD/Google/USGS/NASA](https://storage.googleapis.com/earthenginepartners-hansen/GFC-2024-v1.12/download.html), [Global Forest Watch tile API](https://tiles.globalforestwatch.org/) |
+
 ### Checked and not built
 
 These were checked for this round and left out; each stays in the in-app catalog with its reason so nobody adds it by mistake.
 
 | Source | Why not |
 |---|---|
-| [Asteroid close approaches](https://ssd-api.jpl.nasa.gov/doc/cad.html) | JPL lists asteroids passing Earth but gives no sky position, so there is no honest place to put them on the globe. |
 | [Gravitational-wave alerts](https://gracedb.ligo.org/superevents/public/) | LIGO, Virgo and KAGRA publish each event's sky area as a FITS probability map, which needs a sky view rather than a point. |
 | [Neutron monitors (cosmic rays)](https://www.nmdb.eu/) | NMDB data are free for non-commercial use only and have no documented JSON service. |
-| [Lightning flashes from orbit (GOES GLM)](https://registry.opendata.aws/noaa-goes/) | Flashes arrive as NetCDF files every 20 seconds; reading them needs a new scientific file library. |
 | [Home seismometers (Raspberry Shake)](https://raspberryshake.org/) | Raspberry Shake's terms do not allow its data to be integrated into another back end and passed on. |
 | [Magnetic observatories](https://intermagnet.org/) | INTERMAGNET minute data are CC BY-NC 4.0, so commercial use needs permission. |
 | [Bird song detections](https://app.birdweather.com/) | BirdWeather publishes no terms of use for its API. |
 | [Whale-listening buoys](https://dcs.whoi.edu/) | WHOI's buoys report through per-deployment tables, and no public list of the buoys now at sea could be confirmed. |
 | [Hydrothermal vents](https://vents-data.interridge.org/) | The InterRidge vent database is CC BY-NC-SA 4.0 and has no stable download address. |
-| [Landslide reports](https://gpm.nasa.gov/landslides/) | NASA's Cooperative Open Online Landslide Repository could not be confirmed at a stable map service address. |
 | [Food insecurity (IPC)](https://fews.net/) | FEWS NET sets a usage policy per dataset, so each would need its own review. |
 | [Weather stations (Meteostat)](https://dev.meteostat.net/) | Meteostat's bulk data come as Parquet files per station, which need a new file library. |
 | [Internet censorship tests](https://ooni.org/data/) | OONI's measurements are CC BY-NC-SA, so commercial use is not allowed. |
-| [Sea ice extent](https://nsidc.org/data/g02135) | NSIDC's daily images are in polar stereographic projection and their paths could not be confirmed. |
 
 ### Tools and bundled data
 

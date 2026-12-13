@@ -5,7 +5,7 @@
 import { reliefProvider } from "./relief.js";
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
-import { BANDS, buildGrid, featureSignature, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
+import { BANDS, buildGrid, featureSignature, hasArchiveDate, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
 import { getJSON } from "./net.js";
 import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
 
@@ -61,7 +61,8 @@ export function createLayers(earth, { api, say }) {
   // --- Raster layers ---------------------------------------------------------------------------
   // nowCOAST layers can show a past frame (the weather timeline); null is the latest.
   let tileTime = null;
-  const tileUrl = (layer, template) => buildTileUrl(layer, template, { tileTime, origin: location.origin });
+  let archiveDay = null;
+  const tileUrl = (layer, template) => buildTileUrl(layer, template, { tileTime, archiveDay, origin: location.origin });
   // Each overlay keeps the place its catalog position gives it, whatever order layers are turned on in
   // and however often they refresh, so radar never ends up under the sea marks it was over a minute ago.
   const rankFor = (layer) => rankOf(catalog.indexOf(layer), catalog.length);
@@ -440,9 +441,15 @@ export function createLayers(earth, { api, say }) {
     notify();
     try {
       const here = layer.local ? position() : null;
-      const query = here ? `?lat=${here.lat.toFixed(4)}&lon=${here.lon.toFixed(4)}` : "";
+      const params = new URLSearchParams();
+      if (here) {
+        params.set("lat", here.lat.toFixed(4));
+        params.set("lon", here.lon.toFixed(4));
+      }
+      if (layer.id === "meteor-archive" && archiveDay) params.set("day", archiveDay);
+      const query = params.size ? `?${params}` : "";
       const snapshot = await getJSON(`${api}/layers/${layer.id}/features${query}`, { signal: controller.signal });
-      if (!st.selected) return;
+      if (!st.selected || st.controller !== controller) return;
       st.features = snapshot.features ?? [];
       st.note = snapshot.note ?? snapshot.attribution ?? "";
       st.fetchedAt = snapshot.fetched_at;
@@ -574,6 +581,15 @@ export function createLayers(earth, { api, say }) {
     get spotlight() { return spotlight ? { ...spotlight.spec, count: spotlightCount() } : null; },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     timedLayers: () => [...states.values()].filter((st) => st.selected && isTimed(st.layer)).map((st) => st.layer),
+    get archiveDay() { return archiveDay; },
+    setArchiveDay(day) {
+      if (day === archiveDay) return;
+      archiveDay = day;
+      for (const st of states.values()) {
+        if (st.selected && hasArchiveDate(st.layer)) void refresh(st);
+      }
+      scene.requestRender();
+    },
     get tileTime() { return tileTime; },
     setTileTime(iso) {
       if (iso === tileTime) return;
