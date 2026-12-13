@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from app.services import awareness
 from app.services.feeds import drones, iss_telemetry, ndw
 from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
-from app.services.feeds.catalog import DATA_LOADERS, LAYERS
+from app.services.feeds.catalog import DATA_LOADERS, LAYERS, local_precision
 from app.services.feeds.http import FeedError
 
 router = APIRouter(prefix=API_PREFIX, tags=["Public data"])
@@ -57,10 +57,7 @@ async def read_layer(request: Request, layer_id: str, lat: Annotated[float | Non
         if not west <= lon <= east or not south <= lat <= north:
             return LayerSnapshot(features=[], fetched_at=datetime.now(UTC), note="The view is outside this source's coverage.")
     if info.local:
-        precision = {"transit": 2, "kartaview": 400, "panoramax": 25, "google-news": 25, "alpr": 20,
-                     "installations": 5, "bikeshare": 10, "uk-crime": 100, "gps-traces": 50, "scooters": 20,
-                     "birds": 20, "ev-chargers": 20, "cell-towers": 400, "purpleair": 10, "windy-webcams": 10,
-                     "tides": 4, "youtube-live": 4, "wikipedia": 50, "commons-photos": 200}.get(layer_id, 20 if info.library_family else 4)
+        precision = local_precision(layer_id, library=bool(info.library_family))
         location = (round(lat * precision) / precision, round(lon * precision) / precision)
     else:
         location = (None, None)

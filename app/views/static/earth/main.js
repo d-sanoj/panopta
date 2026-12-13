@@ -25,6 +25,7 @@ import { createBootSequence } from "./boot.js";
 import { createCctvGizmo } from "./cctvgizmo.js";
 import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
+import { createHeights } from "./heights.js";
 import { createInfo } from "./info.js";
 import { createBuildings, insideFootprint } from "./buildings.js";
 import { createOptics } from "./optics.js";
@@ -126,6 +127,8 @@ async function boot() {
   earth.air = air; // the buildings skip loading while the camera rides with a fast aircraft
   const bridge = createBridge(earth, { layers, air });
   const space = createSpace(earth, layers, { api });
+  // Meteor streaks and wind turbines are drawn at their real height, not flattened onto the ground.
+  createHeights(earth, layers);
   const clock = createWorldClock();
   const tactical = createTacticalDisplay({ earth, layers, air, space });
   const transitTrail = createTransitTrail(earth, layers);

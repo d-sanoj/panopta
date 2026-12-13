@@ -2,22 +2,39 @@ from functools import partial
 
 from app.models.layers import Layer, Source
 from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
+from app.services.feeds import aviation_hazards, disasters, heritage, networks, power, seas, space_events
 
 DATA_LOADERS = {}
 LAYERS = {}
 
 
+# How finely a local layer's location is rounded before it becomes a cache key: 4 means quarter degrees,
+# so views a few kilometres apart share one upstream answer. Layers not listed use 4 (20 for library layers).
+LOCAL_PRECISION = {"transit": 2, "kartaview": 400, "panoramax": 25, "google-news": 25, "alpr": 20, "installations": 5,
+                   "bikeshare": 10, "uk-crime": 100, "gps-traces": 50, "scooters": 20, "birds": 20, "ev-chargers": 20,
+                   "cell-towers": 400, "purpleair": 10, "windy-webcams": 10, "tides": 4, "youtube-live": 4, "wikipedia": 50,
+                   "commons-photos": 200}
+
+
 def add(identifier, name, category, coverage, description, sources, *, loader=None, local=False,
         access="Keyless", refresh=300, color="#78dbc7", tiles=(), min_zoom=0, max_zoom=18,
-        tile_size=256, opacity=0.8):
+        tile_size=256, opacity=0.8, bbox=None, precision=None):
+    if identifier in LAYERS:
+        raise ValueError(f"Layer {identifier} is registered twice.")
     layer = Layer(id=identifier, name=name, category=category,
         mode="data" if loader else "tiles" if tiles else "reference",
         coverage=coverage, description=description, sources=[Source(name=n, url=u) for n, u in sources],
         access=access, refresh=refresh, local=local, color=color, tiles=list(tiles), min_zoom=min_zoom,
-        max_zoom=max_zoom, tile_size=tile_size, opacity=opacity)
+        max_zoom=max_zoom, tile_size=tile_size, opacity=opacity, bbox=bbox)
     LAYERS[identifier] = layer
     if loader:
         DATA_LOADERS[identifier] = loader
+    if precision is not None:
+        LOCAL_PRECISION[identifier] = precision
+
+
+def local_precision(identifier, library=False):
+    return LOCAL_PRECISION.get(identifier, 20 if library else 4)
 
 
 def ref(identifier, name, category, coverage, access, why, url):
@@ -651,3 +668,224 @@ for _id, _title, _pattern, _colour in ghostmaps.PRODUCTS:
         [("S2 Underground GhostMaps", ghostmaps.REPO_URL), ("Licence: CC BY-NC-SA 4.0 (non-commercial)", ghostmaps.LICENCE_URL)],
         loader=partial(ghostmaps.load_product, _id), access="CC BY-NC-SA 4.0 · non-commercial use only",
         refresh=max(60, ghostmaps.poll_seconds()), color=_colour)
+
+
+# Open data added in the duetedits round --------------------------------------------------------------------------
+# Each loader lives in its own theme module; opt-in sources register as reference entries (with the switch to
+# turn them on) until their environment variable is set, like the keyed layers above.
+def switch(identifier, name, category, coverage, description, sources, variable, enabled, *, why, **options):
+    """A keyless source that stays off unless the operator opts in, because of its terms or its format."""
+    if enabled:
+        add(identifier, name, category, coverage, description, sources, access=f"Keyless, opt-in ({variable}=1)", **options)
+    else:
+        ref(identifier, name, category, coverage, f"Opt-in: set {variable}=1 in .env",
+            f"{description} {why} Set {variable}=1 in .env and restart to turn it on.", sources[0][1])
+
+
+def wms_3857(base, layer, version="1.3.0"):
+    axis = "crs" if version == "1.3.0" else "srs"
+    return (f"{base}?service=WMS&request=GetMap&version={version}&layers={layer}&styles=&{axis}=EPSG:3857"
+            "&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true")
+
+
+AWC_SOURCE = ("NOAA Aviation Weather Center", aviation_hazards.AWC_DOCS)
+
+# Air and space
+add("sigmets", "SIGMETs and weather advisories", "Flights & space", "Worldwide (advisories over the US)",
+    "Turbulence, icing, volcanic ash and thunderstorm areas that pilots are warned about, coloured by hazard, with their flight levels.",
+    [AWC_SOURCE], loader=aviation_hazards.sigmets, refresh=300, color="#ffa94d")
+add("g-airmets", "G-AIRMETs (US)", "Flights & space", "Contiguous United States",
+    "Graphical AIRMETs in force now: turbulence, icing, low cloud, mountain obscuration and wind shear.",
+    [AWC_SOURCE], loader=aviation_hazards.gairmets, refresh=600, color="#74c0fc")
+switch("pilot-reports", "Pilot reports (PIREPs)", "Flights & space", "Mostly North America",
+    "Turbulence and icing reported by pilots in the last two hours.", [AWC_SOURCE], "AWC_PIREPS_ENABLED",
+    aviation_hazards.PIREPS_ENABLED, why="Its endpoint could not be checked live when this layer was built.",
+    loader=aviation_hazards.pilot_reports, refresh=600, color="#ffe066")
+add("gliders", "Gliders and paragliders", "Flights & space", "Worldwide, near the map center",
+    "Gliders, tow planes, paragliders and other light aircraft from the Open Glider Network, which flight trackers often miss. "
+    "Owners who opted out are hidden.", [("Open Glider Network (ODbL)", "https://www.glidernet.org/")],
+    loader=aviation_hazards.gliders, local=True, min_zoom=5, refresh=60, color="#ffec99", precision=2)
+add("fireballs", "Fireballs", "Flights & space", "Worldwide",
+    "Bright meteors and bolides detected by US government sensors, with the energy each released.",
+    [("NASA CNEOS", "https://cneos.jpl.nasa.gov/fireballs/")], loader=space_events.fireballs, refresh=6 * 3600, color="#ff922b")
+add("meteors", "Meteor trajectories", "Flights & space", "Worldwide (where cameras are)",
+    "Yesterday's meteors measured by the Global Meteor Network's cameras, drawn as streaks at their real height (80 to 120 km).",
+    [("Global Meteor Network (CC BY 4.0)", "https://globalmeteornetwork.org/data/")], loader=space_events.meteors,
+    refresh=6 * 3600, color="#9ad8ff")
+add("satnogs", "Satellite ground stations", "Flights & space", "Worldwide",
+    "Volunteer SatNOGS stations that listen to satellites, with the bands they cover.",
+    [("SatNOGS Network (CC BY-SA 4.0)", "https://network.satnogs.org/")], loader=space_events.satnogs_stations,
+    refresh=6 * 3600, color="#69db7c")
+add("earth-photos", "Whole-Earth photos (DSCOVR)", "Flights & space", "The sunlit side of Earth",
+    "Today's full-disk photos from NASA's EPIC camera, 1.5 million km away, pinned where the spacecraft looked straight down.",
+    [("NASA EPIC", "https://epic.gsfc.nasa.gov/")], loader=space_events.earth_photos, refresh=3 * 3600, color="#91a7ff")
+add("moon", "Where the Moon is overhead", "Flights & space", "Worldwide",
+    "The point on Earth with the Moon straight overhead this hour, with NASA's picture of its phase.",
+    [("NASA SVS Dial-A-Moon", "https://svs.gsfc.nasa.gov/gallery/moonphase/")], loader=space_events.moon, refresh=3600, color="#f1f3f5")
+add("solar-storms", "Solar flares and storms", "Flights & space", "The Sun, drawn over the place it was overhead",
+    "Solar flares, coronal mass ejections and geomagnetic storms of the last 30 days. Research data; NOAA SWPC is the official forecast.",
+    [("NASA DONKI (CCMC)", "https://kauai.ccmc.gsfc.nasa.gov/DONKI/")], loader=space_events.solar_storms, refresh=1800, color="#e599f7")
+add("neutrinos", "Neutrino alerts (IceCube)", "Flights & space", "The sky, drawn over the place it was overhead",
+    "High-energy neutrinos caught in the ice under the South Pole, placed where their source in the sky was overhead when they arrived.",
+    [("IceCube via NASA GCN", space_events.ICECUBE)], loader=space_events.neutrinos, refresh=1800, color="#ffd43b")
+add("magnetic-poles", "Wandering magnetic poles", "Flights & space", "The Arctic and the Southern Ocean",
+    "Where the north and south magnetic poles are, and the paths the World Magnetic Model 2025 gives them.",
+    [("NOAA NCEI", "https://www.ncei.noaa.gov/products/wandering-geomagnetic-poles")], loader=space_events.magnetic_poles,
+    refresh=30 * 86400, color="#ff8787")
+switch("ionosphere", "Ionosphere electron content", "Flights & space", "Worldwide",
+    "Total electron content of the ionosphere, which bends GPS and radio signals.", [("NOAA SWPC GloTEC", "https://www.swpc.noaa.gov/products/glotec")],
+    "GLOTEC_ENABLED", space_events.GLOTEC_ENABLED, why="Its file format could only be read from the documentation when this layer was built.",
+    loader=space_events.ionosphere, refresh=900, color="#ffd43b")
+
+# Hazards
+add("copernicus-ems", "Disaster damage mapping (Copernicus)", "Hazards", "Worldwide",
+    "Every disaster the EU's rapid mapping service is working on, with links to its damage maps.",
+    [("Copernicus Emergency Management Service", disasters.CEMS_SITE)], loader=disasters.copernicus_activations,
+    refresh=1800, color="#ffa94d")
+add("nsw-fires", "NSW bush fires", "Hazards", "New South Wales, Australia",
+    "Every current bush and grass fire in New South Wales, with its warning level and fire area.",
+    [("NSW Rural Fire Service (CC BY 4.0)", "https://www.rfs.nsw.gov.au/news-and-media/stay-up-to-date/feeds")],
+    loader=disasters.nsw_fires, refresh=900, color="#ff6b3d")
+add("avalanche-danger", "Avalanche danger", "Hazards", "Switzerland and US mountain ranges",
+    "Today's avalanche danger level by forecast region, on the European five-step scale. Empty outside the winter season.",
+    [("WSL Institute for Snow and Avalanche Research SLF (CC BY 4.0)", "https://www.slf.ch/en/services-and-products/slf-data-service/"),
+     ("Avalanche.org", "https://avalanche.org/")], loader=disasters.avalanche_danger, refresh=3600, color="#ffe14d")
+add("us-drought", "US drought", "Hazards", "United States",
+    "This week's drought intensity, from abnormally dry (D0) to exceptional drought (D4).",
+    [("US Drought Monitor (NDMC, USDA, NOAA)", "https://droughtmonitor.unl.edu/")], loader=disasters.us_drought,
+    refresh=86400, color="#ffaa00")
+add("japan-quakes", "Japan earthquakes", "Hazards", "Japan",
+    "Earthquake reports from the Japan Meteorological Agency, with the strongest shaking (shindo) and any tsunami message.",
+    [("P2PQuake (JMA data)", "https://www.p2pquake.net/develop/json_api_v2/")], loader=disasters.japan_quakes,
+    refresh=120, color="#ffd43b")
+add("nz-quakes", "New Zealand earthquakes", "Hazards", "New Zealand",
+    "Felt earthquakes in New Zealand from GeoNet, with magnitude and felt intensity.",
+    [("GeoNet (CC BY 3.0 NZ)", "https://api.geonet.org.nz/")], loader=disasters.nz_quakes, refresh=300, color="#ffa94d")
+add("nz-volcanoes", "New Zealand volcano alerts", "Hazards", "New Zealand",
+    "Volcanic alert levels and aviation colour codes for New Zealand's volcanoes.",
+    [("GeoNet (CC BY 3.0 NZ)", "https://www.geonet.org.nz/volcano")], loader=disasters.nz_volcanoes, refresh=3600, color="#ff6b6b")
+switch("smoke-plumes", "Smoke plumes", "Hazards", "North America",
+    "Smoke over North America drawn by NOAA analysts from satellite images, light, medium or heavy.",
+    [("NOAA Hazard Mapping System", "https://www.ospo.noaa.gov/products/land/hms.html")], "HMS_SMOKE_ENABLED", disasters.HMS_SMOKE_ENABLED,
+    why="The daily files carry no stated licence and their folder could only be read from the documentation.",
+    loader=disasters.smoke_plumes, refresh=3600, color="#adb5bd")
+
+# Energy and networks
+add("europe-power", "European power mix", "Infrastructure", "38 European countries",
+    "Live electricity generation by source in each country, coloured by renewable share. Countries arrive two a minute after a restart.",
+    [("Energy-Charts, Fraunhofer ISE (CC BY 4.0)", "https://api.energy-charts.info/")], loader=power.europe_power,
+    refresh=65, color="#51cf66")
+add("wind-turbines", "Wind turbines (US)", "Infrastructure", "United States, near the map center",
+    "Every utility-scale wind turbine within about 60 km, drawn as a tower and rotor at its real hub height and size.",
+    [("US Wind Turbine Database (USGS, LBNL, ACP)", "https://energy.usgs.gov/uswtdb/")], loader=power.wind_turbines,
+    local=True, min_zoom=8, refresh=7 * 86400, color="#e7f5ff", bbox=(-180.0, 13.0, -64.0, 72.0))
+add("radio-spots", "Amateur radio signals", "Infrastructure", "Worldwide",
+    "Who heard whom in the last 10 minutes: digital amateur radio signals from sender to receiver, coloured by band.",
+    [("PSKReporter", "https://pskreporter.info/")], loader=networks.radio_spots, refresh=600, color="#0ca678")
+add("tor-relays", "Tor relays", "Infrastructure", "Worldwide",
+    "Running Tor relays with a known location; exit relays in red.",
+    [("Tor Project Onionoo (CC0)", "https://metrics.torproject.org/onionoo.html")], loader=networks.tor_relays,
+    refresh=6 * 3600, color="#b197fc")
+add("route-collectors", "Internet route collectors", "Infrastructure", "Worldwide",
+    "RIPE NCC's collectors that record the internet's routing table at exchanges worldwide, with how many networks feed each.",
+    [("RIPE NCC RIS via RIPEstat", "https://stat.ripe.net/docs/data_api")], loader=networks.route_collectors,
+    refresh=3600, color="#4dabf7")
+
+# Oceans
+add("argo-floats", "Argo floats", "Oceans & nature", "World ocean",
+    "Thousands of drifting robots that dive to 2,000 m and surface every ten days, at their latest position this week.",
+    [("Argo GDAC (Ifremer)", "https://argo.ucsd.edu/data/")], loader=seas.argo, refresh=6 * 3600, color="#ffd43b")
+add("coral-bleaching", "Coral bleaching alerts", "Oceans & nature", "Tropical seas",
+    "NOAA Coral Reef Watch's daily 5 km bleaching alert areas, from no stress (clear) to alert level 2 (red).",
+    [("NOAA Coral Reef Watch", "https://coralreefwatch.noaa.gov/product/5km/")],
+    tiles=["https://coastwatch.pfeg.noaa.gov/erddap/wms/NOAA_DHW/request?service=WMS&request=GetMap&version=1.1.1"
+           "&layers=NOAA_DHW:CRW_BAA&styles=&srs=EPSG:4326&bbox={bbox-epsg-4326}&width=256&height=256&format=image/png&transparent=true"],
+    max_zoom=7, refresh=86400, opacity=0.75)
+add("marine-forecast", "Waves and currents", "Oceans & nature", "World ocean, near the map center",
+    "Wave height and direction, swell, currents and sea temperature now, on a 1° grid around the map center.",
+    [("Open-Meteo Marine (CC BY 4.0, non-commercial)", "https://open-meteo.com/en/docs/marine-weather-api")],
+    loader=seas.marine_forecast, local=True, min_zoom=3, refresh=3600, color="#74c0fc", precision=1)
+add("ocean-gliders", "Ocean gliders", "Oceans & nature", "Mostly US waters",
+    "Underwater gliders now at sea, at their latest surfacing.",
+    [("US IOOS Glider DAC", "https://gliders.ioos.us/")], loader=seas.ocean_gliders, refresh=3600, color="#3bc9db")
+add("marine-life", "Marine species sightings", "Oceans & nature", "World ocean",
+    "Recent marine species records shared with OBIS, the Ocean Biodiversity Information System.",
+    [("OBIS", "https://obis.org/")], loader=seas.marine_life, refresh=6 * 3600, color="#63e6be")
+add("ports", "World ports", "Oceans & nature", "Worldwide",
+    "About 3,800 ports with their size, depths and the largest ship each can take.",
+    [("NGA World Port Index (Pub. 150)", "https://msi.nga.mil/Publications/WPI")], loader=seas.world_ports,
+    refresh=7 * 86400, color="#ffe066")
+add("icebergs", "Antarctic icebergs", "Oceans & nature", "Southern Ocean",
+    "Named giant icebergs drifting around Antarctica, some longer than 50 nautical miles.",
+    [("US National Ice Center", "https://usicecenter.gov/Products/AntarcIcebergs")], loader=seas.icebergs,
+    refresh=86400, color="#e3fafc")
+add("meteorites", "Meteorite landings", "Oceans & nature", "Worldwide",
+    "Meteorites seen falling, and finds of a kilogram or more, with their class and mass.",
+    [("The Meteoritical Society via NASA", "https://data.nasa.gov/")], loader=heritage.meteorites,
+    refresh=30 * 86400, color="#c0a080")
+
+# Africa from space (Digital Earth Africa; datacube WMS)
+DE_AFRICA = ("Digital Earth Africa", "https://www.digitalearthafrica.org/platform-resources/services")
+AFRICA = (-26.0, -36.0, 64.0, 38.0)
+add("africa-water", "Africa surface water", "Maps & imagery", "Africa",
+    "How often each spot in Africa has been under water in 40 years of Landsat images, from never to always.",
+    [DE_AFRICA], tiles=[wms_3857("https://ows.digitalearth.africa/wms", "wofs_ls_summary_alltime")],
+    max_zoom=12, refresh=30 * 86400, opacity=0.8, bbox=AFRICA)
+add("africa-crops", "Africa cropland", "Maps & imagery", "Africa",
+    "Where crops are grown across Africa, mapped from satellite images.",
+    [DE_AFRICA], tiles=[wms_3857("https://ows.digitalearth.africa/wms", "crop_mask")],
+    max_zoom=12, refresh=30 * 86400, opacity=0.7, bbox=AFRICA)
+
+# The human world
+add("ancient-places", "Ancient places", "Society", "The Greek and Roman world, near the map center",
+    "Cities, sanctuaries, forts and other places of the ancient world within 250 km of the map center.",
+    [("Pleiades (CC BY 3.0)", "https://pleiades.stoa.org/")], loader=heritage.ancient_places, local=True,
+    min_zoom=5, refresh=7 * 86400, color="#e9c46a", bbox=(-30.0, -10.0, 90.0, 65.0))
+add("roman-empire", "Roman Empire map", "Maps & imagery", "The Roman world",
+    "The Digital Atlas of the Roman Empire: roads, cities and forts with their Latin and Greek names.",
+    [("Digital Atlas of the Roman Empire (CC BY 4.0, Johan Åhlfeldt)", "https://imperium.ahlfeldt.se/")],
+    tiles=["https://dh.gu.se/tiles/imperium/{z}/{x}/{y}.png"], min_zoom=3, max_zoom=11, refresh=30 * 86400, opacity=0.9)
+add("languages", "World languages", "Society", "Worldwide",
+    "Where each of the world's languages is spoken, one point per language, coloured by macro-area.",
+    [("Glottolog (CC BY 4.0)", "https://glottolog.org/")], loader=heritage.languages, refresh=30 * 86400, color="#74c0fc")
+add("night-sky", "Night sky darkness", "Society", "Worldwide",
+    "How many stars people could see from where they stood in 2025: a light-pollution map made by citizens.",
+    [("Globe at Night (NOIRLab, CC BY 4.0)", "https://globeatnight.org/")], loader=heritage.night_sky,
+    refresh=30 * 86400, color="#5c7cfa")
+
+# Checked and not built, with the reason (shown in the layer list so nobody adds them by mistake).
+ref("close-approaches", "Asteroid close approaches", "Flights & space", "Near Earth", "Not built: no position to draw",
+    "JPL lists asteroids passing Earth but gives no sky position, so there is no honest place to put them on the globe.",
+    "https://ssd-api.jpl.nasa.gov/doc/cad.html")
+ref("gravitational-waves", "Gravitational-wave alerts", "Flights & space", "The sky", "Not built: sky maps only",
+    "LIGO, Virgo and KAGRA publish each event's sky area as a FITS probability map, which needs a sky view rather than a point.",
+    "https://gracedb.ligo.org/superevents/public/")
+ref("neutron-monitors", "Neutron monitors (cosmic rays)", "Flights & space", "Worldwide", "Not built: non-commercial terms",
+    "NMDB data are free for non-commercial use only and have no documented JSON service.", "https://www.nmdb.eu/")
+ref("goes-lightning", "Lightning flashes from orbit (GOES GLM)", "Weather", "The Americas", "Not built: NetCDF files",
+    "Flashes arrive as NetCDF files every 20 seconds; reading them needs a new scientific file library.",
+    "https://registry.opendata.aws/noaa-goes/")
+ref("home-seismometers", "Home seismometers (Raspberry Shake)", "Hazards", "Worldwide", "Not built: licence forbids",
+    "Raspberry Shake's terms do not allow its data to be integrated into another back end and passed on.",
+    "https://raspberryshake.org/")
+ref("magnetic-observatories", "Magnetic observatories", "Flights & space", "Worldwide", "Not built: non-commercial terms",
+    "INTERMAGNET minute data are CC BY-NC 4.0, so commercial use needs permission.", "https://intermagnet.org/")
+ref("bird-song", "Bird song detections", "Oceans & nature", "Worldwide", "Not built: no published terms",
+    "BirdWeather publishes no terms of use for its API.", "https://app.birdweather.com/")
+ref("whale-buoys", "Whale-listening buoys", "Oceans & nature", "US Atlantic coast", "Not built: no list of active buoys",
+    "WHOI's buoys report through per-deployment tables, and no public list of the buoys now at sea could be confirmed.",
+    "https://dcs.whoi.edu/")
+ref("hydrothermal-vents", "Hydrothermal vents", "Oceans & nature", "World ocean floor", "Not built: non-commercial terms",
+    "The InterRidge vent database is CC BY-NC-SA 4.0 and has no stable download address.", "https://vents-data.interridge.org/")
+ref("landslides", "Landslide reports", "Hazards", "Worldwide", "Not built: service address unconfirmed",
+    "NASA's Cooperative Open Online Landslide Repository could not be confirmed at a stable map service address.",
+    "https://gpm.nasa.gov/landslides/")
+ref("food-security", "Food insecurity (IPC)", "Society", "Countries FEWS NET covers", "Not built: terms set per dataset",
+    "FEWS NET sets a usage policy per dataset, so each would need its own review.", "https://fews.net/")
+ref("weather-stations", "Weather stations (Meteostat)", "Weather", "Worldwide", "Not built: Parquet files",
+    "Meteostat's bulk data come as Parquet files per station, which need a new file library.", "https://dev.meteostat.net/")
+ref("internet-censorship", "Internet censorship tests", "Infrastructure", "Worldwide", "Not built: non-commercial terms",
+    "OONI's measurements are CC BY-NC-SA, so commercial use is not allowed.", "https://ooni.org/data/")
+ref("sea-ice", "Sea ice extent", "Oceans & nature", "Arctic and Antarctic", "Not built: polar projection",
+    "NSIDC's daily images are in polar stereographic projection and their paths could not be confirmed.",
+    "https://nsidc.org/data/g02135")

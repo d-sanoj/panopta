@@ -5,7 +5,7 @@
 import { reliefProvider } from "./relief.js";
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
-import { BANDS, buildGrid, featureSignature, indicesInView, isTimed, nextTileChange, placeImagery, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
+import { BANDS, buildGrid, featureSignature, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
 import { getJSON } from "./net.js";
 import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
 
@@ -98,6 +98,7 @@ export function createLayers(earth, { api, say }) {
       maximumLevel: layer.max_zoom ?? 18,
       minimumLevel: 0,
       rectangle: layer.bbox ? Cesium.Rectangle.fromDegrees(...layer.bbox) : undefined,
+      tilingScheme: isGeographic(layer.tiles[0]) ? new Cesium.GeographicTilingScheme() : undefined,
       credit: new Cesium.Credit(layer.sources.map((source) => source.name).join(", ")),
     });
     provider.errorEvent.addEventListener((error) => { error.retry = false; });
@@ -235,15 +236,16 @@ export function createLayers(earth, { api, say }) {
         const position = Cesium.Cartesian3.fromDegrees(lon, lat, 0);
         const heading = headingOf(feature.properties);
         let image, scale = 1, rotation = 0, alignedAxis = Cesium.Cartesian3.ZERO;
+        const color = pointTint(feature.properties, tint);
         if (isCamera) {
-          image = icons.camera(tint, isLive(feature));
+          image = icons.camera(color, isLive(feature));
           scale = 0.95;
         } else if (heading !== null) {
-          image = icons.arrow(tint);
+          image = icons.arrow(color);
           rotation = -Cesium.Math.toRadians(heading);
           alignedAxis = northAt(position);
         } else {
-          image = icons.dot(tint, 16);
+          image = icons.dot(color, 16);
         }
         st.billboards.add({
           position, image, width: image.width / 2, height: image.height / 2, scale, rotation, alignedAxis,

@@ -51,6 +51,10 @@ export function isLive(layer, template = layer?.tiles?.[0] ?? "") {
   return template.startsWith("/api/") && (layer.refresh ?? 86400) < 86400;
 }
 
+/** Whether a tile template asks for tiles in plain longitude and latitude (a WMS in EPSG:4326) rather
+ * than Web Mercator. Such a layer needs Cesium's geographic tiling scheme, or its tiles land stretched. */
+export const isGeographic = (template = "") => template.includes("{bbox-epsg-4326}");
+
 /** The URL Cesium fetches for a tile layer. Only the parts that really change (the imagery day, a live
  * layer's refresh period, the weather timeline's frame) change it, so the same URL means the same tiles. */
 export function tileUrl(layer, template, { now = Date.now(), tileTime = null, origin = "" } = {}) {
@@ -58,6 +62,7 @@ export function tileUrl(layer, template, { now = Date.now(), tileTime = null, or
   let url = (template.startsWith("/") ? origin + template : template)
     .replace("{imagery-date}", day)
     .replace("{bbox-epsg-3857}", "{westProjected},{southProjected},{eastProjected},{northProjected}")
+    .replace("{bbox-epsg-4326}", "{westDegrees},{southDegrees},{eastDegrees},{northDegrees}")
     .replace("{-y}", "{reverseY}");
   const period = Math.floor(now / (Math.max(60, layer.refresh ?? 300) * 1000));
   if (template.includes("nowcoast.noaa.gov")) {
@@ -74,6 +79,19 @@ export function nextTileChange(layer, now = Date.now()) {
   if (!isLive(layer)) return Math.max(60000, dayMs - (now % dayMs) + 1000);
   const period = Math.max(60, layer.refresh ?? 300) * 1000;
   return Math.max(60000, period - (now % period) + 250);
+}
+
+// --- Feature colours -------------------------------------------------------------------------------
+
+const HEX6 = /^#[0-9a-f]{6}$/i;
+
+/** The colour a point icon is drawn in: the feature's own `_tint` (or the older `_color`) when it is a plain
+ * six-digit hex colour, otherwise the layer's. Icons add their own alpha to the hex, so any other form
+ * (a name, rgba, three digits) would draw a broken gradient and falls back instead. Icons are cached per
+ * colour, so a few dozen tints cost a few dozen small canvases, not one per feature. */
+export function pointTint(properties, fallback) {
+  const own = properties?._tint ?? properties?._color;
+  return typeof own === "string" && HEX6.test(own) ? own.toLowerCase() : fallback;
 }
 
 // --- Redraw signatures -----------------------------------------------------------------------------
