@@ -8,9 +8,38 @@ import * as icons from "./icons.js";
 import { BANDS, buildGrid, featureSignature, hasArchiveDate, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
 import { getJSON } from "./net.js";
 import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
+import { featureGlyph, glyphFor } from "./glyphmap.js";
+import { AGGREGATE, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf } from "./stylemodel.js";
+import { createStyler } from "./styles.js";
 
 const CAMERA_CATEGORY = "Cameras";
 const MAX_LABELS = 300;
+// The "Value chips" style labels far more points, each at a longer reach.
+const MAX_VALUE_LABELS = 2000;
+const ICON_SIZE = 22;
+// Each layer's chosen style and opacity, kept between visits.
+const LOOK_KEY = "panopta.earth.look";
+const REDUCED_MOTION = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function readLook() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOOK_KEY) || "{}");
+    return { styles: saved.styles ?? {}, opacity: saved.opacity ?? {} };
+  } catch { return { styles: {}, opacity: {} }; }
+}
+
+// Metres for a height value in its plan's unit (feet for aircraft, kilometres for balloons and meteors).
+function metres(value, unit) {
+  if (!Number.isFinite(value)) return 0;
+  if (/^ft$/i.test(unit)) return value * 0.3048;
+  if (/^km$/i.test(unit)) return value * 1000;
+  return value;
+}
+
+function valueText(value, plan) {
+  const number = value.toLocaleString(undefined, { maximumFractionDigits: plan?.decimals ?? 1, minimumFractionDigits: plan?.decimals ?? 0 });
+  return plan?.unit ? `${number} ${plan.unit}` : number;
+}
 
 // Category → drawer group. Every server category maps to one of these, in this order.
 export const GROUPS = [
@@ -53,6 +82,50 @@ export function createLayers(earth, { api, say }) {
   const renderers = []; // { match(layer, features) → bool, render(state, features), clear(state) }
   const listeners = new Set();
   let catalog = [];
+  const look = readLook();
+  const saveLook = () => { try { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch { /* storage blocked */ } };
+  const styler = createStyler(earth, {
+    place: (st, layer) => placeImagery(viewer.imageryLayers, layer, BANDS.overlay, rankFor(st.layer)),
+    unplace: (layer) => { if (viewer.imageryLayers.contains(layer)) viewer.imageryLayers.remove(layer, true); },
+  });
+
+  // The Minimal icon shapes load once, the first time a point layer draws or the sidebar asks; layers
+  // drawn before they arrive (with dots) are redrawn with their icons.
+  let glyphsLoading = null;
+  function loadGlyphs() {
+    glyphsLoading ??= getJSON(new URL("./minimal-glyphs.json", import.meta.url).href)
+      .then((data) => {
+        icons.setGlyphs(data);
+        for (const st of states.values()) {
+          if (st.selected && st.features && !st.renderer) { st.signature = null; drawFeatures(st, st.features); }
+        }
+        scene.requestRender();
+        notify();
+      })
+      .catch(() => { /* the dots stay; nothing else depends on the shapes */ });
+    return glyphsLoading;
+  }
+
+  // Pulsing rings animate at a gentle pace, only while a layer uses the style and nothing else moves.
+  const pulsing = new Set();
+  let pulseTimer = 0;
+  function pulseTick() {
+    if (!pulsing.size) { clearInterval(pulseTimer); pulseTimer = 0; return; }
+    const phase = (performance.now() % 1800) / 1800;
+    for (const collection of pulsing) {
+      for (let i = 0; i < collection.length; i++) {
+        const billboard = collection.get(i);
+        billboard.scale = 0.5 + phase * 2.1;
+        billboard.color = billboard.color.withAlpha((1 - phase) * 0.9, billboard.color);
+      }
+    }
+    scene.requestRender();
+  }
+  function startPulse(collection) {
+    if (REDUCED_MOTION) return;
+    pulsing.add(collection);
+    if (!pulseTimer) pulseTimer = setInterval(pulseTick, 70);
+  }
 
   const notify = () => { for (const listener of listeners) listener(); };
 
@@ -106,7 +179,7 @@ export function createLayers(earth, { api, say }) {
     if (layer.encoding === "terrarium") reliefProvider(provider, layer.tile_size || 256);
     st.imagery = placeImagery(viewer.imageryLayers, new Cesium.ImageryLayer(provider), BANDS.overlay, rankFor(layer));
     st.imageryUrl = url;
-    st.imagery.alpha = layer.opacity ?? 0.85;
+    st.imagery.alpha = (layer.opacity ?? 0.85) * (look.opacity[layer.id] ?? 1);
     // Overlays that only make sense up close (sea marks, ski pistes) fade in near their minimum zoom.
     if (layer.min_zoom > 3) st.imagery.minimumTerrainLevel = Math.max(0, layer.min_zoom - 2);
     st.status = "ok";
@@ -137,6 +210,24 @@ export function createLayers(earth, { api, say }) {
     if (st.labels) { scene.primitives.remove(st.labels); st.labels = null; }
     if (st.source) { viewer.dataSources.remove(st.source, true); st.source = null; }
     if (st.ground) { scene.groundPrimitives.remove(st.ground); st.ground = null; }
+    if (st.extras) {
+      pulsing.delete(st.extras.halos);
+      scene.primitives.remove(st.extras.halos);
+      scene.primitives.remove(st.extras.lines);
+      st.extras = null;
+    }
+  }
+
+  // --- Styles ----------------------------------------------------------------------------------
+  // How a layer's points are drawn: the style picked for it, else the first its plan recommends.
+  function lookOf(st, points, specialist) {
+    const plan = planFor(st.layer.id);
+    const key = plan?.label ? findValueKey(points, plan.label) : null;
+    const options = points.length ? stylesFor(st.layer.id, { count: points.length, hasValue: Boolean(key), specialist }) : [];
+    st.styleOptions = options;
+    const wanted = look.styles[st.layer.id];
+    const style = options.includes(wanted) ? wanted : options[0] ?? "icon";
+    return { style, plan, key, best: options[0] ?? "icon" };
   }
 
   // --- Spotlight -------------------------------------------------------------------------------
@@ -208,33 +299,81 @@ export function createLayers(earth, { api, say }) {
     if (st.filter) features = features.filter(st.filter);
     st.shown = st.filter ? features.length : null;
     const specialist = renderers.find((renderer) => renderer.match(layer, features));
+    const points = features.filter((feature) => feature.geometry?.type === "Point");
+    const shapes = features.filter((feature) => feature.geometry && feature.geometry.type !== "Point");
+    const view = lookOf(st, points, Boolean(specialist));
+    st.style = view.style;
+    const opacity = look.opacity[layer.id] ?? 1;
+    // A refresh that brought the same features back changes nothing on screen: skip the rebuild.
+    // The fingerprint covers every property and both ends of each shape, so a changed magnitude, status
+    // or colour redraws. It is taken after the filter, so changing a search redraws too, and it notes
+    // the style, the opacity and whether the icons had loaded.
+    const signature = `${featureSignature(features)}|${view.style}|${opacity}|${icons.hasGlyphs()}`;
+    if (AGGREGATE.has(view.style) && points.length) {
+      // A summary (clusters, hexagons, heat) stands in for the markers, the specialist's ones too.
+      if (st.renderer) { st.renderer.clear(st); st.renderer = null; }
+      if (st.signature === signature && st.agg) return;
+      st.signature = signature;
+      clearDrawing(st);
+      st.signature = signature;
+      st.opacity = opacity;
+      styler.render(st, points, view.style, view.plan, view.key);
+      if (shapes.length) drawShapes(st, shapes, opacity);
+      return;
+    }
+    if (st.agg) styler.clear(st);
     if (specialist) {
       if (st.renderer && st.renderer !== specialist) clearDrawing(st);
       st.renderer = specialist;
+      st.signature = null;
       specialist.render(st, features);
       return;
     }
-    // A refresh that brought the same features back changes nothing on screen: skip the rebuild.
-    // The fingerprint covers every property and both ends of each shape, so a changed magnitude, status
-    // or colour redraws. It is taken after the filter, so changing a search redraws too.
-    const signature = featureSignature(features);
     if (st.signature === signature && (st.billboards || st.source || st.ground)) return;
-    st.signature = signature;
     clearDrawing(st);
+    st.signature = signature;
+    if (points.length && !icons.hasGlyphs()) void loadGlyphs();
     const isCamera = layer.category === CAMERA_CATEGORY || layer.category === "Street-level imagery";
-    const points = features.filter((feature) => feature.geometry?.type === "Point");
-    const shapes = features.filter((feature) => feature.geometry && feature.geometry.type !== "Point");
     const tint = layer.color || "#7be5fb";
+    const { style, plan, key } = view;
+    const layerGlyph = glyphFor(layer);
+    const stops = plan ? rampStops(plan.ramp, tint) : null;
+    const share = (feature) => (key && plan ? normalize(Number(feature.properties?.[key]), plan.low, plan.high) : 0.5);
+    // Fade by age runs from the oldest feature (faint) to the newest (full).
+    let oldest = Infinity, newest = -Infinity;
+    if (style === "fade" || style === "pulse") {
+      for (const feature of points) {
+        const time = timeOf(feature.properties);
+        if (time !== null) { oldest = Math.min(oldest, time); newest = Math.max(newest, time); }
+      }
+    }
+    const age = (feature) => {
+      const time = timeOf(feature.properties);
+      return time === null || !(newest > oldest) ? 1 : (time - oldest) / (newest - oldest);
+    };
     // Ground-clamped billboards cost a terrain query each; very large layers float at sea level instead.
-    const clamp = points.length <= 1500;
+    // Height stems put each marker at its own height, so those never clamp.
+    const clamp = points.length <= 1500 && style !== "altitude";
+    const extrasWanted = ["ring", "pulse", "column", "altitude"].includes(style);
+    if (extrasWanted && points.length) {
+      st.extras = {
+        halos: scene.primitives.add(new Cesium.BillboardCollection({ scene })),
+        lines: scene.primitives.add(new Cesium.PolylineCollection()),
+      };
+    }
+    // Pulse marks the newest few dozen events; more rings at once would read as noise.
+    const pulseFrom = style === "pulse" && newest > oldest ? newest - Math.max(3600e3, (newest - oldest) * 0.08) : Infinity;
 
     if (points.length) {
       st.billboards = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
-      st.clamped = clamp;
+      // Height stems already sit at their own height: never lift those onto the terrain.
+      st.clamped = clamp || style === "altitude";
       for (const feature of points) {
         const [lon, lat] = feature.geometry.coordinates;
         if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-        const position = Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+        const t = share(feature);
+        const lift = style === "altitude" ? metres(Number(feature.properties?.[key]), plan?.unit) : 0;
+        const position = Cesium.Cartesian3.fromDegrees(lon, lat, lift);
         const heading = headingOf(feature.properties);
         let image, scale = 1, rotation = 0, alignedAxis = Cesium.Cartesian3.ZERO;
         const color = pointTint(feature.properties, tint);
@@ -246,30 +385,52 @@ export function createLayers(earth, { api, say }) {
           rotation = -Cesium.Math.toRadians(heading);
           alignedAxis = northAt(position);
         } else {
-          image = icons.dot(color, 16);
+          image = icons.glyph(featureGlyph(layer.id, feature.properties, lat) ?? layerGlyph, color, ICON_SIZE);
         }
+        if (style === "size") scale *= 0.65 + 1.15 * t;
+        const alpha = opacity * (style === "fade" ? 0.25 + 0.75 * age(feature) : 1);
+        const heightReference = clamp ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE;
         st.billboards.add({
           position, image, width: image.width / 2, height: image.height / 2, scale, rotation, alignedAxis,
+          color: alpha < 1 ? Cesium.Color.WHITE.withAlpha(alpha) : undefined,
           id: { layerId: layer.id, feature },
-          heightReference: clamp ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
+          heightReference,
           // Cameras stay visible from any distance; everything shrinks gently with distance.
           scaleByDistance: isCamera ? new Cesium.NearFarScalar(2e3, 1.15, 1.2e7, 0.45) : new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.35),
           disableDepthTestDistance: isCamera ? Number.POSITIVE_INFINITY : clamp ? 6e3 : 3e5,
         });
+        if (!st.extras) continue;
+        const shade = stops ? Cesium.Color.fromBytes(...rampAt(stops, t), 255) : Cesium.Color.fromCssColorString(color);
+        if (style === "ring" || (style === "pulse" && (timeOf(feature.properties) ?? -Infinity) >= pulseFrom)) {
+          st.extras.halos.add({
+            position, image: icons.halo(color), width: 40, height: 40, heightReference,
+            scale: style === "ring" ? 0.6 + 2.2 * t : 1, color: Cesium.Color.WHITE.withAlpha(0.85 * opacity),
+            scaleByDistance: new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.4), disableDepthTestDistance: clamp ? 6e3 : 3e5,
+          });
+        } else if (style === "column" || (style === "altitude" && lift > 0)) {
+          const top = style === "column" ? 8e3 + 2.4e5 * t : lift;
+          st.extras.lines.add({
+            positions: [Cesium.Cartesian3.fromDegrees(lon, lat, 0), Cesium.Cartesian3.fromDegrees(lon, lat, top)],
+            width: style === "column" ? 4 : 1.2, material: Cesium.Material.fromType("Color", { color: shade.withAlpha((style === "column" ? 0.9 : 0.55) * opacity) }),
+          });
+        }
       }
+      if (style === "pulse" && st.extras?.halos.length) startPulse(st.extras.halos);
       // Icons at sea level are lifted onto the terrain near the view; a grid finds the ones in view fast.
-      if (!clamp) {
+      if (!st.clamped) {
         const positions = new Array(st.billboards.length);
         for (let i = 0; i < st.billboards.length; i++) positions[i] = st.billboards.get(i).id?.feature?.geometry?.coordinates;
         st.grid = buildGrid(positions, 1);
         liftSoon();
       }
-      // Names near the camera for small layers.
-      if (points.length <= MAX_LABELS) {
+      // Names near the camera for small layers; the "Value chips" style shows each value from further out.
+      const chips = style === "label";
+      if (points.length <= (chips ? MAX_VALUE_LABELS : MAX_LABELS)) {
         st.labels = scene.primitives.add(new Cesium.LabelCollection({ scene }));
         for (const feature of points) {
           const [lon, lat] = feature.geometry.coordinates;
-          const title = String(feature.properties.title ?? "").trim();
+          const value = chips && key ? Number(feature.properties?.[key]) : NaN;
+          const title = Number.isFinite(value) ? valueText(value, plan) : String(feature.properties.title ?? "").trim();
           if (!title || !Number.isFinite(lon)) continue;
           st.labels.add({
             position: Cesium.Cartesian3.fromDegrees(lon, lat, 0),
@@ -281,7 +442,7 @@ export function createLayers(earth, { api, say }) {
             style: Cesium.LabelStyle.FILL_AND_OUTLINE,
             pixelOffset: new Cesium.Cartesian2(0, -18),
             heightReference: clamp ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
-            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 60000),
+            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, chips ? 2.5e6 : 60000),
             disableDepthTestDistance: 6e3,
             id: { layerId: layer.id, feature },
           });
@@ -289,13 +450,19 @@ export function createLayers(earth, { api, say }) {
       }
     }
 
-    if (shapes.length) {
+    if (shapes.length) drawShapes(st, shapes, opacity);
+  }
+
+  function drawShapes(st, shapes, opacity = 1) {
+    const { layer } = st;
+    const tint = layer.color || "#7be5fb";
+    {
       // Draping lines and areas over terrain is costly; big layers draw on the ellipsoid instead.
       const drape = shapes.length <= 400;
       st.source = new Cesium.CustomDataSource(layer.id);
       viewer.dataSources.add(st.source);
-      const stroke = color(tint, 0.95);
-      const fill = color(tint, 0.22);
+      const stroke = color(tint, 0.95 * opacity);
+      const fill = color(tint, 0.22 * opacity);
       const width = layer.id === "submarine-cables" ? 1.6 : 2.4;
       const ring = (coordinates) => Cesium.Cartesian3.fromDegreesArray(coordinates.flatMap(([lon, lat]) => [lon, lat]));
       // A feature may carry its own colour (`_tint`, e.g. a drone ceiling); the rest use the layer's.
@@ -304,7 +471,7 @@ export function createLayers(earth, { api, say }) {
         const css = feature.properties?._tint;
         if (!css) return alpha === 0.95 ? stroke : fill;
         const key = `${css}|${alpha}`;
-        if (!tints.has(key)) tints.set(key, color(css, alpha));
+        if (!tints.has(key)) tints.set(key, color(css, alpha * opacity));
         return tints.get(key);
       };
       // Many areas (a drone ceiling grid, thousands of parcels) go into one batched ground primitive:
@@ -314,7 +481,7 @@ export function createLayers(earth, { api, say }) {
         const instances = [];
         for (const feature of areas) {
           const g = feature.geometry;
-          const alpha = feature.properties?._fill ?? 0.3;
+          const alpha = (feature.properties?._fill ?? 0.3) * opacity;
           const css = Cesium.Color.fromCssColorString(feature.properties?._tint || tint || "#7be5fb").withAlpha(alpha);
           for (const polygon of g.type === "Polygon" ? [g.coordinates] : g.coordinates) {
             if (!polygon[0] || polygon[0].length < 4) continue;
@@ -482,6 +649,7 @@ export function createLayers(earth, { api, say }) {
       st.controller?.abort();
       hideRaster(st);
       clearDrawing(st);
+      styler.clear(st);
       st.features = null;
       st.count = null;
       st.filter = null;
@@ -510,6 +678,36 @@ export function createLayers(earth, { api, say }) {
       }
     }, 350);
   });
+
+  // Summaries follow the view: new cells or a new heat picture once the camera settles.
+  let styleTimer = 0;
+  viewer.camera.moveEnd.addEventListener(() => {
+    clearTimeout(styleTimer);
+    styleTimer = setTimeout(() => styler.refresh(states.values()), 200);
+  });
+
+  function setStyle(id, style) {
+    const st = states.get(id);
+    if (!st || !STYLE_NAMES[style]) return;
+    look.styles[id] = style;
+    saveLook();
+    if (st.features) drawFeatures(st, st.features);
+    notify();
+    scene.requestRender();
+  }
+
+  function setOpacity(id, alpha) {
+    const st = states.get(id);
+    if (!st) return;
+    const value = Math.max(0.1, Math.min(1, Number(alpha) || 1));
+    if (value === 1) delete look.opacity[id]; else look.opacity[id] = value;
+    saveLook();
+    if (st.imagery) st.imagery.alpha = (st.layer.opacity ?? 0.85) * value;
+    // A heat picture takes the new opacity in place; markers and shapes are redrawn with it.
+    else if (!styler.setOpacity(st, value) && st.features) drawFeatures(st, st.features);
+    scene.requestRender();
+    notify();
+  }
 
   async function load(prefetched) {
     catalog = await (prefetched ?? getJSON(`${api}/layers`));
@@ -565,6 +763,20 @@ export function createLayers(earth, { api, say }) {
       return null;
     },
     register(renderer) { renderers.push(renderer); },
+    // Drawing styles for the sidebar: the choices for a layer (best first), the one in use, and opacity.
+    styleOptions: (id) => (states.get(id)?.styleOptions ?? []).map((style, index) => ({ id: style, name: STYLE_NAMES[style], best: index === 0 })),
+    styleOf: (id) => states.get(id)?.style ?? null,
+    setStyle,
+    opacityOf: (id) => look.opacity[id] ?? 1,
+    setOpacity,
+    glyphs: loadGlyphs,
+    glyphOf: (id) => glyphFor(states.get(id)?.layer),
+    // A cluster or hexagon was clicked: fly in until it splits.
+    zoomToCluster(target) {
+      const pad = Math.max(0.02, (target.east - target.west) * 0.4, (target.north - target.south) * 0.4);
+      const rect = Cesium.Rectangle.fromDegrees(Math.max(-180, target.west - pad), Math.max(-89, target.south - pad), Math.min(180, target.east + pad), Math.min(89, target.north + pad));
+      viewer.camera.flyTo({ destination: rect, duration: 1.1 });
+    },
     overrideRaster(id, handler) { rasterOverrides.set(id, handler); },
     /** Fall back to the plain tiles of a layer whose override gave up. */
     releaseRaster(id) {

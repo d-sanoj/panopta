@@ -125,7 +125,7 @@ async function boot() {
   const air = createAir(earth, layers, { api, say });
   earth.air = air; // the buildings skip loading while the camera rides with a fast aircraft
   const bridge = createBridge(earth, { layers, air });
-  const space = createSpace(earth, layers, { api });
+  const space = createSpace(earth, layers, { api, say });
   // Meteor streaks and wind turbines are drawn at their real height, not flattened onto the ground.
   createHeights(earth, layers);
   const clock = createWorldClock();
@@ -409,6 +409,7 @@ async function boot() {
     if (id.kind === "sky") return id.feature ? { kind: "sky", layer: SKY_LAYER, feature: id.feature, key: id.key } : null;
     if (id.kind === "annotation") return id;
     if (id.kind === "imported") return { kind: "feature", layer: id.layer, feature: id.feature };
+    if (id.kind === "cluster") return id;
     const st = id.layerId && layers.state(id.layerId);
     if (!st || !id.feature) return null;
     return { kind: id.kind ?? "feature", layer: st.layer, feature: id.feature, key: id.key };
@@ -528,6 +529,8 @@ async function boot() {
       if (description) target = buildingTarget(description, coordinates);
     }
     if (!target) return;
+    // A cluster bubble or hexagon opens up: fly in until its markers separate.
+    if (target.kind === "cluster") { layers.zoomToCluster(target); return; }
     // In flight view, clicking another aircraft hops straight into its flight view.
     const following = air.following;
     if (following && target.kind === "aircraft") {
