@@ -26,7 +26,7 @@ export function regimeColor(km) {
   return km < 2000 ? "#7be5fb" : km < 30000 ? "#8ff0a4" : km < 40000 ? "#ffc56b" : "#c79bff";
 }
 
-export function createSpace(earth, layers, { api }) {
+export function createSpace(earth, layers, { api, say = () => {} }) {
   const { viewer, scene } = earth;
   const byLayer = new Map();
   // The world clock's time when it is not now (null: live). Positions then come from the server's
@@ -211,7 +211,11 @@ export function createSpace(earth, layers, { api }) {
   async function showOrbit(feature) {
     clearOrbit();
     const norad = feature.properties["NORAD ID"];
-    if (!norad) return;
+    const name = feature.properties.title || "this satellite";
+    if (!norad) {
+      say(`The orbit of ${name} can't be drawn: the feed gives no catalog number for it.`);
+      return;
+    }
     showSatelliteModel(feature);
     const request = new AbortController();
     orbitRequest = request;
@@ -222,6 +226,10 @@ export function createSpace(earth, layers, { api }) {
       if (orbitRequest !== request) return;
       const km = Number(feature.properties["Altitude (km)"]) || 400;
       const lines = data.geometry?.type === "MultiLineString" ? data.geometry.coordinates : [data.geometry?.coordinates ?? []];
+      if (!(Array.isArray(data.ring) && data.ring.length > 2) && !lines.some((line) => line?.length > 1)) {
+        say(`No orbit came back for ${name}. Its orbital elements may be missing or out of date.`);
+        return;
+      }
       const color = Cesium.Color.fromCssColorString(regimeColor(km));
       orbit = new Cesium.CustomDataSource("orbit");
       // The orbit in space: a closed ring at the satellite's real height all round, baked with the Earth's
@@ -251,7 +259,11 @@ export function createSpace(earth, layers, { api }) {
       const tracks = orbit;
       await viewer.dataSources.add(tracks);
       if (orbitRequest !== request) viewer.dataSources.remove(tracks, true);
-    } catch { /* orbit is optional */ }
+    } catch (error) {
+      // The satellite still shows; say why its orbit is missing instead of leaving the user guessing.
+      if (error?.name === "AbortError" || orbitRequest !== request) return;
+      say(`The orbit of ${name} could not load. ${error?.message ?? ""}`.trim());
+    }
   }
 
   // An imaging satellite's sensor on the ground along that orbit: its swath (solid) and reach (faint).
