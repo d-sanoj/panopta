@@ -59,10 +59,17 @@ export function createUI(app) {
     { id: "director", name: "Director", icon: ICONS.director, render: () => director.panel },
     { id: "stories", name: "Stories", icon: "▱", render: () => stories.panel },
     { id: "keys", name: "API keys", icon: ICONS.keys, render: renderKeys },
+    { id: "sep" },
+    { id: "layout", name: "Switch to the new sidebar", icon: "◧" },
   ];
 
   for (const section of sections) {
     if (section.id === "sep") { rail.append(el("hr")); continue; }
+    if (section.id === "layout") {
+      rail.append(el("button", { type: "button", class: "rail-button is-layout", "aria-label": section.name, title: section.name,
+        onclick: () => setLayout("new") }, el("span", { class: "rail-icon", "aria-hidden": "true" }, section.icon)));
+      continue;
+    }
     const badge = el("span", { class: "rail-badge", hidden: true });
     const button = el("button", { type: "button", class: "rail-button", "data-id": section.id, "aria-label": section.name, title: section.name, "aria-expanded": "false",
       onclick: () => toggle(section.id) }, el("span", { class: "rail-icon", "aria-hidden": "true" }, section.icon), badge);
@@ -720,7 +727,32 @@ export function createUI(app) {
   refreshBadges();
   document.addEventListener("earth:terrainready", () => { if (open === "globe") paint(); });
 
-  return {
+  // --- Layout: the new sidebar or the classic rail ---------------------------------------------
+  // The new sidebar is the default; the classic rail stays one click away, and each is remembered.
+  // The new one's code loads only when it is first shown.
+  let sidebar = null;
+  async function setLayout(mode) {
+    const isNew = mode !== "classic";
+    prefs.sidebar = isNew ? "new" : "classic";
+    savePrefs();
+    document.body.classList.toggle("layout-new", isNew);
+    if (isNew) {
+      // A layer group's drawer belongs to the classic rail; the new sidebar lists layers itself.
+      if (open === "active" || GROUPS.some((group) => group.id === open)) close();
+      sidebar ??= import("./sidebar.js").then(({ createSidebar }) => createSidebar({ earth, layers, ui: shell }))
+        .catch((error) => { say(`The new sidebar could not load, so the classic one is shown. ${error.message}`); sidebar = null; setLayout("classic"); return null; });
+      (await sidebar)?.show();
+    } else {
+      (await sidebar)?.hide();
+    }
+    earth.scene.requestRender();
+  }
+  const linkedLayout = new URLSearchParams(location.search).get("sidebar");
+  void setLayout(linkedLayout === "classic" || linkedLayout === "new" ? linkedLayout : prefs.sidebar ?? "new");
+
+  const shell = {
+    setLayout,
+    get layout() { return document.body.classList.contains("layout-new") ? "new" : "classic"; },
     toggle, close, paint, refreshBadges,
     show(id) { if (open !== id) toggle(id); }, // open a panel, never close it
     enableDefaultBuildings() {
@@ -750,4 +782,5 @@ export function createUI(app) {
       paint();
     },
   };
+  return shell;
 }

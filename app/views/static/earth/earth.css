@@ -126,6 +126,9 @@ body.is-drawing #viewer canvas { cursor: crosshair !important; }
 .rail-button::before { content: attr(aria-label); position: absolute; left: 54px; white-space: nowrap; padding: 4px 9px; border-radius: 6px; background: var(--glass-strong); border: 1px solid var(--line); font-size: 12px; color: var(--text); opacity: 0; pointer-events: none; transform: translateX(-4px); transition: 0.12s; }
 .rail-button:hover::before { opacity: 1; transform: none; }
 body.has-drawer .rail-button::before { display: none; }
+/* The new sidebar (sidebar.js, sidebar.css) takes the rail's place and width. */
+body.layout-new { --rail: 318px; }
+body.layout-new .rail { display: none; }
 
 .drawer { position: fixed; top: var(--top); left: calc(var(--rail) + 20px); bottom: calc(var(--status) + 10px); width: var(--drawer); z-index: 19; display: flex; flex-direction: column;
   background: var(--glass); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(16px); box-shadow: 0 20px 50px color-mix(in srgb, var(--shadow) 40%, transparent); animation: slide 0.18s ease; }
