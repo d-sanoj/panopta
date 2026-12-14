@@ -98,7 +98,7 @@ export function createSidebar({ layers, ui }) {
         el("strong", {}, layer.name),
         el("button", { type: "button", class: "icon-button", "aria-label": "Close the card", onclick: () => { focus = null; paintOnMap(); paintCard(); } }, "×")),
       el("p", { class: "side-a-meta" }, [countText(st), st.error || st.note || layer.coverage].filter(Boolean).join(" · ")),
-      style,
+      ...[style, legend(layer.id)].filter(Boolean),
       el("label", { class: "side-a-field" }, el("span", {}, "Opacity"),
         el("input", { type: "range", min: 10, max: 100, step: 5, value: opacity, "aria-label": `Opacity of ${layer.name}`,
           onchange: (event) => layers.setOpacity(layer.id, Number(event.target.value) / 100) })),
@@ -106,6 +106,15 @@ export function createSidebar({ layers, ui }) {
         el("p", {}, layer.description ?? ""), sources.length ? el("p", { class: "side-a-meta" }, ...sources) : null),
       el("div", { class: "side-a-actions" },
         el("button", { type: "button", class: "button is-quiet", onclick: () => layers.setLayer(layer.id, false) }, "Remove from the map")));
+  }
+
+  // A layer that mixes kinds (fuel, hazard, crime, ...) shows which colour and icon is which.
+  function legend(id) {
+    const kinds = layers.kindsOf(id);
+    if (kinds.length < 2) return null;
+    return el("ul", { class: "side-a-legend", "aria-label": "Legend" },
+      ...kinds.slice(0, 12).map((kind) => el("li", {}, icon(kind.glyph, kind.color, 16),
+        el("span", {}, kind.label), el("small", {}, kind.count.toLocaleString()))));
   }
 
   // --- Shelves and topics -----------------------------------------------------------------------

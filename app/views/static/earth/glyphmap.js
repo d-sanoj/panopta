@@ -100,32 +100,32 @@ export function glyphFor(layer) {
 // Each list is tried in order and the first match wins, so the more specific words come first
 // ("lane closure" before "closure", "tropical cyclone" before "storm").
 const HAZARD = [
-  [/tsunami/, "tsunami"], [/earthquake|\bquake|seismic/, "quake"], [/cyclone|hurricane|typhoon|tropical/, "cyclone"],
-  [/volcan|eruption/, "volcano"], [/wild ?fire|bush ?fire|forest fire|\bfires?\b/, "fire"], [/flood/, "flood"],
-  [/drought/, "drought"], [/landslide|mudslide|mass movement/, "landslide"], [/severe storm|storm|tornado|thunder/, "storm"],
-  [/sea and lake ice|iceberg|\bice\b/, "iceberg"], [/dust|haze|smoke/, "fog"], [/snow|blizzard|winter/, "snow"],
-  [/temperature|heat ?wave|cold wave|extreme heat/, "thermo"], [/industrial|explosion|chemical|technological/, "industrial"],
-  [/humanitarian|epidemic|conflict|refugee|famine/, "aid"], [/\bwind/, "wind"],
+  [/tsunami/, "tsunami", "Tsunami"], [/earthquake|\bquake|seismic/, "quake", "Earthquake"], [/cyclone|hurricane|typhoon|tropical/, "cyclone", "Tropical cyclone"],
+  [/volcan|eruption/, "volcano", "Volcano"], [/wild ?fire|bush ?fire|forest fire|\bfires?\b/, "fire", "Wildfire"], [/flood/, "flood", "Flood"],
+  [/drought/, "drought", "Drought"], [/landslide|mudslide|mass movement/, "landslide", "Landslide"], [/severe storm|storm|tornado|thunder/, "storm", "Storm"],
+  [/sea and lake ice|iceberg|\bice\b/, "iceberg", "Ice"], [/dust|haze|smoke/, "fog", "Dust or smoke"], [/snow|blizzard|winter/, "snow", "Snow"],
+  [/temperature|heat ?wave|cold wave|extreme heat/, "thermo", "Heat or cold"], [/industrial|explosion|chemical|technological/, "industrial", "Industrial"],
+  [/humanitarian|epidemic|conflict|refugee|famine/, "aid", "Humanitarian"], [/\bwind/, "wind", "Wind"],
 ];
 const FUEL = [
-  [/nuclear/, "nuclear"], [/coal|lignite/, "coal"], [/solar|photovoltaic/, "solar"], [/wind/, "turbine"],
-  [/hydro|water|tidal|wave/, "drop"], [/geotherm/, "geothermal"], [/biomass|biofuel|biogas|wood/, "leaf"],
-  [/waste/, "waste"], [/\boil\b|petroleum|diesel|petcoke/, "oil"], [/gas/, "fire"],
+  [/nuclear/, "nuclear", "Nuclear"], [/coal|lignite/, "coal", "Coal"], [/solar|photovoltaic/, "solar", "Solar"], [/wind/, "turbine", "Wind"],
+  [/hydro|water|tidal|wave/, "drop", "Hydro"], [/geotherm/, "geothermal", "Geothermal"], [/biomass|biofuel|biogas|wood/, "leaf", "Biomass"],
+  [/waste/, "waste", "Waste"], [/\boil\b|petroleum|diesel|petcoke/, "oil", "Oil"], [/gas/, "fire", "Gas"],
 ];
 const CRIME = [
-  [/violen|sexual/, "fist"], [/robbery/, "moneybag"], [/burglary/, "house-break"], [/vehicle/, "car"],
-  [/anti-social|antisocial/, "megaphone"], [/drug/, "pill"], [/shoplifting/, "cart"], [/bicycle/, "bicycle"],
-  [/criminal damage|arson/, "fire"], [/weapon/, "knife"], [/public order/, "crowd"], [/theft/, "handbag"],
+  [/violen|sexual/, "fist", "Violence"], [/robbery/, "moneybag", "Robbery"], [/burglary/, "house-break", "Burglary"], [/vehicle/, "car", "Vehicle crime"],
+  [/anti-social|antisocial/, "megaphone", "Anti-social behaviour"], [/drug/, "pill", "Drugs"], [/shoplifting/, "cart", "Shoplifting"], [/bicycle/, "bicycle", "Bicycle theft"],
+  [/criminal damage|arson/, "fire", "Damage and arson"], [/weapon/, "knife", "Weapons"], [/public order/, "crowd", "Public order"], [/theft/, "handbag", "Theft"],
 ];
 const ROAD = [
-  [/\bjam|stau|congestion|queue|slow traffic/, "jam"], [/lane/, "cone"], [/clos|sperrung|blocked/, "closure"],
-  [/roadwork|works|baustelle|construction|maintenance/, "barrier"], [/incident|accident|unfall|collision|crash|breakdown/, "car"],
-  [/hazard|warning|gefahr|danger/, "alert"],
+  [/\bjam|stau|congestion|queue|slow traffic/, "jam", "Traffic jam"], [/lane/, "cone", "Lane closure"], [/clos|sperrung|blocked/, "closure", "Road closed"],
+  [/roadwork|works|baustelle|construction|maintenance/, "barrier", "Roadworks"], [/incident|accident|unfall|collision|crash|breakdown/, "car", "Incident"],
+  [/hazard|warning|gefahr|danger/, "alert", "Hazard"],
 ];
-const STOP = [[/ferry|pier/, "ship"], [/metro|underground|subway/, "metro"], [/tram|light rail/, "tram"], [/rail|station|train/, "train"]];
-const VEHICLE = [[/scooter/, "scooter"], [/bike|bicycle|cycle/, "bicycle"]];
-const SPACE_WEATHER = [[/flare/, "sun-flare"], [/coronal|\bcme\b/, "cme"], [/geomagnetic|storm/, "geomag"]];
-const PILOT = [[/turb/, "turbulence"], [/\bic(e|ing)\b/, "icing"]];
+const STOP = [[/ferry|pier/, "ship", "Ferry"], [/metro|underground|subway/, "metro", "Metro"], [/tram|light rail/, "tram", "Tram"], [/rail|station|train/, "train", "Rail"]];
+const VEHICLE = [[/scooter/, "scooter", "Scooter"], [/bike|bicycle|cycle/, "bicycle", "Bike"]];
+const SPACE_WEATHER = [[/flare/, "sun-flare", "Solar flare"], [/coronal|\bcme\b/, "cme", "Coronal mass ejection"], [/geomagnetic|storm/, "geomag", "Geomagnetic storm"]];
+const PILOT = [[/turb/, "turbulence", "Turbulence"], [/\bic(e|ing)\b/, "icing", "Icing"]];
 
 export const SUBTYPE_SETS = {
   gdacs: HAZARD, "natural-events": HAZARD, "copernicus-ems": HAZARD,
@@ -158,17 +158,33 @@ function currentWeather(properties) {
   return cloud >= 25 ? "weather" : "sun";
 }
 
-/** The icon for one feature, or null when the layer's own icon is right for it. */
-export function featureGlyph(layerId, properties = {}, latitude = 0) {
-  let name = null;
-  if (layerId === "weather") name = currentWeather(properties);
-  else {
+const WEATHER_LABELS = { rain: "Rain", snow: "Snow", cloud: "Cloudy", weather: "Partly cloudy", sun: "Clear" };
+
+/**
+ * The kind of one feature, for layers that mix kinds (fuel, hazard, crime, ...): its icon and its
+ * name, or null when the layer's own icon is right for it. Its colour comes from palette.js.
+ */
+export function featureKind(layerId, properties = {}, latitude = 0) {
+  let glyph = null, label = null;
+  if (layerId === "weather") {
+    glyph = currentWeather(properties);
+    label = glyph && WEATHER_LABELS[glyph];
+  } else {
     const rules = SUBTYPE_SETS[layerId];
     if (rules) {
       const text = textOf(properties);
-      name = rules.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+      const rule = rules.find(([pattern]) => pattern.test(text));
+      if (rule) [, glyph, label] = rule;
     }
   }
-  if (HEMISPHERE.has(layerId) && latitude < 0 && (name ?? LAYER_GLYPHS[layerId]) === "cyclone") name = "cyclone-south";
-  return name;
+  if (HEMISPHERE.has(layerId) && latitude < 0 && (glyph ?? LAYER_GLYPHS[layerId]) === "cyclone") glyph = "cyclone-south";
+  return glyph ? { glyph, label: label ?? null } : null;
+}
+
+/** Whether a layer mixes kinds that get their own icons and colours. */
+export const hasKinds = (layerId) => layerId === "weather" || Boolean(SUBTYPE_SETS[layerId]);
+
+/** The icon for one feature, or null when the layer's own icon is right for it. */
+export function featureGlyph(layerId, properties = {}, latitude = 0) {
+  return featureKind(layerId, properties, latitude)?.glyph ?? null;
 }

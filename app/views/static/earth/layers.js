@@ -8,8 +8,9 @@ import * as icons from "./icons.js";
 import { BANDS, buildGrid, featureSignature, hasArchiveDate, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
 import { getJSON } from "./net.js";
 import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
-import { featureGlyph, glyphFor } from "./glyphmap.js";
-import { AGGREGATE, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf } from "./stylemodel.js";
+import { featureKind, glyphFor } from "./glyphmap.js";
+import { assignColors, kindColor } from "./palette.js";
+import { AGGREGATE, FAR_LIFT, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf } from "./stylemodel.js";
 import { createStyler } from "./styles.js";
 
 const CAMERA_CATEGORY = "Cameras";
@@ -373,10 +374,12 @@ export function createLayers(earth, { api, say }) {
         if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
         const t = share(feature);
         const lift = style === "altitude" ? metres(Number(feature.properties?.[key]), plan?.unit) : 0;
-        const position = Cesium.Cartesian3.fromDegrees(lon, lat, lift);
+        // Unclamped markers start clear of the terrain (FAR_LIFT); liftNearView sets them on it up close.
+        const position = Cesium.Cartesian3.fromDegrees(lon, lat, lift || (clamp ? 0 : FAR_LIFT));
         const heading = headingOf(feature.properties);
         let image, scale = 1, rotation = 0, alignedAxis = Cesium.Cartesian3.ZERO;
-        const color = pointTint(feature.properties, tint);
+        const kind = isCamera ? null : featureKind(layer.id, feature.properties, lat);
+        const color = pointTint(feature.properties, kindColor(kind?.glyph, tint));
         if (isCamera) {
           image = icons.camera(color, isLive(feature));
           scale = 0.95;
@@ -385,7 +388,7 @@ export function createLayers(earth, { api, say }) {
           rotation = -Cesium.Math.toRadians(heading);
           alignedAxis = northAt(position);
         } else {
-          image = icons.glyph(featureGlyph(layer.id, feature.properties, lat) ?? layerGlyph, color, ICON_SIZE);
+          image = icons.glyph(kind?.glyph ?? layerGlyph, color, ICON_SIZE);
         }
         if (style === "size") scale *= 0.65 + 1.15 * t;
         const alpha = opacity * (style === "fade" ? 0.25 + 0.75 * age(feature) : 1);
@@ -433,7 +436,7 @@ export function createLayers(earth, { api, say }) {
           const title = Number.isFinite(value) ? valueText(value, plan) : String(feature.properties.title ?? "").trim();
           if (!title || !Number.isFinite(lon)) continue;
           st.labels.add({
-            position: Cesium.Cartesian3.fromDegrees(lon, lat, 0),
+            position: Cesium.Cartesian3.fromDegrees(lon, lat, clamp ? 0 : FAR_LIFT),
             text: title.length > 34 ? `${title.slice(0, 33)}…` : title,
             font: "500 12px Avenir Next, system-ui, sans-serif",
             fillColor: Cesium.Color.WHITE,
@@ -563,8 +566,10 @@ export function createLayers(earth, { api, say }) {
         const x = Cesium.Math.toRadians(lon), y = Cesium.Math.toRadians(lat);
         if (x < rect.west - pad || x > rect.east + pad || y < rect.south - pad || y > rect.north + pad) continue;
         Cesium.Cartographic.fromRadians(x, y, 0, scratchCarto);
-        const height = scene.globe.getHeight(scratchCarto);
-        if (height === undefined || Math.abs((billboard.liftedTo ?? 0) - height) < 1) continue;
+        // Where the terrain has not loaded yet the ground is taken as sea level, which up close (depth
+        // testing off) still draws the marker in the right place.
+        const height = scene.globe.getHeight(scratchCarto) ?? 0;
+        if (billboard.liftedTo !== undefined && Math.abs(billboard.liftedTo - height) < 1) continue;
         billboard.liftedTo = height;
         billboard.position = Cesium.Cartesian3.fromRadians(x, y, height);
         lifted += 1;
@@ -712,7 +717,7 @@ export function createLayers(earth, { api, say }) {
   }
 
   async function load(prefetched) {
-    catalog = await (prefetched ?? getJSON(`${api}/layers`));
+    catalog = assignColors(await (prefetched ?? getJSON(`${api}/layers`)));
     for (const layer of catalog) {
       states.set(layer.id, { layer, selected: false, status: "off", features: null, count: null });
     }
@@ -773,6 +778,21 @@ export function createLayers(earth, { api, say }) {
     setOpacity,
     glyphs: loadGlyphs,
     glyphOf: (id) => glyphFor(states.get(id)?.layer),
+    /** The kinds in a layer's current features, commonest first, for its legend. */
+    kindsOf(id) {
+      const st = states.get(id);
+      if (!st?.features) return [];
+      const tally = new Map();
+      for (const feature of st.features) {
+        if (feature.geometry?.type !== "Point") continue;
+        const kind = featureKind(id, feature.properties, feature.geometry.coordinates[1]);
+        const key = kind?.label ?? "Other";
+        const row = tally.get(key) ?? { label: key, glyph: kind?.glyph ?? glyphFor(st.layer), color: kindColor(kind?.glyph, st.layer.color), count: 0 };
+        row.count += 1;
+        tally.set(key, row);
+      }
+      return [...tally.values()].sort((a, b) => b.count - a.count);
+    },
     // A cluster or hexagon was clicked: fly in until it splits.
     zoomToCluster(target) {
       const pad = Math.max(0.02, (target.east - target.west) * 0.4, (target.north - target.south) * 0.4);

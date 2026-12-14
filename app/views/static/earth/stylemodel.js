@@ -344,10 +344,26 @@ export function normalize(value, low, high) {
  * `hasValue` drops the styles that need a number when the features carry none; `specialist` (aircraft,
  * satellites) keeps only the summaries, since their own symbols are the icon style.
  */
+/** Above this many points a plan's marker view gives way to its summary view. */
+export const DENSE = 400;
+
+/**
+ * Markers that are not clamped to the ground sit this high (metres) when seen from afar. At sea level
+ * they were drawn under the hills of the loaded terrain and came out cut off in patches; this is above
+ * nearly all land, and from that far away the lift moves them by less than a pixel.
+ */
+export const FAR_LIFT = 4500;
+
 export function stylesFor(layerId, { count = 0, hasValue = false, specialist = false } = {}) {
   const plan = planFor(layerId);
   let order = plan ? plan.views.map((view) => ALIAS[view] ?? view) : count > 2000 ? ["cluster", "hexcount", "heat", "icon"]
     : count > 300 ? ["cluster", "icon", "heat", "hexcount"] : ["icon", "cluster", "label"];
+  // A plan's first view suits a typical day of that layer. When far more points arrive, single markers
+  // bury the map, so the plan's own summary view (or clusters) goes first.
+  if (plan && count > DENSE && !specialist && !AGGREGATE.has(order[0])) {
+    const summary = order.find((view) => AGGREGATE.has(view) && (!NEEDS_VALUE.has(view) || hasValue)) ?? "cluster";
+    order = [summary, ...order];
+  }
   order = [...order, "icon", "cluster", "hexcount", "heat"];
   const seen = new Set();
   const out = [];
@@ -434,10 +450,22 @@ export function clusterGrid(points, size) {
     if (lon < cell.west) cell.west = lon; if (lon > cell.east) cell.east = lon;
     if (lat < cell.south) cell.south = lat; if (lat > cell.north) cell.north = lat;
   }
+  for (const cell of cells.values()) { cell.lon /= cell.count; cell.lat /= cell.count; }
+  // Two neighbouring cells whose points sit near their shared edge would draw two bubbles on top of
+  // each other. The smaller one joins the bigger instead, so bubbles always have room to be read.
   const out = [];
-  for (const cell of cells.values()) {
-    cell.lon /= cell.count; cell.lat /= cell.count;
-    out.push(cell);
+  const near = size * 0.8;
+  for (const cell of [...cells.values()].sort((a, b) => b.count - a.count)) {
+    const y = mercY(cell.lat);
+    const host = out.find((kept) => Math.abs(kept.lon - cell.lon) < near && Math.abs(mercY(kept.lat) - y) < near);
+    if (!host) { out.push(cell); continue; }
+    const total = host.count + cell.count;
+    host.lon = (host.lon * host.count + cell.lon * cell.count) / total;
+    host.lat = (host.lat * host.count + cell.lat * cell.count) / total;
+    host.count = total;
+    host.indices.push(...cell.indices);
+    host.west = Math.min(host.west, cell.west); host.east = Math.max(host.east, cell.east);
+    host.south = Math.min(host.south, cell.south); host.north = Math.max(host.north, cell.north);
   }
   return out;
 }

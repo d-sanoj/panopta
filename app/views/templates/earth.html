@@ -27,6 +27,7 @@
   <link rel="modulepreload" href="{{ url_for('static', path='earth/glyphmap.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/stylemodel.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/styles.js') }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='earth/palette.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/air.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/space.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/info.js') }}">
@@ -66,6 +67,7 @@
     </form>
     <button id="ask-button" class="ask-button" type="button" aria-label="Ask the globe (Ctrl+K)"><span aria-hidden="true">✦</span> Ask</button>
     <button id="share-view" class="button" type="button" aria-label="Share current view">Share</button>
+    <button id="layout-toggle" class="button" type="button" title="Switch between the new and the classic sidebar">Classic sidebar</button>
     <a class="top-link" href="/docs" target="_blank" rel="noopener">API ↗</a>
   </header>
 

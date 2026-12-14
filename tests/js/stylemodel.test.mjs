@@ -95,6 +95,14 @@ test("clusters keep their points' indices and bounds", () => {
   assert.equal(pair.east, 1.2);
 });
 
+test("clusters on either side of a cell edge join, so bubbles never overlap", () => {
+  const clusters = clusterGrid([[3.9, 1], [3.95, 1.1], [3.8, 1.2], [4.1, 1], [20, 1]], 4);
+  assert.equal(clusters.length, 2);
+  const big = clusters.find((cell) => cell.count === 4);
+  assert.deepEqual([...big.indices].sort(), [0, 1, 2, 3]);
+  assert.equal(big.east, 4.1);
+});
+
 test("count labels stay few", () => {
   assert.deepEqual([7, 99, 150, 1234, 56789].map(countLabel), ["7", "99", "150+", "1.2k", "56k"]);
 });

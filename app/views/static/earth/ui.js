@@ -59,17 +59,10 @@ export function createUI(app) {
     { id: "director", name: "Director", icon: ICONS.director, render: () => director.panel },
     { id: "stories", name: "Stories", icon: "▱", render: () => stories.panel },
     { id: "keys", name: "API keys", icon: ICONS.keys, render: renderKeys },
-    { id: "sep" },
-    { id: "layout", name: "Switch to the new sidebar", icon: "◧" },
   ];
 
   for (const section of sections) {
     if (section.id === "sep") { rail.append(el("hr")); continue; }
-    if (section.id === "layout") {
-      rail.append(el("button", { type: "button", class: "rail-button is-layout", "aria-label": section.name, title: section.name,
-        onclick: () => setLayout("new") }, el("span", { class: "rail-icon", "aria-hidden": "true" }, section.icon)));
-      continue;
-    }
     const badge = el("span", { class: "rail-badge", hidden: true });
     const button = el("button", { type: "button", class: "rail-button", "data-id": section.id, "aria-label": section.name, title: section.name, "aria-expanded": "false",
       onclick: () => toggle(section.id) }, el("span", { class: "rail-icon", "aria-hidden": "true" }, section.icon), badge);
@@ -731,11 +724,19 @@ export function createUI(app) {
   // The new sidebar is the default; the classic rail stays one click away, and each is remembered.
   // The new one's code loads only when it is first shown.
   let sidebar = null;
+  // The switch sits in the top bar so it is in view whichever sidebar is showing; it names the other one.
+  const layoutToggle = document.querySelector("#layout-toggle");
+  layoutToggle?.addEventListener("click", () => setLayout(document.body.classList.contains("layout-new") ? "classic" : "new"));
   async function setLayout(mode) {
     const isNew = mode !== "classic";
     prefs.sidebar = isNew ? "new" : "classic";
     savePrefs();
     document.body.classList.toggle("layout-new", isNew);
+    if (layoutToggle) {
+      layoutToggle.textContent = isNew ? "Classic sidebar" : "New sidebar";
+      layoutToggle.setAttribute("aria-label", isNew ? "Switch to the classic sidebar" : "Switch to the new sidebar");
+      layoutToggle.setAttribute("aria-pressed", String(isNew));
+    }
     if (isNew) {
       // A layer group's drawer belongs to the classic rail; the new sidebar lists layers itself.
       if (open === "active" || GROUPS.some((group) => group.id === open)) close();

@@ -79,7 +79,6 @@
 .side-a-menu-item:hover, .side-a-menu-item:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 /* The rail's own way back to the new sidebar. */
-.rail-button.is-layout .rail-icon { font-size: 16px; }
 
 @media (max-width: 860px) {
   body.layout-new { --rail: min(318px, calc(100vw - 20px)); }
@@ -90,3 +89,8 @@
 @media (prefers-reduced-motion: reduce) {
   .side-a, .side-a-card { animation: none; }
 }
+
+.side-a-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; margin: 2px 0 8px; padding: 0; list-style: none; font-size: 12px; }
+.side-a-legend li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.side-a-legend span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-a-legend small { color: var(--muted); font-variant-numeric: tabular-nums; }

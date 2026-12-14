@@ -110,6 +110,7 @@ body.is-drawing #viewer canvas { cursor: crosshair !important; }
 .quick { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1; mask-image: linear-gradient(to right, var(--shadow) 85%, transparent); }
 .top-link { color: var(--muted); text-decoration: none; font-size: 13px; }
 #share-view { flex: none; padding-inline: 10px; }
+#layout-toggle { flex: none; padding-inline: 10px; white-space: nowrap; }
 
 /* --- Rail and drawer ------------------------------------------------------------------------- */
 .rail { position: fixed; top: var(--top); left: 10px; bottom: calc(var(--status) + 10px); z-index: 20;

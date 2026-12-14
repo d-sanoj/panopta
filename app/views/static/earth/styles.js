@@ -5,9 +5,15 @@
 
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
-import { glyphFor, featureGlyph } from "./glyphmap.js";
-import { cellSize, clusterGrid, countLabel, heatImage, hexbin, hexCorners, normalize, rampAt, rampStops } from "./stylemodel.js";
+import { glyphFor, featureKind, hasKinds } from "./glyphmap.js";
+import { kindColor } from "./palette.js";
+import { FAR_LIFT, cellSize, clusterGrid, countLabel, heatImage, hexbin, hexCorners, normalize, rampAt, rampStops } from "./stylemodel.js";
 import { pointTint } from "./layermodel.js";
+
+// The colour of the kinds a cluster has too few of to show one by one.
+const OTHER = "#64748b";
+// Cells with this many points or fewer show their icons instead of a bubble.
+const SMALL_CELL = 4;
 
 const WORLD = { west: -180, south: -85, east: 180, north: 85 };
 // Close enough to the ground that only the part in view is binned (and painted, for heat).
@@ -24,7 +30,7 @@ export function createStyler(earth, { place, unplace }) {
     if (!worker && !workerFailed) {
       try {
         worker = new Worker(new URL("./style-worker.js", import.meta.url), { type: "module" });
-        worker.onmessage = ({ data }) => { waiting.get(data.id)?.(data.rgba); waiting.delete(data.id); };
+        worker.onmessage = ({ data }) => { waiting.get(data.id)?.(data.blob ?? data.rgba); waiting.delete(data.id); };
         worker.onerror = () => { workerFailed = true; worker?.terminate(); worker = null; for (const resolve of waiting.values()) resolve(null); waiting.clear(); };
       } catch { workerFailed = true; }
     }
@@ -54,6 +60,12 @@ export function createStyler(earth, { place, unplace }) {
   const inside = (rect, lon, lat) => lon >= rect.west && lon <= rect.east && lat >= rect.south && lat <= rect.north;
   const covers = (outer, inner) => outer && inner.west >= outer.west && inner.east <= outer.east && inner.south >= outer.south && inner.north <= outer.north;
 
+  // A heat picture lives at a blob address; it is let go with its layer so the memory comes back.
+  function release(layer) {
+    unplace(layer);
+    if (layer.panoptaUrl) setTimeout(() => URL.revokeObjectURL(layer.panoptaUrl), 1000);
+  }
+
   function clear(st) {
     const agg = st.agg;
     if (!agg) return;
@@ -61,7 +73,7 @@ export function createStyler(earth, { place, unplace }) {
     if (agg.billboards) scene.primitives.remove(agg.billboards);
     if (agg.ground) scene.groundPrimitives.remove(agg.ground);
     if (agg.pending) scene.groundPrimitives.remove(agg.pending);
-    if (agg.imagery) unplace(agg.imagery);
+    if (agg.imagery) release(agg.imagery);
     st.agg = null;
     scene.requestRender();
   }
@@ -90,9 +102,13 @@ export function createStyler(earth, { place, unplace }) {
     const height = earth.cameraHeight();
     const view = viewRect(0);
     if (agg.style === "heat") return drawHeat(st, agg, view);
-    const size = cellSize(height) * (agg.style === "cluster" ? 1 : 0.8);
+    // Clusters use bigger cells than hexagons: a bubble needs room around it to be read, and fewer,
+    // fuller bubbles read better than a field of twos and threes.
+    const size = cellSize(height) * (agg.style === "cluster" ? 2 : 0.8);
     // The same cells over the same ground: nothing to rebuild.
-    if (agg.size === size && (covers(agg.covered, view) || agg.covered?.world)) return;
+    const lifted = agg.style === "cluster" && height > 3e5;
+    if (agg.size === size && agg.lifted === lifted && (covers(agg.covered, view) || agg.covered?.world)) return;
+    agg.lifted = lifted;
     const covered = viewRect(0.6);
     const world = height > REGIONAL;
     const keep = [];
@@ -109,23 +125,42 @@ export function createStyler(earth, { place, unplace }) {
     const subset = keep.map((i) => agg.rows[i]);
     const opacity = st.opacity ?? 1;
     const layerGlyph = glyphFor(st.layer);
+    const kinds = hasKinds(st.layer.id);
+    // Close in, depth testing is off and markers sit on the ground; from afar they are lifted clear of it.
+    const height = earth.cameraHeight() > 3e5 ? FAR_LIFT : 0;
+    const kindOf = (feature) => featureKind(st.layer.id, feature.properties, feature.geometry.coordinates[1]);
     for (const cell of clusterGrid(subset, size)) {
-      if (cell.count === 1) {
-        const feature = agg.points[keep[cell.indices[0]]];
-        const [lon, lat] = feature.geometry.coordinates;
-        const color = pointTint(feature.properties, agg.tint);
-        const image = icons.glyph(featureGlyph(st.layer.id, feature.properties, lat) ?? layerGlyph, color, 22);
-        agg.billboards.add({
-          position: Cesium.Cartesian3.fromDegrees(lon, lat, 0), image, width: image.width / 2, height: image.height / 2,
-          color: Cesium.Color.WHITE.withAlpha(opacity), id: { layerId: st.layer.id, feature },
-          scaleByDistance: new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.45), disableDepthTestDistance: 3e5,
-        });
+      // A bubble saying 2 or 3 tells less than the icons would, and a cell has room for a few of them.
+      if (cell.count <= SMALL_CELL) {
+        for (const index of cell.indices) {
+          const feature = agg.points[keep[index]];
+          const [lon, lat] = feature.geometry.coordinates;
+          const kind = kindOf(feature);
+          const color = pointTint(feature.properties, kindColor(kind?.glyph, agg.tint));
+          const image = icons.glyph(kind?.glyph ?? layerGlyph, color, 22);
+          agg.billboards.add({
+            position: Cesium.Cartesian3.fromDegrees(lon, lat, height), image, width: image.width / 2, height: image.height / 2,
+            color: Cesium.Color.WHITE.withAlpha(opacity), id: { layerId: st.layer.id, feature },
+            scaleByDistance: new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.45), disableDepthTestDistance: 3e5,
+          });
+        }
         continue;
       }
       const diameter = Math.round(26 + Math.min(18, Math.log2(cell.count) * 2.6));
-      const image = icons.bubble(countLabel(cell.count), agg.tint, diameter);
+      // A cluster of mixed kinds shows its mix as arcs on the ring, so a field of wind farms reads as
+      // wind, and a city's mix of solar, gas and hydro shows, before the cluster is opened.
+      let ring = agg.tint;
+      if (kinds) {
+        const tally = new Map();
+        for (const index of cell.indices) {
+          const glyph = kindOf(agg.points[keep[index]])?.glyph;
+          tally.set(glyph, (tally.get(glyph) ?? 0) + 1);
+        }
+        ring = kindMix(tally, cell.count, agg.tint);
+      }
+      const image = icons.bubble(countLabel(cell.count), ring, diameter);
       agg.billboards.add({
-        position: Cesium.Cartesian3.fromDegrees(cell.lon, cell.lat, 0), image, width: diameter, height: diameter,
+        position: Cesium.Cartesian3.fromDegrees(cell.lon, cell.lat, height), image, width: diameter, height: diameter,
         color: Cesium.Color.WHITE.withAlpha(opacity), disableDepthTestDistance: 3e5,
         id: { kind: "cluster", layerId: st.layer.id, count: cell.count, west: cell.west, south: cell.south, east: cell.east, north: cell.north },
       });
@@ -198,21 +233,30 @@ export function createStyler(earth, { place, unplace }) {
       .map(([lon, lat, value]) => [lon, lat, plan && Number.isFinite(value) ? 0.25 + normalize(value, plan.low, plan.high) : 1]);
     const token = {};
     agg.token = token;
-    const rgba = await heat(rows, area, width, height, rampStops(plan?.ramp === "seq" || !plan ? "heat" : plan.ramp, agg.tint));
-    if (st.agg !== agg || agg.token !== token || !rgba) return;
-    const node = document.createElement("canvas");
-    node.width = width; node.height = height;
-    node.getContext("2d").putImageData(new ImageData(rgba, width, height), 0, 0);
+    const picture = await heat(rows, area, width, height, rampStops(plan?.ramp === "seq" || !plan ? "heat" : plan.ramp, agg.tint));
+    if (st.agg !== agg || agg.token !== token || !picture) return;
+    // The worker usually hands back an encoded PNG. Raw pixels (no OffscreenCanvas) go through a canvas
+    // that Cesium takes as it is, so nothing is encoded on the main thread either way.
+    let url;
+    if (picture instanceof Blob) url = URL.createObjectURL(picture);
+    else {
+      const node = document.createElement("canvas");
+      node.width = width; node.height = height;
+      node.getContext("2d").putImageData(new ImageData(picture, width, height), 0, 0);
+      url = await new Promise((resolve) => node.toBlob((blob) => resolve(blob && URL.createObjectURL(blob)), "image/png"));
+      if (!url || st.agg !== agg || agg.token !== token) return;
+    }
     const provider = new Cesium.SingleTileImageryProvider({
-      url: node.toDataURL("image/png"), tileWidth: width, tileHeight: height,
+      url, tileWidth: width, tileHeight: height,
       rectangle: Cesium.Rectangle.fromDegrees(area.west, area.south, area.east, area.north),
     });
     const layer = new Cesium.ImageryLayer(provider, { alpha: st.opacity ?? 0.9 });
+    layer.panoptaUrl = url;
     const old = agg.imagery;
     agg.imagery = place(st, layer);
     agg.rect = world ? { world: true } : area;
     // The new picture fades in over the old one, then the old goes.
-    if (old) setTimeout(() => { unplace(old); scene.requestRender(); }, 600);
+    if (old) setTimeout(() => { release(old); scene.requestRender(); }, 600);
     scene.requestRender();
   }
 
@@ -227,3 +271,19 @@ export function createStyler(earth, { place, unplace }) {
   };
 }
 
+
+// The three commonest kinds of a cluster with their shares in eighths, and the rest together in grey.
+// Rounding keeps the number of distinct bubble pictures small, so they cache well.
+function kindMix(tally, count, fallback) {
+  const top = [...tally].sort((a, b) => b[1] - a[1]);
+  const parts = [];
+  let left = 8;
+  for (const [glyph, n] of top.slice(0, 3)) {
+    const eighths = Math.min(left, Math.max(1, Math.round((n / count) * 8)));
+    if (!eighths) break;
+    parts.push([kindColor(glyph, fallback), eighths]);
+    left -= eighths;
+  }
+  if (left > 0) parts.push([top.length > 3 ? OTHER : parts.at(-1)[0], left]);
+  return parts.map(([color, eighths]) => [color, eighths / 8]);
+}

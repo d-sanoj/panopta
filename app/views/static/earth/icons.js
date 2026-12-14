@@ -322,18 +322,37 @@ export function halo(color, size = 40) {
   });
 }
 
-/** A numbered bubble for a cluster. Its size grows a little with the count. */
+/**
+ * A numbered bubble for a cluster. Its size grows a little with the count. `color` is one colour, or
+ * [[colour, share], ...] for a cluster of mixed kinds: the ring is then cut into arcs by share, so a
+ * bubble of power plants shows its fuel mix before it is opened.
+ */
 export function bubble(text, color, size = 30) {
-  return remember(`bubble|${text}|${color}|${size}`, () => {
+  const parts = Array.isArray(color) ? color : [[color, 1]];
+  const key = parts.map(([c, share]) => `${c}:${share}`).join(",");
+  return remember(`bubble|${text}|${key}|${size}`, () => {
     const [node, g] = canvas(size);
     const r = size / 2;
     g.beginPath();
     g.arc(r, r, r - 1.5, 0, Math.PI * 2);
-    g.fillStyle = `${color}38`;
+    g.fillStyle = `${parts[0][0]}30`;
     g.fill();
-    g.lineWidth = 1.5;
-    g.strokeStyle = color;
+    // Arcs drawn over a dark edge, starting at twelve o'clock and going clockwise, biggest share first.
+    g.lineWidth = Math.max(3, size * 0.13);
+    g.strokeStyle = HALO;
+    g.beginPath();
+    g.arc(r, r, r - g.lineWidth / 2 - 0.5, 0, Math.PI * 2);
     g.stroke();
+    g.lineWidth -= 1.5;
+    let start = -Math.PI / 2;
+    for (const [c, share] of parts) {
+      const end = start + share * Math.PI * 2;
+      g.strokeStyle = c;
+      g.beginPath();
+      g.arc(r, r, r - g.lineWidth / 2 - 1.25, start, end);
+      g.stroke();
+      start = end;
+    }
     g.beginPath();
     g.arc(r, r, r * 0.68, 0, Math.PI * 2);
     g.fillStyle = HALO;
