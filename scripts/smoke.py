@@ -2729,6 +2729,54 @@ def cockpit_map_and_briefing(base, page, ctx):
     return "moving map drawn and weather briefing loaded in the cockpit"
 
 
+@check
+def new_sidebar_and_styles(base, page, ctx):
+    # The new sidebar finds and turns on a layer, its card switches the drawing style and opacity,
+    # a cluster click zooms in, and the switch goes back to the classic rail and forward again.
+    feed = "**/api/v1/layers/earthquakes/features*"
+    quakes = [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-120 + (i % 40) * 0.6, 34 + (i // 40) * 0.5]},
+               "properties": {"title": f"Test quake {i}", "Magnitude": 2 + (i % 50) / 10}} for i in range(400)]
+    page.route(feed, lambda route: route.fulfill(json={"type": "FeatureCollection", "fetched_at": "2026-12-13T12:00:00Z", "features": quakes}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        sidebar = page.locator("aside.side-a")
+        sidebar.wait_for()
+        assert page.evaluate("document.body.classList.contains('layout-new')")
+        page.wait_for_function("window.earth.layers.glyphs && document.querySelector('.side-a svg') !== null", timeout=20000)
+        sidebar.get_by_label("Search layers and topics").fill("earthquakes")
+        sidebar.get_by_role("checkbox", name="Show Earthquakes").check()
+        page.wait_for_function("window.earth.layers.state('earthquakes')?.features?.length === 400", timeout=20000)
+        options = page.evaluate("window.earth.layers.styleOptions('earthquakes').map((o) => o.id)")
+        assert {"icon", "cluster", "hexcount", "heat"} <= set(options), options
+        select = sidebar.locator(".side-a-card select")
+        for style in ("cluster", "hexcount", "heat", "size"):
+            if style in options:
+                select.select_option(style)
+                page.wait_for_function(f"window.earth.layers.styleOf('earthquakes') === '{style}'")
+                page.wait_for_timeout(700)
+                page.screenshot(path=str(OUT / f"new-sidebar-{style}.jpg"), type="jpeg", quality=80)
+        sidebar.get_by_label("Opacity of Earthquakes").fill("40")
+        sidebar.get_by_label("Opacity of Earthquakes").dispatch_event("change")
+        page.wait_for_function("Math.abs(window.earth.layers.opacityOf('earthquakes') - 0.4) < 0.01")
+        select.select_option("cluster")
+        page.wait_for_timeout(700)
+        before = page.evaluate("window.earth.earth.viewer.camera.positionCartographic.height")
+        clicked = page.evaluate("""() => { const { earth, layers } = window.earth;
+          const id = { kind: 'cluster', layerId: 'earthquakes', count: 10, west: -120, south: 34, east: -114, north: 38 };
+          layers.zoomToCluster(id); return true; }""")
+        assert clicked
+        page.wait_for_function(f"window.earth.earth.viewer.camera.positionCartographic.height < {before} * 0.8", timeout=10000)
+        sidebar.get_by_role("button", name="Switch to the classic sidebar").first.click()
+        page.wait_for_function("!document.body.classList.contains('layout-new')")
+        page.get_by_role("button", name="Switch to the new sidebar").click()
+        page.wait_for_function("document.body.classList.contains('layout-new')")
+        page.evaluate("window.earth.layers.setLayer('earthquakes', false)")
+    finally:
+        page.unroute(feed)
+    return "new sidebar turns layers on, switches styles and opacity, zooms into a cluster, and swaps with the classic rail"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:4173")  # the dev server binds 127.0.0.1; "localhost" may resolve to ::1, another app
@@ -2746,6 +2794,9 @@ def main():
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         # The first-run missions dialog would cover other checks; first_run_missions replays it with ?welcome=1.
         page.add_init_script("try { localStorage.setItem('panopta.firstRun.hide', '1'); } catch {}")
+        # Most checks drive the classic rail, so it is the saved layout; new_sidebar_and_styles opens ?sidebar=new.
+        page.add_init_script("""try { const p = JSON.parse(localStorage.getItem('panopta.earth.prefs') || '{}');
+          p.sidebar = 'classic'; localStorage.setItem('panopta.earth.prefs', JSON.stringify(p)); } catch {}""")
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         for fn in CHECKS:
