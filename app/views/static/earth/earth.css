@@ -729,3 +729,9 @@ body.is-gizmo-drag, body.is-gizmo-drag canvas { cursor: grabbing !important; }
 
 /* Cyber Sonar overlay (placeholder look; the owner decides the design). */
 .sonar-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 4; mix-blend-mode: screen; }
+
+.observation-chart { margin: 8px 0; }
+.observation-chart svg { display: block; width: 100%; height: auto; color: var(--accent, #f5ba53); }
+.observation-chart small { color: var(--muted, #aaa); }
+.observation-table { width: 100%; border-collapse: collapse; font-size: .86em; }
+.observation-table th, .observation-table td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--line, #ffffff20); }

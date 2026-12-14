@@ -2,7 +2,7 @@ from functools import partial
 
 from app.models.layers import Layer, Source
 from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
-from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, open_earth, open_space, power, seas, space_events
+from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, observations, open_earth, open_space, power, public_media, seas, space_events
 
 DATA_LOADERS = {}
 LAYERS = {}
@@ -312,8 +312,10 @@ add("gnss-interference", "GNSS interference", "Flights & space", "Worldwide wher
     [("GPSJAM", "https://gpsjam.org/"), ("ADS-B Exchange", "https://www.adsbexchange.com/")],
     loader=world.gnss_interference, refresh=21600, color="#ff6b6b")
 for class_id, (class_name, _groups) in orbits.CLASSES.items():
-    add(class_id, f"Satellites · {class_name}", "Flights & space", "Global",
-        f"SGP4 positions for the CelesTrak {class_name.lower()} groups. Select one for its orbit and passes.",
+    ungrouped = class_id == orbits.UNGROUPED
+    add(class_id, class_name if ungrouped else f"Satellites · {class_name}", "Flights & space", "Global",
+        "Active CelesTrak satellites outside Panopta’s other satellite layers. Select one for its orbit and passes."
+        if ungrouped else f"SGP4 positions for the CelesTrak {class_name.lower()} groups. Select one for its orbit and passes.",
         [("CelesTrak", "https://celestrak.org/NORAD/elements/")],
         loader=partial(orbits.satellite_class, layer_id=class_id), refresh=30 if class_id in ("sat-starlink", "sat-active") else 20,
         color={"sat-active": "#9fd8ff", "sat-stations": "#e6efff", "sat-imaging": "#7ff0c3", "sat-weather": "#8fc9ff", "sat-gnss": "#ffe27a",
@@ -998,3 +1000,113 @@ add("osm-power-network", "Power transmission lines and substations", "Infrastruc
     "Publicly mapped electricity transmission lines and substations, with voltage and operator where contributed.",
     [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")],
     loader=open_earth.power_network, local=True, min_zoom=11, precision=15, refresh=86400, color="#ffb0f4")
+
+
+# Official players are pinned as a small directory. No stream or external player starts with the globe.
+for identifier, name, group, coverage in (
+    ("ocean-live", "Deep-sea expedition livestreams", LIVE, "NOAA, Nautilus and Schmidt expedition programs"),
+    ("ocean-audio", "Live underwater audio", LIVE, "Ocean Networks Canada and Monterey Bay"),
+    ("sky-cameras", "Observatory sky cameras", "Cameras", "Hawaii and Japan"),
+    ("polar-cameras", "Antarctic research station cameras", "Cameras", "Antarctica and Macquarie Island"),
+    ("parks-live", "Yellowstone and Yosemite webcams", "Cameras", "United States national parks"),
+    ("wildlife-live", "Wildlife and aquarium cameras", "Cameras", "Africa and North America"),
+    ("ports-live", "Rotterdam and Kiel harbor cameras", "Cameras", "Netherlands and Germany"),
+    ("denmark-ais-archive", "Danish AIS replay archive", "Oceans & nature", "Denmark historical ship tracks"),
+    ("space-broadcasts", "NASA and ESA live broadcasts", LIVE, "Space mission and launch coverage"),
+    ("india-live-darshan", "India live darshan", LIVE, "Indian Ministry of Tourism directory"),
+    ("deep-space-network", "NASA Deep Space Network live view", "Flights & space", "California, Spain and Australia"),
+    ("bird-migration-live", "BirdCast live migration", "Oceans & nature", "United States"),
+    ("india-earthquake-reports", "India regional earthquake reports", "Hazards", "India and nearby regions"),
+):
+    sources = list({entry[4]: entry[2] for entry in public_media.MEDIA[identifier]}.items())
+    snapshots = identifier == "polar-cameras"
+    add(identifier, name, group, coverage,
+        "Latest published station photos, with each image's local capture time." if snapshots else
+        "Official public player or report links. Supported direct embeds appear on the map card when selected.",
+        [(title, url) for url, title in sources], loader=public_media.layer(identifier), refresh=900 if snapshots else 86400)
+
+add("geonet-volcano-cameras", "GeoNet volcano cameras", "Cameras", "New Zealand",
+    "Official camera snapshots from GeoNet's volcano monitoring network. Images refresh while the selected card is open.",
+    [("GeoNet (CC BY 3.0 NZ)", "https://www.geonet.org.nz/data/types/camera")], loader=public_media.volcano_cameras,
+    refresh=900, color="#f4ae8e")
+add("belgian-rail", "Belgian rail departures", "Transport", "Belgium and cross-border stations",
+    "Select an iRail station for published live departures, delays, platforms, and cancellations.",
+    [("iRail", "https://docs.irail.be/")], loader=observations.belgian_trains, refresh=86400, color="#edd293")
+add("finnish-port-calls", "Finnish port arrivals and departures", "Oceans & nature", "Finland",
+    "Select a port to open current scheduled and observed visits from the Fintraffic v2 API.",
+    [("Fintraffic Digitraffic", "https://www.digitraffic.fi/en/marine-traffic/")],
+    loader=observations.finnish_ports, refresh=86400, color="#71dbe0")
+add("canada-aqhi", "Canada air quality health index", "Weather", "Canada",
+    "Reports the official AQHI from the latest observation available at each station.",
+    [("Environment and Climate Change Canada", "https://api.weather.gc.ca/collections/aqhi-observations-realtime?f=html")],
+    loader=observations.canada_air_quality, refresh=1200, color="#b0de78")
+add("canada-river-gauges", "Canada river gauge observations", "Oceans & nature", "Canada, near the map view",
+    "Select a stream gauge for local water level and discharge graphs.",
+    [("Environment and Climate Change Canada", "https://wateroffice.ec.gc.ca/mainmenu/real_time_data_index_e.html")],
+    loader=observations.canada_hydrometric, local=True, min_zoom=5, precision=2, refresh=7200, color="#66caff")
+add("river-forecasts", "NOAA river gauges and forecasts", "Hazards", "United States, near the map view",
+    "Observed river stage and forecast where NOAA publishes one. Select a gauge to load its latest time series.",
+    [("NOAA National Water Prediction Service", "https://api.water.noaa.gov/nwps/v1/docs/")],
+    loader=observations.river_forecasts, local=True, min_zoom=5, precision=2, refresh=1800, color="#7ea6ff")
+add("water-quality-samples", "Water quality sample sites", "Oceans & nature", "United States, near the map view",
+    "Where water chemistry has been sampled. Select a site for its nutrient data download.",
+    [("EPA and USGS Water Quality Portal", "https://waterqualitydata.epa.gov/webservices_documentation/")],
+    loader=observations.water_quality, local=True, min_zoom=8, precision=4, refresh=86400, color="#7de1ed")
+add("earthscope-seismic-stations", "EarthScope seismic stations", "Hazards", "Global IU and II networks",
+    "Broadband seismic stations with a short recent waveform available from each station's card.",
+    [("EarthScope FDSN", "https://service.iris.edu/")], loader=observations.seismic_stations, refresh=86400, color="#f2a9a7")
+add("usgs-magnetic-observatories", "USGS magnetic observatories", "Flights & space", "USGS observatories",
+    "Select an observatory for measurements of the horizontal magnetic field.",
+    [("USGS Geomagnetism", "https://www.usgs.gov/tools/web-service-geomagnetism-data")],
+    loader=observations.geomagnetic_stations, refresh=86400, color="#d2b4ff")
+add("solar-radio-absorption", "Solar radio absorption forecast", "Flights & space", "Worldwide",
+    "A sampled map of NOAA's modeled high-frequency radio absorption grid. Only cells with an effect above the display threshold appear.",
+    [("NOAA SWPC D-RAP", "https://www.spaceweather.gov/products/d-region-absorption-predictions-d-rap")],
+    loader=observations.radio_absorption, refresh=300, color="#ffc18e")
+add("gdp-ocean-drifters", "NOAA surface ocean drifters", "Oceans & nature", "Global ocean, near the map view",
+    "Recent reported positions. Open a drifter for its recent track and sea temperature when available.",
+    [("NOAA Global Drifter Program / Scripps", observations.DRIFTERS + ".html")],
+    loader=observations.ocean_drifters, local=True, min_zoom=4, precision=1, refresh=3600, color="#7de6db")
+add("aquatic-invasive-reports", "Aquatic invasive species · zebra mussel", "Oceans & nature", "USGS reports, near the map view",
+    "Sampled USGS historical reports of zebra mussels, grouped geographically around the map view.",
+    [("USGS Nonindigenous Aquatic Species database", "https://nas.er.usgs.gov/api/documentation.aspx")],
+    loader=observations.invasive_aquatic, local=True, min_zoom=5, precision=1, refresh=86400, color="#e9a9ef")
+
+add("ember-electricity", "Global electricity generation history", "Infrastructure", "Worldwide at country capitals",
+    "Select a country for annual power generation and its most recent fuel mix.",
+    [("Ember (CC BY 4.0)", "https://ember-energy.org/data/yearly-electricity-data/")],
+    loader=observations.electricity_countries, refresh=86400, color="#ffd37f")
+add("canada-active-fires", "Canada active fires", "Hazards", "Canada",
+    "Official active fire features from Natural Resources Canada.",
+    [("Canadian Wildland Fire Information System", "https://cwfis.cfs.nrcan.gc.ca/datamart")],
+    loader=observations.canada_active_fires, refresh=1800, color="#ff8b53")
+
+gibs_overlay("tempo-no2", "TEMPO nitrogen dioxide column", "Weather",
+    "TEMPO_L3_NO2_Vertical_Column_Troposphere", 7,
+    "Latest available TEMPO tropospheric nitrogen dioxide imagery over North America. These describe the atmospheric column.",
+    date=None, opacity=.75)
+add("british-bedrock", "British bedrock geology", "Maps & imagery", "Great Britain",
+    "Onshore bedrock map from BGS at 1:625,000 scale.",
+    [("Contains BGS materials © UKRI (Open Government Licence)", "https://www.bgs.ac.uk/technologies/web-map-services-wms/web-map-services-geology-625k/")],
+    tiles=["https://ogc.bgs.ac.uk/cgi-bin/BGS_Bedrock_and_Superficial_Geology/ows?service=WMS&request=GetMap&version=1.1.1"
+           "&layers=GBR_BGS_625k_BA&styles=&srs=EPSG:4326&bbox={bbox-epsg-4326}&width=256&height=256&format=image/png&transparent=true"],
+    bbox=(-9, 49, 3, 61), max_zoom=10, opacity=.73, refresh=86400)
+add("maritime-zones", "Maritime boundaries and zones", "Oceans & nature", "Worldwide seas",
+    "Marine Regions exclusive economic zone overlay, with source attribution.",
+    [("Marine Regions / VLIZ (CC BY)", "https://www.marineregions.org/disclaimer.php")],
+    tiles=["https://geo.vliz.be/geoserver/MarineRegions/wms?service=WMS&request=GetMap&version=1.1.1&layers=eez"
+           "&styles=&srs=EPSG:4326&bbox={bbox-epsg-4326}&width=256&height=256&format=image/png&transparent=true"],
+    max_zoom=9, opacity=.55, refresh=86400)
+add("hawaii-coastal-currents", "Hawaiʻi coastal current radar", "Oceans & nature", "Main Hawaiian Islands",
+    "Latest available hourly surface current observations from coastal HF radar. Arrows show the measured flow.",
+    [("PacIOOS / IOOS", "https://www.pacioos.hawaii.edu/metadata/hfradar_ushi_1km.html")],
+    tiles=["https://pae-paha.pacioos.hawaii.edu/thredds/wms/hfradar_ushi_1km?service=WMS&request=GetMap&version=1.1.1"
+           "&layers=surface_sea_water_velocity&styles=vector/rainbow&srs=EPSG:4326&bbox={bbox-epsg-4326}"
+           "&width=256&height=256&format=image/png&transparent=true"],
+    bbox=(-161, 18, -154, 23), min_zoom=6, max_zoom=10, opacity=.84, refresh=3600)
+add("us-protected-forest-areas", "PAD-US designated forest lands", "Oceans & nature", "US Forest Service coverage",
+    "Forest Service National Designated Areas from the USFS publication of PAD-US.",
+    [("USDA Forest Service / USGS PAD-US", "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_PADUS_01/MapServer")],
+    tiles=["https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_PADUS_01/MapServer/export?bbox={bbox-epsg-3857}"
+           "&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&layers=show:1&f=image"],
+    bbox=(-180, 17, -65, 72), min_zoom=5, max_zoom=13, opacity=.65, refresh=86400)

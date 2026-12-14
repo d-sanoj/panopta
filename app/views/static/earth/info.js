@@ -43,7 +43,7 @@ function loadHls() {
   return hlsPromise;
 }
 
-export function createInfo({ api, flightOf = () => null }) {
+export function createInfo({ api, flightOf = () => null, showObservationMap = null }) {
   const panel = el("section", null, "info-panel");
   panel.hidden = true;
   panel.setAttribute("aria-live", "polite");
@@ -109,11 +109,11 @@ export function createInfo({ api, flightOf = () => null }) {
       });
       box.append(image);
       refresh();
-      // Camera stills refresh every 15 seconds while open.
-      if (isCamera) {
+      // Some providers publish a new still only every few minutes.
+      if (isCamera && p._snapshot_refresh_seconds !== 0) {
         const timer = setInterval(() => {
           if (!document.hidden) { useRelay = true; refresh(); }
-        }, 15000);
+        }, Math.max(15, Number(p._snapshot_refresh_seconds) || 15) * 1000);
         cleanup.push(() => clearInterval(timer));
       }
     }
@@ -168,10 +168,10 @@ export function createInfo({ api, flightOf = () => null }) {
     if (stream) video();
     else if (embed) {
       const panorama = p["Media type"] === "Street-level panorama";
-      badge = panorama ? "Street View" : "Live";
+      badge = panorama ? "Street View" : p["Media type"] === "Hydrophone" ? "Hydrophone" : p._source_player ? "Source player" : "Live";
       const frame = el("iframe");
       frame.src = embed;
-      frame.title = panorama ? p.title : `Live video: ${p.title || layer.name}`;
+      frame.title = panorama ? p.title : `Player: ${p.title || layer.name}`;
       frame.allow = panorama ? "fullscreen" : "autoplay; encrypted-media; picture-in-picture; fullscreen";
       if (panorama) { frame.allowFullscreen = true; box.classList.add("street-view-media"); }
       frame.referrerPolicy = "strict-origin-when-cross-origin";
@@ -203,6 +203,102 @@ export function createInfo({ api, flightOf = () => null }) {
     return box;
   }
 
+  function sourceButton(url, label) {
+    const href = webUrl(url);
+    if (!href) return null;
+    const link = el("a", label, "button");
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  }
+
+  function observationSeries(series) {
+    if (!series.points?.length) return null;
+    const data = series.points.map(([time, value]) => [Date.parse(time), Number(value)])
+      .filter(([time, value]) => Number.isFinite(time) && Number.isFinite(value));
+    if (!data.length) return null;
+    const times = data.map(([time]) => time), values = data.map(([, value]) => value);
+    const start = Math.min(...times), end = Math.max(...times);
+    const min = Math.min(...values), max = Math.max(...values);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 300 60");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `${series.title}: ${min.toLocaleString()} to ${max.toLocaleString()} ${series.unit ?? ""}`);
+    const trace = document.createElementNS(svg.namespaceURI, "polyline");
+    trace.setAttribute("points", data.map(([time, value]) =>
+      `${(4 + 292 * (time - start) / (end - start || 1)).toFixed(2)},${(56 - 52 * (value - min) / (max - min || 1)).toFixed(2)}`).join(" "));
+    trace.setAttribute("fill", "none");
+    trace.setAttribute("stroke", "currentColor");
+    trace.setAttribute("stroke-width", "1.5");
+    svg.append(trace);
+    const chart = el("figure", null, "observation-chart");
+    const last = data.at(-1);
+    chart.append(el("figcaption", `${series.title} · ${last[1].toLocaleString()} ${series.unit ?? ""}`.trim()), svg,
+      el("small", new Date(last[0]).toISOString().replace("T", " ").slice(0, 16) + " UTC"));
+    return chart;
+  }
+
+  function observation(feature) {
+    const { _observation: type, _observation_id: id } = feature.properties;
+    if (!type || !id) return null;
+    const label = { rail: "Live departures", port: "Port arrivals and departures", river: "River observations and forecast",
+      "canada-water": "Recent water observations", geomagnetic: "Recent magnetic field", waveform: "Recent waveform",
+      drifter: "Recent track and temperature", shake: "Shaking contours", electricity: "Electricity generation by year" }[type];
+    if (!label) return null;
+    const box = el("div", null, "observation-body");
+    const section = detailSection(label, box);
+    const controller = new AbortController();
+    let loaded = false;
+    let removeMap;
+    let mapRevision = 0;
+    cleanup.push(() => { controller.abort(); removeMap?.(); });
+    section.addEventListener("toggle", async () => {
+      if (!section.open) { mapRevision++; removeMap?.(); removeMap = null; return; }
+      if (loaded) return;
+      loaded = true;
+      box.replaceChildren(el("p", "Loading source observations…", "drawer-note"));
+      try {
+        const data = await getJSON(`${api}/observations/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        box.replaceChildren(el("p", data.note, "drawer-note"));
+        if (data.rows?.length && data.columns?.length) {
+          const table = el("table", null, "observation-table"), heading = el("tr");
+          for (const name of data.columns) heading.append(el("th", name));
+          const thead = el("thead"); thead.append(heading);
+          const tbody = el("tbody");
+          for (const row of data.rows) {
+            const cells = el("tr");
+            for (const value of row) cells.append(el("td", value ?? "—"));
+            tbody.append(cells);
+          }
+          table.append(thead, tbody); box.append(table);
+        }
+        const charts = (data.series ?? []).map(observationSeries).filter(Boolean);
+        box.append(...charts);
+        if (!charts.length && (data.series || data.rows) && !data.rows?.length) box.append(el("p", "No recent samples are available.", "drawer-note"));
+        const link = sourceButton(data.url, data.link_label || "Open official data ↗");
+        if (link) box.append(link);
+        if (data.geometry && showObservationMap) {
+          const draw = async () => {
+            if (!section.open || controller.signal.aborted) return;
+            const revision = ++mapRevision;
+            const remove = await showObservationMap(data.geometry);
+            if (revision !== mapRevision || !section.open || controller.signal.aborted) remove?.();
+            else { removeMap?.(); removeMap = remove; }
+          };
+          section.addEventListener("toggle", () => { if (section.open) void draw().catch(() => {}); });
+          await draw().catch(() => {});
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        loaded = false;
+        box.replaceChildren(el("p", error.message || "The source data could not be loaded.", "layer-error"));
+      }
+    });
+    return section;
+  }
+
   // --- Panel -----------------------------------------------------------------------------------
   /** Show a feature. `actions` is a list of { label, run, primary } for its kind. */
   function show({ layer, feature, actions = [], extra }) {
@@ -229,8 +325,24 @@ export function createInfo({ api, flightOf = () => null }) {
     const groups = featureDetails(p, { aircraft, coordinates: feature.geometry?.coordinates,
       registered: p.MMSI != null || p["NORAD ID"] != null });
     if (groups.primary.length) body.append(detailRows(groups.primary));
-    const player = media(feature, layer);
-    if (player) body.append(player);
+    if (p._source_player) {
+      const sourcePlayer = sourceButton(p.url, "Open official source ↗");
+      if (sourcePlayer) body.append(sourcePlayer);
+      if (p["Live embed"] || p["Live audio"] || p["Live HLS"] || p.YouTube) {
+        const container = el("div");
+        const playerSection = detailSection("Play here", container);
+        playerSection.addEventListener("toggle", () => {
+          if (playerSection.open) {
+            const player = media(feature, layer);
+            if (player) container.replaceChildren(player);
+          } else container.replaceChildren();
+        });
+        body.append(playerSection);
+      }
+    } else {
+      const player = media(feature, layer);
+      if (player) body.append(player);
+    }
     if (actions.length) {
       const row = el("div", null, "actions");
       for (const action of actions) {
@@ -242,6 +354,8 @@ export function createInfo({ api, flightOf = () => null }) {
       body.append(row);
     }
     if (extra) body.append(extra);
+    const observations = observation(feature);
+    if (observations) body.append(observations);
     if (groups.tracking.length) body.append(detailSection("Tracking details", detailRows(groups.tracking)));
     if (groups.extra.length) body.append(detailSection("More details", detailRows(groups.extra)));
     const link = webUrl(p.url);

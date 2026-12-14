@@ -136,7 +136,6 @@ export function createAir(earth, layers, { api, say }) {
   const { viewer, scene } = earth;
   const byLayer = new Map(); // layerId → { collection, planes: Map key → { plane, billboard, feature } }
   const models = []; // pool of { model, key }
-  loadFleetSet(); // the life-size type models; until they load, the built-in shapes stand in
   let exaggeration = 1;
   let follow = null; // flight view state
   const governor = earth.governor;
@@ -151,6 +150,7 @@ export function createAir(earth, layers, { api, say }) {
     match: (layer) => AIR_LAYERS.has(layer.id),
     billboards: (st) => byLayer.get(st.layer.id)?.collection,
     render(st, features) {
+      if (features.length) void loadFleetSet();
       let entry = byLayer.get(st.layer.id);
       if (!entry) {
         entry = { collection: scene.primitives.add(new Cesium.BillboardCollection({ scene })), planes: new Map(), color: st.layer.color };

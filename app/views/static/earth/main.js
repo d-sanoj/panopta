@@ -19,7 +19,6 @@ import { createDroneCheck } from "./dronecheck.js";
 import { createRadioTuner } from "./radiotuner.js";
 import { createSonar } from "./sonar.js";
 import { createSdr } from "./sdr.js";
-import { loadFleetSet } from "./fleetset.js";
 import { createLabels } from "./labels.js";
 import { createBootSequence } from "./boot.js";
 import { createCctvGizmo } from "./cctvgizmo.js";
@@ -106,6 +105,7 @@ async function boot() {
 
   const home = config.home ?? { longitude: 7, latitude: 24 };
   const linked = linkedView(config);
+  let openingTerrain = earth.terrainReady;
   if (linked) {
     const aim = (ground) => {
       viewer.camera.lookAt(Cesium.Cartesian3.fromDegrees(linked.lon, linked.lat, ground), linked.offset);
@@ -113,9 +113,8 @@ async function boot() {
       scene.requestRender();
     };
     aim(0);
-    earth.prefetch.prefetch(linked.lon, linked.lat, linked.offset.range);
     const startingPosition = Cesium.Cartesian3.clone(viewer.camera.positionWC);
-    if (linked.offset.range < 2e5) earth.terrainReady.then(async () => {
+    if (linked.offset.range < 2e5) openingTerrain = earth.terrainReady.then(async () => {
       const ground = await groundHeight(viewer, linked.lon, linked.lat, 1800);
       if (Math.abs(ground) > 3 && Cesium.Cartesian3.distance(startingPosition, viewer.camera.positionWC) < 2) aim(ground);
     }).catch(() => {});
@@ -135,7 +134,17 @@ async function boot() {
   const fleet = createShipFleet(earth, layers);
   const transitFleet = createTransitFleet(earth, layers);
   // The card's cockpit view asks the aircraft layer where an aircraft is now (air is created further down).
-  const info = createInfo({ api, flightOf: (key) => air.flightOf(key) });
+  const info = createInfo({ api, flightOf: (key) => air.flightOf(key),
+    async showObservationMap(geometry) {
+      const data = geometry.type === "FeatureCollection" ? geometry : { type: "Feature", geometry, properties: {} };
+      const source = await Cesium.GeoJsonDataSource.load(data, {
+        clampToGround: true, stroke: Cesium.Color.fromCssColorString("#ffbc62"), strokeWidth: 3,
+      });
+      await viewer.dataSources.add(source);
+      scene.requestRender();
+      return () => { viewer.dataSources.remove(source, true); scene.requestRender(); };
+    },
+  });
   const viewshed = createViewshed(earth);
   viewshed.gizmo = createCctvGizmo(earth, viewshed);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
@@ -191,33 +200,25 @@ async function boot() {
   const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say });
   await Promise.resolve(); // Let the splash expose the layer setup stage before switching to the map.
   bootSequence.stage("view");
-  // Finish the current view first, then give nearby assets a short head start. Slow providers
-  // can miss the deadline and continue loading after the splash lifts.
-  const READY_MS = 10000;
-  const waitForFrame = (ready, timeout) => new Promise((resolve) => {
-    const finish = (finished) => { clearTimeout(timer); off(); resolve(finished); };
-    const off = scene.postRender.addEventListener(() => { if (ready()) finish(true); });
-    const timer = setTimeout(() => finish(false), timeout);
-    scene.requestRender();
-  });
-  async function warmOpeningView() {
-    await earth.terrainReady;
-    earth.refineMap();
-    if (!await waitForFrame(() => earth.globe.tilesLoaded, READY_MS)) return;
-    const nearAssetsReady = () => earth.labels.ready &&
-      (!buildings.tiles.size || [...buildings.tiles.values()].some((tile) => tile.status !== "loading"));
-    await Promise.race([
-      Promise.allSettled([nav.warmFirstZoom(), waitForFrame(nearAssetsReady, 1400)]),
-      new Promise((resolve) => setTimeout(resolve, 1400)),
-    ]);
-  }
+  // The opening camera owns the visible-tile budget. Optional data and fleet models load when used.
   const layersLoaded = layers.load(catalog);
   const openingView = earth.firstMap.then(async () => {
     bootSequence.stage("ready");
-    await Promise.race([
-      Promise.allSettled([warmOpeningView(), layersLoaded, loadFleetSet()]),
-      new Promise((resolve) => setTimeout(resolve, READY_MS)),
-    ]);
+    const deadline = performance.now() + 12000;
+    const briefly = async (work, ms) => {
+      let timer;
+      try {
+        return await Promise.race([work, new Promise((resolve) => { timer = setTimeout(() => resolve(false), ms); })]);
+      } finally { clearTimeout(timer); }
+    };
+    const terrainReady = await briefly(openingTerrain.then(() => true), Math.max(0, deadline - performance.now()));
+    if (terrainReady) {
+      const loaded = await earth.waitForMap(Math.max(0, deadline - performance.now()));
+      if (loaded && !document.hidden && earth.budget.tier !== "low" && !navigator.connection?.saveData
+          && performance.now() < deadline - 100) {
+        await briefly(Promise.resolve(nav.warmFirstZoom()), Math.min(800, Math.max(0, deadline - performance.now())));
+      }
+    }
     bootSequence.done();
     splash?.classList.add("is-done");
     setTimeout(() => splash?.remove(), 180);

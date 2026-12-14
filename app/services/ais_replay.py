@@ -88,7 +88,7 @@ def _seconds(column):
         values = column.to_numpy(zero_copy_only=False).astype(np.float64)
         return values / 1000 if np.nanmedian(values) > 1e11 else values
     text = pc.cast(column, pa.string())
-    for pattern in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
+    for pattern in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%d/%m/%Y %H:%M:%S"):
         try:
             parsed = pc.strptime(pc.utf8_slice_codeunits(text, 0, 19), format=pattern, unit="s", error_is_null=True)
         except Exception:

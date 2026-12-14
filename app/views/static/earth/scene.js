@@ -563,6 +563,7 @@ export async function createScene(container, config) {
   earth.governor = createGovernor(viewer);
   let settling = 0;
   let readyFrames = 0;
+  const mapSettled = new Cesium.Event();
   const stopRefining = () => {
     if (!settling) return;
     clearTimeout(settling);
@@ -577,6 +578,13 @@ export async function createScene(container, config) {
     earth.governor.hold("map-refinement", 30);
     settling = setTimeout(stopRefining, 6000);
   };
+  earth.waitForMap = (ms) => new Promise((resolve) => {
+    const finish = (ready) => { clearTimeout(timer); remove(); resolve(ready); };
+    const remove = mapSettled.addEventListener(() => finish(true));
+    const timer = setTimeout(() => finish(false), ms);
+    readyFrames = 0;
+    earth.refineMap();
+  });
   firstMap.then(earth.refineMap);
   scene.camera.moveStart.addEventListener(stopRefining);
   scene.camera.moveEnd.addEventListener(earth.refineMap);
@@ -584,7 +592,10 @@ export async function createScene(container, config) {
     if (!settling) return;
     // Cached views may stay at zero queued tiles and never emit a progress event.
     readyFrames = globe.tilesLoaded ? readyFrames + 1 : 0;
-    if (readyFrames >= 3) stopRefining();
+    if (readyFrames >= 3) {
+      stopRefining();
+      mapSettled.raiseEvent();
+    }
   });
   earth.budget = BUDGET;
   earth.zoomSettled = new Cesium.Event();

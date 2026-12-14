@@ -13,6 +13,7 @@ dependencies = [
     "mgrs>=1.7.1",
     "openlocationcode>=1.0.1",
     "pyarrow>=20",
+    "pymseed>=0.8",
     "pyproj>=3.8.0",
     "rasterio>=1.5.2",
     "rio-tiler>=7",

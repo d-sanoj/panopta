@@ -23,7 +23,6 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
   const slots = []; // { model, kind, fleet, key, billboard }
   let last = 0;
   let busy = false;
-  loadFleetSet(); // the built-in shapes stand in until the life-size set loads
 
   function release(slot) {
     if (slot.billboard && !slot.billboard.isDestroyed?.()) slot.billboard.show = true;
@@ -49,6 +48,7 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
           }
         }
       }
+      if (near.length) void loadFleetSet();
       near.sort((a, b) => a.d - b.d);
       const wanted = new Map(near.slice(0, max).map((entry) => [entry.key, entry]));
       for (const slot of slots) if (slot.key && !wanted.has(slot.key)) release(slot);

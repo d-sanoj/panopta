@@ -17,6 +17,7 @@ import { currentLocale, t, tf } from "./i18n.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const SATELLITE_GROUPS = ["sat-stations", "sat-imaging", "sat-weather", "sat-gnss", "sat-telecom", "sat-starlink", "sat-active", "satellites"];
 
 export function createAssistant(app, { api, say }) {
   const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select } = app;
@@ -539,7 +540,9 @@ export function createAssistant(app, { api, say }) {
       else if (action === "zoom_out") nav.zoomOut();
       else if (action === "whole_earth") nav.wholeEarth();
       else if (action === "all_satellites") {
-        if (!layers.active().some((st) => st.layer.id === "satellites" || st.layer.id.startsWith("sat-"))) layers.setLayer("sat-active", true);
+        if (!layers.active().some((st) => st.layer.id === "satellites" || st.layer.id.startsWith("sat-"))) {
+          for (const id of SATELLITE_GROUPS) layers.setLayer(id, true);
+        }
         nav.wholeSky();
       } else if (action === "north_up") nav.northUp();
       else if (action === "top_down") earth.viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, Math.max(800, height)), duration: 1.5 });
@@ -589,10 +592,11 @@ export function createAssistant(app, { api, say }) {
       const isSat = (st) => st.layer.id === "satellites" || st.layer.id === "iss" || st.layer.id.startsWith("sat-");
       let hit = search(name, isSat);
       if (!hit) {
-        const id = /\biss\b|space station|zarya/i.test(name) ? "iss" : /starlink/i.test(name) ? "sat-starlink" : "sat-active";
-        layers.setLayer(id, true);
-        await waitForLayers([id]);
+        const candidates = /\biss\b|space station|zarya/i.test(name) ? ["iss"] : /starlink/i.test(name) ? ["sat-starlink"] : SATELLITE_GROUPS;
+        const opened = candidates.filter((id) => !layers.state(id)?.selected && layers.setLayer(id, true));
+        await waitForLayers(candidates);
         hit = search(name, isSat);
+        for (const id of opened) if (id !== hit?.st.layer.id) layers.setLayer(id, false);
       }
       if (!hit) throw new Error(`I could not find a satellite called ${name}.`);
       open(hit);

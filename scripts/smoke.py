@@ -125,6 +125,74 @@ def keyless_earth_space_layers(base, page, ctx):
 
 
 @check
+def ungrouped_satellite_layer(base, page, ctx):
+    status, catalog = api(base, "/api/v1/layers")
+    assert status == 200
+    assert next(layer["name"] for layer in catalog if layer["id"] == "sat-active") == "Ungrouped satellites"
+    feed = "**/api/v1/layers/sat-active/features"
+    page.route(feed, lambda route: route.fulfill(json={"type": "FeatureCollection",
+        "fetched_at": "2026-12-13T12:00:00Z", "features": [{
+            "type": "Feature", "geometry": {"type": "Point", "coordinates": [4.35, 50.85]},
+            "properties": {"title": "Test ungrouped satellite", "Altitude (km)": 420, "NORAD ID": 12345},
+        }]}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.get_by_role("button", name="Air & space", exact=True).click()
+        assert not page.get_by_text("Satellites · All active", exact=True).count()
+        page.get_by_role("checkbox", name="Ungrouped satellites", exact=True).check()
+        page.wait_for_function("window.earth.layers.state('sat-active')?.count === 1")
+        page.screenshot(path=str(OUT / "ungrouped-satellites.jpg"), type="jpeg", quality=85)
+    finally:
+        page.unroute(feed)
+    return "Ungrouped satellites keeps the saved layer ID and appears in Air & space"
+
+
+@check
+def keyless_live_observations(base, page, ctx):
+    inventory = "**/api/v1/layers/belgian-rail/features*"
+    departures = "**/api/v1/observations/rail/008813003"
+    requests = []
+
+    def watch(request):
+        path = urllib.parse.urlsplit(request.url).path
+        if path.startswith("/api/v1/observations/") or path.endswith("/fleet/catalog.json"):
+            requests.append(path)
+
+    page.on("request", watch)
+    page.route(inventory, lambda route: route.fulfill(json={"features": [{
+        "type": "Feature", "geometry": {"type": "Point", "coordinates": [4.357, 50.846]},
+        "properties": {"title": "Brussels-Central", "_observation": "rail", "_observation_id": "008813003"},
+    }]}))
+    page.route(departures, lambda route: route.fulfill(json={"note": "Next published departures.",
+        "columns": ["Destination", "Scheduled", "Platform", "Status"],
+        "rows": [["Gent-Sint-Pieters", "18:40 UTC", "4", "On time"]]}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=50.846,4.357,40,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached")
+        assert requests == []
+        page.get_by_role("button", name="Transport", exact=True).click()
+        page.get_by_role("checkbox", name="Belgian rail departures", exact=True).check()
+        page.wait_for_function("window.earth.layers.state('belgian-rail')?.features?.length")
+        page.evaluate("""() => {
+            const st = window.earth.layers.state('belgian-rail');
+            window.earth.select({ kind: 'feature', layer: st.layer, feature: st.features[0] });
+        }""")
+        summary = page.get_by_text("Live departures", exact=True)
+        summary.wait_for()
+        assert requests == []
+        summary.click()
+        page.get_by_role("cell", name="Gent-Sint-Pieters").wait_for()
+        assert requests == ["/api/v1/observations/rail/008813003"]
+        page.screenshot(path=str(OUT / "keyless-live-observations.jpg"), type="jpeg", quality=85)
+    finally:
+        page.remove_listener("request", watch)
+        page.unroute(inventory)
+        page.unroute(departures)
+    return "the opening map skips fleet and detail requests; the departure table loads on expansion"
+
+
+@check
 def places_api(base, page, ctx):
     status, data = api(base, "/api/v1/places?q=DFW")
     assert status == 200 and data and near((data[0]["geometry"]["coordinates"][1], data[0]["geometry"]["coordinates"][0]), 32.9, -97.04, 10), data

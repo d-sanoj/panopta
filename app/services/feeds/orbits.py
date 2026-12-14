@@ -1,5 +1,6 @@
 """Satellite classes, orbit ground tracks and pass predictions from CelesTrak elements (SGP4)."""
 
+import asyncio
 import io
 import math
 import zipfile
@@ -8,6 +9,7 @@ from time import time
 
 import httpx
 import numpy as np
+from sgp4.alpha5 import from_alpha5
 from sgp4.api import WGS72, Satrec, SatrecArray, jday
 
 from app.core.config import APP_DIR
@@ -22,9 +24,11 @@ EARTH_RADIUS = 6378.137
 FLATTENING_E2 = 0.00669438
 AU_KM = 149_597_870.7
 
+# Keep the former aggregate layer ID so saved scenes and API callers still resolve it.
+UNGROUPED = "sat-active"
+
 # One map layer per class. Values are CelesTrak GP groups.
 CLASSES = {
-    "sat-active": ("All active", ("active",)),
     "sat-stations": ("Stations", ("stations",)),
     "sat-imaging": ("Imaging", ("resource", "planet", "spire")),
     "sat-weather": ("Weather", ("weather",)),
@@ -32,6 +36,7 @@ CLASSES = {
     "sat-telecom": ("Telecom (GEO)", ("geo",)),
     "sat-starlink": ("Starlink", ("starlink",)),
     "sat-debris": ("Debris", ("cosmos-2251-debris", "iridium-33-debris", "fengyun-1c-debris", "cosmos-1408-debris")),
+    UNGROUPED: ("Ungrouped satellites", ("active",)),
 }
 
 # Satellites the public catalogues leave out (USA-xxx, NROL, NOSS...), from amateur visual observers.
@@ -107,8 +112,29 @@ async def group_elements(client, group):
 
     rows = await client.cached(("tle-group", group), 7200, load)
     for name, line1, line2 in rows:
-        ELEMENTS[int(line2[2:7])] = (name, line1, line2)
+        ELEMENTS[from_alpha5(line2[2:7])] = (name, line1, line2)
     return rows
+
+
+async def ungrouped_elements(client):
+    # Subtract catalog membership before propagating any orbits. Enabled layers do not affect membership.
+    groups = tuple(dict.fromkeys(("visual", *(group for key, (_, entries) in CLASSES.items()
+                                             if key != UNGROUPED for group in entries))))
+
+    async def load():
+        try:
+            active, *named = await asyncio.gather(
+                group_elements(client, "active"),
+                *(group_elements(client, group) for group in groups),
+                amateur_elements(client),
+            )
+        except FeedError as error:
+            raise FeedError("Satellite membership is temporarily unavailable. Ungrouped satellites will retry when the catalogs return.") from error
+        excluded = {from_alpha5(row[2][2:7]) for group in named for row in group}
+        excluded.add(25544)  # The dedicated ISS layer has its own card.
+        return [row for row in active if from_alpha5(row[2][2:7]) not in excluded]
+
+    return await client.cached(("tle-ungrouped",), 900, load)
 
 
 AHEAD_SECONDS = 60
@@ -131,19 +157,8 @@ def ahead(model, now, seconds=AHEAD_SECONDS):
 
 
 async def satellite_class(client, *_, layer_id):
-    if layer_id == CLASSIFIED:
-        label = "Classified (amateur-tracked)"
-        rows = await amateur_elements(client)
-    else:
-        label, groups = CLASSES[layer_id]
-        rows = []
-        for group in groups:
-            try:
-                rows.extend(await group_elements(client, group))
-            except FeedError:
-                continue
-        if not rows:
-            raise FeedError("CelesTrak did not return elements for this class.")
+    label = "Classified (amateur-tracked)" if layer_id == CLASSIFIED else CLASSES[layer_id][0]
+    rows = await _rows_for(client, layer_id, [])
     sizes = await satcat.table(client)
     now = datetime.now(UTC)
     jd, fraction = julian(now)
@@ -172,6 +187,8 @@ async def satellite_class(client, *_, layer_id):
     if layer_id == CLASSIFIED:
         return features, (f"{len(features):,} objects the public catalogues leave out, from element sets kept by amateur "
                           "observers (SeeSat-L, Mike McCants). Positions are SGP4 predictions and can be off by minutes.")
+    if layer_id == UNGROUPED:
+        return features, f"{len(features):,} active satellites outside Panopta’s other satellite layers. Positions are SGP4 predictions."
     return features, f"{len(features):,} {label.lower()} objects from CelesTrak. Positions are SGP4 predictions."
 
 
@@ -406,6 +423,8 @@ def _geodetic_many(positions, sidereal):
 
 
 async def _rows_for(client, layer_id, ids):
+    if layer_id == UNGROUPED:
+        return await ungrouped_elements(client)
     if layer_id == CLASSIFIED:
         return await amateur_elements(client)
     if layer_id in CLASSES:
@@ -486,6 +505,9 @@ async def positions_at(client, layer_id, when, ahead=60, ids=()):
     if shift > MAX_SHIFT_DAYS * 86400:
         raise ValueError(f"Satellite positions are only predicted within {MAX_SHIFT_DAYS} days of now.")
     rows = await _rows_for(client, layer_id, list(ids))
+    out = {"time": round(when.timestamp(), 3), "ahead": ahead, "ids": [], "now": [], "next": []}
+    if not rows and layer_id == UNGROUPED:
+        return out
     seen, models, norads = set(), [], []
     for _name, line1, line2 in rows:
         try:
@@ -503,7 +525,6 @@ async def positions_at(client, layer_id, when, ahead=60, ids=()):
     jds = np.array([julian(moment)[0] for moment in times])
     fractions = np.array([julian(moment)[1] for moment in times])
     errors, positions, _velocities = SatrecArray(models).sgp4(jds, fractions)
-    out = {"time": round(when.timestamp(), 3), "ahead": ahead, "ids": [], "now": [], "next": []}
     columns = []
     for step in range(2):
         lat, lon, alt = _geodetic_many(positions[:, step, :], gmst(jds[step], fractions[step]))

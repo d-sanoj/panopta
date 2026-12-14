@@ -302,7 +302,7 @@ async def next_satellite_pass(place: str | None = None, lat: float | None = None
         if name in ("iss", "international space station"):
             norad = 25544
         else:
-            for layer_id in SATELLITE_LAYERS:
+            for layer_id in (*SATELLITE_LAYERS, "satellites"):
                 snapshot = await layer(layer_id)
                 match = next((f for f in snapshot.get("features", []) if name in str((f.get("properties") or {}).get("title", "")).lower()), None)
                 if match:
@@ -325,13 +325,14 @@ def elevation_deg(lat: float, lon: float, sat_lat: float, sat_lon: float, altitu
 
 
 @server.tool(description="Satellites above a place right now, highest first. group: stations, imaging, weather, gnss, telecom, "
-                         "starlink or active. min_elevation in degrees above the horizon.")
+                         "starlink or ungrouped. min_elevation in degrees above the horizon.")
 async def satellites_overhead(place: str | None = None, lat: float | None = None, lon: float | None = None,
                               group: str = "stations", min_elevation: float = 10, limit: int = 25) -> dict:
     lat, lon, label = await where(place, lat, lon)
-    layer_id = f"sat-{group.strip().lower()}"
+    group = group.strip().lower()
+    layer_id = "sat-active" if group == "ungrouped" else f"sat-{group}"
     if layer_id not in SATELLITE_LAYERS:
-        raise ValueError("group must be one of: " + ", ".join(name[4:] for name in SATELLITE_LAYERS))
+        raise ValueError("group must be one of: stations, imaging, weather, gnss, telecom, starlink, ungrouped")
     snapshot = await layer(layer_id)
     rows = []
     for feature in snapshot.get("features", []):
@@ -345,7 +346,8 @@ async def satellites_overhead(place: str | None = None, lat: float | None = None
             row["elevation_deg"] = round(elevation, 1)
             rows.append(row)
     rows.sort(key=lambda row: -row["elevation_deg"])
-    return {"place": label, "group": group, "total": len(rows), "satellites": rows[: clamp(limit, 1, 200)]}
+    return {"place": label, "group": "ungrouped" if layer_id == "sat-active" else group,
+            "total": len(rows), "satellites": rows[: clamp(limit, 1, 200)]}
 
 
 @server.tool(description="Earthquakes of the last 7 days (USGS, M2.5+), strongest first; with a place, only those within radius_km.")

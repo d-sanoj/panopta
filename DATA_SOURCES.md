@@ -20,9 +20,27 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 - `GET /api/v1/wind-global?model=gfs|ifs&field=speed|temperature|pressure` returns the global 360 × 181 wind grid (u/v in m/s) and the selected scalar grid when requested.
 - `GET /api/v1/imagery/recent?lat&lon` lists recent low-cloud Sentinel-2 scenes with preview corners.
 - `GET /api/v1/status` reports each provider's last result since the server started.
+- `GET /api/v1/observations/{provider}/{identifier}` returns the selected station, port, event, drifter, or country's bounded chart, table, or track. Cards request it on expansion.
 - `GET|POST|DELETE /api/v1/annotations` is the shared pin board the MCP server writes to.
 
 ## Source inventory
+
+### Public observations and broadcasts
+
+| Layer | Coverage and display | Provider |
+|---|---|---|
+| Volcano cameras | New Zealand, refreshed stills | [GeoNet](https://www.geonet.org.nz/volcano/cameras) |
+| Ocean dives and hydrophones | Expedition program pins and listening stations. Embeds where supported | [NOAA Ocean Exploration](https://oceanexplorer.noaa.gov/livestreams/), [Nautilus](https://nautiluslive.org/), [Schmidt Ocean Institute](https://schmidtocean.org/technology/live-from-rv-falkor/), [Ocean Networks Canada](https://www.oceannetworks.ca/multimedia/live-audio/), [MBARI](https://www.mbari.org/project/soundscape-listening-room/) |
+| Public cameras | Antarctic station stills and observatory, park, wildlife, port, and darshan pins with publisher players | [Australian Antarctic Division](https://www.antarctica.gov.au/antarctic-operations/webcams/), plus the official source on each camera card |
+| Space broadcasts and live viewers | NASA and ESA broadcasts, DSN station pins, U.S. bird migration and India seismic report viewers | [NASA](https://www.nasa.gov/ways-to-watch/), [ESA](https://www.esa.int/ESA_Multimedia/ESA_Web_TV), [NASA DSN](https://eyes.nasa.gov/apps/dsn/), [BirdCast](https://birdcast.org/migration-tools/live-migration-maps/), [India NCS](https://seismo.gov.in/MIS/riseq/earthquake/recent_earthquake) |
+| River levels and forecasts | U.S. NOAA forecast gauges and Canadian monitored gauges, nearby search | [NOAA NWPS](https://api.water.noaa.gov/nwps/v1/docs/), [Canada GeoMet](https://api.weather.gc.ca/) |
+| Environmental observations | Canadian AQHI, Canadian active fires, nearby U.S. nutrient samples, and sampled historical zebra mussel reports | [Canada GeoMet](https://api.weather.gc.ca/), [CWFIS](https://cwfis.cfs.nrcan.gc.ca/datamart), [Water Quality Portal](https://www.waterqualitydata.us/), [USGS NAS](https://nas.er.usgs.gov/api/documentation.aspx) |
+| Seismic and geomagnetic observations | ShakeMap contours where the event has a published product, EarthScope broadband stations and recent waveform, USGS magnetic stations and provisional traces | [USGS ShakeMap](https://earthquake.usgs.gov/data/shakemap/), [EarthScope FDSN](https://service.iris.edu/fdsnws/), [USGS geomagnetism](https://geomag.usgs.gov/ws/data/) |
+| Solar radio absorption and TEMPO | Global modeled HF absorption and latest available North American NO₂ raster | [NOAA SWPC](https://www.spaceweather.gov/products/d-region-absorption-predictions-d-rap), [NASA GIBS](https://www.earthdata.nasa.gov/data/projects/gibs) |
+| Ocean observations | Recent drifter positions and tracks; latest available hourly Hawaiʻi coastal radar currents | [NOAA Global Drifter Program at Scripps](https://erddap.ldl.ucsd.edu/erddap/tabledap/GDP_GtsDrifterData.html), [PacIOOS](https://www.pacioos.hawaii.edu/metadata/hfradar_ushi_1km.html) |
+| Transport | Belgian stations with upcoming departures, Finnish ports with published visits, and Danish AIS files for manual import | [iRail](https://docs.irail.be/), [Fintraffic](https://www.digitraffic.fi/en/marine-traffic/), [Danish Maritime Authority](https://www.soefartsstyrelsen.dk/sikkerhed-til-soes/sejladsinformation/ais-data) |
+| Geography | Great Britain bedrock, global exclusive economic zones, and the U.S. Forest Service subset of PAD-US | [BGS](https://www.bgs.ac.uk/technologies/web-map-services-wms/web-map-services-geology-625k/), [Marine Regions](https://www.marineregions.org/), [USDA Forest Service](https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_PADUS_01/MapServer) |
+| Electricity generation | Country-level annual generation history and fuel mix | [Ember](https://ember-energy.org/data/yearly-electricity-data/), CC BY 4.0 |
 
 ### Flights & space
 

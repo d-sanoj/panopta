@@ -3,7 +3,10 @@
 import asyncio
 from datetime import UTC, datetime
 
+import pytest
+
 from app.services.feeds import orbits
+from app.services.feeds.http import FeedError
 
 ISS = ("ISS (ZARYA)",
        "1 25544U 98067A   26340.50000000  .00016717  00000+0  30000-3 0  9993",
@@ -11,6 +14,50 @@ ISS = ("ISS (ZARYA)",
 GPS = ("GPS BIIR-2  (PRN 13)",
        "1 24876U 97035A   26340.50000000  .00000000  00000+0  00000+0 0  9990",
        "2 24876  55.5000 100.0000 0040000 100.0000 260.0000  2.00560000200000")
+
+
+@pytest.mark.asyncio
+async def test_ungrouped_satellites_exclude_catalogued_ids_across_views(feed, monkeypatch):
+    def numbered(identifier):
+        return ("Test object", f"1 {identifier}{ISS[1][7:]}", f"2 {identifier}{ISS[2][7:]}")
+
+    renamed_gps = ("Renamed GPS", *GPS[1:])
+    visual, classified, other = (numbered(identifier) for identifier in ("30001", "30002", "A0003"))
+    groups = {"active": [ISS, renamed_gps, visual, classified, other], "gnss": [GPS], "visual": [visual]}
+
+    async def group_elements(client, group):
+        return groups.get(group, [])
+
+    async def amateur_elements(client):
+        return [classified]
+
+    async def sizes(client):
+        return {}
+
+    monkeypatch.setattr(orbits, "group_elements", group_elements)
+    monkeypatch.setattr(orbits, "amateur_elements", amateur_elements)
+    monkeypatch.setattr(orbits.satcat, "table", sizes)
+    assert await orbits._rows_for(feed, orbits.UNGROUPED, []) == [other]
+    points, _ = await orbits.satellite_class(feed, layer_id=orbits.UNGROUPED)
+    assert [point.properties["NORAD ID"] for point in points] == [100003]
+    rings = await orbits.class_rings(feed, orbits.UNGROUPED, datetime(2026, 12, 6, tzinfo=UTC))
+    assert rings["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_ungrouped_does_not_publish_unverified_membership(feed, monkeypatch):
+    async def group_elements(client, group):
+        if group == "weather":
+            raise FeedError("Weather unavailable.")
+        return [ISS]
+
+    async def amateur_elements(client):
+        return []
+
+    monkeypatch.setattr(orbits, "group_elements", group_elements)
+    monkeypatch.setattr(orbits, "amateur_elements", amateur_elements)
+    with pytest.raises(FeedError, match="membership is temporarily unavailable"):
+        await orbits.ungrouped_elements(feed)
 
 
 def test_class_rings_are_closed_and_thinned(monkeypatch):

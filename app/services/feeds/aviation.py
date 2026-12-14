@@ -383,27 +383,14 @@ async def aircraft_details(client, address):
 
 
 async def satellites(client, *_):
-    async def read_elements():
-        rows = []
-        for group in ("stations", "visual"):
-            url = f"https://celestrak.org/NORAD/elements/gp.php?GROUP={group}&FORMAT=TLE"
-            try:
-                lines = [line.strip() for line in (await client.read(url)).decode("ascii", "replace").splitlines() if line.strip()]
-            except httpx.HTTPError:
-                continue
-            for index in range(len(lines) - 2):
-                name, line1, line2 = lines[index:index + 3]
-                if line1.startswith("1 ") and line2.startswith("2 "):
-                    rows.append((name, line1, line2))
-        if not rows:
-            raise FeedError("CelesTrak did not return orbital elements.")
-        return rows
-
-    # Cache elements independently of the 15-second position refresh.
-    elements = await client.cached(("satellite-elements",), 7200, read_elements)
-    # Shared with the world clock's positions at other times (orbits.positions_at).
-    for name, line1, line2 in elements:
-        orbits.ELEMENTS.setdefault(int(line2[2:7]), (name, line1, line2))
+    elements = []
+    for group in ("stations", "visual"):
+        try:
+            elements.extend(await orbits.group_elements(client, group))
+        except FeedError:
+            continue
+    if not elements:
+        raise FeedError("CelesTrak did not return orbital elements.")
     sizes = await satcat.table(client)
 
     now = datetime.now(UTC)

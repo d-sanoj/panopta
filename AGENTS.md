@@ -47,6 +47,9 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
 5. **Full builds, not patches.** The owner wants reference-level depth and robustness: handle failures of every
    upstream (timeouts, 429s, HTML error pages, empty answers) and give a readable message, never a crash.
 6. Prefer free, documented, public sources; respect their rate limits (cache on the server).
+7. Keep the opening view fast and resource use low. Use the splash for the visible terrain and imagery,
+   with a bounded wait and a render-on-demand handoff. Load optional feeds, players, and models only
+   when their layer or card needs them, and keep viewport and time queries bounded.
 
 ## Code conventions
 

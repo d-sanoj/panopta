@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from time import time
 from typing import Annotated, Literal
 
@@ -19,7 +20,7 @@ import os
 from datetime import UTC, date, datetime
 
 from app.services import awareness
-from app.services.feeds import drones, iss_telemetry, ndw, open_space
+from app.services.feeds import drones, iss_telemetry, ndw, observations, open_space
 from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS, local_precision
 from app.services.feeds.http import FeedError
@@ -798,5 +799,19 @@ async def space_watch(request: Request, source: Literal["scout", "sentry", "esa"
     try:
         return await client.cached(("space-watch", source), 900 if source == "scout" else 21600,
             lambda: open_space.watchlist(client, source))
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error
+
+
+@router.get("/observations/{provider}/{identifier}", summary="Fetch official details for a selected public observation")
+async def read_observation(request: Request, provider: str, identifier: str):
+    rule = observations.DETAIL_PATTERNS.get(provider)
+    if rule is None or not re.fullmatch(rule, identifier):
+        raise HTTPException(404, "Unknown public observation.")
+    client = request.app.state.feed_client
+    ttl = 90 if provider in {"rail", "river"} else 600
+    try:
+        return await client.cached(("observation", provider, identifier), ttl,
+            lambda: observations.detail(client, provider, identifier))
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
