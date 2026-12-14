@@ -234,3 +234,117 @@ export function pin(letter, color = "#ffcf6b", size = 30) {
     return node;
   });
 }
+
+// --- Minimal icons -------------------------------------------------------------------------------
+// The shapes come from minimal-glyphs.json ({ name: [viewBox size, path, path, ...] }), loaded once when
+// the first point layer draws. Until then the layers keep their dots, so nothing waits on the file.
+let glyphData = null;
+const glyphPaths = new Map();
+const HALO = "#04121a";
+
+export function setGlyphs(data) { glyphData = data && typeof data === "object" ? data : null; }
+export const hasGlyphs = () => glyphData !== null;
+export const glyphNames = () => (glyphData ? Object.keys(glyphData) : []);
+
+function pathsOf(name) {
+  let entry = glyphPaths.get(name);
+  if (!entry) {
+    const raw = glyphData?.[name] ?? glyphData?.globe;
+    if (!raw) return null;
+    entry = [raw[0], raw.slice(1).map((d) => new Path2D(d))];
+    glyphPaths.set(name, entry);
+  }
+  return entry;
+}
+
+/** Draws a Minimal icon so its box is `size` pixels wide, centred on (cx, cy), with a dark halo. */
+export function drawGlyph(g, name, color, cx, cy, size) {
+  const entry = pathsOf(name);
+  if (!entry) return false;
+  const [box, paths] = entry;
+  // The shape fills 26 of the 32 units so the halo is never clipped by the canvas edge.
+  const k = (size * 26) / 32 / box;
+  g.save();
+  g.translate(cx - (size * 13) / 32, cy - (size * 13) / 32);
+  g.scale(k, k);
+  g.lineJoin = "round";
+  g.lineWidth = (3.2 * box) / 24;
+  g.strokeStyle = HALO;
+  for (const path of paths) g.stroke(path);
+  g.fillStyle = color;
+  for (const path of paths) g.fill(path);
+  g.restore();
+  return true;
+}
+
+/** A Minimal icon as a billboard image, or the plain dot while the shapes are still loading. */
+export function glyph(name, color, size = 22) {
+  if (!glyphData) return dot(color, Math.round(size * 0.75));
+  return remember(`glyph|${name}|${color}|${size}`, () => {
+    const [node, g] = canvas(size);
+    drawGlyph(g, name, color, size / 2, size / 2, size);
+    return node;
+  });
+}
+
+/** An SVG of a Minimal icon for the sidebar, or null before the shapes load. */
+export function glyphSvg(name, color, size = 20) {
+  const raw = glyphData?.[name] ?? glyphData?.globe;
+  if (!raw) return null;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${raw[0]} ${raw[0]}`);
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", color);
+  for (const d of raw.slice(1)) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+/** A thin circle for the ring and pulse styles; scaled per marker, so one image serves them all. */
+export function halo(color, size = 40) {
+  return remember(`halo|${color}|${size}`, () => {
+    const [node, g] = canvas(size);
+    g.lineWidth = 2;
+    g.strokeStyle = color;
+    g.beginPath();
+    g.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+    g.stroke();
+    g.globalAlpha = 0.16;
+    g.fillStyle = color;
+    g.fill();
+    return node;
+  });
+}
+
+/** A numbered bubble for a cluster. Its size grows a little with the count. */
+export function bubble(text, color, size = 30) {
+  return remember(`bubble|${text}|${color}|${size}`, () => {
+    const [node, g] = canvas(size);
+    const r = size / 2;
+    g.beginPath();
+    g.arc(r, r, r - 1.5, 0, Math.PI * 2);
+    g.fillStyle = `${color}38`;
+    g.fill();
+    g.lineWidth = 1.5;
+    g.strokeStyle = color;
+    g.stroke();
+    g.beginPath();
+    g.arc(r, r, r * 0.68, 0, Math.PI * 2);
+    g.fillStyle = HALO;
+    g.globalAlpha = 0.82;
+    g.fill();
+    g.globalAlpha = 1;
+    g.fillStyle = "#ffffff";
+    g.font = `650 ${Math.round(size * (text.length > 3 ? 0.3 : 0.36))}px Avenir Next, system-ui, sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, r, r + 0.5);
+    return node;
+  });
+}

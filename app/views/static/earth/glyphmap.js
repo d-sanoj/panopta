@@ -1,0 +1,174 @@
+// Which Minimal icon stands for a layer, and for one feature when a layer mixes kinds (a disaster feed
+// that carries quakes, floods and fires; power plants by fuel). Pure data and rules, no Cesium, so the
+// node tests can check every layer in the catalog. The shapes themselves are in minimal-glyphs.json.
+
+// Layer id -> icon name, from the icon sheet. Families of layers that share an icon (satellite groups,
+// TV genres, regional camera networks) are matched by the rules below instead of being listed.
+export const LAYER_GLYPHS = {
+  "acartia": "whale", "active-fires": "fire", "africa-crops": "leaf", "africa-water": "drop",
+  "air-quality": "air", "air-sensors": "particles", "airport-delays": "clock", "airports": "plane",
+  "ais": "ship", "alertca-cameras": "camera", "alpr": "camera", "ancient-places": "temple",
+  "animal-tracking": "paw", "aprs": "radio-set", "aquatic-invasive-reports": "mussel", "argo-floats": "float",
+  "atmospheric-co2": "molecule", "aurora": "aurora", "austin-cameras": "camera", "autobahn": "alert",
+  "avalanche-danger": "snow", "baltic-ais": "ship", "belgian-rail": "train-clock", "bikeshare": "bicycle",
+  "bird-migration-live": "broadcast", "bird-song": "bird", "birds": "bird", "british-bedrock": "globe",
+  "british-stations": "stop", "buoys": "buoy", "california-traffic": "cone", "caltrans-cameras": "camera",
+  "canada-active-fires": "fire", "canada-alerts": "alert", "canada-aqhi": "index", "canada-river-gauges": "gauge",
+  "carbon-worldwide": "smoke", "catalonia-cameras": "camera", "cell-towers": "tower", "climate-stations": "thermo",
+  "close-approaches": "meteor-orbit", "clouds": "cloud", "commons-photos": "photo", "commons-ships": "ship",
+  "conflicts": "swords", "conflicts-live": "burst", "copernicus-ems": "assess", "coral-bleaching": "fish",
+  "cyclone-forecasts": "cyclone", "cyclones": "cyclone", "dams": "dam", "datacenters": "server",
+  "deep-space-network": "broadcast", "delhi-transit": "stop", "denmark-ais-archive": "broadcast", "drone-airspace": "no-drone",
+  "earth-night-lights": "stars", "earth-photos": "photo", "earth-search": "photo", "earthquakes": "quake",
+  "earthscope-seismic-stations": "seismo", "ecmwf-wind": "wind", "ember-electricity": "chart", "emergency-squawks": "siren",
+  "emsc-quakes": "quake", "england-highways": "car", "ercot": "pylon", "esri-imagery": "photo",
+  "estonia-road-cameras": "camera", "europe-grid": "pylon", "europe-power": "pie", "europe-warnings": "alert",
+  "ev-chargers": "plug", "finland-cameras": "camera", "finland-traffic": "speed", "finnish-port-calls": "ship",
+  "fire-perimeters": "fire", "fireballs": "meteor", "fishing-vessels": "fish", "flights": "plane",
+  "flood-hazard-100y": "flood", "food-security": "aid", "forest-cover-loss": "tree", "france-fuel": "pump",
+  "french-rail-stations": "train", "g-airmets": "icing", "gbif-occurrences": "tree", "gdacs": "alert",
+  "gdelt": "news", "gdp-ocean-drifters": "drifter", "geonet-volcano-cameras": "camera", "german-rivers": "gauge",
+  "germany-warnings": "alert", "gfs-wind": "wind", "gibs": "photo", "gliders": "glider",
+  "global-tide-gauges": "tide", "global-volcanoes": "volcano-dormant", "glofas-floods": "flood", "glofas-floods-later": "flood",
+  "glofas-points": "gauge-forecast", "gnss-interference": "radio-block", "goes-lightning": "bolt", "google-news": "pin-news",
+  "gps-traces": "trace", "gravitational-waves": "trace", "hawaii-coastal-currents": "drifter", "historical-tsunamis": "tsunami-origin",
+  "home-seismometers": "seismo", "hong-kong-cameras": "camera", "houston-cameras": "camera", "hydrothermal-vents": "bubble",
+  "icebergs": "iceberg", "iceland-cameras": "camera", "india-earthquake-reports": "broadcast", "india-live-darshan": "broadcast",
+  "installations": "shield", "internet-censorship": "radio-block", "internet-outages": "outage", "ionosphere": "globe",
+  "ireland-warnings": "alert", "iss": "satellite", "japan-quakes": "quake", "jtwc": "cyclone-alert",
+  "kartaview": "photo", "king-county-cameras": "camera", "landslides": "landslide", "languages": "speech",
+  "launches": "rocket", "library-amsterdam-traffic-cameras": "camera", "library-eia-power-plants": "plant", "library-epa-superfund-sites": "hazmat",
+  "library-epa-toxic-release-facilities": "smoke", "library-epc-england-wales": "home-energy", "library-gdacs-disaster-alerts": "alert", "library-gvp-holocene-volcanoes": "volcano-dormant",
+  "library-imf-portwatch-chokepoints": "strait", "library-imf-portwatch-disruptions": "crane", "library-noaa-tide-stations": "tide", "library-ntad-national-bridges": "bridge",
+  "library-wri-global-power-plants": "plant", "lightning": "bolt", "live-radio": "radio-set", "london-cameras": "camera",
+  "london-roadworks": "barrier", "magnetic-observatories": "magnet", "magnetic-poles": "compass", "marine-forecast": "tide",
+  "marine-life": "fish", "maritime-zones": "strait", "maryland-cameras": "camera", "metar": "windsock",
+  "meteor-archive": "meteor", "meteor-showers": "radiant", "meteorites": "meteorite", "meteors": "meteor",
+  "military-flights": "plane", "moon": "moon", "nasa-isslive": "satellite", "natural-events": "event",
+  "ndw-speeds": "speed", "neutrinos": "neutrino", "neutron-monitors": "radiation", "news-tv": "tv",
+  "night-radiance": "stars", "night-sky": "stars", "norway-ships": "ship", "nps-webcams": "camera",
+  "nsw-cameras": "camera", "nsw-fires": "fire", "nws-alerts": "alert", "nz-cameras": "camera",
+  "nz-quakes": "quake", "nz-volcanoes": "volcano", "ocean-audio": "broadcast", "ocean-floor": "drop",
+  "ocean-gliders": "glider", "ocean-live": "broadcast", "open-sky": "plane", "orbital-fireballs": "meteor-orbit",
+  "osm-power-network": "pylon", "osm-routing": "compass", "overture": "globe", "panoramax": "photo",
+  "parks-live": "broadcast", "pilot-reports": "bubble", "polar-cameras": "camera", "ports": "crane",
+  "ports-live": "broadcast", "power-plants": "plant", "purpleair": "sensor", "radiation": "radiation",
+  "radio": "broadcast", "radio-spots": "broadcast", "rail": "train", "rain-radar": "rain",
+  "reearth": "globe", "reliefweb": "aid", "restricted-airspace": "no-drone", "ripe-atlas": "probe",
+  "river-forecasts": "gauge-forecast", "river-gauges": "gauge", "rivers-and-lakes": "drop", "road-traffic": "jam",
+  "roman-empire": "temple", "route-collectors": "nodes", "sat-debris": "burst", "satellite-floods": "flood",
+  "satellites": "satellite", "satnogs": "dish", "scooters": "scooter", "sdr": "plane",
+  "sea-ice": "iceberg", "sea-marks": "buoy", "sea-temperature": "thermo", "settlement-extent": "crowd",
+  "ship-transits": "ship", "shipwrecks": "wreck", "sigmets": "turbulence", "singapore-cameras": "camera",
+  "ski-pistes": "snow", "sky-cameras": "broadcast", "smoke-plumes": "smoke", "solar-eclipses": "sun",
+  "solar-measurements": "solar-wind", "solar-radio-absorption": "radio-block", "solar-storms": "sun-flare", "sondes": "balloon",
+  "space-broadcasts": "broadcast", "spain-cameras": "camera", "submarine-cables": "nodes", "surface-water-satellite": "drop",
+  "tallinn-cameras": "camera", "tectonic-plate-boundaries": "quake", "tempo-no2": "smoke", "texas-cameras": "camera",
+  "tides": "tide", "tor-relays": "onion", "transit": "tram", "tsunami": "tsunami",
+  "uk-carbon": "smoke", "uk-crime": "siren", "uk-floods": "flood", "us-drought": "drought",
+  "us-grid": "pylon", "us-protected-forest-areas": "tree", "usgs-cameras": "camera", "usgs-magnetic-observatories": "magnet",
+  "volcanic-so2": "volcano", "volcano-alerts": "volcano", "volcano-cameras": "camera", "wa-ferries": "ship",
+  "washington-cameras": "camera", "water-quality-samples": "flask", "weather": "weather", "weather-stations": "weather",
+  "whale-buoys": "whale", "wikidata-wrecks": "wreck", "wikipedia": "wiki", "wildlife": "paw",
+  "wildlife-live": "broadcast", "wind-turbines": "turbine", "windy-webcams": "camera", "world-cameras": "camera",
+  "world-news": "globe", "world-radar": "rain", "worldcover": "leaf", "worldpop": "crowd",
+  "youtube-live": "camera",
+};
+
+const RULES = [
+  [/^sat-debris$/, "burst"], [/^sat-/, "satellite"], [/^tv-/, "tv"], [/^ghostmaps-/, "swords"],
+  [/-cameras$/, "camera"], [/-wind$/, "wind"], [/^glofas-/, "flood"],
+];
+
+// A layer the sheet does not cover yet still gets an icon that says what kind of thing it is.
+const BY_CATEGORY = {
+  "Flights & space": "satellite", Hazards: "alert", Transport: "car", Cameras: "camera", Weather: "weather",
+  "Oceans & nature": "drop", "Maps & imagery": "globe", "Street-level imagery": "photo", News: "news",
+  Infrastructure: "pylon", "Live TV & radio": "broadcast", Society: "crowd",
+};
+const BY_FAMILY = { imagery: "photo", environment: "leaf", infrastructure: "nodes", cameras: "camera", events: "event", movement: "speed", weather: "weather" };
+
+export function glyphFor(layer) {
+  if (!layer) return "globe";
+  const known = LAYER_GLYPHS[layer.id];
+  if (known) return known;
+  for (const [pattern, name] of RULES) if (pattern.test(layer.id)) return name;
+  return BY_FAMILY[layer.library_family] ?? BY_CATEGORY[layer.category] ?? "globe";
+}
+
+// --- Sub-types ---------------------------------------------------------------------------------
+// Each list is tried in order and the first match wins, so the more specific words come first
+// ("lane closure" before "closure", "tropical cyclone" before "storm").
+const HAZARD = [
+  [/tsunami/, "tsunami"], [/earthquake|\bquake|seismic/, "quake"], [/cyclone|hurricane|typhoon|tropical/, "cyclone"],
+  [/volcan|eruption/, "volcano"], [/wild ?fire|bush ?fire|forest fire|\bfires?\b/, "fire"], [/flood/, "flood"],
+  [/drought/, "drought"], [/landslide|mudslide|mass movement/, "landslide"], [/severe storm|storm|tornado|thunder/, "storm"],
+  [/sea and lake ice|iceberg|\bice\b/, "iceberg"], [/dust|haze|smoke/, "fog"], [/snow|blizzard|winter/, "snow"],
+  [/temperature|heat ?wave|cold wave|extreme heat/, "thermo"], [/industrial|explosion|chemical|technological/, "industrial"],
+  [/humanitarian|epidemic|conflict|refugee|famine/, "aid"], [/\bwind/, "wind"],
+];
+const FUEL = [
+  [/nuclear/, "nuclear"], [/coal|lignite/, "coal"], [/solar|photovoltaic/, "solar"], [/wind/, "turbine"],
+  [/hydro|water|tidal|wave/, "drop"], [/geotherm/, "geothermal"], [/biomass|biofuel|biogas|wood/, "leaf"],
+  [/waste/, "waste"], [/\boil\b|petroleum|diesel|petcoke/, "oil"], [/gas/, "fire"],
+];
+const CRIME = [
+  [/violen|sexual/, "fist"], [/robbery/, "moneybag"], [/burglary/, "house-break"], [/vehicle/, "car"],
+  [/anti-social|antisocial/, "megaphone"], [/drug/, "pill"], [/shoplifting/, "cart"], [/bicycle/, "bicycle"],
+  [/criminal damage|arson/, "fire"], [/weapon/, "knife"], [/public order/, "crowd"], [/theft/, "handbag"],
+];
+const ROAD = [
+  [/\bjam|stau|congestion|queue|slow traffic/, "jam"], [/lane/, "cone"], [/clos|sperrung|blocked/, "closure"],
+  [/roadwork|works|baustelle|construction|maintenance/, "barrier"], [/incident|accident|unfall|collision|crash|breakdown/, "car"],
+  [/hazard|warning|gefahr|danger/, "alert"],
+];
+const STOP = [[/ferry|pier/, "ship"], [/metro|underground|subway/, "metro"], [/tram|light rail/, "tram"], [/rail|station|train/, "train"]];
+const VEHICLE = [[/scooter/, "scooter"], [/bike|bicycle|cycle/, "bicycle"]];
+const SPACE_WEATHER = [[/flare/, "sun-flare"], [/coronal|\bcme\b/, "cme"], [/geomagnetic|storm/, "geomag"]];
+const PILOT = [[/turb/, "turbulence"], [/\bic(e|ing)\b/, "icing"]];
+
+export const SUBTYPE_SETS = {
+  gdacs: HAZARD, "natural-events": HAZARD, "copernicus-ems": HAZARD,
+  "library-gdacs-disaster-alerts": HAZARD, "library-nasa-eonet-events": HAZARD,
+  "power-plants": FUEL, "library-eia-power-plants": FUEL, "library-wri-global-power-plants": FUEL,
+  "uk-crime": CRIME, autobahn: ROAD, "london-roadworks": ROAD, "california-traffic": ROAD,
+  "british-stations": STOP, scooters: VEHICLE, "solar-storms": SPACE_WEATHER, "pilot-reports": PILOT,
+};
+// Storm layers turn their spiral the other way south of the equator.
+const HEMISPHERE = new Set(["cyclones", "jtwc", "gdacs", "cyclone-forecasts"]);
+// The words a feed puts its kind in. Titles and subtitles come first because most feeds use them.
+const TEXT_KEYS = ["title", "subtitle", "Fuel", "Primary fuel", "Type", "Category", "Event", "Event type", "Kind", "Stop type", "Hazard"];
+
+function textOf(properties) {
+  let text = "";
+  for (const key of TEXT_KEYS) if (properties[key] != null) text += ` ${properties[key]}`;
+  return text.toLowerCase();
+}
+
+function currentWeather(properties) {
+  const number = (prefix) => {
+    const key = Object.keys(properties).find((name) => name.startsWith(prefix));
+    const value = Number(key ? properties[key] : NaN);
+    return Number.isFinite(value) ? value : null;
+  };
+  const rain = number("Precipitation"), cloud = number("Cloud Cover"), temperature = number("Temperature");
+  if (rain === null && cloud === null) return null;
+  if (rain > 0) return temperature !== null && temperature <= 0 ? "snow" : "rain";
+  if (cloud >= 80) return "cloud";
+  return cloud >= 25 ? "weather" : "sun";
+}
+
+/** The icon for one feature, or null when the layer's own icon is right for it. */
+export function featureGlyph(layerId, properties = {}, latitude = 0) {
+  let name = null;
+  if (layerId === "weather") name = currentWeather(properties);
+  else {
+    const rules = SUBTYPE_SETS[layerId];
+    if (rules) {
+      const text = textOf(properties);
+      name = rules.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+    }
+  }
+  if (HEMISPHERE.has(layerId) && latitude < 0 && (name ?? LAYER_GLYPHS[layerId]) === "cyclone") name = "cyclone-south";
+  return name;
+}
