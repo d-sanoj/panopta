@@ -635,7 +635,9 @@ export function createLayers(earth, { api, say }) {
       if (st.controller === controller) st.controller = null;
       notify();
     }
-    st.timer = setTimeout(() => refresh(st), Math.max(15, layer.refresh) * 1000);
+    // Browsers run a timer longer than about 24.8 days at once, so a monthly layer (power plants) would
+    // reload in a loop. A day is the longest wait anyone keeps a tab open for anyway.
+    st.timer = setTimeout(() => refresh(st), Math.min(Math.max(15, layer.refresh), 86400) * 1000);
   }
 
   function setLayer(id, on) {
