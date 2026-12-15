@@ -113,11 +113,18 @@ async function boot() {
       scene.requestRender();
     };
     aim(0);
-    const startingPosition = Cesium.Cartesian3.clone(viewer.camera.positionWC);
-    if (linked.offset.range < 2e5) openingTerrain = earth.terrainReady.then(async () => {
-      const ground = await groundHeight(viewer, linked.lon, linked.lat, 1800);
-      if (Math.abs(ground) > 3 && Cesium.Cartesian3.distance(startingPosition, viewer.camera.positionWC) < 2) aim(ground);
-    }).catch(() => {});
+    if (linked.offset.range < 2e5) {
+      const openingInput = new AbortController();
+      const interrupt = () => openingInput.abort();
+      for (const event of ["pointerdown", "wheel", "keydown"]) {
+        document.addEventListener(event, interrupt, { capture: true, passive: true, signal: openingInput.signal });
+      }
+      openingTerrain = earth.terrainReady.then(async () => {
+        const ground = await groundHeight(viewer, linked.lon, linked.lat, 1800);
+        // Terrain collision can move the opening camera on its own. Only user input takes over the view.
+        if (Math.abs(ground) > 3 && !openingInput.signal.aborted) aim(ground);
+      }).catch(() => {}).finally(interrupt);
+    }
   } else openFacingVisitor({ Cesium, viewer, home });
 
   bootSequence.stage("layers");
@@ -151,7 +158,8 @@ async function boot() {
   // A national building model loading or leaving by itself swaps the generated buildings out or back in.
   earth.onCityMeshChange = () => buildings.sync();
   let ui;
-  const nav = createNavigation(earth, { api, say, onTilt: () => ui?.enableDefaultBuildings() });
+  const nav = createNavigation(earth, { api, say, onTilt: () => ui?.enableDefaultBuildings(),
+    onBasemap: (id) => ui?.setBasemap(id, false) });
   const optics = createOptics(earth);
   const timemachine = createTimeMachine(earth, { api, say });
   const weather = createWeather(earth, { api, layers, say });
@@ -500,7 +508,10 @@ async function boot() {
     if (target.layer.id === "transit" && target.feature.geometry?.type === "Point") transitTrail.start(target.feature);
     bridge.stop();
     space.stopRide();
-    space.clearOrbit();
+    if (target.kind === "satellite") void space.showOrbit(target.feature);
+    else space.clearOrbit();
+    if (target.kind === "aircraft") void air.showSelectedPath(target.feature);
+    else air.clearSelectedPath();
     viewshed.clear();
     const isCamera = target.layer.category === "Cameras" && target.feature.geometry?.type === "Point";
     const extra = isCamera ? viewshed.show(target.feature, target.layer) : null;
@@ -513,7 +524,6 @@ async function boot() {
     info.show({ layer: target.layer, feature: target.feature, actions: actionsFor(target), extra });
     ringAt(target);
     if (target.addressPoint) void showBuildingAddress(target);
-    if (target.kind === "satellite") space.showOrbit(target.feature);
   }
 
   const handler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
@@ -557,7 +567,7 @@ async function boot() {
 
   document.addEventListener("earth:deselect", () => {
     addressLookup?.abort();
-    selected = null; clearRing(); space.clearOrbit(); viewshed.clear(); transitTrail.stop(); nav.focus = null;
+    selected = null; clearRing(); space.clearOrbit(); air.clearSelectedPath(); viewshed.clear(); transitTrail.stop(); nav.focus = null;
   });
   document.addEventListener("earth:layeroff", (event) => {
     if (info.current?.layerId === event.detail.id) info.close();

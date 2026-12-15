@@ -4,8 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   AGGREGATE, PLANS, STYLE_NAMES, cellSize, clusterGrid, countLabel, findValueKey, heatImage, hexCorners, hexbin,
-  latOfY, mercY, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey,
+  latOfY, mercY, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey, valueOf,
 } from "../../app/views/static/earth/stylemodel.js";
+import { runQuery } from "../../app/views/static/earth/analyst.js";
 
 test("every plan names known views and a sane value range", () => {
   for (const [id, [views, , , low, high]] of Object.entries(PLANS)) {
@@ -120,4 +121,50 @@ test("the heat map paints only near points", () => {
   assert.ok(alphaAt(50, 50) > 0);
   assert.equal(alphaAt(5, 5), 0);
   assert.equal(rgba.length, 100 * 100 * 4);
+});
+
+test("measurement summaries use comparable readings, while trains and events keep density styles", () => {
+  for (const id of ["weather", "buoys", "metar", "air-quality", "river-gauges", "air-sensors"]) {
+    const styles = stylesFor(id, { count: 500, hasValue: true });
+    assert.ok(styles.includes("hexvalue"), id);
+    assert.ok(!styles.includes("hexcount") && !styles.includes("cluster"), id);
+    assert.deepEqual(stylesFor(id, { count: 500 }).filter((style) => AGGREGATE.has(style)), []);
+  }
+  for (const id of ["rail", "transit", "earthquakes"]) {
+    const styles = stylesFor(id, { count: 500, hasValue: true });
+    assert.ok(styles.includes("hexcount") && !styles.includes("hexvalue"), id);
+  }
+  const buoy = planFor("buoys");
+  const wave = "Significant wave height (m)";
+  const features = [null, "", " ", true, -1, 0, "4"].map((reading) => ({ properties: {
+    "Wind (m/s)": 20, [wave]: reading,
+  } }));
+  assert.equal(findValueKey(features, buoy.field, true), wave);
+  const [bin] = hexbin(features.map((f) => [0, 0, valueOf(f, wave)]), 1);
+  assert.equal(bin.count, 7);
+  assert.equal(bin.valued, 3);
+  assert.equal(bin.sum / bin.valued, 1);
+  assert.equal(valueKey({ "Wind direction (°)": 300 }, planFor("metar").field, true), null);
+});
+
+test("a reading heat map averages overlapping observations before applying the color scale", () => {
+  const rect = { west: 0, south: 0, east: 10, north: 10 };
+  const stops = [[0, 0, 0], [200, 0, 0]];
+  const box = { low: -10, high: 30 };
+  const sample = (points) => Array.from(heatImage(points, rect, 10, 10, stops, 2, box).slice(220, 224));
+  assert.deepEqual(sample([[5, 5, -8], [5, 5, 8], [5, 5, null]]), sample([[5, 5, 0]]));
+  assert.equal(sample([[5, 5, 0]])[0], 50);
+  assert.deepEqual(sample([[5, 5, -10]]).slice(0, 3), [0, 0, 0]);
+  assert.ok(sample([[5, 5, -10]])[3] > 0);
+});
+
+test("analyst calculations distinguish measurements, bearings, counts and additive quantities", () => {
+  const rows = [350, 10].map((bearing, i) => ({ properties: {
+    "Air (°C)": i * 20, "Wind direction (°)": bearing, "Bikes free": i + 2,
+  } }));
+  const aggregate = (op, field) => runQuery(rows, { aggregate: { op, field } }).aggregate;
+  assert.deepEqual(aggregate("sum", "Air (°C)"), { op: "avg", field: "Air (°C)", value: 10, count: 2 });
+  assert.equal(aggregate("avg", "Wind direction").value, 0);
+  assert.equal(aggregate("count").value, 2);
+  assert.equal(aggregate("sum", "Bikes free").value, 5);
 });

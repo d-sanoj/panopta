@@ -154,13 +154,25 @@ export function runQuery(features, spec = {}) {
     const key = field(spec.aggregate.field);
     if (!key) throw new Error(`These features have no ${spec.aggregate.field}.`);
     const values = rows.map((row) => ({ row, v: valueOf(row, key) })).filter((x) => x.v !== null);
-    if (!values.length) aggregate = { op: spec.aggregate.op, field: key, value: null, count: 0 };
-    else if (spec.aggregate.op === "max" || spec.aggregate.op === "min") {
-      const best = values.reduce((a, b) => ((spec.aggregate.op === "max" ? b.v > a.v : b.v < a.v) ? b : a));
-      aggregate = { op: spec.aggregate.op, field: key, value: best.v, feature: best.row.feature, count: values.length };
+    const bearing = /\b(?:wind direction|wind from|wave direction|swell direction|current direction)\b/i.test(key);
+    const measurement = bearing || /\((?:°[CF]|℃|℉|K|kt|m\/s|km\/h|µSv\/h)\)$/i.test(key) ||
+      /\b(?:temperature|dew point|humidity|pressure|wave height|water level|gage height|cloud cover|precipitation|visibility|salinity|aqi|aqhi|pm2[._ ]?5|pm10|dose rate|electron content|speed|carbon intensity)\b/i.test(key);
+    const op = spec.aggregate.op === "sum" && measurement ? "avg" : spec.aggregate.op;
+    if (!values.length) aggregate = { op, field: key, value: null, count: 0 };
+    else if (op === "max" || op === "min") {
+      const best = values.reduce((a, b) => ((op === "max" ? b.v > a.v : b.v < a.v) ? b : a));
+      aggregate = { op, field: key, value: best.v, feature: best.row.feature, count: values.length };
     } else {
-      const sum = values.reduce((total, x) => total + x.v, 0);
-      aggregate = { op: spec.aggregate.op, field: key, value: spec.aggregate.op === "sum" ? sum : sum / values.length, count: values.length };
+      let value;
+      if (bearing) {
+        const east = values.reduce((total, { v }) => total + Math.sin(v * RAD), 0);
+        const north = values.reduce((total, { v }) => total + Math.cos(v * RAD), 0);
+        value = Math.hypot(east, north) <= values.length * 1e-6 ? null : (Math.atan2(east, north) / RAD + 360) % 360;
+      } else {
+        const sum = values.reduce((total, x) => total + x.v, 0);
+        value = op === "sum" ? sum : sum / values.length;
+      }
+      aggregate = { op, field: key, value, count: values.length };
     }
   } else if (spec.aggregate) aggregate = { op: "count", value: rows.length };
 
@@ -205,7 +217,7 @@ export function describe(result, { noun = "features", where = "" } = {}) {
   if (a && a.op !== "count") {
     const word = { max: "Highest", min: "Lowest", avg: "Average", sum: "Total" }[a.op];
     const label = a.field.replace(/\s*\((.*?)\)/, " ($1)");
-    if (a.value === null) parts.push(`None of them reports ${label.toLowerCase()}.`);
+    if (a.value === null) parts.push(a.count ? `The readings have no prevailing ${label.toLowerCase()}.` : `None of them reports ${label.toLowerCase()}.`);
     else if (a.feature) parts.push(`${word} ${label.toLowerCase()}: ${a.feature.properties?.title ?? "one"} at ${fmt(a.value)}.`);
     else parts.push(`${word} ${label.toLowerCase()}: ${fmt(a.value)} (from ${a.count.toLocaleString()}).`);
   }

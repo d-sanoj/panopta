@@ -192,6 +192,17 @@ export function createLabels(earth) {
     const order = candidates.filter((c) => c.seen).sort((a, b) => b.score - a.score);
     for (const c of candidates) if (!c.seen && c.on) { c.node.classList.remove("is-on"); c.on = false; }
     const boxes = [];
+    // Keep every street-map label's box on the globe disc if the horizon is
+    // visible. Testing the anchor alone lets long names hang out into space.
+    const horizon = earth.streetView && viewer.camera.positionCartographic.height > 250000;
+    const fitsGlobe = box => {
+      if (!horizon) return true;
+      for (const x of [box[0], box[2]]) for (const y of [box[1], box[3]]) {
+        probe.x = x; probe.y = y;
+        if (!viewer.camera.pickEllipsoid(probe, ellipsoid)) return false;
+      }
+      return true;
+    };
     for (const c of order) {
       let on = false;
       if (boxes.length < MAX_SHOWN) {
@@ -200,7 +211,7 @@ export function createLabels(earth) {
           // Whole pixels: text at a fractional offset is resampled and looks soft.
           const left = Math.round(p.x - c.w / 2), top = Math.round(p.y - c.h / 2);
           const box = [left - PAD, top - PAD, left + c.w + PAD, top + c.h + PAD];
-          if (box[0] > LEFT_EDGE && box[1] > 44 && box[2] < width && box[3] < height - 24
+          if (box[0] > LEFT_EDGE && box[1] > 44 && box[2] < width && box[3] < height - 24 && fitsGlobe(box)
               && !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) {
             boxes.push(box);
             on = true;

@@ -97,12 +97,25 @@ self.onmessage = async ({ data: { id, x, y, z, roadsUrl, demUrl, flowUrl } }) =>
     if (roadBytes) {
       const layer = readLayer(roadBytes, "transportation", 2);
       const n = 2 ** z, extent = layer.extent;
+      const interior = new Set();
+      const endpoints = new Map();
+      const endpointCounts = new Map();
+      const vertexKey = (part, i) => part[i] + "," + part[i + 1];
+      const inside = (part, i) => {
+        const px = part[i], py = part[i + 1];
+        // A clipped or buffered tile edge is not a real end of a street.
+        return px > 16 && py > 16 && px < extent - 16 && py < extent - 16;
+      };
       for (const feature of layer.features) {
         const props = feature.properties;
         if (!DRIVABLE.has(props.class) || props.brunnel === "tunnel") continue;
         for (const part of feature.rings) {
           const count = part.length / 2;
           if (count < 2) continue;
+          const end = part.length - 2;
+          const startVertex = vertexKey(part, 0), endVertex = vertexKey(part, end);
+          for (const key of [startVertex, endVertex]) endpointCounts.set(key, (endpointCounts.get(key) ?? 0) + 1);
+          for (let i = 2; i < end; i += 2) interior.add(vertexKey(part, i));
           const coords = new Float64Array(part.length);
           const pos = new Float64Array(count * 3);
           const cum = new Float64Array(count);
@@ -119,10 +132,18 @@ self.onmessage = async ({ data: { id, x, y, z, roadsUrl, demUrl, flowUrl } }) =>
           const half = cum[count - 1] / 2;
           let m = 1;
           while (m < count - 1 && cum[m] < half) m++;
-          roads.push({ cls: props.class, oneway: Number(props.oneway) || 0, coords, pos, cum, midLon: coords[2 * m], midLat: coords[2 * m + 1],
-            startKey: nodeKey(coords[0], coords[1]), endKey: nodeKey(coords[2 * count - 2], coords[2 * count - 1]) });
+          const road = { cls: props.class, oneway: Number(props.oneway) || 0, coords, pos, cum, midLon: coords[2 * m], midLat: coords[2 * m + 1],
+            startKey: nodeKey(coords[0], coords[1]), endKey: nodeKey(coords[end], coords[end + 1]),
+            startLocal: inside(part, 0), endLocal: inside(part, end) };
+          endpoints.set(road, [startVertex, endVertex]);
+          roads.push(road);
           transfer.push(coords.buffer, pos.buffer, cum.buffer);
         }
+      }
+      // Short connectors and streets joining the middle of another line still make a junction.
+      for (const [road, [start, end]] of endpoints) {
+        road.startLocal &&= endpointCounts.get(start) === 1 && !interior.has(start);
+        road.endLocal &&= endpointCounts.get(end) === 1 && !interior.has(end);
       }
     }
 

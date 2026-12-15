@@ -7,7 +7,7 @@ import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { glyphFor, featureKind, hasKinds } from "./glyphmap.js";
 import { kindColor } from "./palette.js";
-import { FAR_LIFT, cellSize, clusterGrid, countLabel, heatImage, hexbin, hexCorners, normalize, rampAt, rampStops } from "./stylemodel.js";
+import { FAR_LIFT, cellSize, clusterGrid, countLabel, heatImage, hexbin, hexCorners, normalize, rampAt, rampStops, valueOf } from "./stylemodel.js";
 import { pointTint } from "./layermodel.js";
 
 // The colour of the kinds a cluster has too few of to show one by one.
@@ -25,7 +25,7 @@ export function createStyler(earth, { place, unplace }) {
   let worker = null, workerFailed = false, jobs = 0;
   const waiting = new Map(); // job id -> resolve
 
-  function heat(points, rect, width, height, stops) {
+  function heat(points, rect, width, height, stops, scale) {
     // A worker keeps the splatting off the main thread; without one (old browsers) it runs here.
     if (!worker && !workerFailed) {
       try {
@@ -34,15 +34,15 @@ export function createStyler(earth, { place, unplace }) {
         worker.onerror = () => { workerFailed = true; worker?.terminate(); worker = null; for (const resolve of waiting.values()) resolve(null); waiting.clear(); };
       } catch { workerFailed = true; }
     }
-    if (!worker) return Promise.resolve(heatImage(points, rect, width, height, stops));
+    if (!worker) return Promise.resolve(heatImage(points, rect, width, height, stops, undefined, scale));
     const flat = new Float32Array(points.length * 3);
     for (let i = 0; i < points.length; i++) {
-      flat[i * 3] = points[i][0]; flat[i * 3 + 1] = points[i][1]; flat[i * 3 + 2] = points[i][2] ?? 1;
+      flat[i * 3] = points[i][0]; flat[i * 3 + 1] = points[i][1]; flat[i * 3 + 2] = points[i][2];
     }
     const id = ++jobs;
     return new Promise((resolve) => {
       waiting.set(id, resolve);
-      worker.postMessage({ id, flat, rect, width, height, stops }, [flat.buffer]);
+      worker.postMessage({ id, flat, rect, width, height, stops, scale }, [flat.buffer]);
     });
   }
 
@@ -83,8 +83,7 @@ export function createStyler(earth, { place, unplace }) {
     const tint = st.layer.color || "#7be5fb";
     const rows = points.map((feature) => {
       const [lon, lat] = feature.geometry.coordinates;
-      const value = valueKey ? Number(feature.properties?.[valueKey]) : NaN;
-      return [lon, lat, Number.isFinite(value) ? value : undefined];
+      return [lon, lat, valueOf(feature, valueKey)];
     });
     const agg = st.agg && st.agg.style === style ? st.agg : (clear(st), st.agg = { style });
     agg.rows = rows;
@@ -92,6 +91,7 @@ export function createStyler(earth, { place, unplace }) {
     agg.plan = plan;
     agg.tint = tint;
     agg.covered = null;
+    agg.rect = null;
     agg.size = null;
     draw(st);
   }
@@ -174,23 +174,21 @@ export function createStyler(earth, { place, unplace }) {
     while (bins.length > MAX_HEXES) { size *= 2; bins = hexbin(keep.map((i) => agg.rows[i]), size); agg.size = size; }
     const byValue = agg.style === "hexvalue" && agg.plan;
     const stops = rampStops(byValue ? agg.plan.ramp : "heat", agg.tint);
-    const counts = bins.map((bin) => bin.count).sort((a, b) => a - b);
+    const counts = byValue ? [] : bins.map((bin) => bin.count).sort((a, b) => a - b);
     const top = counts[Math.floor(counts.length * 0.97)] || 1;
     const opacity = 0.62 * (st.opacity ?? 1);
     const instances = [];
     for (const bin of bins) {
-      let t;
-      if (byValue) {
-        if (!bin.valued) continue;
-        t = normalize(bin.sum / bin.valued, agg.plan.low, agg.plan.high);
-      } else t = Math.log1p(bin.count) / Math.log1p(top);
+      if (byValue && !bin.valued) continue;
+      const mean = byValue ? bin.sum / bin.valued : null;
+      const t = byValue ? normalize(mean, agg.plan.low, agg.plan.high) : Math.log1p(bin.count) / Math.log1p(top);
       const corners = hexCorners(bin, size);
       const color = Cesium.Color.fromBytes(...rampAt(stops, 0.12 + t * 0.88), Math.round(255 * opacity));
       const lons = corners.map((c) => c[0]), lats = corners.map((c) => c[1]);
       instances.push(new Cesium.GeometryInstance({
         geometry: new Cesium.PolygonGeometry({ polygonHierarchy: new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(corners.flat())) }),
         attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
-        id: { kind: "cluster", layerId: st.layer.id, count: bin.count, mean: bin.valued ? bin.sum / bin.valued : null,
+        id: { kind: "cluster", layerId: st.layer.id, count: bin.count, mean, samples: byValue ? bin.valued : bin.count,
           west: Math.min(...lons), east: Math.max(...lons), south: Math.min(...lats), north: Math.max(...lats) },
       }));
     }
@@ -229,11 +227,12 @@ export function createStyler(earth, { place, unplace }) {
     const aspect = (area.north - area.south) / Math.max(1e-6, area.east - area.west);
     const height = Math.max(64, Math.min(1024, Math.round(width * aspect * (world ? 1 : 1.15))));
     const plan = agg.plan;
-    const rows = agg.rows.filter(([lon, lat]) => inside(area, lon, lat))
-      .map(([lon, lat, value]) => [lon, lat, plan && Number.isFinite(value) ? 0.25 + normalize(value, plan.low, plan.high) : 1]);
+    const scale = plan?.average ? { low: plan.low, high: plan.high } : null;
+    const rows = agg.rows.filter(([lon, lat, value]) => (!scale || value !== null) && inside(area, lon, lat))
+      .map(([lon, lat, value]) => [lon, lat, scale ? value : 1]);
     const token = {};
     agg.token = token;
-    const picture = await heat(rows, area, width, height, rampStops(plan?.ramp === "seq" || !plan ? "heat" : plan.ramp, agg.tint));
+    const picture = await heat(rows, area, width, height, rampStops(scale ? plan.ramp : "heat", agg.tint), scale);
     if (st.agg !== agg || agg.token !== token || !picture) return;
     // The worker usually hands back an encoded PNG. Raw pixels (no OffscreenCanvas) go through a canvas
     // that Cesium takes as it is, so nothing is encoded on the main thread either way.

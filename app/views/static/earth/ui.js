@@ -4,7 +4,7 @@
 
 import { hasArchiveDate } from "./layermodel.js";
 import { DENSITY_NAMES, DENSITY_STOPS } from "./tactical.js";
-import { Cesium, BASEMAPS } from "./scene.js";
+import { Cesium, BASEMAPS, isStreetBasemap } from "./scene.js";
 import { GROUPS } from "./layers.js";
 import { OPTICS } from "./optics.js";
 import { distanceKm, getJSON, isShortPlusCode, placeSearchUrl } from "./net.js";
@@ -221,7 +221,10 @@ export function createUI(app) {
           "aria-label": "Archive date (UTC)", onchange: (event) => layers.setArchiveDay(event.target.value || null) })) : null,
       el("div", { class: "drawer-tools" },
         el("span", { class: "drawer-count" }, `${onCount} of ${usable.length} on`),
-        onCount ? el("button", { type: "button", class: "link", onclick: () => { for (const st of usable) layers.setLayer(st.layer.id, false); } }, "Turn all off") : null),
+        onCount < usable.length ? el("button", { type: "button", class: "link",
+          onclick: () => { layers.setLayers(usable.map((st) => st.layer.id), true); paint(); } }, "Turn all on") : null,
+        onCount ? el("button", { type: "button", class: "link",
+          onclick: () => { layers.setLayers(usable.map((st) => st.layer.id), false); paint(); } }, "Turn all off") : null),
       el("ul", { class: "layers" }, ...usable.map(row)),
       reference.length ? el("details", { class: "reference" }, el("summary", {}, `More sources (${reference.length}): keys, licences and plans`),
         el("ul", { class: "layers" }, ...reference.map(row))) : null);
@@ -296,7 +299,7 @@ export function createUI(app) {
       filter,
       active.length ? null : el("p", { class: "drawer-note" }, "Nothing is on. Pick a group on the left, or search above."),
       list,
-      active.length ? el("button", { type: "button", class: "button is-quiet", onclick: () => { for (const st of active) layers.setLayer(st.layer.id, false); } }, "Turn everything off") : null);
+      active.length ? el("button", { type: "button", class: "button is-quiet", onclick: () => { layers.setLayers(active.map((st) => st.layer.id), false); paint(); } }, "Turn everything off") : null);
   }
 
   let libraryQuery = "";
@@ -425,9 +428,9 @@ export function createUI(app) {
       el("h3", { class: "drawer-sub" }, "Basemap"),
       el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(BASEMAPS).map(([id, spec]) => el("button", {
         type: "button", role: "radio", "aria-checked": String(earth.basemapId === id), class: earth.basemapId === id ? "is-on" : "",
-        onclick: () => { earth.setBasemap(id); prefs.basemap = id; savePrefs(); paint(); } }, spec.name))),
+        onclick: () => setBasemap(id) }, spec.name))),
       switchRow("Place names", earth.placeNames, (on) => { earth.setPlaceNames(on); prefs.placeNames = on; savePrefs(); },
-        { hint: "Countries, cities and neighbourhoods by zoom, as sharp text (Overture Maps). Off on OpenStreetMap and Dark, which print their own" }),
+        { hint: "Countries, cities and neighbourhoods by zoom (Overture Maps)" }),
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
       cityMesh,
@@ -703,7 +706,6 @@ export function createUI(app) {
   });
 
   // --- Restore preferences ---------------------------------------------------------------------
-  if (prefs.basemap && prefs.basemap !== earth.basemapId) earth.setBasemap(prefs.basemap);
   if (prefs.lighting === false) earth.setLighting(false);
   if (prefs.placeNames === false) earth.setPlaceNames(false);
   if (prefs.nightClose) earth.setNightClose(true);
@@ -715,7 +717,7 @@ export function createUI(app) {
   delete prefs.vegetation; // 3D trees were removed; forget the old switch
   if (prefs.exaggeration) air.setExaggeration(prefs.exaggeration);
   if (prefs.resolution) { earth.viewer.resolutionScale = prefs.resolution; earth.frames?.rebase(); }
-  if (prefs.photoreal && earth.photorealSource) earth.setPhotoreal(true).then(() => buildings.sync()).catch(() => {});
+  if (prefs.photoreal && earth.photorealSource && !isStreetBasemap(earth.basemapId)) earth.setPhotoreal(true).then(() => buildings.sync()).catch(() => {});
   delete prefs.sunOffset; // the world clock replaced the saved sun offset; every visit starts live
   refreshBadges();
   document.addEventListener("earth:terrainready", () => { if (open === "globe") paint(); });
@@ -751,8 +753,19 @@ export function createUI(app) {
   const linkedLayout = new URLSearchParams(location.search).get("sidebar");
   void setLayout(linkedLayout === "classic" || linkedLayout === "new" ? linkedLayout : prefs.sidebar ?? "new");
 
+  function setBasemap(id, remember = true) {
+    earth.setBasemap(id);
+    if (remember) prefs.defaultBasemap = earth.basemapId;
+    if (isStreetBasemap(id) && (prefs.photoreal || earth.photoreal?.show)) {
+      prefs.photoreal = false;
+      void earth.setPhotoreal(false).then(() => buildings.sync());
+    }
+    savePrefs();
+    paint();
+  }
+
   const shell = {
-    setLayout,
+    setLayout, setBasemap,
     get layout() { return document.body.classList.contains("layout-new") ? "new" : "classic"; },
     toggle, close, paint, refreshBadges,
     show(id) { if (open !== id) toggle(id); }, // open a panel, never close it

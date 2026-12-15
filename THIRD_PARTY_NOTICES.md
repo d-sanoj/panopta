@@ -28,6 +28,7 @@ are adapted from software released under the MIT License:
 ## Bundled libraries
 
 - CesiumJS, Apache License 2.0: `app/views/static/vendor/cesium/LICENSE.md`.
+- MapLibre GL JS 6.16.0, BSD 3-Clause: `app/views/static/vendor/maplibre/LICENSE.txt`.
 - hls.js, Apache License 2.0: `app/views/static/vendor/hls-LICENSE.txt`.
 - @jtarrio/webrtlsdr 3.0.7, Copyright 2024 Jacobo Tarrio Barreiro, Apache License 2.0:
   `app/views/static/vendor/webrtlsdr/LICENSE`.
@@ -36,3 +37,22 @@ are adapted from software released under the MIT License:
 
 Maps, imagery, models and feeds keep their providers' terms. Each is credited in the app (Data credits) and
 listed with its licence in `DATA_SOURCES.md`.
+
+The street basemap uses [OpenFreeMap's Positron style](https://github.com/hyperknot/openfreemap-styles),
+with Night styling adapted from [Landmarks](https://github.com/alexwohlbruck/landmarks).
+Positron derives from CartoDB Basemaps by Stamen and Paul Norman and is licensed BSD 3-Clause for code
+and CC BY 4.0 for design. OpenFreeMap's modifications are MIT. See
+[`positron-LICENSE.md`](app/views/static/earth/positron-LICENSE.md).
+
+The Las Vegas Sphere model is by Alex Wohlbruck and was built with Claude Opus 5.5.
+The [model](https://github.com/alexwohlbruck/landmarks/blob/main/catalog/models/lv-sphere.json)
+is CC0 1.0. The [placement](https://github.com/alexwohlbruck/landmarks/blob/main/catalog/landmarks/lv-sphere.json)
+is derived from OpenStreetMap and licensed ODbL 1.0.
+
+The Sphere's Earth display uses [Blue Marble imagery](https://svs.gsfc.nasa.gov/2915/) from Reto Stöckli,
+NASA Earth Observatory, and NASA Goddard Space Flight Center's Scientific Visualization Studio.
+Its drifting cloud layer uses a [NOAA Climate Prediction Center composite published by NASA SVS](https://svs.gsfc.nasa.gov/4439/).
+
+The designed-building catalog uses [Landmarks](https://github.com/alexwohlbruck/landmarks).
+The imported release's GLBs are CC0 1.0, and the placement metadata is ODbL 1.0,
+© OpenStreetMap contributors. Each building card lists the model's recorded authors.

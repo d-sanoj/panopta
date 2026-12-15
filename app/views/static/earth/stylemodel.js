@@ -25,7 +25,7 @@ const NEEDS_VALUE = new Set(["size", "ring", "column", "altitude", "hexvalue"]);
 // things already turn to their course), and a smooth surface is the heat map.
 const ALIAS = { heading: "icon", surface: "heat", trail: "icon", track: "icon", cone: "icon" };
 
-// Each layer's views, best first, with the value they read: [views, value label, unit, low, high, decimals, ramp].
+// A plan with hexvalue summarizes a measurement. The optional field pins its feed key when the display label differs.
 // A view that is not a point style here (areas, lines, image overlays, a timeline) is how the layer
 // already draws, so it is left out of the menu.
 export const PLANS = {
@@ -33,7 +33,7 @@ export const PLANS = {
   "active-fires": [["heat","hexcount","fade","icon"],"Fire power","MW",1,300,0,"heat"],
   "africa-crops": [["raster"],null,"",0,1,0,"green"],
   "africa-water": [["raster"],null,"",0,1,0,"water"],
-  "air-quality": [["label","icon"],"US AQI","",10,180,0,"aq"],
+  "air-quality": [["label","hexvalue","icon"],"Us Aqi","",10,180,0,"aq"],
   "air-sensors": [["hexvalue","surface","icon"],"PM2.5","µg/m³",2,90,0,"aq"],
   "airport-delays": [["label","pulse","icon"],"Delay","min",15,180,0,"heat"],
   "airports": [["icon","cluster","size"],"Size","",1,2,0,"seq"],
@@ -41,8 +41,8 @@ export const PLANS = {
   "alpr": [["cone","cluster","heat"],null,"",0,1,0,"seq"],
   "ancient-places": [["icon","cluster"],null,"",0,1,0,"seq"],
   "aquatic-invasive-reports": [["hexcount","heat","icon"],null,"",0,1,0,"seq"],
-  "argo-floats": [["icon","trail","hexvalue"],"Sea temperature","°C",-1,29,1,"temp"],
-  "atmospheric-co2": [["label","icon"],"CO₂","ppm",425,428,1,"seq"],
+  "argo-floats": [["icon","trail","cluster"],null,"",0,1,0,"seq"],
+  "atmospheric-co2": [["label","hexvalue","icon"],"CO₂","ppm",425,428,1,"seq","Latest monthly mean (ppm)"],
   "aurora": [["surface","hexvalue","heat"],"Probability","%",5,90,0,"aurora"],
   "austin-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],
   "autobahn": [["icon","pulse","label"],"Delay","min",5,60,0,"heat"],
@@ -54,7 +54,7 @@ export const PLANS = {
   "birds": [["cluster","label","icon"],"Count","birds",1,60,0,"seq"],
   "british-bedrock": [["raster"],null,"",0,1,0,"seq"],
   "british-stations": [["cluster","icon"],null,"",0,1,0,"seq"],
-  "buoys": [["label","icon","cluster"],"Wave height","m",0.3,6,1,"water"],
+  "buoys": [["hexvalue","label","icon"],"Wave height","m",0.3,6,1,"water","Significant wave height (m)"],
   "california-traffic": [["icon","cluster"],null,"",0,1,0,"seq"],
   "caltrans-cameras": [["cone","cluster","icon"],null,"",0,1,0,"seq"],
   "canada-active-fires": [["size","icon","ring"],"Fire size","ha",1,50000,0,"heat"],
@@ -107,7 +107,7 @@ export const PLANS = {
   "gdelt": [["heat","hexcount","cluster"],null,"",0,1,0,"heat"],
   "gdp-ocean-drifters": [["trail","icon","hexvalue"],"Sea temperature","°C",-1,29,1,"temp"],
   "geonet-volcano-cameras": [["cone","cluster","icon"],null,"",0,1,0,"seq"],
-  "german-rivers": [["icon","column","label"],"Level","cm",40,600,0,"water"],
+  "german-rivers": [["icon","hexvalue","column","label"],"Water level","cm",40,600,0,"water"],
   "germany-warnings": [["fill","outline","label"],"Level","",1,4,0,"heat"],
   "gibs": [["raster","timeline"],null,"",0,1,0,"seq"],
   "gliders": [["heading","altitude","trail"],"Climb","m/s",-3,5,1,"temp"],
@@ -128,7 +128,7 @@ export const PLANS = {
   "india-live-darshan": [["icon"],null,"",0,1,0,"seq"],
   "installations": [["icon","cluster"],null,"",0,1,0,"seq"],
   "internet-outages": [["pulse","icon","size"],"Level","",1,3,0,"heat"],
-  "ionosphere": [["surface","raster"],"Electron content","TECU",0,80,0,"aurora"],
+  "ionosphere": [["surface","hexvalue","raster"],"Electron content","TECU",0,80,0,"aurora"],
   "ireland-warnings": [["fill","label"],"Level","",1,3,0,"heat"],
   "iss": [["track","altitude","label"],"Altitude","km",400,430,0,"sky"],
   "japan-quakes": [["size","ring","icon"],"Shindo","",1,7,0,"heat"],
@@ -147,7 +147,7 @@ export const PLANS = {
   "marine-life": [["hexcount","heat","cluster"],null,"",0,1,0,"seq"],
   "maritime-zones": [["raster","outline"],null,"",0,1,0,"seq"],
   "maryland-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],
-  "metar": [["label","icon","cluster"],"Wind","kt",0,35,0,"seq"],
+  "metar": [["hexvalue","label","icon"],"Wind","kt",0,35,0,"seq","Wind (kt)"],
   "meteor-archive": [["altitude","lines","timeline"],"Start height","km",70,130,0,"sky"],
   "meteor-showers": [["icon","label","size"],"Rate","per hour",2,120,0,"seq"],
   "meteorites": [["size","hexcount","icon"],"Mass","kg",1,600,0,"seq"],
@@ -158,7 +158,7 @@ export const PLANS = {
   "ndw-speeds": [["hexvalue","icon","heat"],"Speed","km/h",10,120,0,"speed"],
   "neutrinos": [["icon","ring","pulse"],"Error radius","°",0.5,5,1,"seq"],
   "night-radiance": [["raster","timeline"],null,"",0,1,0,"seq"],
-  "night-sky": [["hexvalue","surface","icon"],"Stars visible","",50,2500,0,"sky"],
+  "night-sky": [["hexvalue","surface","icon"],"Faintest star magnitude","mag",1,7,1,"sky"],
   "norway-ships": [["heading","trail","heat"],"Speed","kt",0,25,0,"speed"],
   "nps-webcams": [["cluster","icon"],null,"",0,1,0,"seq"],
   "nsw-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],
@@ -181,7 +181,7 @@ export const PLANS = {
   "ports-live": [["icon"],null,"",0,1,0,"seq"],
   "power-plants": [["size","cluster","hexcount","icon"],"Capacity","MW",10,3000,0,"seq"],
   "purpleair": [["hexvalue","surface","icon"],"PM2.5","µg/m³",2,90,0,"aq"],
-  "radiation": [["hexvalue","size","icon"],"Dose rate","µSv/h",0.05,0.6,2,"aq"],
+  "radiation": [["hexvalue","size","icon"],"Approximate dose rate","µSv/h",0.05,0.6,2,"aq","Approx. dose (µSv/h)"],
   "radio": [["cluster","hexcount"],null,"",0,1,0,"seq"],
   "radio-spots": [["arcs","heat","lines"],"Signal","dB",-30,10,0,"heat"],
   "rail": [["heading","trail","label"],"Speed","km/h",0,200,0,"speed"],
@@ -211,8 +211,8 @@ export const PLANS = {
   "sky-cameras": [["icon"],null,"",0,1,0,"seq"],
   "smoke-plumes": [["fill","outline"],"Density","",1,3,0,"seq"],
   "solar-eclipses": [["track","outline","timeline"],null,"",0,1,0,"seq"],
-  "solar-measurements": [["label","icon"],"Solar wind","km/s",300,700,0,"heat"],
-  "solar-radio-absorption": [["surface","hexvalue"],"Absorption","dB",1,20,0,"heat"],
+  "solar-measurements": [["label","hexvalue","icon"],"Proton speed","km/s",300,700,0,"heat"],
+  "solar-radio-absorption": [["surface","hexvalue"],"Modeled frequency","MHz",1,20,0,"heat"],
   "solar-storms": [["icon","size","label"],"Class","",1,5,0,"heat"],
   "sondes": [["altitude","track","label"],"Altitude","m",0,35000,0,"sky"],
   "space-broadcasts": [["icon"],null,"",0,1,0,"seq"],
@@ -223,25 +223,25 @@ export const PLANS = {
   "tectonic-plate-boundaries": [["lines","flow"],null,"",0,1,0,"seq"],
   "tempo-no2": [["raster","timeline"],"NO₂","",0,1,0,"heat"],
   "texas-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],
-  "tides": [["label","column","icon"],"Water level","m",-0.5,2.5,2,"water"],
+  "tides": [["label","hexvalue","column","icon"],"Water level","m",-0.5,2.5,2,"water"],
   "tor-relays": [["hexcount","cluster","heat"],null,"",0,1,0,"seq"],
   "transit": [["heading","trail","label"],null,"",0,1,0,"seq"],
   "tsunami": [["pulse","ring","icon"],"Magnitude","M",6,8.5,1,"heat"],
-  "uk-carbon": [["column","label"],"Carbon intensity","g/kWh",20,350,0,"aq"],
+  "uk-carbon": [["column","hexvalue","label"],"Carbon intensity","gCO₂/kWh",20,350,0,"aq"],
   "uk-crime": [["hexcount","heat","icon"],null,"",0,1,0,"heat"],
   "uk-floods": [["icon","pulse","label"],"Level","",1,4,0,"heat"],
   "us-drought": [["fill","outline"],"Category","D",0,4,0,"heat"],
   "us-grid": [["column","size","label"],"Demand","GW",1,90,1,"heat"],
   "us-protected-forest-areas": [["raster","outline"],null,"",0,1,0,"green"],
   "usgs-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],
-  "usgs-magnetic-observatories": [["icon","label"],"Field","nT",20000,40000,0,"seq"],
+  "usgs-magnetic-observatories": [["icon","label"],null,"",0,1,0,"seq"],
   "volcanic-so2": [["raster","timeline"],"SO₂","DU",0,10,1,"heat"],
   "volcano-alerts": [["icon","pulse","label"],"Alert level","",1,4,0,"heat"],
   "volcano-cameras": [["cone","cluster","icon"],null,"",0,1,0,"seq"],
   "wa-ferries": [["heading","track","label"],null,"",0,1,0,"seq"],
   "washington-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],
   "water-quality-samples": [["hexcount","cluster"],null,"",0,1,0,"seq"],
-  "weather": [["label","icon"],"Temperature","°C",-5,32,0,"temp"],
+  "weather": [["hexvalue","label","icon"],"Temperature","°C",-5,32,0,"temp"],
   "wikidata-wrecks": [["cluster","icon"],null,"",0,1,0,"seq"],
   "wikipedia": [["icon","cluster","label"],null,"",0,1,0,"seq"],
   "wildlife": [["cluster","hexcount","icon"],null,"",0,1,0,"seq"],
@@ -294,37 +294,42 @@ export const cssOf = ([r, g, b]) => `#${((1 << 24) | (r << 16) | (g << 8) | b).t
 export function planFor(layerId) {
   const row = PLANS[layerId];
   if (!row) return null;
-  const [views, label, unit, low, high, decimals, ramp] = row;
-  return { views, label, unit, low, high, decimals, ramp };
+  const [views, label, unit, low, high, decimals, ramp, field = label] = row;
+  return { views, label, field, unit, low, high, decimals, ramp, average: views.includes("hexvalue") };
 }
 
 /**
  * The property that holds a plan's value: the key that starts with its label ("Magnitude" finds
  * "Magnitude" or "Magnitude (M)"), else the first key that contains it.
  */
-export function valueKey(properties, label) {
+export function valueKey(properties, label, strict = false) {
   if (!properties || !label) return null;
   const want = label.toLowerCase();
-  const keys = Object.keys(properties).filter((key) => Number.isFinite(Number(properties[key])) && properties[key] !== "" && typeof properties[key] !== "boolean");
-  return keys.find((key) => key.toLowerCase().startsWith(want))
+  const keys = Object.keys(properties).filter((key) => numericReading(properties[key]) !== null);
+  return keys.find((key) => key.toLowerCase() === want)
+    ?? keys.find((key) => key.toLowerCase().startsWith(want))
     ?? keys.find((key) => key.toLowerCase().includes(want))
-    ?? keys.find((key) => want.split(/\s+/).some((word) => word.length > 3 && key.toLowerCase().includes(word)))
+    ?? (strict ? null : keys.find((key) => want.split(/\s+/).some((word) => word.length > 3 && key.toLowerCase().includes(word))))
     ?? null;
 }
 
 /** Finds the value key on the first features that carry it (feeds leave some fields out). */
-export function findValueKey(features, label) {
+export function findValueKey(features, label, strict = false) {
   if (!label) return null;
-  for (let i = 0; i < Math.min(features.length, 40); i++) {
-    const key = valueKey(features[i]?.properties, label);
+  for (let i = 0; i < (strict ? features.length : Math.min(features.length, 40)); i++) {
+    const key = valueKey(features[i]?.properties, label, strict);
     if (key) return key;
   }
   return null;
 }
 
 export function valueOf(feature, key) {
-  if (!key) return null;
-  const value = Number(feature?.properties?.[key]);
+  return key ? numericReading(feature?.properties?.[key]) : null;
+}
+
+function numericReading(raw) {
+  if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) return null;
+  const value = Number(raw);
   return Number.isFinite(value) ? value : null;
 }
 
@@ -358,13 +363,14 @@ export function stylesFor(layerId, { count = 0, hasValue = false, specialist = f
   const plan = planFor(layerId);
   let order = plan ? plan.views.map((view) => ALIAS[view] ?? view) : count > 2000 ? ["cluster", "hexcount", "heat", "icon"]
     : count > 300 ? ["cluster", "icon", "heat", "hexcount"] : ["icon", "cluster", "label"];
+  if (plan?.average) order = order.filter((view) => view !== "cluster" && view !== "hexcount");
   // A plan's first view suits a typical day of that layer. When far more points arrive, single markers
   // bury the map, so the plan's own summary view (or clusters) goes first.
   if (plan && count > DENSE && !specialist && !AGGREGATE.has(order[0])) {
-    const summary = order.find((view) => AGGREGATE.has(view) && (!NEEDS_VALUE.has(view) || hasValue)) ?? "cluster";
+    const summary = order.find((view) => AGGREGATE.has(view) && (!NEEDS_VALUE.has(view) || hasValue)) ?? (plan.average ? "icon" : "cluster");
     order = [summary, ...order];
   }
-  order = [...order, "icon", "cluster", "hexcount", "heat"];
+  order = [...order, "icon", ...(plan?.average ? [] : ["cluster", "hexcount", "heat"])];
   const seen = new Set();
   const out = [];
   for (const id of order) {
@@ -372,6 +378,7 @@ export function stylesFor(layerId, { count = 0, hasValue = false, specialist = f
     if (NEEDS_VALUE.has(id) && !hasValue) continue;
     if (specialist && id !== "icon" && !AGGREGATE.has(id)) continue;
     if (id === "hexvalue" && !plan?.label) continue;
+    if (id === "heat" && plan?.average && !hasValue) continue;
     seen.add(id);
     out.push(id);
   }
@@ -496,7 +503,8 @@ export function timeOf(properties) {
  * equirectangular like a single Cesium tile) splatted with a soft kernel and coloured along `stops`.
  * Returns RGBA bytes, width * height * 4. Runs in the style worker.
  */
-export function heatImage(points, rect, width, height, stops, radius = Math.max(4, Math.round(width / 70))) {
+export function heatImage(points, rect, width, height, stops, radius = Math.max(4, Math.round(width / 70)), scale = null) {
+  const coverage = scale ? new Float32Array(width * height) : null;
   const grid = new Float32Array(width * height);
   const sx = width / (rect.east - rect.west), sy = height / (rect.north - rect.south);
   const kernel = [];
@@ -509,26 +517,29 @@ export function heatImage(points, rect, width, height, stops, radius = Math.max(
   for (const [lon, lat, weight = 1] of points) {
     const px = Math.round((lon - rect.west) * sx), py = Math.round((rect.north - lat) * sy);
     if (px < -radius || py < -radius || px >= width + radius || py >= height + radius) continue;
-    const w = Number.isFinite(weight) && weight > 0 ? weight : 1;
+    if (coverage && !Number.isFinite(weight)) continue;
+    const w = coverage ? weight : (Number.isFinite(weight) && weight > 0 ? weight : 1);
     for (let k = 0; k < kernel.length; k += 3) {
       const x = px + kernel[k], y = py + kernel[k + 1];
       if (x < 0 || y < 0 || x >= width || y >= height) continue;
-      grid[y * width + x] += kernel[k + 2] * w;
+      const index = y * width + x;
+      grid[index] += kernel[k + 2] * w;
+      if (coverage) coverage[index] += kernel[k + 2];
     }
   }
   // Scale to a high percentile, not the maximum, so one hot spot does not wash everything else out.
   const filled = [];
-  for (let i = 0; i < grid.length; i += 7) if (grid[i] > 0) filled.push(grid[i]);
+  if (!coverage) for (let i = 0; i < grid.length; i += 7) if (grid[i] > 0) filled.push(grid[i]);
   filled.sort((a, b) => a - b);
   const top = filled.length ? filled[Math.min(filled.length - 1, Math.floor(filled.length * 0.985))] || 1 : 1;
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < grid.length; i++) {
     const v = grid[i];
-    if (v <= 0) continue;
-    const t = Math.min(1, Math.sqrt(v / top));
+    if (coverage ? coverage[i] <= 0 : v <= 0) continue;
+    const t = coverage ? normalize(v / coverage[i], scale.low, scale.high) : Math.min(1, Math.sqrt(v / top));
     const [r, g, b] = rampAt(stops, t);
     rgba[i * 4] = r; rgba[i * 4 + 1] = g; rgba[i * 4 + 2] = b;
-    rgba[i * 4 + 3] = Math.round(255 * Math.min(0.85, 0.15 + t * 0.8));
+    rgba[i * 4 + 3] = Math.round(255 * Math.min(0.85, 0.15 + (coverage ? Math.sqrt(Math.min(1, coverage[i])) : t) * 0.8));
   }
   return rgba;
 }

@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inRing, meshCovers } from "../../app/views/static/earth/coverage.js";
-import { inLidar, LIDAR_AREAS, upsample } from "../../app/views/static/earth/terrain.js";
+import { inLidar, LIDAR_AREAS, TerrariumTerrainProvider, upsample } from "../../app/views/static/earth/terrain.js";
 import { heightSampler } from "../../app/views/static/earth/buildings.js";
 import { matchSensors, nearNetherlands } from "../../app/views/static/earth/traffic.js";
 import { shipAt, SHIP_FILES } from "../../app/views/static/earth/aisreplay.js";
@@ -109,4 +109,22 @@ test("a z16 tile falling back to z15 takes the right quarter of its parent, scal
   assert.equal(child[1], parent[128], "each parent pixel covers two child pixels");
   assert.equal(child[2], parent[129]);
   assert.equal(child[255 * 256 + 255], parent[127 * 256 + 255]);
+});
+
+test("neighbouring high-resolution terrain fallbacks share the decoded parent", async () => {
+  const provider = Object.create(TerrariumTerrainProvider.prototype);
+  let downloads = 0;
+  Object.assign(provider, {
+    _tiles: new Map(),
+    _cacheLimit: 8,
+    lidar: false,
+    async _decode() {
+      downloads++;
+      return new Int16Array(256 * 256).fill(42);
+    },
+  });
+  const [west, east] = await Promise.all([provider._source(16, 10, 12), provider._source(16, 11, 12)]);
+  assert.equal(downloads, 1);
+  assert.equal(west[0], 42);
+  assert.equal(east.at(-1), 42);
 });

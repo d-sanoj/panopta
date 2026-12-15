@@ -381,6 +381,12 @@ body.is-following .info-panel { display: none; }
 .statusbar { position: fixed; left: 0; right: 0; bottom: 0; height: var(--status); z-index: 20; display: flex; align-items: center; gap: 18px; padding: 0 14px; font: 11.5px var(--mono); color: var(--muted);
   background: linear-gradient(to top, color-mix(in srgb, var(--bg) 90%, transparent), color-mix(in srgb, var(--bg) 40%, transparent)); }
 #status-clock { margin-left: auto; }
+#map-attribution {
+  position: fixed; right: 10px; bottom: calc(var(--status) + 4px); z-index: 19;
+  border-radius: 3px; padding: 2px 5px; background: rgba(255, 255, 255, 0.92);
+  color: #202020; font: 11px var(--font);
+}
+#map-attribution a { color: inherit; }
 .credits-box { position: relative; }
 .credits-box summary { cursor: pointer; list-style: none; }
 .credits-box[open] #credits { position: absolute; bottom: 24px; right: 0; width: min(560px, 90vw); max-height: 50vh; overflow: auto; padding: 10px 12px; border-radius: 10px; background: var(--glass-strong); border: 1px solid var(--line); font: 11.5px var(--font); color: var(--muted); }
@@ -521,6 +527,12 @@ body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer
 .recent-ab:hover { border-color: var(--warn); color: var(--warn); }
 .nav-view { font: 700 12px var(--font); letter-spacing: 0.02em; }
 .nav-view[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.nav-map { width: 42px; }
+@media (max-width: 420px) {
+  .nav-controls { gap: 1px; }
+  .nav-button { width: 30px; }
+  .nav-map { width: 36px; }
+}
 
 /* Interface language picker (top bar) */
 .locale-picker { background: color-mix(in srgb, var(--bg) 72%, transparent); color: var(--muted); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);

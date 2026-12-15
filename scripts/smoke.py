@@ -1354,36 +1354,157 @@ def procedural_city_detail(base, page, ctx):
 
 
 @check
+def sphere_landmark_display(base, page, ctx):
+    try:
+        page.emulate_media(reduced_motion="no-preference")
+        page.goto(f"{base}/?welcome=0&buildings=1&c=36.121244,-115.162067,15.4,35,0")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        sphere = """() => {
+          const p = window.earth?.earth.scene.primitives;
+          return p && Array.from({ length: p.length }, (_, i) => p.get(i)).find(model =>
+            model.id?.properties?.title === "Sphere" && model.ready && model.show);
+        }"""
+        page.wait_for_function(f"() => Boolean(({sphere})()?.customShader)", timeout=55000)
+        page.wait_for_function("""() => {
+          const {earth, Cesium: C} = window.earth;
+          return Number.isFinite(earth.globe.getHeight(C.Cartographic.fromDegrees(-115.162067, 36.121244)));
+        }""")
+        page.evaluate("""() => {
+          const {earth, Cesium: C} = window.earth;
+          const anchor = C.Cartographic.fromDegrees(-115.162067, 36.121244);
+          const ground = earth.globe.getHeight(anchor);
+          const camera = earth.viewer.camera;
+          camera.lookAt(C.Cartesian3.fromDegrees(-115.162067, 36.121244, ground + 50),
+            new C.HeadingPitchRange(C.Math.toRadians(35), C.Math.toRadians(-28), 285));
+          camera.lookAtTransform(C.Matrix4.IDENTITY);
+          earth.scene.requestRender();
+        }""")
+        seconds = f"() => ({sphere})()?.customShader.uniforms.u_seconds.value"
+        page.wait_for_function(f"() => ({seconds})() > 0.5", timeout=12000)
+        page.wait_for_function("""() => {
+          const {scene} = window.earth.earth;
+          if (!window.earth.Cesium.GroundPrimitive.supportsMaterials(scene)) return true;
+          const ground = scene.groundPrimitives;
+          return Array.from({length: ground.length}, (_, i) => ground.get(i)).some(primitive =>
+            primitive.ready && primitive.show && Number.isFinite(primitive.appearance?.material?.uniforms?.strength));
+        }""", timeout=9500)
+        assert page.evaluate("""() => ["sphere-earth.jpg", "sphere-clouds.jpg"].every(
+          name => performance.getEntriesByType("resource").some(entry => entry.name.endsWith(name)))""")
+        page.screenshot(path=str(OUT / "landmark-sphere.png"))
+        before = page.evaluate(seconds)
+        page.wait_for_function(f"(before) => ({seconds})() > before + 0.5", arg=before)
+        page.emulate_media(reduced_motion="reduce")
+        page.wait_for_function("matchMedia('(prefers-reduced-motion: reduce)').matches")
+        frozen = page.evaluate(seconds)
+        page.evaluate("window.earth.earth.viewer.render()")
+        assert page.evaluate(seconds) == frozen
+        page.evaluate("window.earth.buildings.setEnabled(false)")
+        assert page.evaluate(f"() => !({sphere})()")
+    finally:
+        page.emulate_media(reduced_motion=None)
+    return "the Sphere rotates Earth and clouds, casts ground glow, and respects reduced motion"
+
+
+@check
+def designed_buildings_and_night_lighting(base, page, ctx):
+    page.goto(f"{base}/?welcome=0&buildings=1&c=39.77073,-86.1570453,16,25,0")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    courthouse = """() => {
+      const p = window.earth?.earth.scene.primitives;
+      return p && Array.from({length: p.length}, (_, i) => p.get(i))
+        .find(model => model.id?.landmarkId === "indy-birch-bayh-federal-building" && model.ready && model.show);
+    }"""
+    page.wait_for_function(f"() => Boolean(({courthouse})()?.customShader)", timeout=35000)
+    page.wait_for_function("""() => {
+      const {earth, Cesium: C} = window.earth;
+      return Number.isFinite(earth.globe.getHeight(C.Cartographic.fromDegrees(-86.1570453, 39.77073)));
+    }""")
+    page.evaluate("""() => {
+      const {earth, Cesium: C} = window.earth;
+      const lon = -86.1570453, lat = 39.77073;
+      const ground = earth.globe.getHeight(C.Cartographic.fromDegrees(lon, lat)) ?? 0;
+      const camera = earth.viewer.camera;
+      camera.lookAt(C.Cartesian3.fromDegrees(lon, lat, ground + 12),
+        new C.HeadingPitchRange(C.Math.toRadians(160), C.Math.toRadians(-58), 300));
+      camera.lookAtTransform(C.Matrix4.IDENTITY);
+      earth.scene.requestRender();
+    }""")
+    page.evaluate("window.earth.ui.setBasemap('dark', false)")
+    page.wait_for_function(f"() => ({courthouse})()?.customShader.uniforms.u_night.value === 1")
+    page.wait_for_function("window.earth.buildings.count > 0", timeout=45000)
+    page.screenshot(path=str(OUT / "landmark-courthouse-dark.png"))
+    assert not page.locator(".cesium-widget-errorPanel").count(), page.locator(".cesium-widget-errorPanel").all_inner_texts()
+    page.evaluate("window.earth.ui.setBasemap('osm', false)")
+    page.wait_for_function(f"() => ({courthouse})()?.customShader.uniforms.u_night.value === 0")
+    page.screenshot(path=str(OUT / "landmark-courthouse-light.png"))
+    measured = page.evaluate("""() => {
+      const entries = performance.getEntriesByType('resource').filter(e => e.name.includes('/buildings/designed/model/'));
+      return {count: entries.length, bytes: entries.reduce((sum, entry) => sum + entry.encodedBodySize, 0)};
+    }""")
+    assert 0 < measured["count"] < 56 and 0 < measured["bytes"] <= 14 * 1024 ** 2, measured
+    page.evaluate("window.earth.buildings.setEnabled(false)")
+    assert page.evaluate(f"() => !({courthouse})()")
+    return f"{measured['count']} nearby landmark GLBs transferred {measured['bytes']:,} body bytes; day/night and building visibility verified"
+
+
+@check
 def landmark_model_refinement(base, page, ctx):
-    for slug, title, position in (
-        ("taj", "Taj Mahal", "27.17502,78.04209,16.7,0,64"),
-        ("liberty", "Statue of Liberty", "40.68925,-74.04455,16.1,315,65"),
+    for slug, title, position, tiers in (
+        ("agra-taj-mahal", "Taj Mahal", "27.17502,78.04209,16.7,0,64", {"low", "detail"}),
+        ("statue-of-liberty", "Statue of Liberty", "40.68925,-74.04455,16.1,315,65", {"low"}),
     ):
         assets = set()
+
         def observe(response):
-            if response.ok and f"/{slug}-" in response.url and response.url.endswith(".glb"):
+            if response.ok and f"/buildings/designed/model/{slug}/" in response.url:
                 assets.add(response.url.rsplit("/", 1)[-1])
 
         page.on("response", observe)
         try:
-            page.goto(f"{base}/?buildings=1&c={position}")
+            page.goto(f"{base}/?welcome=0&buildings=1&c={position}")
             page.locator("#splash").wait_for(state="detached", timeout=30000)
-            page.wait_for_function("""(name) => {
+            page.wait_for_function("""([id, name, tier]) => {
               const p = window.earth?.earth.scene.primitives;
-              return p && Array.from({ length: p.length }, (_, i) => p.get(i))
-                .some(model => model.ready && model.show && model.id?.properties?.title === name && model.id.lod === 'near');
-            }""", arg=title, timeout=55000)
-            assert assets == {f"{slug}-mid.glb", f"{slug}-near.glb"}, assets
+              return p && Array.from({length: p.length}, (_, i) => p.get(i)).some(model =>
+                model.ready && model.show && model.id?.landmarkId === id && model.id.properties.title === name &&
+                model.id.lod === tier && model.id.properties.Source.startsWith("Landmarks") &&
+                model.customShader?.uniforms.u_night);
+            }""", arg=[slug, title, "detail" if "detail" in tiers else "low"], timeout=55000)
+            assert assets == {f"{tier}.glb" for tier in tiers}, assets
+            assert not page.locator(".cesium-widget-errorPanel").count()
             page.screenshot(path=str(OUT / f"landmark-{slug}-close.jpg"), type="jpeg", quality=82)
+            if slug == "statue-of-liberty":
+                point = page.evaluate("""() => {
+                  const { earth, Cesium } = window.earth;
+                  const { scene, viewer } = earth;
+                  const models = scene.primitives;
+                  const statue = Array.from({length: models.length}, (_, i) => models.get(i)).find(model =>
+                    model.ready && model.id?.landmarkId === "statue-of-liberty");
+                  const { x, y } = Cesium.SceneTransforms.worldToWindowCoordinates(scene, statue.boundingSphere.center);
+                  const eye = Cesium.Cartesian3.distance(viewer.camera.positionWC, statue.boundingSphere.center);
+                  window.libertyZooms = 0;
+                  earth.zoomSettled.addEventListener(() => window.libertyZooms++);
+                  return { x, y, eye };
+                }""")
+                page.mouse.move(point["x"], point["y"])
+                for count in range(1, 6):
+                    page.mouse.wheel(0, -370)
+                    page.wait_for_function("count => window.libertyZooms >= count", arg=count, timeout=6000)
+                assert page.evaluate("""({x, y, eye}) => {
+                  const { earth, Cesium } = window.earth;
+                  const pick = earth.scene.pick(new Cesium.Cartesian2(x, y), 1, 1);
+                  return pick?.id?.landmarkId === "statue-of-liberty" && Cesium.Cartesian3.distance(
+                    earth.viewer.camera.positionWC, pick.primitive.boundingSphere.center) < eye * 0.3;
+                }""", point), "close zoom moved the camera through the Statue of Liberty"
             page.evaluate("window.earth.buildings.setEnabled(false)")
-            assert page.evaluate("""(name) => {
+            assert page.evaluate("""(id) => {
               const p = window.earth.earth.scene.primitives;
-              return Array.from({ length: p.length }, (_, i) => p.get(i))
-                .every(model => model.id?.properties?.title !== name || !model.show);
-            }""", title)
+              return Array.from({length: p.length}, (_, i) => p.get(i))
+                .every(model => model.id?.landmarkId !== id || !model.show);
+            }""", slug)
         finally:
             page.remove_listener("response", observe)
-    return "Taj Mahal and Statue of Liberty stream local coarse and close meshes and respect the global buildings toggle"
+    return "both models use Landmarks, the Taj Mahal refines, and close zoom keeps the statue visible"
 
 
 @check
@@ -2373,15 +2494,23 @@ def traffic_vehicle_models(base, page, ctx):
     page.wait_for_function("() => Object.values(window.earth.traffic.drawn).reduce((a, b) => a + b, 0) >= 200", timeout=30000)
     page.wait_for_timeout(1500)
     page.screenshot(path=str(OUT / "traffic-models-far.jpg"), type="jpeg", quality=75)
+    assert page.evaluate("""() => {
+      const { traffic } = window.earth;
+      const count = () => Object.values(traffic.drawn).reduce((a, b) => a + b, 0);
+      const before = count();
+      traffic.setMax(100);
+      const kept = count() === before;
+      traffic.setMax(3000);
+      return kept;
+    }"""), "lowering density removed cars before they could finish their trips"
     page.evaluate("() => window.earth.traffic.set(false)")
     assert page.evaluate("() => Object.keys(window.earth.traffic.drawn).length") == 0
     return f"{sum(kinds.values())} 3D vehicles: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
 
 
 @check
-def satellite_model_on_select(base, page, ctx):
-    # A satellite is a dot until it is clicked; then a small model of its kind (all Starlinks alike) appears
-    # there, and leaves when the selection clears.
+def satellite_model_on_ride(base, page, ctx):
+    # Selecting keeps the map glyph. A ride shows the satellite model until that ride ends.
     page.goto(f"{base}/?welcome=0&layers=sat-stations", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("() => (window.earth.layers.state('sat-stations')?.features?.length ?? 0) > 0", timeout=60000)
@@ -2389,16 +2518,17 @@ def satellite_model_on_select(base, page, ctx):
     page.evaluate("""() => { const E = window.earth, st = E.layers.state('sat-stations');
       const f = st.features.find(f => /ISS/.test(f.properties.title)) ?? st.features[0];
       E.select({ layer: st.layer, feature: f, kind: 'satellite', key: String(f.properties['NORAD ID']) });
-      E.earth.scene.preRender.addEventListener(() => { const p = E.space.positionOf(f);
-        if (p && E.space.selectedModel) E.earth.viewer.camera.lookAt(p, new E.Cesium.HeadingPitchRange(0.6, -0.35, 90)); }); }""")
+    }""")
+    assert page.evaluate("() => window.earth.space.selectedModel") is None
+    page.get_by_role("button", name="Ride along", exact=True).click()
     page.wait_for_function("() => window.earth.space.selectedModel?.shown", timeout=15000)
     model = page.evaluate("() => window.earth.space.selectedModel")
     assert model["kind"] == "station", model
     page.wait_for_timeout(1200)
     page.screenshot(path=str(OUT / "satellite-model.jpg"), type="jpeg", quality=75)
-    page.evaluate("() => window.earth.space.clearOrbit()")
+    page.evaluate("() => window.earth.space.stopRide()")
     assert page.evaluate("() => window.earth.space.selectedModel") is None
-    return f"{model['kind']} model shown on select, gone on clear"
+    return f"{model['kind']} model shown on ride, gone on exit"
 
 
 def fly_and_settle(page, lon, lat, height, pitch=-0.6, heading=0.0):
@@ -2730,6 +2860,315 @@ def cockpit_map_and_briefing(base, page, ctx):
 
 
 @check
+def close_street_detail(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=0&c=40.7484,-73.9857,18,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    fly_and_settle(page, -73.986, 40.7489, 220, pitch=-1.2)
+    for theme in ("dark", "osm"):
+        page.evaluate("(theme) => window.earth.ui.setBasemap(theme, false)", theme)
+        page.wait_for_function("""(theme) => {
+          const { earth } = window.earth;
+          const layer = earth.basemapLayers[0];
+          return earth.basemapId === theme && earth.globe._surface._tilesToRender.some(tile =>
+            tile.data?.imagery?.some(item => item.readyImagery?.imageryLayer === layer && item.readyImagery.level >= 17));
+        }""", arg=theme, timeout=18000)
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=15000)
+        page.screenshot(path=str(OUT / f"close-street-detail-{theme}.png"))
+    return "both street themes draw fresh vector tiles beyond the source zoom limit"
+
+
+@check
+def landmarks_positron_globe(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=1&c=40.7489,-73.986,16,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("window.earth.ui.setBasemap('dark', false)")
+    assert page.evaluate("window.earth.earth.scene.mode === window.earth.Cesium.SceneMode.SCENE3D")
+    page.wait_for_function("""() => {
+      const { earth, buildings } = window.earth;
+      return buildings.count > 0 && Array.from({length: earth.scene.primitives.length},
+        (_, i) => earth.scene.primitives.get(i)).some(primitive =>
+          primitive.show && primitive.ready && primitive.appearance?.fragmentShaderSource?.includes("floor line"));
+    }""", timeout=35000)
+    for theme in ("dark", "osm"):
+        page.evaluate("(theme) => window.earth.ui.setBasemap(theme, false)", theme)
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const layer = earth.basemapLayers[0];
+          return earth.globe._surface._tilesToRender.some(tile => tile.data?.imagery?.some(item =>
+            item.readyImagery?.imageryLayer === layer && item.readyImagery.level >= 14));
+        }""", timeout=22000)
+        page.screenshot(path=str(OUT / f"landmarks-positron-city-{theme}.png"))
+    page.evaluate("""() => {
+      const { earth, Cesium } = window.earth;
+      earth.viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(-97, 39, 11500000) });
+      earth.scene.requestRender();
+    }""")
+    page.wait_for_function("""() => window.earth.earth.globe._surface._tilesToRender.some(tile =>
+      tile.data?.imagery?.some(item => item.readyImagery?.imageryLayer === window.earth.earth.basemapLayers[0] &&
+        item.readyImagery.level >= 1))""", timeout=22000)
+    page.screenshot(path=str(OUT / "landmarks-positron-globe.png"))
+    # Check the MapLibre paint in isolation so the normal globe queue cannot delay this probe.
+    sample_context = page.context.browser.new_context()
+    sample = sample_context.new_page()
+    try:
+        sample.goto(base + "/static/earth/positron.json")
+        colors = sample.evaluate("""async () => {
+          const { requestPositron } = await import('/static/earth/positron.js');
+          const paint = new OffscreenCanvas(512, 512).getContext("2d");
+          const tile = async (x, y, z, theme) => {
+            const image = await requestPositron(x, y, z, theme, 'https://tiles.openfreemap.org/planet',
+              null, () => Promise.resolve(null), false);
+            if (!image) throw new Error("Positron fell back while rendering the sample tile");
+            paint.clearRect(0, 0, 512, 512);
+            paint.drawImage(image, 0, 0);
+            image.close();
+          };
+          const pixel = (x, y) => [...paint.getImageData(x, y, 1, 1).data];
+          await tile(432, 1689, 12, "light");
+          const day = pixel(256, 256);
+          await tile(432, 1689, 12, "dark");
+          const night = pixel(256, 256);
+          await tile(0, 0, 1, "dark");
+          const localY = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) * 512);
+          const greenlandX = Math.floor((-42 + 180) / 180 * 512);
+          // Cesium textures begin at the south edge. At this longitude 73° is
+          // Greenland's interior and 55° is the ocean. Reversing a tile swaps them.
+          return { day, night, greenland: pixel(greenlandX, 511 - localY(73)), ocean: pixel(greenlandX, 511 - localY(55)),
+            northLimit: pixel(200, 511)[3] };
+        }""")
+        assert colors["day"] == [194, 200, 202, 255], colors
+        assert colors["night"] == colors["ocean"] == [101, 103, 103, 255], colors
+        assert colors["greenland"][0] < colors["ocean"][0] - 6 and colors["northLimit"] < 8, colors
+    finally:
+        sample_context.close()
+    return "Positron tiles in both themes, detailed facades, and full globe projection"
+
+
+@check
+def street_mountain_and_landmark_render(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=1", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    watch_render = """() => {
+      const { earth } = window.earth;
+      window.streetRenderErrors = [];
+      earth.scene.renderError.addEventListener((scene, error) => window.streetRenderErrors.push(String(error)));
+      window.earth.ui.setBasemap("dark", false);
+    }"""
+    page.evaluate(watch_render)
+    fly_and_settle(page, 75.445, 35.641, 4600, pitch=-0.4363, heading=0.2618)
+    page.wait_for_function("""() => {
+      const { earth } = window.earth;
+      const visible = earth.globe._surface._tilesToRender;
+      return Boolean(earth.globe.material) && visible.some(tile => tile.level >= 12) &&
+        visible.some(tile => tile.data?.imagery?.some(item => item.readyImagery?.imageryLayer === earth.basemapLayers[0]));
+    }""", timeout=20000)
+    page.screenshot(path=str(OUT / "positron-shigar-relief.png"))
+    assert page.evaluate("window.streetRenderErrors") == []
+    page.goto(base + "/?welcome=0&buildings=1&c=40.6952,-73.9903,16,317,80", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate(watch_render)
+    fly_and_settle(page, -73.9903, 40.6952, 155, pitch=-0.1745, heading=5.5327)
+    page.wait_for_function("""() => {
+      const { earth } = window.earth;
+      const primitives = earth.scene.primitives;
+      const models = Array.from({length: primitives.length}, (_, i) => primitives.get(i))
+        .filter(model => model.id?.landmarkId && model.show && model.ready);
+      if (models.length < 2 || !models.some(model => model.customShader?.fragmentShaderText?.includes("attributes.floodlight"))) return false;
+      const paths = models.map(model => model._loader._gltfResource.url);
+      return paths.every((url, i) => url.includes(`/designed/model/${models[i].id.landmarkId}/`));
+    }""", timeout=35000)
+    page.screenshot(path=str(OUT / "positron-skyline-night.png"))
+    assert page.evaluate("window.streetRenderErrors") == []
+    assert not page.locator(".cesium-widget-errorPanel").count()
+    return "continuous terrain shading in Shigar and individually cached, lit models in Lower Manhattan"
+
+
+@check
+def reference_markers_and_standard_map(base, page, ctx):
+    rows = {
+        "flights": {"title": "SMOKE123", "ICAO address": "abc123", "Type": "A320", "Track (°)": 0,
+                    "Ground speed (kt)": 100, "Barometric altitude (ft)": 4000,
+                    "_from_lon": -97.5, "_from_lat": 32.7, "_to_lon": -96.8, "_to_lat": 33.1},
+        "satellites": {"title": "Test satellite", "NORAD ID": 12345, "Altitude (km)": 420},
+    }
+    for layer, properties in rows.items():
+        def fixture(route, _request, *, properties=properties):
+            route.fulfill(json={"type": "FeatureCollection", "features": [{
+                "type": "Feature", "geometry": {"type": "Point", "coordinates": [-97.3, 32.8]},
+                "properties": properties}]})
+        page.route(f"**/api/v1/layers/{layer}/features*", fixture)
+    orbit_url = "**/api/v1/satellites/12345/orbit*"
+    orbit_coords = [[lon, 32.8, 420000] for lon in range(-180, 181, 5)]
+    page.route(orbit_url, lambda route: route.fulfill(json={
+        "ring": orbit_coords, "ring_epoch": time.time(), "geometry": {
+            "type": "LineString", "coordinates": [[lon, lat] for lon, lat, _ in orbit_coords]
+        }
+    }))
+    track_url = "**/api/v1/aircraft/abc124/track"
+    page.route(track_url, lambda route: route.fulfill(json={"path": [
+        [time.time() - 60, -97.3, 32.79, 1200], [time.time() - 20, -97.3, 32.8, 1300]
+    ]}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=32.8,-97.3,12,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        fly_and_settle(page, -97.3, 32.8, 25000, pitch=-1.53)
+        page.evaluate("""async () => {
+            const { layers } = window.earth;
+            await layers.glyphs();
+            layers.setLayer('flights', true);
+            layers.setLayer('satellites', true);
+        }""")
+        page.wait_for_function("""() => ['flights','satellites'].every(id => {
+            const st = window.earth.layers.state(id);
+            return st?.renderer?.billboards(st)?.length;
+        })""")
+        marker = page.evaluate("""() => {
+            const { layers, earth, Cesium } = window.earth;
+            const icon = id => { const st = layers.state(id); return st.renderer.billboards(st).get(0); };
+            const primitive = earth.scene.primitives;
+            const lines = Array.from({length: primitive.length}, (_, i) => primitive.get(i))
+                .map(p => p.buffer).filter(b => b?.count);
+            const b = lines[0];
+            const endpoint = i => {
+                const v = j => b.high[i * 3 + j] + b.low[i * 3 + j];
+                return Cesium.Cartographic.fromCartesian(new Cesium.Cartesian3(v(0), v(1), v(2)));
+            };
+            const ground = endpoint(0), satellite = endpoint(1), plane = icon('flights');
+            return {
+                plane: plane.image, rotation: plane.rotation, satellite: icon('satellites').image,
+                lines: lines.map(b => b.count), lon: Math.abs(ground.longitude - satellite.longitude),
+                lat: Math.abs(ground.latitude - satellite.latitude), height: satellite.height - ground.height,
+                styles: layers.styleOptions('flights').map(s => s.id)
+            };
+        }""")
+        assert "glyph|plane|#4fd1e8" in marker["plane"] and "glyph|satellite|#e599f7" in marker["satellite"], marker
+        assert abs(marker["rotation"] - 0.785398) < 0.001 and marker["styles"] == ["icon"], marker
+        assert marker["lines"] == [2] and marker["lon"] < 1e-7 and marker["lat"] < 1e-7 and marker["height"] > 410000, marker
+        toggle = page.get_by_role("button", name="Standard map")
+        assert page.evaluate("window.earth.earth.basemapId") == "dark"
+        assert toggle.get_attribute("aria-pressed") == "true"
+        assert page.get_by_role("link", name="© OpenStreetMap contributors").is_visible()
+        assert page.locator("#map-attribution").get_by_role("link", name="OpenFreeMap").is_visible()
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const layer = earth.basemapLayers[0];
+          return layer.ready && layer.imageryProvider.url.includes('tiles.openfreemap.org') &&
+            earth.globe._surface._tilesToRender.some(tile => tile.data?.imagery?.some(item =>
+              item.readyImagery?.imageryLayer === layer && item.readyImagery.level >= 3));
+        }""", timeout=18000)
+        assert page.evaluate("""() => {
+          const { earth } = window.earth;
+          const detail = earth.globe.maximumScreenSpaceError;
+          const camera = earth.viewer.camera;
+          camera.moveStart.raiseEvent();
+          const stable = earth.globe.maximumScreenSpaceError === detail;
+          camera.moveEnd.raiseEvent();
+          return stable && earth.globe.maximumScreenSpaceError === detail;
+        }""")
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=15000)
+        page.screenshot(path=str(OUT / "dark-street-map.jpg"), type="jpeg", quality=85)
+        fly_and_settle(page, -97.355, 32.741, 1900, pitch=-1.53)
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const layer = earth.basemapLayers[0];
+          return earth.globe._surface._tilesToRender.some(tile => tile.data?.imagery?.some(item =>
+            item.readyImagery?.imageryLayer === layer && item.readyImagery.level >= 13));
+        }""", timeout=15000)
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=15000)
+        page.screenshot(path=str(OUT / "dark-street-park.jpg"), type="jpeg", quality=85)
+        page.evaluate("window.earth.ui.setBasemap('osm', false)")
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const layer = earth.basemapLayers[0];
+          return earth.basemapId === 'osm' && layer.ready && layer.imageryProvider.url.includes('tiles.openfreemap.org') &&
+            earth.globe._surface._tilesToRender.some(tile => tile.data?.imagery?.some(item =>
+              item.readyImagery?.imageryLayer === layer && item.readyImagery.level >= 13));
+        }""", timeout=15000)
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=15000)
+        page.screenshot(path=str(OUT / "light-street-park.jpg"), type="jpeg", quality=85)
+        page.evaluate("window.earth.ui.setBasemap('dark', false)")
+        page.evaluate("""() => {
+            const { earth, Cesium } = window.earth;
+            const camera = earth.viewer.camera;
+            camera.lookAt(Cesium.Cartesian3.fromDegrees(-97.3, 32.8, 200000),
+                          new Cesium.HeadingPitchRange(0.5, -0.6, 1100000));
+            camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+            camera.moveEnd.raiseEvent();
+            earth.scene.requestRender();
+        }""")
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=15000)
+        page.screenshot(path=str(OUT / "satellite-altitude-stem.jpg"), type="jpeg", quality=85)
+        toggle.click()
+        assert toggle.get_attribute("aria-pressed") == "false" and page.evaluate("window.earth.earth.basemapId") == "esri"
+        toggle.click()
+        assert toggle.get_attribute("aria-pressed") == "true" and page.evaluate("window.earth.earth.basemapId") == "dark"
+        toggle.click()
+        assert page.evaluate("window.earth.earth.basemapId") == "esri"
+        page.evaluate("""() => {
+            const E = window.earth;
+            window.selectMarker = (id, kind, feature) => {
+                const st = E.layers.state(id);
+                const picked = feature || st.features[0];
+                E.select({layer: st.layer, feature: picked, kind,
+                          key: String(picked.properties['ICAO address'] ?? picked.properties['NORAD ID'])});
+            };
+            window.flightLines = () => E.earth.viewer.entities.values.filter(e => e.name === "Estimated flight route" ||
+                                                                                   e.name === "Reported flight track");
+            window.orbitSources = () => E.earth.viewer.dataSources.getByName("orbit");
+        }""")
+        assert page.evaluate("window.flightLines().length === 0 && window.orbitSources().length === 0")
+        fly_and_settle(page, -97.3, 32.8, 240000, pitch=-1.45)
+        page.evaluate("window.selectMarker('flights', 'aircraft')")
+        assert page.evaluate("""() => {
+            const [line, extra] = window.flightLines();
+            if (extra || line?.name !== "Estimated flight route") return false;
+            const { Cesium, earth } = window.earth;
+            const points = line.polyline.positions.getValue(earth.viewer.clock.currentTime);
+            const routeColor = line.polyline.material.color.getValue(earth.viewer.clock.currentTime);
+            return routeColor.equals(Cesium.Color.fromCssColorString("#f2c14e")) &&
+                   Cesium.Cartographic.fromCartesian(points[0]).height < 1 &&
+                   Cesium.Cartographic.fromCartesian(points[6]).height > 20000;
+        }""")
+        page.evaluate("""() => new Promise(resolve => {
+            const scene = window.earth.earth.scene;
+            const detach = scene.postRender.addEventListener(() => { detach(); resolve(); });
+            scene.requestRender();
+        })""")
+        page.wait_for_timeout(1200)  # Cesium packs the static polyline in a worker.
+        page.screenshot(path=str(OUT / "selected-flight-route.jpg"), type="jpeg", quality=85)
+        page.evaluate("""() => {
+            const st = window.earth.layers.state('flights');
+            const feature = {geometry: st.features[0].geometry,
+                             properties: { title: 'SMOKE124', 'ICAO address': 'abc124' }};
+            window.selectMarker('flights', 'aircraft', feature);
+        }""")
+        page.wait_for_function("window.flightLines().length === 1 && window.flightLines()[0].name === 'Reported flight track'")
+        page.evaluate("window.selectMarker('satellites', 'satellite')")
+        page.wait_for_function("window.orbitSources().length === 1")
+        assert page.evaluate("window.flightLines().length === 0")
+        fly_and_settle(page, -97.3, 32.8, 14e6, pitch=-1.57)
+        page.evaluate("""() => new Promise(resolve => {
+            const scene = window.earth.earth.scene;
+            const detach = scene.postRender.addEventListener(() => { detach(); resolve(); });
+            scene.requestRender();
+        })""")
+        page.screenshot(path=str(OUT / "selected-satellite-orbit.jpg"), type="jpeg", quality=85)
+        page.evaluate("window.earth.info.close()")
+        assert page.evaluate("window.orbitSources().length === 0")
+        page.evaluate("() => window.earth.layers.setLayer('satellites', false)")
+        assert page.evaluate("""() => {
+            const p = window.earth.earth.scene.primitives;
+            return Array.from({length:p.length}, (_,i)=>p.get(i)).every(item=>!item.buffer?.count);
+        }""")
+    finally:
+        page.unroute(orbit_url)
+        page.unroute(track_url)
+        for layer in rows:
+            page.unroute(f"**/api/v1/layers/{layer}/features*")
+    return "reference aircraft and satellite glyphs, one perpendicular satellite stem, a reversible street-map toggle, and paths scoped to the selected marker"
+
+
+@check
 def new_sidebar_and_styles(base, page, ctx):
     # The new sidebar finds and turns on a layer, its card switches the drawing style and opacity,
     # a cluster click zooms in, and the switch goes back to the classic rail and forward again.
@@ -2745,7 +3184,7 @@ def new_sidebar_and_styles(base, page, ctx):
         assert page.evaluate("document.body.classList.contains('layout-new')")
         page.wait_for_function("window.earth.layers.glyphs && document.querySelector('.side-a svg') !== null", timeout=20000)
         sidebar.get_by_label("Search layers and topics").fill("earthquakes")
-        sidebar.get_by_role("checkbox", name="Show Earthquakes").check()
+        sidebar.locator(".side-a-body > div > .side-a-members").get_by_role("checkbox", name="Earthquakes", exact=True).check()
         page.wait_for_function("window.earth.layers.state('earthquakes')?.features?.length === 400", timeout=20000)
         options = page.evaluate("window.earth.layers.styleOptions('earthquakes').map((o) => o.id)")
         assert {"icon", "cluster", "hexcount", "heat"} <= set(options), options
@@ -2775,6 +3214,146 @@ def new_sidebar_and_styles(base, page, ctx):
     finally:
         page.unroute(feed)
     return "new sidebar turns layers on, switches styles and opacity, zooms into a cluster, and swaps with the classic rail"
+
+
+@check
+def sidebar_group_toggles(base, page, ctx):
+    pattern = "**/api/v1/layers/*/features*"
+    def feed(route, request):
+        layer = urllib.parse.urlsplit(request.url).path.split("/")[-2]
+        features = []
+        if layer in {"satellites", "iss", "sat-stations"}:
+            features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [-97.3, 32.8]},
+                             "properties": {"title": "Test ISS", "NORAD ID": 25544, "Altitude (km)": 420}})
+        route.fulfill(json={"type": "FeatureCollection", "features": features})
+    page.route(pattern, feed)
+    rings_url = "**/api/v1/satellites/rings?*"
+    page.route(rings_url, lambda route: route.fulfill(json={
+        "rings": [{"alt_km": 420, "points": [-97, 32, 420000, -95, 33, 420000, -93, 32, 420000]}],
+        "total": 1, "epoch": time.time(),
+    }))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        satellites = page.locator('[data-topic="satellites"]')
+        master = satellites.get_by_role("checkbox", name="Show Satellites and the ISS")
+        master.check()
+        choices = satellites.locator(".side-a-members input:enabled")
+        assert choices.count() >= 10
+        assert choices.count() == satellites.locator(".side-a-members input:enabled:checked").count()
+        assert satellites.get_by_role("checkbox", name="Ungrouped satellites", exact=True).is_checked()
+        assert satellites.get_by_role("button", name="Turn all off", exact=True).is_visible()
+        assert satellites.get_by_role("checkbox", name="NASA ISS engineering telemetry", exact=True).is_disabled()
+        page.wait_for_function("""() => {
+          const { layers } = window.earth;
+          return ['satellites', 'iss', 'sat-stations'].every(id => layers.state(id)?.renderer?.billboards(layers.state(id))?.length === 1);
+        }""")
+        assert page.evaluate("""() => {
+          const { layers } = window.earth;
+          const shown = id => { const st = layers.state(id); return st.renderer.billboards(st).get(0).show; };
+          return shown('iss') && !shown('sat-stations') && !shown('satellites');
+        }""")
+        satellites.get_by_role("checkbox", name="International Space Station", exact=True).uncheck()
+        page.wait_for_function("""() => document.querySelector('[data-topic="satellites"] .side-a-topic-switch input').indeterminate""")
+        assert page.evaluate("""() => {
+          const { layers } = window.earth;
+          const st = layers.state('sat-stations');
+          return st.renderer.billboards(st).get(0).show;
+        }""")
+        page.screenshot(path=str(OUT / "satellite-group-dropdown.jpg"), type="jpeg", quality=85)
+        satellites.get_by_role("button", name="Turn all on", exact=True).click()
+        assert choices.count() == satellites.locator(".side-a-members input:enabled:checked").count()
+        page.evaluate("window.earth.space.showClassRings('sat-stations')")
+        assert page.evaluate("window.earth.space.classRings.shown === 1")
+        off = satellites.get_by_role("button", name="Turn all off", exact=True)
+        off.evaluate("""button => button.addEventListener("pointerdown", () => {
+          window.earth.layers.refresh('sat-stations');
+        }, { once: true })""")
+        off.click(delay=320)
+        assert satellites.locator(".side-a-members input:checked").count() == 0
+        assert page.evaluate("""() => {
+          const { layers, earth, space } = window.earth;
+          const p = earth.scene.primitives;
+          return layers.active().length === 0 && space.classRings === null &&
+            Array.from({length:p.length}, (_, i) => p.get(i)).every(item => !item.buffer?.count);
+        }""")
+        assert not master.is_checked()
+        cameras = page.locator('[data-topic="cameras"]')
+        cameras.get_by_role("checkbox", name="Show Live cameras").check()
+        camera_choices = cameras.locator(".side-a-members input:enabled")
+        assert camera_choices.count() >= 20
+        assert camera_choices.count() == cameras.locator(".side-a-members input:enabled:checked").count()
+        cameras.get_by_role("checkbox", name="Singapore road cameras", exact=True).uncheck()
+        cameras.get_by_role("button", name="Turn all off", exact=True).click()
+        assert cameras.locator(".side-a-members input:checked").count() == 0
+        aircraft = page.locator('[data-topic="aircraft"]')
+        aircraft.get_by_role("checkbox", name="Show Aircraft").check()
+        assert aircraft.locator(".side-a-members input:enabled:not(:checked)").count() == 0
+        aircraft.get_by_role("button", name="Turn all off", exact=True).click()
+        assert aircraft.locator(".side-a-members input:checked").count() == 0
+        page.evaluate("""() => {
+          window.earth.ui.setLayout('classic');
+          window.earth.ui.toggle('air');
+        }""")
+        classic = page.locator(".drawer-tools").filter(has_text="of")
+        classic.get_by_role("button", name="Turn all on", exact=True).click()
+        classic.get_by_role("button", name="Turn all off", exact=True).click()
+        assert classic.locator(".drawer-count").inner_text().startswith("0 of")
+    finally:
+        page.unroute(pattern)
+        page.unroute(rings_url)
+    return "all available satellites, cameras and aircraft checked on enable, bulk off clears markers and orbit rings, classic controls update immediately"
+
+
+@check
+def measurement_averages_and_vehicle_counts(base, page, ctx):
+    readings = {
+        "weather": ("Temperature 2M (°C)", [0, 20, None]),
+        "buoys": ("Significant wave height (m)", [2, 4, ""]),
+        "rail": ("Speed (km/h)", [80, 140, 180]),
+    }
+    route_pattern = "**/api/v1/layers/{layer}/features*"
+    for layer, (field, values) in readings.items():
+        def fixture(route, _request, *, field=field, values=values):
+            route.fulfill(json={"type": "FeatureCollection", "features": [
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-97.3, 32.8]},
+                 "properties": {"title": f"Test observation {index}", field: value}}
+                for index, value in enumerate(values)]})
+        page.route(route_pattern.format(layer=layer), fixture)
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        fly_and_settle(page, -97.3, 32.8, 8e5, pitch=-1.57)
+        for layer, style, mean in [("weather", "hexvalue", 10), ("buoys", "hexvalue", 3), ("rail", "hexcount", None)]:
+            page.evaluate("""id => {
+                const { layers } = window.earth;
+                // Simulate an older saved count preference on a measurement layer.
+                layers.setStyle(id, 'hexcount');
+                layers.setLayer(id, true);
+            }""", layer)
+            page.wait_for_function("id => window.earth.layers.state(id)?.agg?.ground?.ready", arg=layer)
+            picked = page.evaluate("""() => {
+                const { earth, Cesium } = window.earth;
+                const pixel = Cesium.SceneTransforms.worldToWindowCoordinates(earth.scene, Cesium.Cartesian3.fromDegrees(-97.3, 32.8));
+                return earth.scene.pick(pixel)?.id;
+            }""")
+            assert picked and picked["layerId"] == layer and picked["mean"] == mean, picked
+            assert picked["count"] == 3 and picked["samples"] == (2 if mean is not None else 3), picked
+            assert page.evaluate("id => window.earth.layers.styleOf(id)", layer) == style
+            if layer == "buoys":
+                page.locator(".side-a-on .side-a-chip-main").filter(has_text="Buoy observations").click()
+                assert page.locator(".side-a-card select").locator("option:checked").inner_text().startswith("Average wave height")
+                page.evaluate("(picked) => window.earth.layers.zoomToCluster(picked)", picked)
+                page.get_by_text("Average wave height 3 m from 2 readings.", exact=True).wait_for()
+                page.wait_for_timeout(450)  # Let the card and toast animations finish before capture.
+                page.screenshot(path=str(OUT / "average-buoy-readings.jpg"), type="jpeg", quality=85)
+                page.evaluate("window.earth.earth.viewer.camera.cancelFlight()")
+                fly_and_settle(page, -97.3, 32.8, 8e5, pitch=-1.57)
+            page.evaluate("id => window.earth.layers.setLayer(id, false)", layer)
+    finally:
+        for layer in readings:
+            page.unroute(route_pattern.format(layer=layer))
+    return "weather and buoy cells exclude missing values and average readings, rail cells count vehicles"
 
 
 def main():

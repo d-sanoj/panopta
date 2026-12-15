@@ -309,4 +309,5 @@ async def test_river_gauges(feed):
                           "properties": {"monitoring_location_id": "USGS-01646500", "value": "4.2", "unit_of_measure": "ft", "time": "t", "approval_status": "Provisional"}}]}
     (features, _), _ = await run(expanded.river_gauges, feed, 38.9, -77.0, routes=[("GET", r"waterdata\.usgs\.gov", answer(data))])
     [gauge] = valid(features)
+    assert gauge.properties["Gage height (ft)"] == 4.2
     assert gauge.properties["Height"] == "4.2 ft" and gauge.properties["url"] == "https://waterdata.usgs.gov/monitoring-location/01646500/"

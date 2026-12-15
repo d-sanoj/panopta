@@ -1,6 +1,6 @@
 // The topics and shelves of the new sidebar. A topic gathers the layers that show one thing (aircraft
 // from several feeds; every camera network), so the list stays short however many sources there are.
-// Each row: [id, name, icon, shelf index, layer ids]. The first layer is the one the switch turns on.
+// Each row: [id, name, icon, shelf index, layer ids]. The switch enables all available members.
 
 export const SHELVES = [["Moving now", "plane"], ["Hazards", "alert"], ["Weather and air", "weather"], ["Space and sky", "moon"], ["Oceans and nature", "fish"], ["Roads and travel", "car"], ["Cameras", "camera"], ["Power and networks", "bolt"], ["News and people", "news"], ["Maps and imagery", "globe"]];
 

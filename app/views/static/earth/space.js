@@ -3,7 +3,7 @@
 
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
-import { LinePrimitive, rgbOf } from "./sky.js";
+import { LinePrimitive } from "./sky.js";
 import { getJSON } from "./net.js";
 import { detailRows, detailSection, featureDetails } from "./feature-details.js";
 import { swathBands, bandPolygons } from "./swath.js";
@@ -53,10 +53,10 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   const orbitalExtra = detailSection("More details", detailRows([]));
   const orbitalRegistration = detailSection("Registration details", detailRows([]));
   orbitalPanel.append(orbitalTracking, orbitalExtra, orbitalRegistration);
-  // Each satellite trails a short fading line along its path (the last four minutes in low orbit).
-  const trails = scene.primitives.add(new LinePrimitive({ radius: 5e7 }));
-  const rgbCache = new Map();
-  const rgbFor = (css) => rgbCache.get(css) ?? rgbCache.set(css, rgbOf(css)).get(css);
+  // All live altitude stems share a single depth-tested line batch.
+  const stems = scene.primitives.add(new LinePrimitive({ radius: 6e7 }));
+  const lightStem = [235, 248, 255];
+  const darkStem = [44, 50, 68];
   const governor = earth.governor;
   function pace() {
     if (!byLayer.size) { governor.release("space"); return; }
@@ -65,7 +65,25 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   }
   viewer.camera.changed.addEventListener(pace);
 
+  const satelliteOwners = new Map();
+  function syncVisibility() {
+    // Prefer the ISS and named classes when the overview feed carries the same NORAD object.
+    const priority = (id) => id === "iss" ? 0 : id === "satellites" ? 2 : 1;
+    const ordered = [...byLayer].sort(([a], [b]) => priority(a) - priority(b) || a.localeCompare(b));
+    satelliteOwners.clear();
+    for (const [layerId, entry] of ordered) {
+      for (const item of entry.items) {
+        const id = item.feature.properties["NORAD ID"];
+        const key = id == null ? null : String(id);
+        item.duplicate = key !== null && satelliteOwners.has(key);
+        if (key !== null && !item.duplicate) satelliteOwners.set(key, { item, layerId });
+        item.billboard.show = !item.duplicate && !(shownSat?.model && shownSat.item === item);
+      }
+    }
+  }
+
   layers.register({
+    iconOnly: true,
     match: (_layer, features) => features.some((feature) => Number.isFinite(Number(feature.properties?.["Altitude (km)"]))),
     billboards: (st) => byLayer.get(st.layer.id)?.collection,
     render(st, features) {
@@ -73,6 +91,8 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       if (entry) scene.primitives.remove(entry.collection);
       entry = { collection: scene.primitives.add(new Cesium.BillboardCollection({ scene })), items: [], byFeature: new Map(), byNorad: new Map() };
       byLayer.set(st.layer.id, entry);
+      const tint = st.layer.id === "satellites" ? "#e599f7" : st.layer.id === "iss" ? "#e2e8f0" : st.layer.color || "#e599f7";
+      const image = icons.hasGlyphs() ? icons.glyph("satellite", tint, 24) : icons.satellite(tint, 24);
       for (const feature of features) {
         if (feature.geometry?.type !== "Point") continue;
         const p = feature.properties;
@@ -88,20 +108,18 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
         }
         const big = p["NORAD ID"] === 25544 || st.layer.id === "iss";
         item.billboard = entry.collection.add({
-          image: big ? icons.satellite("#ffffff", 22) : icons.satellite(regimeColor(km), 14), width: big ? 22 : 14, height: big ? 22 : 14,
+          image, width: 24, height: 24,
           scale: big ? 1.3 : 1,
           id: { layerId: st.layer.id, feature, kind: "satellite" },
           // Shrink with distance so that, zoomed out to the whole sky, thousands of them don't bury the Earth.
-          scaleByDistance: big ? new Cesium.NearFarScalar(1e5, 1.4, 1.5e8, 0.6) : new Cesium.NearFarScalar(1e5, 1.3, 1.2e8, 0.18),
+          scaleByDistance: big ? new Cesium.NearFarScalar(1e5, 1.4, 1.5e8, 0.6) : new Cesium.NearFarScalar(1e5, 1, 1.2e8, 0.40),
           translucencyByDistance: features.length > 3000 ? new Cesium.NearFarScalar(3e7, 1, 1.5e8, 0.55) : undefined,
         });
-        item.rgb = rgbFor(big ? "#ffffff" : regimeColor(km));
-        // Geostationary satellites hold still over the Earth; only moving ones get a trail.
-        item.tail = km < 30000 ? (km < 2000 ? 240 : 1800) : 0;
         entry.items.push(item);
         entry.byFeature.set(feature, item);
         if (p["NORAD ID"] != null) entry.byNorad.set(p["NORAD ID"], item);
       }
+      syncVisibility();
       moveAll();
       pace();
       if (worldTime != null) fetchAt(st.layer.id, entry);
@@ -110,12 +128,14 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       const entry = byLayer.get(st.layer.id);
       if (entry) scene.primitives.remove(entry.collection);
       byLayer.delete(st.layer.id);
+      syncVisibility();
       moveAll();
       pace();
     },
   });
 
-  const scratch = new Cesium.Cartesian3(), a = new Cesium.Cartesian3(), b = new Cesium.Cartesian3();
+  const scratch = new Cesium.Cartesian3(), foot = new Cesium.Cartesian3();
+  const ground = new Cesium.Cartographic();
   function at(item, wall, out) {
     let lon = item.lon, lat = item.lat, alt = item.alt;
     if (item.start) {
@@ -176,27 +196,27 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
 
   function moveAll() {
     const wall = clockNow();
-    trails.show = earth.cameraHeight() < 6e7;
-    const buffer = trails.buffer;
+    const height = earth.cameraHeight();
+    stems.show = height < 6e7;
+    const buffer = stems.buffer;
+    const stemColor = earth.basemapId === "osm" ? darkStem : lightStem;
     buffer.reset();
-    let total = 0;
-    for (const entry of byLayer.values()) total += entry.items.length;
-    const segments = total > 5000 ? 2 : 4;
+    // The terrain height is useful in regional views. From orbit the ellipsoid is below one pixel.
+    const sampleTerrain = height < 2e6;
     for (const entry of byLayer.values()) {
       for (const item of entry.items) {
+        if (item.duplicate) continue;
         const here = at(item, wall, scratch);
         item.billboard.position = here.position;
         item.now = [here.lon, here.lat, here.alt];
-        if (!item.tail || !item.start) continue;
-        Cesium.Cartesian3.clone(here.position, a);
-        for (let k = 1; k <= segments; k++) {
-          at(item, wall - (item.tail * 1000 * k) / segments, b);
-          buffer.segment(a, b, item.rgb, Math.round(170 * (1 - (k - 1) / segments)), Math.round(170 * (1 - k / segments)));
-          Cesium.Cartesian3.clone(b, a);
-        }
+        if (!stems.show || !(here.alt > 0)) continue;
+        Cesium.Cartographic.fromDegrees(here.lon, here.lat, 0, ground);
+        ground.height = sampleTerrain ? (scene.globe.getHeight(ground) ?? 0) : 0;
+        Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, ground.height, undefined, foot);
+        buffer.segment(foot, here.position, stemColor, 115, 115);
       }
     }
-    trails.commit();
+    stems.commit();
   }
 
   let last = 0;
@@ -216,7 +236,6 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       say(`The orbit of ${name} can't be drawn: the feed gives no catalog number for it.`);
       return;
     }
-    showSatelliteModel(feature);
     const request = new AbortController();
     orbitRequest = request;
     try {
@@ -336,10 +355,10 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   let classRequest = null;
   async function showClassRings(layerId) {
     clearClassRings();
-    const request = new AbortController();
+    const request = { layerId, controller: new AbortController() };
     classRequest = request;
     const at = worldTime == null ? "" : `&t=${Math.floor(clockNow() / 1000)}`;
-    const data = await getJSON(`${api}/satellites/rings?layer=${encodeURIComponent(layerId)}${at}`, { signal: request.signal });
+    const data = await getJSON(`${api}/satellites/rings?layer=${encodeURIComponent(layerId)}${at}`, { signal: request.controller.signal });
     if (classRequest !== request) return null;
     const lines = scene.primitives.add(new Cesium.PolylineCollection());
     const many = data.rings.length > 80;
@@ -355,15 +374,15 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     return { total: data.total, shown: data.rings.length };
   }
   function clearClassRings() {
-    classRequest?.abort();
+    classRequest?.controller.abort();
     classRequest = null;
     if (classRings) scene.primitives.remove(classRings.lines);
     classRings = null;
+    scene.requestRender();
   }
   scene.preRender.addEventListener(turnRing);
 
-  // The selected satellite as a small 3D model of its kind (all Starlinks alike, all GPS alike...), only
-  // while it is selected: one model at a time, held at a minimum size on screen so it reads at the dot,
+  // The satellite being ridden as a small 3D model of its kind, held at a minimum size on screen,
   // facing along its path with its Earth-facing side down. The models are made once per kind and kept.
   const satModels = new Map(); // kind → model
   let shownSat = null; // { item, model }
@@ -386,7 +405,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
           minimumPixelSize: 54, shadows: Cesium.ShadowMode.DISABLED, show: false,
         });
       } catch {
-        return; // the dot stays
+        return; // the icon stays
       }
       if (satModels.has(kind)) model.destroy(); else satModels.set(kind, scene.primitives.add(model));
       model = satModels.get(kind);
@@ -401,12 +420,9 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
 
   function placeSatellite() {
     if (!shownSat?.model) return;
-    // A layer refresh builds new items: follow the satellite's current one, and keep its dot hidden.
+    // A layer refresh builds new items: follow the satellite's current one, and keep its icon hidden.
     const current = find(shownSat.feature);
-    if (current && current.item !== shownSat.item) {
-      if (shownSat.item.billboard && !shownSat.item.billboard.isDestroyed?.()) shownSat.item.billboard.show = true;
-      shownSat.item = current.item;
-    }
+    if (current) shownSat.item = current.item;
     if (shownSat.item.billboard) shownSat.item.billboard.show = false;
     // On the dot exactly (the dots step every 90 ms; a model run from the live clock would drift off it
     // by hundreds of metres at orbital speed), facing along the path.
@@ -431,7 +447,8 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
 
   function hideSatelliteModel() {
     if (shownSat?.model) shownSat.model.show = false;
-    if (shownSat?.item?.billboard && !shownSat.item.billboard.isDestroyed?.()) shownSat.item.billboard.show = true;
+    const current = shownSat && find(shownSat.feature);
+    if (current) current.item.billboard.show = true;
     shownSat = null;
   }
 
@@ -448,8 +465,9 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
 
   function find(feature) {
     const id = feature.properties["NORAD ID"];
+    if (id != null) return satelliteOwners.get(String(id)) ?? null;
     for (const [layerId, entry] of byLayer) {
-      const item = entry.byFeature.get(feature) ?? entry.byNorad.get(id);
+      const item = entry.byFeature.get(feature);
       if (item?.now) return { item, layerId };
     }
     return null;
@@ -458,6 +476,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   function stopRide() {
     if (!riding) return;
     riding = null;
+    hideSatelliteModel();
     orbitalPanel.hidden = true;
     scene.screenSpaceCameraController.enableInputs = true;
     viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
@@ -515,7 +534,10 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   for (const button of orbitalPanel.querySelectorAll("[data-view]")) button.addEventListener("click", () => cameraMode(button.dataset.view));
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") stopRide(); });
   document.addEventListener("earth:follow", ({ detail }) => { if (detail) stopRide(); });
-  document.addEventListener("earth:layeroff", ({ detail }) => { if (detail.id === riding?.layerId) stopRide(); });
+  document.addEventListener("earth:layeroff", ({ detail }) => {
+    if (detail.id === riding?.layerId) stopRide();
+    if (detail.id === classRequest?.layerId || detail.id === classRings?.layerId) clearClassRings();
+  });
 
   return {
     atTime,
@@ -536,6 +558,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       const current = find(feature);
       if (!current) return;
       riding = { feature, layerId: current.layerId, correction: new Cesium.Cartesian3() };
+      void showSatelliteModel(feature);
       viewer.camera.cancelFlight();
       scene.screenSpaceCameraController.enableInputs = false;
       orbitalPanel.querySelector("h2").textContent = feature.properties.title || "Satellite";

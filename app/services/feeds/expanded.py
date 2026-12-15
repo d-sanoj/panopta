@@ -260,5 +260,6 @@ async def river_gauges(client, lat, lon):
         station = p["monitoring_location_id"]
         features.append(shape(row.get("geometry"), station, "Latest USGS gage height",
             url=f"https://waterdata.usgs.gov/monitoring-location/{quote(station.removeprefix('USGS-'))}/",
-            **{"Height": f"{p.get('value')} {p.get('unit_of_measure', '')}", "Observed at": p.get("time"), "Status": p.get("approval_status")}))
+            **{"Height": f"{p.get('value')} {p.get('unit_of_measure', '')}",
+               "Gage height (ft)": finite(p.get("value")) if p.get("unit_of_measure") == "ft" else None, "Observed at": p.get("time"), "Status": p.get("approval_status")}))
     return collect(features), "Provisional USGS river gage heights in the surrounding region."

@@ -10,7 +10,7 @@ import { getJSON } from "./net.js";
 import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
 import { featureKind, glyphFor } from "./glyphmap.js";
 import { assignColors, kindColor } from "./palette.js";
-import { AGGREGATE, FAR_LIFT, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf } from "./stylemodel.js";
+import { AGGREGATE, FAR_LIFT, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueOf } from "./stylemodel.js";
 import { createStyler } from "./styles.js";
 
 const CAMERA_CATEGORY = "Cameras";
@@ -98,7 +98,10 @@ export function createLayers(earth, { api, say }) {
       .then((data) => {
         icons.setGlyphs(data);
         for (const st of states.values()) {
-          if (st.selected && st.features && !st.renderer) { st.signature = null; drawFeatures(st, st.features); }
+          if (st.selected && st.features && (!st.renderer || st.renderer.iconOnly)) {
+            st.signature = null;
+            drawFeatures(st, st.features);
+          }
         }
         scene.requestRender();
         notify();
@@ -128,7 +131,8 @@ export function createLayers(earth, { api, say }) {
     if (!pulseTimer) pulseTimer = setInterval(pulseTick, 70);
   }
 
-  const notify = () => { for (const listener of listeners) listener(); };
+  let batching = false;
+  const notify = () => { if (!batching) for (const listener of listeners) listener(); };
 
   function state(id) { return states.get(id); }
 
@@ -223,11 +227,14 @@ export function createLayers(earth, { api, say }) {
   // How a layer's points are drawn: the style picked for it, else the first its plan recommends.
   function lookOf(st, points, specialist) {
     const plan = planFor(st.layer.id);
-    const key = plan?.label ? findValueKey(points, plan.label) : null;
-    const options = points.length ? stylesFor(st.layer.id, { count: points.length, hasValue: Boolean(key), specialist }) : [];
+    const key = plan?.label ? findValueKey(points, plan.field, plan.average) : null;
+    const options = points.length ? specialist?.iconOnly ? ["icon"]
+      : stylesFor(st.layer.id, { count: points.length, hasValue: Boolean(key), specialist: Boolean(specialist) }) : [];
     st.styleOptions = options;
     const wanted = look.styles[st.layer.id];
-    const style = options.includes(wanted) ? wanted : options[0] ?? "icon";
+    const migrate = plan?.average && AGGREGATE.has(wanted) && !options.includes(wanted);
+    const migrated = migrate ? "hexvalue" : wanted;
+    const style = options.includes(migrated) ? migrated : options[0] ?? "icon";
     return { style, plan, key, best: options[0] ?? "icon" };
   }
 
@@ -302,7 +309,7 @@ export function createLayers(earth, { api, say }) {
     const specialist = renderers.find((renderer) => renderer.match(layer, features));
     const points = features.filter((feature) => feature.geometry?.type === "Point");
     const shapes = features.filter((feature) => feature.geometry && feature.geometry.type !== "Point");
-    const view = lookOf(st, points, Boolean(specialist));
+    const view = lookOf(st, points, specialist);
     st.style = view.style;
     const opacity = look.opacity[layer.id] ?? 1;
     // A refresh that brought the same features back changes nothing on screen: skip the rebuild.
@@ -324,6 +331,7 @@ export function createLayers(earth, { api, say }) {
     }
     if (st.agg) styler.clear(st);
     if (specialist) {
+      if (specialist.iconOnly && points.length && !icons.hasGlyphs()) void loadGlyphs();
       if (st.renderer && st.renderer !== specialist) clearDrawing(st);
       st.renderer = specialist;
       st.signature = null;
@@ -339,7 +347,7 @@ export function createLayers(earth, { api, say }) {
     const { style, plan, key } = view;
     const layerGlyph = glyphFor(layer);
     const stops = plan ? rampStops(plan.ramp, tint) : null;
-    const share = (feature) => (key && plan ? normalize(Number(feature.properties?.[key]), plan.low, plan.high) : 0.5);
+    const share = (feature) => (key && plan ? normalize(valueOf(feature, key), plan.low, plan.high) : 0.5);
     // Fade by age runs from the oldest feature (faint) to the newest (full).
     let oldest = Infinity, newest = -Infinity;
     if (style === "fade" || style === "pulse") {
@@ -410,7 +418,7 @@ export function createLayers(earth, { api, say }) {
             scale: style === "ring" ? 0.6 + 2.2 * t : 1, color: Cesium.Color.WHITE.withAlpha(0.85 * opacity),
             scaleByDistance: new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.4), disableDepthTestDistance: clamp ? 6e3 : 3e5,
           });
-        } else if (style === "column" || (style === "altitude" && lift > 0)) {
+        } else if ((style === "column" && (!plan?.average || valueOf(feature, key) !== null)) || (style === "altitude" && lift > 0)) {
           const top = style === "column" ? 8e3 + 2.4e5 * t : lift;
           st.extras.lines.add({
             positions: [Cesium.Cartesian3.fromDegrees(lon, lat, 0), Cesium.Cartesian3.fromDegrees(lon, lat, top)],
@@ -432,7 +440,7 @@ export function createLayers(earth, { api, say }) {
         st.labels = scene.primitives.add(new Cesium.LabelCollection({ scene }));
         for (const feature of points) {
           const [lon, lat] = feature.geometry.coordinates;
-          const value = chips && key ? Number(feature.properties?.[key]) : NaN;
+          const value = chips ? valueOf(feature, key) : null;
           const title = Number.isFinite(value) ? valueText(value, plan) : String(feature.properties.title ?? "").trim();
           if (!title || !Number.isFinite(lon)) continue;
           st.labels.add({
@@ -588,9 +596,21 @@ export function createLayers(earth, { api, say }) {
     return { lon: Math.max(-180, Math.min(180, lon)), lat: Math.max(-85, Math.min(85, lat)) };
   }
 
+  const pendingLayers = new Set();
+  let loadingLayers = 0;
+  function loadPendingLayers() {
+    // Large camera and satellite groups show all checkmarks immediately and stream in their data.
+    while (loadingLayers < 5 && pendingLayers.size) {
+      const st = pendingLayers.values().next().value;
+      pendingLayers.delete(st);
+      loadingLayers++;
+      void refresh(st).finally(() => { loadingLayers--; loadPendingLayers(); });
+    }
+  }
+
   async function refresh(st) {
     clearTimeout(st.timer);
-    if (!st.selected) return;
+    if (!st.selected || pendingLayers.has(st)) return;
     const { layer } = st;
     if (layer.mode === "tiles") {
       showRaster(st);
@@ -633,7 +653,7 @@ export function createLayers(earth, { api, say }) {
       earth.governor.burst(800);
       document.dispatchEvent(new CustomEvent("earth:layerdata", { detail: { id: layer.id, layer, features: st.features } }));
     } catch (error) {
-      if (error.name === "AbortError") return;
+      if (error.name === "AbortError" || !st.selected || st.controller !== controller) return;
       st.status = "error";
       st.error = error.message;
     } finally {
@@ -645,13 +665,17 @@ export function createLayers(earth, { api, say }) {
     st.timer = setTimeout(() => refresh(st), Math.min(Math.max(15, layer.refresh), 86400) * 1000);
   }
 
-  function setLayer(id, on) {
+  function setLayer(id, on, queue = false) {
     const st = states.get(id);
     if (!st || st.layer.mode === "reference") return false;
     if (st.selected === on) return true;
     st.selected = on;
-    if (on) refresh(st);
+    if (on && queue && st.layer.mode === "data") {
+      st.status = "loading";
+      pendingLayers.add(st);
+    } else if (on) refresh(st);
     else {
+      pendingLayers.delete(st);
       clearTimeout(st.timer);
       st.controller?.abort();
       hideRaster(st);
@@ -663,9 +687,19 @@ export function createLayers(earth, { api, say }) {
       st.shown = null;
       st.status = "off";
       document.dispatchEvent(new CustomEvent("earth:layeroff", { detail: { id } }));
+      if (!batching) scene.requestRender();
     }
     notify();
     return true;
+  }
+
+  function setLayers(ids, on) {
+    batching = true;
+    try { for (const id of ids) setLayer(id, on, true); }
+    finally { batching = false; }
+    if (!on) scene.requestRender();
+    loadPendingLayers();
+    notify();
   }
 
   // Local layers follow the camera: refetch when the view settles somewhere new.
@@ -725,14 +759,14 @@ export function createLayers(earth, { api, say }) {
     // name layers (?layers=flights,earthquakes).
     const fromUrl = new URLSearchParams(location.search).get("layers");
     const initial = fromUrl !== null ? fromUrl.split(",").filter(Boolean) : [];
-    for (const id of initial) setLayer(id, true);
-    notify();
+    setLayers(initial, true);
     return catalog;
   }
 
   return {
     load,
     setLayer,
+    setLayers,
     state,
     refresh: (id) => { const st = states.get(id); if (st) refresh(st); },
     get catalog() { return catalog; },
@@ -771,7 +805,15 @@ export function createLayers(earth, { api, say }) {
     },
     register(renderer) { renderers.push(renderer); },
     // Drawing styles for the sidebar: the choices for a layer (best first), the one in use, and opacity.
-    styleOptions: (id) => (states.get(id)?.styleOptions ?? []).map((style, index) => ({ id: style, name: STYLE_NAMES[style], best: index === 0 })),
+    styleOptions(id) {
+      const plan = planFor(id);
+      const measure = plan?.label?.toLowerCase();
+      return (states.get(id)?.styleOptions ?? []).map((style, index) => ({
+        id: style, best: index === 0,
+        name: style === "hexvalue" ? `Average ${measure}`
+          : style === "heat" ? (plan?.average ? `Average ${measure} heat map` : "Density heat map") : STYLE_NAMES[style],
+      }));
+    },
     styleOf: (id) => states.get(id)?.style ?? null,
     setStyle,
     opacityOf: (id) => look.opacity[id] ?? 1,
@@ -795,6 +837,12 @@ export function createLayers(earth, { api, say }) {
     },
     // A cluster or hexagon was clicked: fly in until it splits.
     zoomToCluster(target) {
+      if (target.mean != null) {
+        const plan = planFor(target.layerId);
+        const value = target.mean.toLocaleString(undefined, { maximumFractionDigits: plan.decimals });
+        const samples = target.samples.toLocaleString();
+        say(`Average ${plan.label.toLowerCase()} ${value}${plan.unit ? ` ${plan.unit}` : ""} from ${samples} ${target.samples === 1 ? "reading" : "readings"}.`);
+      }
       const pad = Math.max(0.02, (target.east - target.west) * 0.4, (target.north - target.south) * 0.4);
       const rect = Cesium.Rectangle.fromDegrees(Math.max(-180, target.west - pad), Math.max(-89, target.south - pad), Math.min(180, target.east + pad), Math.min(89, target.north + pad));
       viewer.camera.flyTo({ destination: rect, duration: 1.1 });

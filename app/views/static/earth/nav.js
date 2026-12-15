@@ -3,7 +3,7 @@
 // geostationary belt where the Earth is a dot; and routes from place to place (driving, cycling,
 // walking on OpenStreetMap roads, or a great-circle flight for anything farther).
 
-import { Cesium } from "./scene.js";
+import { Cesium, isStreetBasemap } from "./scene.js";
 import { getJSON, resolvePlace } from "./net.js";
 
 const RAD = Math.PI / 180;
@@ -21,7 +21,7 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-export function createNavigation(earth, { api, say, onTilt }) {
+export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   const canvas = scene.canvas;
@@ -33,6 +33,7 @@ export function createNavigation(earth, { api, say, onTilt }) {
   let pending = 0; // natural log of the distance scale still to apply
   let anchor = null;
   let zoomTarget;
+  let zoomingOnModel = false;
   let raf = 0;
   const scratchDir = new Cesium.Cartesian3();
 
@@ -46,6 +47,19 @@ export function createNavigation(earth, { api, say, onTilt }) {
     return ray ? scene.globe.pick(ray, scene) : null;
   }
 
+  function modelAt(point) {
+    const picked = scene.pick(point, 1, 1);
+    if (picked?.id?.kind !== "building" || !(picked.primitive instanceof Cesium.Model)) return null;
+    const bounds = picked.primitive.boundingSphere;
+    if (scene.pickPositionSupported) {
+      const surface = scene.pickPosition(point);
+      if (surface && Cesium.Cartesian3.distance(surface, bounds.center) <= bounds.radius + 1) return surface;
+    }
+    const ray = camera.getPickRay(point);
+    const hit = ray && Cesium.IntersectionTests.raySphere(ray, bounds);
+    return hit && hit.start > 0 ? Cesium.Ray.getPoint(ray, hit.start) : null;
+  }
+
   function zoomBy(logScale) {
     // Locked on something (flight view, a route drive): move closer to or farther from it.
     if (!Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) {
@@ -55,15 +69,22 @@ export function createNavigation(earth, { api, say, onTilt }) {
       return;
     }
     const position = camera.positionWC;
-    // Keep the selected point fixed while the terrain under the cursor is refining.
-    if (zoomTarget === undefined) zoomTarget = groundAt(anchor);
-    const target = zoomTarget;
+    // Keep the zoom anchor fixed throughout the gesture. A wheel over a landmark
+    // should stop at its visible surface instead of flying through to the ground.
     const height = camera.positionCartographic.height;
+    if (zoomTarget === undefined) {
+      // Catalog models are only loaded near the ground, even on high terrain.
+      const model = logScale < 0 && height < 15000 ? modelAt(anchor) : null;
+      zoomingOnModel = Boolean(model);
+      zoomTarget = model ?? groundAt(anchor);
+    }
+    const target = zoomTarget;
     if (target) {
       const distance = Cesium.Cartesian3.distance(position, target);
       let next = distance * Math.exp(logScale);
       // Never closer than the minimum height, never past the far limit.
-      next = Math.max(Math.min(next, distance + (MAX_DISTANCE - Cesium.Cartesian3.magnitude(position))), Math.min(distance, MIN_HEIGHT * 1.5));
+      const stopDistance = zoomingOnModel ? 8 : MIN_HEIGHT * 1.5;
+      next = Math.max(Math.min(next, distance + (MAX_DISTANCE - Cesium.Cartesian3.magnitude(position))), Math.min(distance, stopDistance));
       Cesium.Cartesian3.normalize(Cesium.Cartesian3.subtract(target, position, scratchDir), scratchDir);
       camera.move(scratchDir, distance - next);
     } else {
@@ -97,6 +118,7 @@ export function createNavigation(earth, { api, say, onTilt }) {
     if (!raf || !anchor || Cesium.Cartesian2.distanceSquared(anchor, point) > 9) {
       anchor = point;
       zoomTarget = undefined;
+      zoomingOnModel = false;
     }
     if (!raf) raf = requestAnimationFrame(frame);
     lookAhead();
@@ -108,7 +130,7 @@ export function createNavigation(earth, { api, say, onTilt }) {
     if (pending >= 0 || lookTimer || !earth.prefetch) return;
     lookTimer = setTimeout(() => {
       lookTimer = 0;
-      if (pending >= 0 || !Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return;
+      if (pending >= 0 || zoomingOnModel || !Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return;
       const hit = zoomTarget === undefined ? groundAt(anchor) : zoomTarget;
       if (!hit) return;
       // Where the camera ends up: the same line towards the anchor, shortened by the pending zoom.
@@ -253,8 +275,14 @@ export function createNavigation(earth, { api, say, onTilt }) {
     const view = orbitAnchor();
     if (view) orbitFrom(view, delta[0] * RAD, delta[1] * RAD);
   });
-  const controls = el("div", { class: "nav-controls", role: "group", "aria-label": "Zoom" },
-    compass, topDown, tilted, orbit,
+  let imageryBasemap = "esri";
+  let streetBasemap = "dark";
+  const map = el("button", { type: "button", class: "nav-button nav-view nav-map", title: "Switch between the street map and imagery",
+    "aria-label": "Standard map", onclick: () => {
+      onBasemap(isStreetBasemap(earth.basemapId) ? imageryBasemap : streetBasemap);
+    } }, "Map");
+  const controls = el("div", { class: "nav-controls", role: "group", "aria-label": "Map controls" },
+    compass, topDown, tilted, map, orbit,
     el("button", { type: "button", class: "nav-button", title: "Zoom in", "aria-label": "Zoom in", onclick: zoomIn }, "+"),
     el("button", { type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
     el("button", { type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),
@@ -265,10 +293,15 @@ export function createNavigation(earth, { api, say, onTilt }) {
     const isFlat = flat();
     topDown.setAttribute("aria-pressed", String(isFlat));
     tilted.setAttribute("aria-pressed", String(!isFlat));
+    const street = isStreetBasemap(earth.basemapId);
+    if (street) streetBasemap = earth.basemapId;
+    else imageryBasemap = earth.basemapId;
+    map.setAttribute("aria-pressed", String(street));
   }
   updateControls();
   camera.changed.addEventListener(updateControls);
   camera.moveEnd.addEventListener(updateControls);
+  document.addEventListener("earth:basemap", updateControls);
   camera.percentageChanged = Math.min(camera.percentageChanged, 0.01);
 
   // --- Routes ----------------------------------------------------------------------------------

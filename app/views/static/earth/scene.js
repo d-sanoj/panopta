@@ -12,6 +12,7 @@ import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
 import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
 import { NATIONAL_HEIGHT, meshCovers } from "./coverage.js";
+import { streetProvider } from "./street-map.js";
 
 const BUDGET = deviceBudget();
 
@@ -53,6 +54,41 @@ export async function groundHeight(viewer, lon, lat, wait = 2500) {
 
 const REEARTH_TERRAIN = "https://terrain.reearth.land/cesium-mesh/ellipsoid";
 
+// A north-west cartographic light derived from the terrain Cesium is drawing.
+// Use position derivatives so this works with quantized mesh and heightmaps.
+function streetReliefMaterial() {
+  return new Cesium.Material({
+    fabric: {
+      uniforms: { strength: 0.82, smoothTerrain: false },
+      source: `
+        czm_material czm_getMaterial(czm_materialInput materialInput) {
+          czm_material m = czm_getDefaultMaterial(materialInput);
+          vec3 eye = -materialInput.positionToEyeEC;
+          vec3 world = czm_viewerPositionWC + czm_inverseViewRotation * eye;
+          vec3 up = normalize(vec3(world.xy, world.z * 1.0067395));
+          vec3 east = normalize(vec3(-up.y, up.x, 1e-8));
+          vec3 north = cross(up, east);
+          vec3 face = czm_inverseViewRotation * cross(dFdx(eye), dFdy(eye));
+          vec3 normal = smoothTerrain ? czm_inverseViewRotation * m.normal
+            : face * inversesqrt(max(dot(face, face), 1e-16));
+          normal *= dot(normal, up) < 0.0 ? -1.0 : 1.0;
+          float exposure = dot(normal, (north - east) * 0.70710678);
+          float shade = smoothstep(0.025, 0.82, abs(exposure)) * strength;
+          m.diffuse = exposure < 0.0 ? vec3(0.048, 0.044, 0.039) : vec3(0.86, 0.83, 0.76);
+          // Keep coarse heightmap faces from looking like a dark mosaic.
+          m.alpha = shade * (smoothTerrain ? 1.0 : 0.76) * (exposure < 0.0 ? 0.71 : 0.30);
+          return m;
+        }`,
+    },
+  });
+}
+
+const streetTiles = {
+  street: true,
+  credit: '<a href="https://openfreemap.org/">OpenFreeMap</a> © <a href="https://openmaptiles.org/">OpenMapTiles</a> · ' +
+    '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+};
+
 export const BASEMAPS = {
   esri: {
     name: "Satellite (seamless)",
@@ -91,18 +127,8 @@ export const BASEMAPS = {
     dropFlat: true,
     credit: "Sentinel-2 cloudless 2023 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2023)",
   },
-  osm: {
-    name: "OpenStreetMap",
-    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    maximumLevel: 19,
-    credit: "© OpenStreetMap contributors",
-  },
-  dark: {
-    name: "Dark",
-    url: "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-    maximumLevel: 19,
-    credit: "© OpenStreetMap contributors © CARTO",
-  },
+  osm: { ...streetTiles, name: "Positron Day", theme: "light" },
+  dark: { ...streetTiles, name: "Positron Night", theme: "dark" },
   bluemarble: {
     name: "NASA Blue Marble",
     url: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg",
@@ -136,7 +162,7 @@ class ImageryCheck {
 
 // Place names are drawn as text over the globe by labels.js (picture-tile names blurred in tilted views).
 // Basemaps that already print their own names: the overlay would double them.
-const NAMED_BASEMAPS = new Set(["osm", "dark"]);
+export const isStreetBasemap = (id) => Boolean(BASEMAPS[id]?.street);
 
 export function imageryProvider(spec) {
   const pixels = [];
@@ -159,7 +185,12 @@ export function imageryProvider(spec) {
 // tile level. Cutting it at a tile level split a tilted view into rectangles of two sources whose colours
 // differ (Lake Michigan is navy in Sentinel-2, teal in Esri), and the rectangles jumped as tiles changed
 // level; a fade by height keeps one look across the whole view and blends the change in.
-function basemapLayers(spec) {
+function basemapLayers(spec, config, names) {
+  if (spec.street) {
+    const layer = Cesium.ImageryLayer.fromProviderAsync(streetProvider(config.street_tiles_url, spec.credit, spec.theme, names));
+    layer.errorEvent.addEventListener((error) => console.warn("Street tiles unavailable", error));
+    return [layer];
+  }
   if (!spec.far) return [new Cesium.ImageryLayer(imageryProvider(spec))];
   return [
     new Cesium.ImageryLayer(imageryProvider(spec)),
@@ -168,6 +199,13 @@ function basemapLayers(spec) {
 }
 
 export async function createScene(container, config) {
+  let activeBasemap = "dark";
+  let placeNames = true;
+  try {
+    const prefs = JSON.parse(localStorage.getItem("panopta.earth.prefs") || "{}");
+    if (Object.hasOwn(BASEMAPS, prefs.defaultBasemap)) activeBasemap = prefs.defaultBasemap;
+    placeNames = prefs.placeNames !== false;
+  } catch { /* Use the default if browser storage is unavailable. */ }
   Cesium.RequestScheduler.maximumRequests = 48;
   Cesium.RequestScheduler.maximumRequestsPerServer = 12;
   if (config.cesium_ion_token) Cesium.Ion.defaultAccessToken = config.cesium_ion_token;
@@ -205,8 +243,46 @@ export async function createScene(container, config) {
     tilingScheme: new Cesium.GeographicTilingScheme(), maximumLevel: 2,
     credit: new Cesium.Credit("Natural Earth raster imagery"),
   }));
-  let baseLayers = basemapLayers(BASEMAPS.esri);
-  baseLayers.forEach((layer, i) => viewer.imageryLayers.add(layer, i + 1));
+  // Local coastlines stay under the street tiles as the camera moves.
+  const streetOverviews = Object.fromEntries([["osm", "street-overview.png"], ["dark", "street-overview-dark.png"]].map(([id, file]) => {
+    const layer = new Cesium.ImageryLayer(new Cesium.SingleTileImageryProvider({
+      url: `/static/earth/${file}`, tileWidth: 2048, tileHeight: 1024,
+      credit: new Cesium.Credit("Natural Earth"),
+    }), { show: false });
+    viewer.imageryLayers.add(layer);
+    return [id, layer];
+  }));
+  let streetView = isStreetBasemap(activeBasemap);
+  let baseLayers = basemapLayers(BASEMAPS[activeBasemap], config, placeNames);
+  const overviewCount = 1 + Object.keys(streetOverviews).length;
+  baseLayers.forEach((layer, i) => viewer.imageryLayers.add(layer, i + overviewCount));
+  function replaceBaseLayers(spec) {
+    const layers = viewer.imageryLayers;
+    const next = basemapLayers(spec, config, placeNames);
+    next.forEach((layer, i) => layers.add(layer, i + overviewCount));
+    for (const layer of baseLayers) layers.remove(layer, true);
+    baseLayers = next;
+  }
+  let reliefMaterial;
+  viewer.scene.globe.terrainProviderChanged.addEventListener(provider => {
+    if (reliefMaterial) reliefMaterial.uniforms.smoothTerrain = Boolean(provider.hasVertexNormals);
+  });
+  function applyBasemapPresentation(id) {
+    preview.show = !streetView;
+    for (const [theme, overview] of Object.entries(streetOverviews)) overview.show = theme === id;
+    const attribution = document.querySelector("#map-attribution");
+    attribution?.toggleAttribute("hidden", !streetView);
+    const surface = viewer.scene.globe;
+    surface.showGroundAtmosphere = !streetView;
+    if (streetView) {
+      reliefMaterial ??= streetReliefMaterial();
+      reliefMaterial.uniforms.strength = id === "dark" ? 0.88 : 0.63;
+      reliefMaterial.uniforms.smoothTerrain = Boolean(surface.terrainProvider.hasVertexNormals);
+    }
+    surface.material = streetView ? reliefMaterial : undefined;
+    surface.baseColor = Cesium.Color.fromCssColorString(id === "osm" ? "#c2c8ca" : id === "dark" ? "#656767" : "#0b1520");
+  }
+  applyBasemapPresentation(activeBasemap);
   let flightView = false;
   let cruiseMosaic = false;
   // The far mosaic fades with camera height; fully faded it is hidden, so its tiles stop loading.
@@ -237,7 +313,7 @@ export async function createScene(container, config) {
     const done = () => { clearTimeout(timer); remove(); resolve(); };
     const remove = scene.postRender.addEventListener(() => {
       if (globe._surface?._tilesToRender?.some((tile) =>
-        tile.data?.imagery?.some((item) => item.readyImagery?.imageryLayer === preview))) done();
+        tile.data?.imagery?.some((item) => item.readyImagery?.imageryLayer === (streetOverviews[activeBasemap] ?? preview)))) done();
     });
     timer = setTimeout(done, 750);
   });
@@ -245,7 +321,6 @@ export async function createScene(container, config) {
   globe.enableLighting = true;
   globe.dynamicAtmosphereLighting = true;
   globe.dynamicAtmosphereLightingFromSun = true;
-  globe.showGroundAtmosphere = true;
   globe.depthTestAgainstTerrain = true;
   // Water is drawn still: Cesium's animated wave effect needs a frame every tick near any coast.
   globe.showWaterEffect = false;
@@ -257,7 +332,9 @@ export async function createScene(container, config) {
     const height = scene.camera.positionCartographic.height;
     const orbit = Cesium.Math.clamp((height - 2e6) / 3e6, 0, 1);
     const orbitError = lowDetail ? 1.5 : 1;
-    const error = moving && !flightView ? settledError * 2 : Cesium.Math.lerp(settledError, orbitError, orbit);
+    const imageryDetail = moving && !flightView ? settledError * 2.25 : Cesium.Math.lerp(settledError, orbitError, orbit);
+    // Keep street detail stable through moveStart and moveEnd to avoid replacing sharp tiles twice.
+    const error = streetView ? settledError : imageryDetail;
     if (globe.maximumScreenSpaceError === error) return;
     globe.maximumScreenSpaceError = error;
     scene.requestRender();
@@ -271,11 +348,11 @@ export async function createScene(container, config) {
   // made the visible tiles wait behind them. Look-ahead below is aimed where the camera is going instead.
   globe.preloadSiblings = false;
   globe.preloadAncestors = true;
-  globe.loadingDescendantLimit = 18;
+  // Give the loader room to skip intermediate levels on a long zoom without fanning out on low-memory devices.
+  globe.loadingDescendantLimit = lowDetail ? 18 : 28;
   // Budget tile work in short slices so it does not crowd out a moving camera.
   if (globe._surface && "_loadQueueTimeSlice" in globe._surface) globe._surface._loadQueueTimeSlice = 6;
   Cesium.TerrainData.maximumAsynchronousTasks = 8;
-  globe.baseColor = Cesium.Color.fromCssColorString("#0b1520");
   globe.atmosphereLightIntensity = 11;
   scene.highDynamicRange = false;
   scene.fog.enabled = true;
@@ -364,7 +441,8 @@ export async function createScene(container, config) {
       return false;
     },
     get basemapLayers() { return baseLayers; },
-    basemapId: "esri",
+    get basemapId() { return activeBasemap; },
+    get streetView() { return streetView; },
     setFlightImagery(on) {
       if (flightView === on) return;
       flightView = on;
@@ -378,22 +456,23 @@ export async function createScene(container, config) {
     osmBuildings: null,
     setBasemap(id) {
       const spec = BASEMAPS[id];
-      if (!spec) return;
-      const layers = viewer.imageryLayers;
-      const next = basemapLayers(spec);
-      next.forEach((layer, i) => layers.add(layer, i + 1));
-      for (const layer of baseLayers) layers.remove(layer, true);
-      baseLayers = next;
+      if (!spec || earth.basemapId === id) return;
+      replaceBaseLayers(spec);
+      activeBasemap = id;
+      streetView = isStreetBasemap(id);
+      applyBasemapPresentation(id);
       updateBasemap();
-      earth.basemapId = id;
-      earth.setPlaceNames(earth.placeNames);
+      updateGlobeDetail(false);
+      applyLighting();
+      scene.requestRender();
+      document.dispatchEvent(new Event("earth:basemap"));
     },
-    // Place names over the imagery (on by default; off on basemaps that print their own).
-    placeNames: true,
-    // Whether labels.js draws names now: on, and not over a basemap that prints its own.
-    get placeNamesVisible() { return earth.placeNames && !NAMED_BASEMAPS.has(earth.basemapId); },
+    // Place names over the basemap (on by default).
+    get placeNames() { return placeNames; },
     setPlaceNames(on) {
-      earth.placeNames = Boolean(on);
+      if (placeNames === Boolean(on)) return;
+      placeNames = Boolean(on);
+      if (streetView) replaceBaseLayers(BASEMAPS[activeBasemap]);
       scene.requestRender();
     },
     setBloom(on) { bloom.enabled = on; },
@@ -552,7 +631,7 @@ export async function createScene(container, config) {
   };
   let navigationRequest = 0;
   function applyLighting() {
-    const on = earth.lighting && (earth.nightClose || viewer.camera.positionCartographic.height > 3e5);
+    const on = !streetView && earth.lighting && (earth.nightClose || viewer.camera.positionCartographic.height > 3e5);
     if (globe.enableLighting !== on) {
       globe.enableLighting = on;
       globe.dynamicAtmosphereLighting = on;
@@ -697,7 +776,20 @@ function createPrefetch(earth) {
     const pixel = Math.max(1, distance) * scale / Math.max(400, scene.canvas.height);
     const target = Math.max(0, Math.min(provider.maximumLevel ?? 20, Math.round(Math.log2(world / (pixel * 256)))));
     const [cx, cy] = mapPoint(lon, lat, Math.max(0, target - 2)).map(Math.floor);
-    const key = provider.url + ":" + target + "/" + cx + "/" + cy + (flight ? "/flight" : "");
+    const street = earth.streetView;
+    const key = (street ? "street/" : "") + provider.url + ":" + target + "/" + cx + "/" + cy + (flight ? "/flight" : "");
+    if (street) {
+      if (focus === key || flight) return;
+      focus = key;
+      controller.abort();
+      complete?.();
+      queue = [];
+      const terrainLevel = Math.max(0, Math.min(13, target - 3));
+      return Promise.allSettled([
+        viewer.terrainProvider.warm?.(lon, lat, [terrainLevel], 0),
+        provider.warmSource?.(lon, lat, target),
+      ]);
+    }
     if (focus === key) return completion;
     focus = key;
     controller.abort();

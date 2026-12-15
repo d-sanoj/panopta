@@ -4,10 +4,10 @@
 import { heatImage } from "./stylemodel.js";
 
 self.onmessage = async ({ data }) => {
-  const { id, flat, rect, width, height, stops } = data;
+  const { id, flat, rect, width, height, stops, scale } = data;
   const points = new Array(flat.length / 3);
   for (let i = 0; i < points.length; i++) points[i] = [flat[i * 3], flat[i * 3 + 1], flat[i * 3 + 2]];
-  const rgba = heatImage(points, rect, width, height, stops);
+  const rgba = heatImage(points, rect, width, height, stops, undefined, scale);
   if (typeof OffscreenCanvas === "function") {
     try {
       const canvas = new OffscreenCanvas(width, height);

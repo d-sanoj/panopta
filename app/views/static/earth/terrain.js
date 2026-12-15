@@ -108,8 +108,8 @@ export class TerrariumTerrainProvider {
   }
   loadTileDataAvailability() { return undefined; }
 
-  _source(z, x, y) {
-    const key = `${z}/${x}/${y}`;
+  _source(z, x, y, globalOnly = false) {
+    const key = `${globalOnly ? "global:" : ""}${z}/${x}/${y}`;
     let tile = this._tiles.get(key);
     if (tile) {
       this._tiles.delete(key); // move to newest
@@ -120,17 +120,18 @@ export class TerrariumTerrainProvider {
     const options = { seafloor: this.seafloor };
     // The global tiles stop at z15: past it, the parent tile's quarter is scaled up to this tile's grid.
     const up = Math.max(0, z - 15);
-    const global = () => withRetry(() => this._decode(this.urlFor(z - up, x >> up, y >> up), options), { attempts: 2, base: 350 })
-      .then((heights) => (up ? upsample(heights, x, y, up) : heights));
+    const global = () => up
+      ? this._source(z - up, x >> up, y >> up, true).then((heights) => upsample(heights, x, y, up))
+      : withRetry(() => this._decode(this.urlFor(z, x, y), options), { attempts: 2, base: 350 });
     // Cesium cannot display a child tile's sharp imagery until the terrain mesh is drawable.
     // Give cached lidar a short chance and let slower reads finish on the server for future visits.
-    const read = z > MAX_LEVEL && this.lidar && this._lidarActive < LIDAR_CONCURRENCY;
+    const read = !globalOnly && z > MAX_LEVEL && this.lidar && this._lidarActive < LIDAR_CONCURRENCY;
     if (read) this._lidarActive++;
     tile = (read
       ? this._decode(`${this._api}/terrain/lidar/${z}/${x}/${y}.png`, { ...options, timeout: LIDAR_TIMEOUT })
         .finally(() => { this._lidarActive--; }).catch(global)
       : global()).catch((error) => {
-      this._tiles.delete(key); // try again next time it's needed
+      if (this._tiles.get(key) === tile) this._tiles.delete(key); // a newer retry may already own this key
       throw error;
     });
     this._tiles.set(key, tile);

@@ -53,6 +53,24 @@ test("city tiles keep building parts, roof metadata and courtyards", async () =>
   assert.equal(result[2].measured, false);
 });
 
+test("Positron extrudes the OpenMapTiles building layer with mapped or five-metre heights", async () => {
+  const ring = [20, 20, 42, 20, 42, 36, 20, 36];
+  const feature = (properties, id) => ({ id, properties, rings: [ring] });
+  const [mapped, fallback] = await buildingParts(8192, 8192, {
+    building: { features: [
+      feature({ render_height: 21, render_min_height: 4, roof_shape: "gabled" }, 1374251282),
+      feature({ num_floors: 3, min_floor: 2 }, 1374251280),
+      feature({ hide_3d: true, render_height: 7 }),
+      feature({ render_height: 0 }),
+    ] },
+    building_part: { features: [feature({ render_height: 30 })] },
+  }, "osm", 0, () => false, () => 18, true);
+  assert.deepEqual([mapped.base, mapped.height, mapped.roof.kind], [4, 21, "gabled"]);
+  assert.deepEqual([fallback.base, fallback.height, fallback.roof], [0, 5, null]);
+  assert.equal(mapped.osmId, "way/137425128");
+  assert.equal(fallback.osmId, null);
+});
+
 test("inferred roofs keep building heights and respect mapped flat roofs", async () => {
   const ring = [20, 20, 42, 20, 42, 36, 20, 36];
   const feature = (id, properties) => ({ properties: { id, height: 7, ...properties }, rings: [ring] });

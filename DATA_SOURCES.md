@@ -16,6 +16,8 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 - `GET /api/v1/flights/{call_sign}/route` returns the published origin and destination.
 - `GET /api/v1/osm-places?q&lat&lon` runs a cached Overpass query for a kind of place.
 - `GET /api/v1/buildings/landmarks/14/{x}/{y}` returns OpenStreetMap buildings with roof shapes and colours in one z14 tile (Overpass, cached 30 days in `.cache/landmarks/`), for the 3D city.
+- Light and dark street basemaps use [OpenFreeMap Positron](https://tiles.openfreemap.org/styles/positron), and OpenMapTiles from OpenStreetMap. Relief shading uses the terrain mesh already rendered by Cesium.
+- `GET /api/v1/buildings/designed/14/{x}/{y}` selects nearby placements from the [Landmarks dataset](https://landmarks.barrelman.dev/api/v1/latest.json). Models stream individually through the app and are checked against the release hashes. The bundled release contains CC0 model geometry and ODbL placements from OpenStreetMap.
 - `/v1/3dtiles/...` passes Google Photorealistic 3D Tiles through with the server's `GOOGLE_MAPS_API_KEY` (404 without one). © Google; attribution shown in the footer.
 - `GET /api/v1/wind-global?model=gfs|ifs&field=speed|temperature|pressure` returns the global 360 × 181 wind grid (u/v in m/s) and the selected scalar grid when requested.
 - `GET /api/v1/imagery/recent?lat&lon` lists recent low-cloud Sentinel-2 scenes with preview corners.

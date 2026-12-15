@@ -302,7 +302,8 @@ TOOLS = [
       "minimum": {"type": "number", "description": "Smallest value of the main measure to keep (e.g. magnitude 5)."}}, ["layer"]),
     ("analyst_query", "Answer a counting or comparing question from the data the layers have loaded, without guessing: how many, "
      "the biggest/highest/fastest/strongest/closest, an average or total, which value is most common (group_by), with filters on "
-     "any field. Scope it to a named region, a radius around a place, the current view, or anywhere. Set follow_up to narrow the "
+     "any field. Count vehicles or events. Average comparable measurements like temperature, wind speed or wave height. "
+     "Scope it to a named region, a radius around a place, the current view, or anywhere. Set follow_up to narrow the "
      "previous answer (\"which of those is fastest\"). Examples: \"how many flights over Texas\" (layers [flights], region Texas, "
      "aggregate count); \"strongest earthquake near Tokyo\" (layers [earthquakes], near Tokyo, aggregate max, field magnitude); "
      "\"which airline has the most flights here\" (scope view, group_by airline). It turns layers on and shows the matches in a list.",

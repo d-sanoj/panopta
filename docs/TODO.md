@@ -98,7 +98,7 @@ Photon or Nominatim being up.
 
 - [x] Preserve Overture building parts, mapped heights and roof metadata, and courtyard openings.
       Use a smaller wire format, cancel offscreen requests and coalesce geometry into one primitive per tile.
-- [x] Add a local archive option and load compressed reconstructions of the Taj Mahal and Statue of Liberty.
+- [x] Add a local building archive option and stream the Taj Mahal and Statue of Liberty from Landmarks.
 - [ ] Broaden the catalog of verified landmark assets, integrate open city models in more regions, and profile
       dense-city scenes on physical low-end devices.
 
@@ -246,3 +246,8 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 - Draw bundled Natural Earth imagery for the first globe frame while satellite tiles and terrain load.
   Bound fly-to look-ahead to the destination and let visible tiles refine after the camera stops.
 - Draw Ask's pin labels as browser text. Remove one with its close button or all with Clear all pins.
+
+- Street mode draws a bundled Natural Earth outline while visible street tiles load. Both street styles use
+  OpenFreeMap vectors without point symbols and keep the same detail threshold through camera movement.
+  Rapid zooms skip more intermediate terrain levels, and adjacent
+  high-resolution terrain fallbacks share one decoded parent tile.

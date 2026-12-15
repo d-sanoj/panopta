@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import ais_replay, rasters
-from app.services import aircraft_types, building_heights, building_tilesets, buildings, elevation, library, overture, place_labels, places
+from app.services import aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, place_labels, places
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
@@ -512,6 +512,33 @@ async def read_place_labels(
     headers = {"Cache-Control": "public, max-age=604800", "X-Attribution": place_labels.ATTRIBUTION.replace("©", "(c)"),
                "Content-Encoding": "gzip"}
     return Response(body, media_type="application/json", headers=headers)
+
+
+@router.get("/buildings/designed/14/{x}/{y}", summary="Designed Landmarks near one z14 tile")
+async def designed_landmark_index(
+    x: Annotated[int, Path(ge=0, lt=2**14)],
+    y: Annotated[int, Path(ge=0, lt=2**14)],
+    reach: Annotated[int, Query(ge=0, le=2)] = 1,
+) -> Response:
+    rows = await run_in_threadpool(designed_landmarks.nearby, x, y, reach)
+    return Response(json.dumps(rows, separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/buildings/designed/model/{landmark_id}/{digest}/{tier}.glb", summary="Download one designed landmark model")
+async def designed_landmark_model(
+    request: Request, landmark_id: str, digest: str, tier: Literal["low", "detail"],
+) -> Response:
+    try:
+        result = await designed_landmarks.model(request.app.state.feed_client, landmark_id, digest, tier)
+    except FeedError as error:
+        raise HTTPException(502, "The landmark model is temporarily unavailable.") from error
+    if result is None:
+        raise HTTPException(404, "This model is not in the landmark catalog.")
+    body, lighting = result
+    return Response(body, media_type="model/gltf-binary", headers={
+        "Cache-Control": "public, max-age=86400", "X-Landmark-Lighting": lighting,
+    })
 
 
 @router.get("/buildings/landmarks/14/{x}/{y}", summary="OpenStreetMap buildings with roof shapes and colours in one z14 tile")

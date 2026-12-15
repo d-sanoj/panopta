@@ -30,9 +30,14 @@ const MORE = [
 
 export function createSidebar({ layers, ui }) {
   document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("./sidebar.css", import.meta.url).href }));
-  const known = (id) => Boolean(layers.state(id));
-  const topics = TOPICS.map(([id, name, glyph, shelf, members]) => ({ id, name, glyph, shelf, members: members.filter(known) }))
-    .filter((topic) => topic.members.length);
+  const topics = TOPICS.map(([id, name, glyph, shelf, members]) => {
+    const extra = layers.catalog.filter((layer) =>
+      (id === "satellites" && layer.id.startsWith("sat-")) ||
+      (id === "cameras" && layer.category === "Cameras" && !layer.library_family &&
+        !["alpr", "commons-photos", "mapillary"].includes(layer.id)));
+    const ids = [...new Set([...members, ...extra.map((layer) => layer.id)])].filter((id) => layers.state(id));
+    return { id, name, glyph, shelf, members: ids, available: ids.filter((id) => layers.state(id).layer.mode !== "reference") };
+  }).filter((topic) => topic.members.length);
   let query = "";
   let shelf = null; // index into SHELVES, or null for the opening list
   let expanded = null; // topic id with its layers listed
@@ -41,8 +46,7 @@ export function createSidebar({ layers, ui }) {
 
   const icon = (glyph, color, size = 18) => icons.glyphSvg(glyph, color, size) ?? el("span", { class: "side-a-dot", style: `background:${color}`, "aria-hidden": "true" });
   const usable = (st) => st && st.layer.mode !== "reference";
-  const mainOf = (topic) => topic.members.find((id) => usable(layers.state(id)));
-  const onIn = (topic) => topic.members.filter((id) => layers.state(id)?.selected);
+  const onIn = (topic) => topic.available.filter((id) => layers.state(id).selected);
 
   // --- Skeleton ---------------------------------------------------------------------------------
   const search = el("input", { type: "search", class: "side-a-search", placeholder: `Search ${layers.catalog.filter((l) => l.mode !== "reference").length} layers and topics`,
@@ -124,21 +128,30 @@ export function createSidebar({ layers, ui }) {
       onclick: () => { shelf = shelf === index ? null : index; expanded = null; paintShelves(); paintBody(); } }, icon(glyph, shelf === index ? "#181818" : "#ebe8e1", 14), name)));
   }
 
-  function setTopic(topic, on) {
-    if (on) {
-      const main = mainOf(topic);
-      if (main) { layers.setLayer(main, true); focus = main; }
-    } else for (const id of topic.members) layers.setLayer(id, false);
+  function showTopic(topic, open) {
+    expanded = open ? topic.id : null;
+    paintBody();
+    if (!open) return;
+    const row = body.querySelector(`[data-topic="${topic.id}"]`);
+    const bounds = body.getBoundingClientRect();
+    const rowBounds = row?.getBoundingClientRect();
+    if (rowBounds && rowBounds.bottom > bounds.bottom) body.scrollTop += rowBounds.top - bounds.top;
   }
 
-  function memberRow(id) {
+  function setTopic(topic, on) {
+    layers.setLayers(topic.available, on);
+    if (on) showTopic(topic, true);
+    else paintBody();
+  }
+
+  function memberRow(id, topicId = "search") {
     const st = layers.state(id);
     const { layer } = st;
     const reference = !usable(st);
     const color = layer.color || "#7be5fb";
     return el("li", { class: `side-a-member${st.selected ? " is-on" : ""}${reference ? " is-reference" : ""}` },
       el("label", { class: "side-a-member-main", title: layer.description ?? "" },
-        el("input", { type: "checkbox", checked: st.selected, disabled: reference, onchange: (event) => { layers.setLayer(id, event.target.checked); if (event.target.checked) focus = id; } }),
+        el("input", { type: "checkbox", checked: st.selected, disabled: reference, "data-focus": `${topicId}/${id}`, onchange: (event) => { layers.setLayer(id, event.target.checked); if (event.target.checked) focus = id; } }),
         icon(layers.glyphOf(id), color, 15), el("span", {}, layer.name)),
       el("small", { title: st.error || layer.access || "" }, reference ? (/add [A-Z0-9_]+ to \.env/.test(layer.access ?? "") ? "needs key" : "info") : st.selected ? countText(st) : ""));
   }
@@ -146,17 +159,24 @@ export function createSidebar({ layers, ui }) {
   function topicRow(topic) {
     const on = onIn(topic);
     const color = layers.state(topic.members[0])?.layer.color || "#7be5fb";
-    const main = on[0] && layers.state(on[0]);
-    const detail = on.length
-      ? [`${on.length} on`, main?.count != null ? `${main.count.toLocaleString()} shown` : null, main ? layers.styleOptions(main.layer.id).find((o) => o.id === layers.styleOf(main.layer.id))?.name : null].filter(Boolean).join(" · ")
-      : `${topic.members.length} source${topic.members.length === 1 ? "" : "s"}`;
+    const total = topic.available.length;
+    const detail = on.length ? `${on.length} of ${total} on` : `${total} available`;
+    const toggle = el("input", { type: "checkbox", checked: on.length > 0,
+      disabled: !total, "data-focus": `${topic.id}/toggle`, "aria-label": `Show ${topic.name}`, onchange: (event) => setTopic(topic, event.target.checked) });
+    toggle.indeterminate = on.length > 0 && on.length < total;
     const open = expanded === topic.id;
-    return el("li", { class: `side-a-topic${on.length ? " is-on" : ""}` },
-      el("button", { type: "button", class: "side-a-topic-main", "aria-expanded": String(open), onclick: () => { expanded = open ? null : topic.id; paintBody(); } },
-        icon(topic.glyph, color, 20), el("span", { class: "side-a-topic-text" }, el("span", {}, topic.name), el("small", {}, detail))),
-      el("label", { class: "switch side-a-topic-switch", title: on.length ? `Turn off ${topic.name}` : `Show ${topic.name}` },
-        el("input", { type: "checkbox", checked: on.length > 0, disabled: !mainOf(topic), "aria-label": `Show ${topic.name}`, onchange: (event) => setTopic(topic, event.target.checked) })),
-      open ? el("ul", { class: "side-a-members" }, ...topic.members.map(memberRow)) : null);
+    return el("li", { class: `side-a-topic${on.length ? " is-on" : ""}`, "data-topic": topic.id },
+      el("button", { type: "button", class: "side-a-topic-main", "aria-expanded": String(open), "data-focus": `${topic.id}/open`, onclick: () => showTopic(topic, !open) },
+        icon(topic.glyph, color, 20), el("span", { class: "side-a-topic-text" }, el("span", {}, topic.name), el("small", {}, detail)),
+        el("span", { class: "side-a-chevron", "aria-hidden": "true" }, open ? "⌄" : "›")),
+      el("label", { class: "switch side-a-topic-switch", title: toggle.checked ? `Turn off all ${topic.name}` : `Show all ${topic.name}` }, toggle),
+      open ? el("div", { class: "side-a-topic-menu" },
+        el("div", { class: "side-a-topic-actions" },
+          on.length < total ? el("button", { type: "button", class: "link", "data-focus": `${topic.id}/on`,
+            onclick: () => setTopic(topic, true) }, "Turn all on") : null,
+          on.length ? el("button", { type: "button", class: "link", "data-focus": `${topic.id}/off`,
+            onclick: () => setTopic(topic, false) }, "Turn all off") : null),
+        el("ul", { class: "side-a-members", "aria-label": `${topic.name} layers` }, ...topic.members.map((id) => memberRow(id, topic.id)))) : null);
   }
 
   function searchResults() {
@@ -174,12 +194,18 @@ export function createSidebar({ layers, ui }) {
 
   function paintBody() {
     const scroll = body.scrollTop;
+    const active = document.activeElement;
+    const focusKey = body.contains(active) ? active.dataset.focus : null;
     if (query) body.replaceChildren(searchResults());
     else if (shelf !== null) body.replaceChildren(el("ul", { class: "side-a-topics" }, ...topics.filter((topic) => topic.shelf === shelf).map(topicRow)));
     else {
       const popular = POPULAR.map((id) => topics.find((topic) => topic.id === id)).filter(Boolean);
       body.replaceChildren(el("h3", { class: "side-a-sub" }, "Popular"), el("ul", { class: "side-a-topics" }, ...popular.map(topicRow)),
         el("p", { class: "drawer-note" }, "Pick a shelf above for everything else, or search."));
+    }
+    if (focusKey) {
+      const next = body.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`);
+      next?.focus({ preventScroll: true });
     }
     body.scrollTop = scroll;
     shelves.hidden = Boolean(query);
@@ -214,19 +240,32 @@ export function createSidebar({ layers, ui }) {
   // Layers change often (every refresh); repaint at most a few times a second, and never the field
   // being used, so a dragged slider or an open menu is not rebuilt under the pointer.
   let timer = 0;
-  layers.onChange(() => {
+  let pressing = false;
+  function repaintSoon() {
     if (root.hidden) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
+      if (pressing) return;
       const active = document.activeElement;
       const busy = root.contains(active) && (active.tagName === "SELECT" || active.type === "range");
       paintOnMap();
       if (!busy) paintCard();
       paintBody();
     }, 150);
-  });
+  }
+  // Keep the pressed control in the DOM until the browser delivers its click.
+  body.addEventListener("pointerdown", () => { pressing = true; });
+  function releasePress() {
+    if (!pressing) return;
+    pressing = false;
+    repaintSoon();
+  }
+  window.addEventListener("pointerup", releasePress);
+  window.addEventListener("pointercancel", releasePress);
+  window.addEventListener("blur", releasePress);
+  layers.onChange(repaintSoon);
   // A layer turned on anywhere (search, the assistant, a shared link) gets the card.
-  document.addEventListener("earth:layerdata", (event) => { if (!focus && event.detail?.id) { focus = event.detail.id; paintOnMap(); paintCard(); } });
+  document.addEventListener("earth:layerdata", (event) => { if (!focus && !expanded && event.detail?.id) { focus = event.detail.id; paintOnMap(); paintCard(); } });
 
   paintAll();
   // The icons come in once their shapes have loaded; until then rows show a coloured dot.
