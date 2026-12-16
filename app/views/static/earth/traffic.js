@@ -9,7 +9,8 @@
 // local time of day (rush hours are slower). With a TomTom key, each road takes the relative speed of
 // the nearest TomTom live-flow segment, refreshed every two minutes. In the Netherlands, keyless, roads
 // next to an NDW sensor drive at the speed it measured in the last minute (matched by distance and, on
-// one-way carriageways, by travel direction). Cars turn at junctions and keep to one-way streets.
+// one-way carriageways, by travel direction). How cars drive is in traffic-sim.js, and how map lines
+// become a road network is in road-graph.js.
 //
 // Every vehicle is a tiny 3D model (car, van, box lorry, articulated lorry or bus, in a random colour,
 // from boxmodels.js), all drawn by vehicles3d.js in one instanced draw per kind. From high up the models
@@ -17,7 +18,10 @@
 
 import { Cesium } from "./scene.js";
 import { terrariumUrl } from "./terrain.js";
+import { serveStreetTiles } from "./street-tiles.js";
 import { getJSON } from "./net.js";
+import { joinTiles, leaveTile, linkTile } from "./road-graph.js";
+import { drivesOnLeft, FREE_FLOW, isDeadEnd, isEdge, PER_KM, TrafficSim } from "./traffic-sim.js";
 import { vehicleColour, vehicleKind } from "./boxmodels.js";
 import { VehicleInstances } from "./vehicles3d.js";
 
@@ -25,12 +29,10 @@ const ZOOM = 14;
 const DEM_ZOOM = 13;
 const MAX_HEIGHT = 30000; // camera height (m) above which roads are too small to simulate
 const MAX_RING = 3; // road tiles each way from the centre (7 × 7 at most, ~17 km across)
-const FREE_FLOW = { motorway: 110, trunk: 90, primary: 70, secondary: 55, tertiary: 45, minor: 30, service: 15, busway: 35 };
-const PER_KM = { motorway: 40, trunk: 30, primary: 24, secondary: 16, tertiary: 12, minor: 5, service: 2, busway: 3 };
-const SENSITIVITY = { motorway: 0.75, trunk: 0.7, primary: 0.6, secondary: 0.5, tertiary: 0.4, minor: 0.25, service: 0.1, busway: 0.3 };
 const RAD = Math.PI / 180;
 const SETTLE_PER_STEP = 120; // vehicles set on the drawn ground per step, in turn
-const SPAWN_HEADWAY = 3; // simulated seconds between departures from one dead end
+const SPAWN_HEADWAY = 3; // simulated seconds between departures from one road end
+const LENGTH = { car: 4.6, van: 5.5, truck: 8, semi: 16, bus: 12 }; // m, to keep cars apart
 const LIFT = 7; // the road line rides this far above the ground it was built on (traffic-worker LIFT)
 
 /** Share of peak traffic at a local hour: quiet at night, peaks around 08:00 and 17:30. */
@@ -103,14 +105,6 @@ function distanceKm(lon1, lat1, lon2, lat2) {
   return Math.hypot(x, y) * 6371;
 }
 
-/** A single road must meet this node, and the endpoint must be inside its vector tile. */
-export function isTrafficDeadEnd(nodes, line, atStart) {
-  if (line.cls !== "minor" && line.cls !== "service") return false;
-  const local = atStart ? line.startLocal : line.endLocal;
-  const key = atStart ? line.startKey : line.endKey;
-  return local === true && nodes.get(key)?.length === 1;
-}
-
 export function createTraffic(earth, { config, say }) {
   const { viewer, scene } = earth;
   const camera = viewer.camera;
@@ -123,6 +117,7 @@ export function createTraffic(earth, { config, say }) {
   const pending = new Map();
   let seq = 0;
   for (const worker of pool) {
+    serveStreetTiles(worker);
     worker.onmessage = ({ data }) => {
       const job = pending.get(data.id);
       if (!job) return;
@@ -138,17 +133,18 @@ export function createTraffic(earth, { config, say }) {
   });
 
   const vehicles = scene.primitives.add(new VehicleInstances());
-  const tiles = new Map(); // "x/y" → roads (or a promise while loading)
+  const tiles = new Map(); // "x/y" → {key, x, y, roads, seams} (or a promise while loading)
+  const sim = new TrafficSim();
   let on = false;
   let max = 3000;
   let speedUp = 5;
   let lines = [];
-  let cars = [];
-  let spawnPoints = [];
-  let spawnIndex = 0;
+  let entries = []; // road ends where cars come in: {line, atStart}
+  let entryIndex = 0;
+  let shares = new Float64Array(); // running total of the traffic each road carries
+  let freshRoads = true; // no car has been put on these roads yet
   let simulatedSeconds = 0;
   let targetCount = 0;
-  let activeRoads = new Set();
   let load = 0.5;
   let status = "Off.";
   let live = 0;
@@ -166,6 +162,7 @@ export function createTraffic(earth, { config, say }) {
   const spot = new Cesium.Cartographic();
   let settleNext = 0;
   function settle(car) {
+    if (car.line.hidden) return;
     Cesium.Ellipsoid.WGS84.cartesianToCartographic(car.pos, spot);
     const ground = scene.globe.getHeight(spot);
     car.sink = ground === undefined ? LIFT - 1 : Math.max(-3, Math.min(LIFT + 6, spot.height - ground - 0.2));
@@ -173,22 +170,26 @@ export function createTraffic(earth, { config, say }) {
 
   /** Write every vehicle into the instanced renderer: on its road, facing along it, on the ground. */
   function draw() {
+    const { cars } = sim;
     if (!cars.length) { vehicles.begin(Cesium.Cartesian3.ZERO, 1); vehicles.commit(); return; }
     for (let n = 0; n < SETTLE_PER_STEP && n < cars.length; n++) settle(cars[settleNext++ % cars.length]);
     vehicles.begin(cars[0].pos, 60000);
     for (const car of cars) {
-      const { pos } = car.line;
-      const a = 3 * car.seg, b = a + 3, sign = car.forward ? 1 : -1;
+      if (car.line.hidden) continue; // in a tunnel
+      const { heading } = car;
       Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(car.pos, up);
-      fwd.x = (pos[b] - pos[a]) * sign; fwd.y = (pos[b + 1] - pos[a + 1]) * sign; fwd.z = (pos[b + 2] - pos[a + 2]) * sign;
       // Level with the ground: drop the climb, keep the heading.
-      const climb = Cesium.Cartesian3.dot(fwd, up);
-      fwd.x -= up.x * climb; fwd.y -= up.y * climb; fwd.z -= up.z * climb;
+      const climb = heading.x * up.x + heading.y * up.y + heading.z * up.z;
+      fwd.x = heading.x - up.x * climb; fwd.y = heading.y - up.y * climb; fwd.z = heading.z - up.z * climb;
       const length = Math.hypot(fwd.x, fwd.y, fwd.z);
       if (length < 1e-9) { fwd.x = up.y; fwd.y = -up.x; fwd.z = 0; } else { fwd.x /= length; fwd.y /= length; fwd.z /= length; }
       const sink = car.sink ?? LIFT - 1;
-      at.x = car.pos.x - up.x * sink; at.y = car.pos.y - up.y * sink; at.z = car.pos.z - up.z * sink;
-      vehicles.add(car.kind, at, fwd, up, car.colour[0], car.colour[1], car.colour[2]);
+      // To the car's lane, on its right (forward × up). From afar models are drawn larger, so lanes spread a little.
+      const side = car.side * vehicles.grownAt(car.kind, Cesium.Cartesian3.distance(camera.positionWC, car.pos), 1.5);
+      at.x = car.pos.x - up.x * sink + (fwd.y * up.z - fwd.z * up.y) * side;
+      at.y = car.pos.y - up.y * sink + (fwd.z * up.x - fwd.x * up.z) * side;
+      at.z = car.pos.z - up.z * sink + (fwd.x * up.y - fwd.y * up.x) * side;
+      vehicles.add(car.kind, at, fwd, up, car.colour[0], car.colour[1], car.colour[2], car.size);
     }
     vehicles.commit();
     scene.requestRender();
@@ -203,15 +204,27 @@ export function createTraffic(earth, { config, say }) {
   }
 
   async function loadTile(x, y) {
-    const { roads, flow } = await decode(x, y);
+    const { roads, nodes, flow } = await decode(x, y);
+    const tile = { key: `${x}/${y}`, x, y, ...linkTile(roads, nodes) };
     for (const road of roads) {
       road.length = road.cum[road.cum.length - 1];
+      road.tile = tile;
       road.level = null;
       road.closed = false;
     }
     matchFlow(roads, flow);
     matchSensors(roads, sensors);
-    return roads;
+    return tile;
+  }
+
+  const SIDES = [["w", -1, 0], ["e", 1, 0], ["n", 0, -1], ["s", 0, 1]];
+  /** Connect a tile that has just loaded to the loaded tiles around it. */
+  function join(tile) {
+    const world = 2 ** ZOOM;
+    for (const [side, dx, dy] of SIDES) {
+      const beside = tiles.get(`${(tile.x + dx + world) % world}/${tile.y + dy}`);
+      if (beside?.roads) joinTiles(tile, beside, side);
+    }
   }
 
   // --- NDW sensors (Netherlands, keyless) -------------------------------------------------------------
@@ -233,7 +246,7 @@ export function createTraffic(earth, { config, say }) {
   }
   function loadedBox() {
     let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
-    for (const roads of tiles.values()) if (Array.isArray(roads)) for (const line of roads) {
+    for (const { roads } of tiles.values()) if (roads) for (const line of roads) {
       west = Math.min(west, line.midLon); east = Math.max(east, line.midLon);
       south = Math.min(south, line.midLat); north = Math.max(north, line.midLat);
     }
@@ -242,7 +255,7 @@ export function createTraffic(earth, { config, say }) {
     return [west - pad, south - pad, east + pad, north + pad].map((v) => v.toFixed(4));
   }
   function rematch() {
-    for (const roads of tiles.values()) if (Array.isArray(roads)) matchSensors(roads, sensors);
+    for (const { roads } of tiles.values()) if (roads) matchSensors(roads, sensors);
     if (on && lines.length) rebuild();
   }
 
@@ -278,23 +291,6 @@ export function createTraffic(earth, { config, say }) {
     }
   }
 
-  // Position at `km` along a road, written into `out`. Cars remember their segment, so this is O(1)
-  // per frame (a car only ever moves a little way along).
-  function positionAt(car, out) {
-    const { cum, pos } = car.line;
-    let i = Math.min(car.seg ?? 0, cum.length - 2);
-    while (i > 0 && cum[i] > car.at) i--;
-    while (i < cum.length - 2 && cum[i + 1] < car.at) i++;
-    car.seg = i;
-    const span = cum[i + 1] - cum[i];
-    const t = span ? Math.min(1, Math.max(0, (car.at - cum[i]) / span)) : 0;
-    const a = 3 * i, b = a + 3;
-    out.x = pos[a] + (pos[b] - pos[a]) * t;
-    out.y = pos[a + 1] + (pos[b + 1] - pos[a + 1]) * t;
-    out.z = pos[a + 2] + (pos[b + 2] - pos[a + 2]) * t;
-    return out;
-  }
-
   // --- Which tiles --------------------------------------------------------------------------------
   function wantedTiles() {
     const height = earth.cameraHeight();
@@ -314,6 +310,11 @@ export function createTraffic(earth, { config, say }) {
     return list.sort((a, b) => a.d - b.d);
   }
 
+  function clear() {
+    sim.cars.length = 0;
+    lines = []; entries = []; targetCount = 0; freshRoads = true;
+  }
+
   let generation = 0;
   let keys = new Set();
   let rebuildTimer = 0;
@@ -331,7 +332,7 @@ export function createTraffic(earth, { config, say }) {
       status = "Zoom in to a city or town (below about 30 km) and traffic starts on its own.";
       clearTimeout(rebuildTimer); rebuildTimer = 0;
       keys.clear();
-      cars = []; lines = []; spawnPoints = []; targetCount = 0; activeRoads.clear();
+      clear();
       draw(); notify();
       return;
     }
@@ -339,7 +340,14 @@ export function createTraffic(earth, { config, say }) {
     if (gen !== generation) return;
     keys = new Set(want.map((t) => `${t.x}/${t.y}`));
     // Keep a few dozen tiles beyond the view so turning back costs nothing.
-    if (tiles.size > keys.size + 40) for (const key of [...tiles.keys()]) if (!keys.has(key) && tiles.size > keys.size + 24) tiles.delete(key);
+    if (tiles.size > keys.size + 40) for (const key of [...tiles.keys()]) {
+      if (keys.has(key) || tiles.size <= keys.size + 24) continue;
+      const tile = tiles.get(key);
+      tiles.delete(key);
+      if (!tile.roads) continue;
+      leaveTile(tile);
+      sim.cars = sim.cars.filter((car) => car.line.tile !== tile);
+    }
     const missing = want.filter((t) => !tiles.has(`${t.x}/${t.y}`));
     if (!missing.length) { rebuild(); return; }
     status = `Loading roads… (${keys.size - missing.length}/${keys.size} tiles)`;
@@ -347,9 +355,13 @@ export function createTraffic(earth, { config, say }) {
     if (missing.length < keys.size) rebuild(); // the loaded part starts at once
     await Promise.all(missing.map(async (t) => {
       const key = `${t.x}/${t.y}`;
-      const job = loadTile(t.x, t.y).catch(() => []);
+      const job = loadTile(t.x, t.y).catch(() => null);
       tiles.set(key, job);
-      tiles.set(key, await job);
+      const tile = await job;
+      if (tiles.get(key) !== job) return; // let go while it loaded
+      if (!tile) { tiles.delete(key); return; } // asked for again when the camera next stops
+      tiles.set(key, tile);
+      join(tile);
       // A tile a later view also wants still counts: rebuild for whatever view is current.
       if (on && keys.has(key)) scheduleRebuild();
     }));
@@ -359,9 +371,8 @@ export function createTraffic(earth, { config, say }) {
   // TomTom refreshes every two minutes: re-read the flow for the loaded tiles onto the same roads.
   async function refreshFlow() {
     if (!on) return;
-    await Promise.all([...tiles.entries()].map(async ([key, roads]) => {
-      if (!Array.isArray(roads) || !roads.length) return;
-      const [x, y] = key.split("/").map(Number);
+    await Promise.all([...tiles.values()].map(async ({ x, y, roads }) => {
+      if (!roads?.length) return;
       try { matchFlow(roads, (await decode(x, y)).flow); matchSensors(roads, sensors); } catch { /* keep the last speeds */ }
     }));
     if (on && lines.length) rebuild();
@@ -373,105 +384,93 @@ export function createTraffic(earth, { config, say }) {
     const now = new Date();
     return (((now.getUTCHours() + now.getUTCMinutes() / 60 + lon / 15) % 24) + 24) % 24;
   }
-  function roadSpeed(line) {
-    const free = FREE_FLOW[line.cls];
-    if (line.closed) return 0;
-    if (line.level !== null) return free * Math.max(0.04, line.level);
-    return free * (1 - 0.7 * SENSITIVITY[line.cls] * load ** 2);
-  }
-  function setSpeed(car) {
-    car.speed = roadSpeed(car.line) * car.jitter;
+  // --- Where cars come from ---------------------------------------------------------------------------
+  // They set off from dead-end streets and drive in where the loaded roads end. Roads out of sight are topped
+  // up directly, which is what keeps the expressways busy. Only when a place has just come into view with
+  // nothing on its roads are cars put where they can be seen, and then all together.
+  const bounds = new Cesium.BoundingSphere(undefined, 20);
+  let view = null;
+  const seen = (x, y, z) => {
+    bounds.center.x = x; bounds.center.y = y; bounds.center.z = z;
+    return view.computeVisibility(bounds) !== Cesium.Intersect.OUTSIDE;
+  };
+  const look = () => { view = camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC); };
+
+  function newCar(line, forward, at, grown) {
+    const kind = vehicleKind(line.cls);
+    const color = Cesium.Color.fromCssColorString(vehicleColour(kind));
+    const car = sim.add(line, forward, at, { kind, colour: [color.red, color.green, color.blue], length: LENGTH[kind] ?? 5 }, { grown });
+    settle(car);
+    return car;
   }
 
-  /** At the end of a road, carry on along a road joined there (not back the way it came, and only
-   *  with the one-way direction); false at a dead end or the edge of the loaded area. */
-  function turn(car) {
-    const over = car.forward ? car.at - car.line.length : -car.at;
-    const options = nodes.get(car.forward ? car.line.endKey : car.line.startKey);
-    if (!options) return false;
-    let total = 0;
-    for (const o of options) if (o.line !== car.line && !o.line.closed && (o.atStart ? o.line.oneway !== -1 : o.line.oneway !== 1)) total += PER_KM[o.line.cls];
-    if (!total) return false;
-    // Busier roads take more of the traffic.
-    let r = Math.random() * total, next = null;
-    for (const o of options) {
-      if (o.line === car.line || o.line.closed || (o.atStart ? o.line.oneway === -1 : o.line.oneway === 1)) continue;
-      next = o;
-      if ((r -= PER_KM[o.line.cls]) <= 0) break;
-    }
-    car.line = next.line;
-    car.forward = next.atStart;
-    car.at = next.atStart ? Math.min(over, next.line.length) : Math.max(0, next.line.length - over);
-    car.seg = next.atStart ? 0 : next.line.cum.length - 2;
-    setSpeed(car);
-    return true;
-  }
-
-  function spawn() {
-    const attempts = Math.min(spawnPoints.length, 16);
-    for (let i = 0; i < attempts; i++) {
-      const { line, atStart } = spawnPoints[spawnIndex++ % spawnPoints.length];
+  /** One more car at the end of a road, or null when every end tried has just sent one. */
+  function enter() {
+    for (let i = Math.min(entries.length, 16); i > 0; i--) {
+      const { line, atStart } = entries[entryIndex++ % entries.length];
       const lastDeparture = atStart ? "lastStartDeparture" : "lastEndDeparture";
       if (simulatedSeconds - (line[lastDeparture] ?? -Infinity) < SPAWN_HEADWAY) continue;
       line[lastDeparture] = simulatedSeconds;
-      const kind = vehicleKind(line.cls);
-      const color = Cesium.Color.fromCssColorString(vehicleColour(kind));
-      const car = {
-        line, forward: atStart, at: atStart ? 0 : line.length,
-        seg: atStart ? 0 : line.cum.length - 2,
-        jitter: 0.85 + Math.random() * 0.3, kind, colour: [color.red, color.green, color.blue],
-        pos: new Cesium.Cartesian3(),
-      };
-      setSpeed(car);
-      positionAt(car, car.pos);
-      cars.push(car);
-      return true;
+      return newCar(line, atStart, atStart ? 0 : line.length, 0);
     }
-    return false;
+    return null;
   }
 
-  // Junctions: every road end, so a car reaching one turns onto a connecting road.
-  let nodes = new Map();
-  function rebuild() {
-    lines = [];
-    for (const key of keys) { const roads = tiles.get(key); if (Array.isArray(roads)) for (const line of roads) lines.push(line); }
-    nodes = new Map();
-    for (const line of lines) {
-      let a = nodes.get(line.startKey); if (!a) nodes.set(line.startKey, (a = [])); a.push({ line, atStart: true });
-      let b = nodes.get(line.endKey); if (!b) nodes.set(line.endKey, (b = [])); b.push({ line, atStart: false });
+  /** One more car somewhere along the roads, the busy ones more often; only out of sight unless `anywhere`. */
+  function place(anywhere) {
+    const total = shares.at(-1);
+    if (!total) return null;
+    const want = Math.random() * total;
+    let low = 0, high = shares.length - 1;
+    while (low < high) { const middle = (low + high) >> 1; if (shares[middle] < want) low = middle + 1; else high = middle; }
+    const line = lines[low], along = Math.random() * line.length;
+    if (!anywhere) {
+      const p = 3 * Math.floor(Math.random() * line.cum.length);
+      // Seen from here, the whole road should be out of the picture: its ends and one corner stand for it.
+      for (const q of [0, p, line.pos.length - 3]) if (seen(line.pos[q], line.pos[q + 1], line.pos[q + 2])) return null;
     }
+    return newCar(line, line.oneway ? line.oneway !== -1 : Math.random() < 0.5, along, anywhere ? 0.01 : 1);
+  }
+
+  function rebuild({ keepCars = false } = {}) {
+    lines = [];
+    for (const key of keys) { const tile = tiles.get(key); if (tile?.roads) for (const line of tile.roads) lines.push(line); }
     // Most vehicles go where you are looking: weight falls off past about one camera height.
     const { lon: clon, lat: clat } = earth.center();
     const near = Math.max(0.8, earth.cameraHeight() / 1000);
     const hour = localHour();
-    load = demand(hour);
+    load = sim.load = demand(hour);
+    sim.left = drivesOnLeft(clon, clat);
     live = 0;
     measured = 0;
-    spawnPoints = [];
+    entries = [];
+    shares = new Float64Array(lines.length);
     let total = 0;
+    const weightOf = (line) => 1 / (1 + (distanceKm(clon, clat, line.midLon, line.midLat) / near) ** 2);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (line.level !== null) live++;
       if (line.sensor) measured++;
-      if (line.closed) continue;
-      const weight = 1 / (1 + (distanceKm(clon, clat, line.midLon, line.midLat) / near) ** 2);
-      total += weight * line.length * PER_KM[line.cls] * (0.15 + load) * (line.level === null ? 1 : 1 + 1.5 * (1 - line.level));
-      if (line.oneway !== -1 && isTrafficDeadEnd(nodes, line, true)) spawnPoints.push({ line, atStart: true });
-      if (line.oneway !== 1 && isTrafficDeadEnd(nodes, line, false)) spawnPoints.push({ line, atStart: false });
+      if (!line.closed && !line.hidden) {
+        total += weightOf(line) * line.length * PER_KM[line.cls] * (0.15 + load) * (line.level === null ? 1 : 1 + 1.5 * (1 - line.level));
+        for (const atStart of [true, false]) {
+          if (line.oneway === (atStart ? -1 : 1)) continue;
+          if (isDeadEnd(line, atStart) || (isEdge(line, atStart) && PER_KM[line.cls] > 2)) entries.push({ line, atStart });
+        }
+      }
+      shares[i] = total;
     }
     targetCount = Math.min(max, Math.round(total * 4));
-    activeRoads = new Set(lines);
-    // Keep visible cars on unloaded roads until they leave the view or rejoin the loaded network.
-    const view = camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC);
-    const bounds = new Cesium.BoundingSphere(undefined, 20);
-    cars = cars.filter((car) => {
-      if (activeRoads.has(car.line)) { setSpeed(car); return true; }
-      bounds.center = car.pos;
-      return view.computeVisibility(bounds) !== Cesium.Intersect.OUTSIDE;
-    });
+    // Cars left behind by a move of the camera make room for cars here, once they are out of sight.
+    look();
+    if (!keepCars) sim.cars = sim.cars.filter((car) => (keys.has(car.line.tile.key) && weightOf(car.line) > 0.08) || seen(car.pos.x, car.pos.y, car.pos.z));
+    if (freshRoads || sim.cars.length < targetCount * 0.3) {
+      for (let tries = targetCount * 2; tries > 0 && sim.cars.length < targetCount; tries--) place(true);
+      freshRoads = !sim.cars.length;
+    }
     draw();
-    if (!spawnPoints.length && !cars.length) {
-      if (lines.length) status = "No mapped local-road dead ends in this view.";
+    if (!entries.length && !sim.cars.length) {
+      if (lines.length) status = "No roads for cars in this view.";
       notify();
       return;
     }
@@ -489,31 +488,20 @@ export function createTraffic(earth, { config, say }) {
     scene.requestRender();
   }
 
+  let sinceLook = 0;
   function step() {
-    if (!on || (!cars.length && (!spawnPoints.length || !targetCount))) return;
+    if (!on || (!sim.cars.length && !targetCount)) return;
     const now = performance.now();
     if (now - last < 30) return; // ~30 moves a second: smooth, and half the work at 60 fps
-    const elapsed = Math.min(100, now - last) * speedUp;
-    const hours = elapsed / 3.6e6;
-    simulatedSeconds += elapsed / 1000;
+    const real = Math.min(100, now - last) / 1000;
+    simulatedSeconds += real * speedUp;
     last = now;
-    let kept = 0;
-    for (const car of cars) {
-      car.at += (car.forward ? 1 : -1) * car.speed * hours;
-      if (car.at > car.line.length || car.at < 0) {
-        if (activeRoads.has(car.line) && isTrafficDeadEnd(nodes, car.line, !car.forward)) continue;
-        if (!turn(car)) {
-          car.at = car.forward ? car.line.length : 0;
-          // A blocked junction or a tile edge can turn a car back, but cannot end its trip.
-          if (!car.line.oneway) car.forward = !car.forward;
-        }
-      }
-      positionAt(car, car.pos);
-      cars[kept++] = car;
-    }
-    cars.length = kept;
-    for (let i = 0; i < 4 && cars.length < targetCount && spawnPoints.length; i++) {
-      if (!spawn()) break;
+    sim.step(real * speedUp, real);
+    if (sim.cars.length < targetCount) {
+      if (++sinceLook > 10) { sinceLook = 0; look(); }
+      // Mostly out of sight along the roads; a few from street ends, which may be in view.
+      for (let i = 0; i < 12 && sim.cars.length < targetCount; i++) place(false);
+      if (sim.cars.length < targetCount) enter();
     }
     draw();
   }
@@ -540,7 +528,7 @@ export function createTraffic(earth, { config, say }) {
       clearInterval(sensorTimer);
       sensors = [];
       clearTimeout(rebuildTimer); rebuildTimer = 0;
-      cars = []; lines = []; spawnPoints = []; targetCount = 0; activeRoads.clear();
+      clear();
       draw();
       status = "Off.";
       scene.requestRender();
@@ -587,6 +575,7 @@ export function createTraffic(earth, { config, say }) {
     get on() { return on; },
     // Vehicles drawn now, by kind: every one is a 3D model.
     get drawn() { return vehicles.counts(); },
+    get cars() { return sim.cars; },
     set,
     get status() { return status; },
     get max() { return max; },
@@ -594,7 +583,7 @@ export function createTraffic(earth, { config, say }) {
     get live() { return Boolean(flowUrl); },
     // Roads driving at a speed an NDW sensor measured in the last minute (Netherlands only).
     get measured() { return measured; },
-    setMax(value) { max = Math.max(100, Math.min(6000, value)); if (on && lines.length) rebuild(); },
+    setMax(value) { max = Math.max(100, Math.min(6000, value)); if (on && lines.length) rebuild({ keepCars: true }); },
     setSpeed(value) { speedUp = Math.max(1, Math.min(120, value)); notify(); },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };

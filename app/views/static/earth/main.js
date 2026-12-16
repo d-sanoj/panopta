@@ -130,7 +130,7 @@ async function boot() {
   bootSequence.stage("layers");
   const layers = createLayers(earth, { api, say });
   const air = createAir(earth, layers, { api, say });
-  earth.air = air; // the buildings skip loading while the camera rides with a fast aircraft
+  earth.air = air; // the buildings plan differently while the camera rides with an aircraft
   const bridge = createBridge(earth, { layers, air });
   const space = createSpace(earth, layers, { api, say });
   // Meteor streaks and wind turbines are drawn at their real height, not flattened onto the ground.
@@ -234,55 +234,50 @@ async function boot() {
   await layersLoaded;
 
   // --- Selection ----------------------------------------------------------------------------------
-  let ring = null;
-  let ringIn = null; // a ring drawn in a layer's icon collection: { collection, billboard, target }
+  // The selection ring copies the place of whatever it marks just before each frame, so it never settles
+  // at another height than the icon inside it, however the terrain under them sharpens.
+  let ring = null; // { collection, billboard, target, icon, from }
   function clearRing() {
-    if (ring) viewer.entities.remove(ring);
+    if (ring) scene.primitives.remove(ring.collection);
     ring = null;
-    if (ringIn && !ringIn.collection.isDestroyed()) ringIn.collection.remove(ringIn.billboard);
-    ringIn = null;
   }
 
-  // The selection ring. For an icon on a layer it is drawn in the icon's own collection, at the icon's
-  // position with the same ground clamping, so the two move together while terrain refines (two
-  // separately clamped markers settle at different moments and drift apart while zooming).
+  const ringGround = new Cesium.Cartographic(), ringSpot = new Cesium.Cartesian3();
+  function ringPosition() {
+    const { kind, key, layer, feature } = ring.target;
+    if (kind === "aircraft") return air.positionOf(key);
+    if (kind === "satellite") return space.positionOf(feature);
+    if (kind === "sky") return sky.positionOf(feature.sky);
+    // A redraw (new data, another zoom) replaces the layer's icons: find this one again, once per redraw.
+    const drawn = layer?.id ? layers.iconsOf(layer.id) : null;
+    if (drawn !== ring.from || (ring.icon && !drawn.contains(ring.icon))) {
+      ring.from = drawn;
+      ring.icon = drawn ? layers.iconOf(layer.id, feature) : null;
+    }
+    if (ring.icon) return ring.icon._clampedPosition ?? ring.icon.position;
+    // No icon of its own (inside a cluster, or a heat map): the ground at its coordinates.
+    if (feature.geometry?.type !== "Point") return null;
+    Cesium.Cartographic.fromDegrees(...feature.geometry.coordinates.slice(0, 2), 0, ringGround);
+    ringGround.height = scene.globe.getHeight(ringGround) ?? 0;
+    return Cesium.Ellipsoid.WGS84.cartographicToCartesian(ringGround, ringSpot);
+  }
+
+  function placeRing() {
+    if (!ring) return;
+    const position = ringPosition();
+    ring.billboard.show = Boolean(position);
+    if (position) ring.billboard.position = position;
+  }
+  scene.preRender.addEventListener(placeRing);
+
   function ringAt(target) {
     clearRing();
-    if (target.kind !== "aircraft" && target.kind !== "satellite" && target.layer?.id) {
-      const icon = layers.iconOf(target.layer.id, target.feature);
-      if (icon) {
-        const billboard = icon.collection.add({
-          position: icon.billboard.position, image: icons.ring("#ffffff"), width: 44, height: 44,
-          heightReference: icon.billboard.heightReference, disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          id: { layerId: target.layer.id, feature: icon.billboard.id.feature, marker: true },
-        });
-        billboard.liftedTo = icon.billboard.liftedTo;
-        ringIn = { collection: icon.collection, billboard, target };
-        return;
-      }
-    }
-    let position;
-    if (target.kind === "aircraft") position = new Cesium.CallbackPositionProperty(() => air.positionOf(target.key), false);
-    else if (target.kind === "satellite") position = new Cesium.CallbackPositionProperty(() => space.positionOf(target.feature), false);
-    else if (target.kind === "sky") position = new Cesium.CallbackPositionProperty(() => sky.positionOf(target.feature.sky), false);
-    else if (target.feature.geometry?.type === "Point") {
-      const [lon, lat] = target.feature.geometry.coordinates;
-      position = Cesium.Cartesian3.fromDegrees(lon, lat);
-    }
-    if (!position) return;
-    ring = viewer.entities.add({
-      position,
-      billboard: {
-        image: icons.ring("#ffffff"), width: 44, height: 44, scale: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        heightReference: ["aircraft", "satellite", "sky"].includes(target.kind) ? Cesium.HeightReference.NONE : Cesium.HeightReference.CLAMP_TO_GROUND,
-      },
-    });
-  }
-  // A layer redrawn from new data rebuilds its icons: put the ring back on the selected one.
-  for (const type of ["earth:layerdata", "earth:layerfilter"]) {
-    document.addEventListener(type, (event) => {
-      if (ringIn && ringIn.target.layer.id === event.detail.id && ringIn.collection.isDestroyed()) { const { target } = ringIn; ringIn = null; ringAt(target); }
-    });
+    const collection = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
+    const id = target.layer?.id && target.feature ? { layerId: target.layer.id, feature: target.feature, kind: target.kind, key: target.key } : undefined;
+    ring = { collection, target, icon: null, from: undefined,
+      billboard: collection.add({ image: icons.ring("#ffffff"), width: 44, height: 44, disableDepthTestDistance: Number.POSITIVE_INFINITY, id }) };
+    placeRing();
+    scene.requestRender();
   }
 
   function flyToFeature(feature, layer) {
@@ -610,7 +605,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
+  window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

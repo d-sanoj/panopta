@@ -1,105 +1,124 @@
+// The street basemap: OpenFreeMap vector tiles painted as Positron Day or Night by a pool of workers.
+//
+// One 512 px source tile covers four of Cesium's 256 px tiles, and the deepest source level covers every
+// tile below it. So most of a zoom repaints data that is already decoded, with no download to wait for.
+
 import * as Cesium from "../vendor/cesium/index.js";
-import { preloadPositron, requestPositron } from "./positron.js";
 import { getJSON } from "./net.js";
-import { retryingResource, withRetry } from "./robust.js";
+import { withRetry } from "./robust.js";
+import { serveStreetTiles } from "./street-tiles.js";
 
 const SIZE = 512;
-const STREET_DETAIL_LEVEL = 19;
-const LOCAL_VECTOR_LEVEL = 16;
-const sourceTiles = new Map();
+const MAX_LEVEL = 19;
+const MAX_PENDING = 64;
+const KEPT = 24; // decoded source tiles per worker, as in street-map-worker.js
+const SPREAD = 4; // a worker this much busier than the idlest one shares its tile
+
 const pending = new Map();
 let nextId = 0;
-let worker;
+let pool = [];
 
-function renderTile(bytes, style) {
-  if (!worker) {
-    worker = new Worker(new URL("./street-map-worker.js", import.meta.url), { type: "module" });
-    worker.onmessage = ({ data }) => {
-      const job = pending.get(data.id);
-      pending.delete(data.id);
-      if (data.error) job?.reject(new Error(data.error));
-      else if (job) job.resolve(data.image);
-      else data.image?.close();
-    };
-    worker.onerror = () => {
-      for (const job of pending.values()) job.reject(new Error("The street map renderer stopped."));
-      pending.clear();
-      worker.terminate();
-      worker = null;
-    };
+function failAll(worker) {
+  worker.port.terminate();
+  pool = pool.filter(other => other !== worker);
+  for (const [id, job] of pending) if (job.worker === worker) {
+    pending.delete(id);
+    job.reject(new Error("The street map renderer stopped."));
   }
+}
+
+function workers() {
+  if (pool.length) return pool;
+  const size = Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) >> 1));
+  pool = Array.from({ length: size }, () => {
+    const worker = { port: new Worker(new URL("./street-map-worker.js", import.meta.url), { type: "module" }), busy: 0, tiles: new Set() };
+    worker.port.onmessage = ({ data }) => {
+      const job = pending.get(data.id);
+      if (!job) { data.image?.close(); return; }
+      pending.delete(data.id);
+      worker.busy--;
+      if (data.error) job.reject(new Error(data.error));
+      else job.resolve(data.image);
+    };
+    worker.port.onerror = () => failAll(worker);
+    serveStreetTiles(worker.port);
+    return worker;
+  });
+  return pool;
+}
+
+/** The worker for a source tile: one that holds it already, unless another is much less busy. */
+export function chooseWorker(all, url) {
+  const idlest = all.reduce((best, worker) => worker.busy < best.busy ? worker : best);
+  const holder = all.filter(worker => worker.tiles.has(url)).reduce((best, worker) => !best || worker.busy < best.busy ? worker : best, null);
+  return holder && holder.busy < idlest.busy + SPREAD ? holder : idlest;
+}
+
+function remember(worker, url) {
+  worker.tiles.delete(url);
+  worker.tiles.add(url);
+  if (worker.tiles.size > KEPT) worker.tiles.delete(worker.tiles.values().next().value);
+}
+
+function paint(job) {
+  const worker = chooseWorker(workers(), job.url);
+  remember(worker, job.url);
+  worker.busy++;
   return new Promise((resolve, reject) => {
     const id = ++nextId;
-    pending.set(id, { resolve, reject });
-    worker.postMessage({ id, bytes, size: SIZE, ...style }, [bytes]);
+    pending.set(id, { resolve, reject, worker });
+    worker.port.postMessage({ id, ...job });
   });
 }
 
-// Adjacent overzoom tiles and both themes can reuse the same source request.
-function fetchSourceTile(tile) {
-  const key = tile.url;
-  const previous = sourceTiles.get(key);
-  const bytes = previous ?? tile.fetchArrayBuffer();
-  if (!bytes) return undefined;
-  sourceTiles.delete(key);
-  sourceTiles.set(key, bytes);
-  if (sourceTiles.size > 16) sourceTiles.delete(sourceTiles.keys().next().value);
-  if (!previous) bytes.catch(() => {
-    if (sourceTiles.get(key) === bytes) sourceTiles.delete(key);
-  });
-  return bytes;
+// Download and decode a source tile before a visible tile asks for it.
+function warm(url) {
+  const all = workers();
+  if (all.some(worker => worker.tiles.has(url))) return;
+  // Spread by what each worker already holds, because warming does not count as busy.
+  const worker = all.reduce((best, other) => other.tiles.size < best.tiles.size ? other : best);
+  remember(worker, url);
+  worker.port.postMessage({ warm: url });
 }
 
-export async function streetProvider(tileJsonUrl, credit, theme, names) {
-  preloadPositron(theme, tileJsonUrl);
+/** The source tile under an imagery tile, and which part of it the imagery tile shows. */
+export function streetSource(x, y, z, deepest = 14) {
+  const level = Math.min(z - 1, deepest);
+  const span = 2 ** (z - level);
+  return { x: Math.floor(x / span), y: Math.floor(y / span), z: level, span, column: x % span, row: y % span };
+}
+
+export async function streetProvider(tileJsonUrl, credit, theme, names, lowMemory = false) {
+  workers();
   const source = await withRetry(() => getJSON(tileJsonUrl, { signal: AbortSignal.timeout(5000) }), { attempts: 2 });
-  if (!source?.tiles?.[0]) throw new Error("The street map returned no tile URL.");
-  const template = retryingResource(source.tiles[0], 1);
-  const nativeLevel = source.maxzoom ?? 14;
+  const template = source?.tiles?.[0];
+  if (!template) throw new Error("The street map returned no tile URL.");
+  const deepest = source.maxzoom ?? 14;
+  const urlOf = ({ x, y, z }) => template.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+  // Cesium picks levels by this size. Understating it by half a level keeps a tile from being enlarged until
+  // its roads look thick and soft; small devices keep the cheaper level.
+  const logical = lowMemory ? SIZE / 2 : Math.round(SIZE / 2 / Math.SQRT2);
   const provider = new Cesium.UrlTemplateImageryProvider({
-    url: template,
-    tileWidth: SIZE / 2,
-    tileHeight: SIZE / 2,
-    maximumLevel: Math.max(nativeLevel, STREET_DETAIL_LEVEL),
-    credit: new Cesium.Credit(credit),
+    url: template, tileWidth: logical, tileHeight: logical, maximumLevel: MAX_LEVEL, credit: new Cesium.Credit(credit),
   });
-  provider.warmSource = (lon, lat, target) => {
-    const z = Math.min(nativeLevel, target);
-    const position = Cesium.Cartographic.fromDegrees(lon, lat);
-    const tile = provider.tilingScheme.positionToTileXY(position, z);
-    if (tile) return fetchSourceTile(template.getDerivedResource({ templateValues: { x: tile.x, y: tile.y, z } }));
+  const blank = document.createElement("canvas");
+  blank.width = blank.height = 1;
+  provider.requestImage = (x, y, z) => {
+    if (z < 1) return Promise.resolve(blank);
+    // Undefined tells Cesium to ask again, nearest tiles first.
+    if (pending.size >= MAX_PENDING) return undefined;
+    const { span, column, row, ...tile } = streetSource(x, y, z, deepest);
+    return paint({ url: urlOf(tile), theme, names, z, span, column, row, top: y / 2 ** z, bottom: (y + 1) / 2 ** z });
   };
-  provider.requestImage = (x, y, z, request) => {
-    if (z < 1) {
-      const empty = document.createElement("canvas");
-      empty.width = empty.height = SIZE;
-      return Promise.resolve(empty);
+  /** Loads the source tiles under these points for an imagery level. */
+  provider.warmSource = (points, level) => {
+    const z = Math.max(1, Math.min(level, MAX_LEVEL));
+    const urls = new Set();
+    for (const { lon, lat } of points) {
+      const at = provider.tilingScheme.positionToTileXY(Cesium.Cartographic.fromDegrees(lon, lat), z);
+      if (at) urls.add(urlOf(streetSource(at.x, at.y, z, deepest)));
     }
-    // Beyond the relief scales, paint directly from the shared native vector tile.
-    // This avoids the serial offscreen viewport and repeats no glyph or terrain requests.
-    const innerLatitude = y >= 2 ** z / 12 && y < 2 ** z * 11 / 12;
-    if (z >= LOCAL_VECTOR_LEVEL && innerLatitude) return paintVector(x, y, z, request);
-    return requestPositron(x, y, z, theme, tileJsonUrl, request, (deferred) => paintVector(x, y, z, deferred ? undefined : request), names);
+    for (const url of urls) warm(url);
   };
-  function paintVector(x, y, z, request) {
-    const sourceLevel = Math.min(z, nativeLevel);
-    const span = 2 ** (z - sourceLevel);
-    const templateValues = { x: Math.floor(x / span), y: Math.floor(y / span), z: sourceLevel };
-    if (z < nativeLevel) {
-      const tile = template.getDerivedResource({ templateValues, request });
-      return tile.fetchArrayBuffer()?.then((bytes) => renderTile(bytes, { z, theme, names, span, column: 0, row: 0 }));
-    }
-    const tile = template.getDerivedResource({
-      templateValues,
-      // A child leaving the view must not cancel the source request for its siblings.
-      request: request && new Cesium.Request({
-        throttle: request.throttle, throttleByServer: request.throttleByServer,
-        priorityFunction: request.priorityFunction, type: request.type,
-      }),
-    });
-    return fetchSourceTile(tile)?.then((bytes) => renderTile(bytes.slice(0), {
-      z, theme, names, span, column: x % span, row: y % span, key: tile.url,
-    }));
-  }
   return provider;
 }

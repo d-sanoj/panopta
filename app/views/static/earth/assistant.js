@@ -14,9 +14,13 @@ import { createPlacemarks, meansLastMark } from "./placemark.js";
 import { createAnalyst, describe as describeAnswer, numberOf, resolveField } from "./analyst.js";
 import { SHIPPED as STORIES } from "./storyplayer.js";
 import { currentLocale, t, tf } from "./i18n.js";
+import { lineIcon } from "./searchbox.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Offered in an empty conversation. Each works without an AI key; the last is a question for the model.
+const EXAMPLES = ["Earthquakes near Tokyo", "Fly to Mount Everest", "Thermal view, north up", "Directions from Paris to Lyon"];
+const QUESTION = "Which of these earthquakes is deepest?";
 const SATELLITE_GROUPS = ["sat-stations", "sat-imaging", "sat-weather", "sat-gnss", "sat-telecom", "sat-starlink", "sat-active", "satellites"];
 
 export function createAssistant(app, { api, say }) {
@@ -27,15 +31,22 @@ export function createAssistant(app, { api, say }) {
   const form = bar.querySelector("form");
   const input = bar.querySelector("input");
   const mic = bar.querySelector(".ask-mic");
-  const output = bar.querySelector(".ask-reply");
-  const hint = Object.assign(document.createElement("p"), { className: "ask-hint", textContent: "Hold Space to talk · 🎙 for a hands-free conversation · Esc to close" });
-  bar.append(hint);
+  const output = bar.querySelector(".ask-reply"); // always the newest reply; earlier ones are kept above it
+  const thread = bar.querySelector(".ask-thread");
+  const opening = bar.querySelector(".ask-start");
+  const fresh = bar.querySelector(".ask-new");
+  const foot = bar.querySelector(".ask-foot");
+  mic.append(lineIcon("mic"));
+  bar.querySelector(".ask-send").append(lineIcon("send"));
+  fresh.append(lineIcon("fresh"));
+  const hint = Object.assign(document.createElement("p"), { className: "ask-hint", textContent: "Hold Space to talk" });
+  foot.append(hint);
   const clearPins = Object.assign(document.createElement("button"), {
     type: "button", className: "button is-quiet clear-place-marks", textContent: t("Clear all pins"), hidden: true,
   });
   clearPins.addEventListener("click", placemarks.clear);
   placemarks.onChange((count) => { clearPins.hidden = count === 0; });
-  bar.append(clearPins);
+  foot.append(clearPins);
   const orb = Object.assign(document.createElement("div"), { className: "voice-orb", hidden: true });
   orb.setAttribute("aria-live", "polite");
   document.body.append(orb);
@@ -45,16 +56,81 @@ export function createAssistant(app, { api, say }) {
   getJSON(`${api}/assistant`).then((data) => {
     provider = data.provider;
     button.title = provider ? `Ask the globe (${data.model}) · Ctrl+K · hold Space to talk` : "Command the globe (Ctrl+K): plain commands work without an AI key";
+    paintStart();
   }).catch(() => {});
 
-  function openBar() {
-    bar.hidden = false;
+  // --- The conversation ------------------------------------------------------------------------
+  function paintStart() {
+    const examples = document.createElement("div");
+    examples.className = "ask-examples";
+    for (const text of [...EXAMPLES, ...(provider ? [QUESTION] : [])]) {
+      const chip = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+      chip.addEventListener("click", () => { voiceUsed = false; ask(text); });
+      examples.append(chip);
+    }
+    const lead = Object.assign(document.createElement("p"), { textContent: provider ? "Ask about what is on the globe, or say what to show." : "Say what to show." });
+    opening.replaceChildren(lead, examples);
+    if (!provider) opening.append(Object.assign(document.createElement("p"), { className: "ask-note",
+      textContent: "Commands work without an AI key. To ask questions too, add one under More, API keys." }));
+  }
+  paintStart();
+
+  const follow = () => { thread.scrollTop = thread.scrollHeight; };
+  new MutationObserver(follow).observe(output, { childList: true, characterData: true, subtree: true });
+
+  function bubble(className, text) {
+    const node = Object.assign(document.createElement("p"), { className, textContent: text });
+    node.dataset.noI18n = "";
+    return node;
+  }
+  // The newest reply becomes part of the record, then the new question goes under it.
+  function beginTurn(text) {
+    opening.hidden = true;
+    fresh.hidden = false;
+    if (output.textContent.trim()) output.before(bubble("ask-past", output.textContent));
+    output.before(bubble("ask-said", text));
+    while (thread.querySelectorAll(".ask-said").length > 30) thread.querySelector(".ask-said, .ask-past").remove();
+    output.textContent = "…";
+    follow();
+  }
+  fresh.addEventListener("click", () => {
+    if (busy) return;
+    history.length = 0;
+    for (const node of thread.querySelectorAll(".ask-said, .ask-past")) node.remove();
+    output.textContent = "";
+    opening.hidden = false;
+    fresh.hidden = true;
     input.focus();
-    if (!provider) output.textContent = t("No AI key is set, so plain commands work here: “earthquakes near Tokyo”, “follow BAW123”, “thermal, north up”, “rewind 3 hours”, “can I fly a drone here”. Add OPENAI_API_KEY or GEMINI_API_KEY for questions.");
+  });
+
+  function showBar(on) {
+    bar.hidden = !on;
+    document.body.classList.toggle("has-ask", on);
+    button.setAttribute("aria-expanded", String(on));
+  }
+  function closeBar() {
+    showBar(false);
+    realtime.stop();
+    if (conversation) mic.click();
+  }
+  bar.querySelector(".ask-close").addEventListener("click", closeBar);
+  // The search box hands its words over, by its Ask row or the Ask button beside them.
+  function take(text) {
+    openBar();
+    voiceUsed = false;
+    ask(text);
+  }
+  ui.search?.onAsk(take);
+
+  function openBar() {
+    showBar(true);
+    input.focus();
   }
   button.addEventListener("click", () => {
-    if (bar.hidden) openBar();
-    else { bar.hidden = true; realtime.stop(); }
+    const typed = ui.search?.take();
+    if (typed) take(typed);
+    else if (bar.hidden) openBar();
+    else closeBar();
   });
 
   // --- Helpers the actions use -----------------------------------------------------------------
@@ -768,7 +844,7 @@ export function createAssistant(app, { api, say }) {
   const meterLine = document.createElement("p");
   meterLine.className = "ask-meter";
   meterLine.hidden = true;
-  bar.append(meterLine);
+  foot.append(meterLine);
   function meter(usage) {
     if (usage) {
       spent.input += usage.input_tokens || 0;
@@ -846,6 +922,7 @@ export function createAssistant(app, { api, say }) {
   async function ask(text) {
     text = text.trim();
     if (!text || busy) return;
+    beginTurn(text);
     const local = await (async () => { try { return spotlightFrom(text) ?? await command(text); } catch (error) { return error.message; } })();
     if (local) {
       output.textContent = local; showOrb(local, false);
@@ -895,12 +972,21 @@ export function createAssistant(app, { api, say }) {
     event.preventDefault();
     voiceUsed = false;
     // During a live voice session, typing joins that conversation.
-    if (realtime?.sendText(input.value)) { input.select(); return; }
-    ask(input.value);
-    input.select();
+    const text = input.value.trim();
+    if (!text || busy) return;
+    input.value = "";
+    const before = output.textContent;
+    if (realtime?.sendText(text)) {
+      output.textContent = before;
+      beginTurn(text);
+      return;
+    }
+    ask(text);
   });
 
+  // The orb says what is heard and answered while the panel is closed; the open panel shows it itself.
   function showOrb(text, thinking) {
+    if (!bar.hidden && !listening) { orb.hidden = true; return; }
     orb.hidden = false;
     orb.textContent = text;
     orb.classList.toggle("is-thinking", thinking);
@@ -933,7 +1019,7 @@ export function createAssistant(app, { api, say }) {
   // The browser's speech recognition (Chrome and Safari send audio to their own speech service).
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognition = null, listening = false, conversation = false, pushing = false, voiceUsed = false, paused = false;
-  if (!Recognition) { mic.hidden = true; hint.textContent = "Voice needs Chrome, Edge or Safari · Esc to close"; }
+  if (!Recognition) { mic.hidden = true; hint.textContent = "Voice needs Chrome, Edge or Safari"; }
 
   function start({ continuous }) {
     if (!Recognition || listening) return;
@@ -979,7 +1065,7 @@ export function createAssistant(app, { api, say }) {
   function pauseRecognition() { if (conversation && listening) { paused = true; try { recognition.abort(); } catch { /* ignore */ } } }
   function resumeRecognition() { if (conversation && paused) { paused = false; setTimeout(() => start({ continuous: true }), 250); } }
 
-  const realtime = createRealtimeVoice({ api, bar, output, context, beforeStart: () => {
+  const realtime = createRealtimeVoice({ api, bar: foot, output, context, beforeStart: () => {
     conversation = false;
     pushing = false;
     voiceUsed = false;
@@ -1005,7 +1091,7 @@ export function createAssistant(app, { api, say }) {
 
   const typing = () => ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !bar.hidden) { bar.hidden = true; realtime.stop(); if (conversation) mic.click(); }
+    if (event.key === "Escape" && !bar.hidden) closeBar();
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); openBar(); }
     if (event.code === "Space" && !event.repeat && !typing() && !conversation && !realtime.active && Recognition) {
       event.preventDefault();

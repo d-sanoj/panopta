@@ -20,14 +20,23 @@ export const LIDAR_AREAS = [[-125.0, 24.4, -66.8, 49.5], [-170.0, 51.0, -129.9, 
   [-67.4, 17.8, -65.2, 18.6], [166.3, -47.4, 178.7, -34.3]];
 const RAD = 180 / Math.PI;
 
-/** The part of a 256×256 parent tile under child (x, y) `levels` zooms down, scaled up to 256×256. */
+/** The part of a 256×256 parent tile under child (x, y) `levels` zooms down, interpolated to 256×256. */
 export function upsample(parent, x, y, levels) {
   const factor = 1 << levels, size = 256 / factor;
   const ox = (x % factor) * size, oy = (y % factor) * size;
-  const out = new Int16Array(256 * 256);
+  const out = new Float32Array(256 * 256);
+  const place = (offset, i) => {
+    const at = Math.max(0, Math.min(255, offset + (i + 0.5) / factor - 0.5)), low = Math.min(254, Math.floor(at));
+    return [low, at - low];
+  };
   for (let row = 0; row < 256; row++) {
-    const source = (oy + Math.floor(row / factor)) * 256 + ox;
-    for (let col = 0; col < 256; col++) out[row * 256 + col] = parent[source + Math.floor(col / factor)];
+    const [y0, wy] = place(oy, row);
+    for (let col = 0; col < 256; col++) {
+      const [x0, wx] = place(ox, col), p = y0 * 256 + x0;
+      const top = parent[p] * (1 - wx) + parent[p + 1] * wx;
+      const bottom = parent[p + 256] * (1 - wx) + parent[p + 257] * wx;
+      out[row * 256 + col] = top * (1 - wy) + bottom * wy;
+    }
   }
   return out;
 }
@@ -89,7 +98,7 @@ export class TerrariumTerrainProvider {
     this._levelZeroError = Cesium.TerrainProvider.getEstimatedLevelZeroGeometricErrorForAHeightmap(
       this.tilingScheme.ellipsoid, SIZE, this.tilingScheme.getNumberOfXTilesAtLevel(0));
     this._decode = createPool(Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) >> 1)));
-    this._tiles = new Map(); // "z/x/y" → Promise<Int16Array>, oldest first
+    this._tiles = new Map(); // "z/x/y" → Promise<Float32Array>, oldest first
     this._cacheLimit = (navigator.deviceMemory || 8) <= 4 || matchMedia("(pointer: coarse)").matches ? 120 : 240;
     this._active = 0;
     this._lidarActive = 0;
@@ -154,6 +163,28 @@ export class TerrariumTerrainProvider {
       }
     }
     return Promise.allSettled(requests);
+  }
+
+  /** Ground heights at [lon, lat] points, read from the elevation tiles of zoom `z` without building any terrain. */
+  heightsAt(points, z) {
+    const n = 2 ** z, tiles = new Map();
+    const places = points.map(([lon, lat]) => {
+      const s = Math.sin((Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, lat)) * Math.PI) / 180);
+      const px = ((lon + 180) / 360) * n, py = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+      const x = Math.max(0, Math.min(n - 1, Math.floor(px))), y = Math.max(0, Math.min(n - 1, Math.floor(py)));
+      const key = `${x}/${y}`;
+      if (!tiles.has(key)) tiles.set(key, this._source(z, x, y));
+      return { key, u: (px - x) * 256 - 0.5, v: (py - y) * 256 - 0.5 };
+    });
+    return Promise.all(tiles.values()).then((sources) => {
+      const found = new Map([...tiles.keys()].map((key, i) => [key, sources[i]]));
+      return places.map(({ key, u, v }) => {
+        const heights = found.get(key);
+        const x = Math.max(0, Math.min(254, Math.floor(u))), y = Math.max(0, Math.min(254, Math.floor(v)));
+        const a = Math.max(0, Math.min(1, u - x)), b = Math.max(0, Math.min(1, v - y)), at = y * 256 + x;
+        return (heights[at] * (1 - a) + heights[at + 1] * a) * (1 - b) + (heights[at + 256] * (1 - a) + heights[at + 257] * a) * b;
+      });
+    });
   }
 
   requestTileGeometry(x, y, level, request) {

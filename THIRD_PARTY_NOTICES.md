@@ -28,7 +28,6 @@ are adapted from software released under the MIT License:
 ## Bundled libraries
 
 - CesiumJS, Apache License 2.0: `app/views/static/vendor/cesium/LICENSE.md`.
-- MapLibre GL JS 6.16.0, BSD 3-Clause: `app/views/static/vendor/maplibre/LICENSE.txt`.
 - hls.js, Apache License 2.0: `app/views/static/vendor/hls-LICENSE.txt`.
 - @jtarrio/webrtlsdr 3.0.7, Copyright 2024 Jacobo Tarrio Barreiro, Apache License 2.0:
   `app/views/static/vendor/webrtlsdr/LICENSE`.

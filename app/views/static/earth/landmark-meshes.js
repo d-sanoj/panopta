@@ -11,18 +11,6 @@ const SITE = {
 
 export const hasLandmarkMesh = (key) => key === "2950/6426";
 
-export function overlapsLandmark(site, part) {
-  const cosLat = Math.cos(site.lat * Math.PI / 180);
-  const east = ((part.west + part.east) / 2 - site.lon) * 111320 * cosLat;
-  const north = ((part.south + part.north) / 2 - site.lat) * 110540;
-  const distance = Math.hypot(east, north);
-  if (distance > site.radius) return false;
-  const width = (part.east - part.west) * 111320 * cosLat;
-  const depth = (part.north - part.south) * 110540;
-  return part.id === site.id || part.parentId === site.id ||
-    (distance < 20 && (part.name === site.name || (width > 125 && width < 195 && depth > 125 && depth < 195)));
-}
-
 export function createLandmarkMeshes(earth) {
   const { scene } = earth;
   const attached = new Map();

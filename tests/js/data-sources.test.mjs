@@ -101,14 +101,15 @@ test("ship replay interpolates between fixes and does not bridge long silences",
 });
 
 test("a z16 tile falling back to z15 takes the right quarter of its parent, scaled up", () => {
-  const parent = new Int16Array(256 * 256);
+  const parent = new Float32Array(256 * 256);
   for (let row = 0; row < 256; row++) for (let col = 0; col < 256; col++) parent[row * 256 + col] = row * 1000 + col;
   // Child (x odd, y even): the parent's top-right quarter.
   const child = upsample(parent, 3, 4, 1);
-  assert.equal(child[0], parent[128]);
-  assert.equal(child[1], parent[128], "each parent pixel covers two child pixels");
-  assert.equal(child[2], parent[129]);
-  assert.equal(child[255 * 256 + 255], parent[127 * 256 + 255]);
+  const at = (row, col) => row * 1000 + col;
+  assert.equal(child[2 * 256 + 2], at(0.75, 128.75), "heights are interpolated, so a slope does not become steps");
+  assert.equal(child[2 * 256 + 3] - child[2 * 256 + 2], 0.5, "each parent pixel covers two child pixels");
+  assert.equal(child[255 * 256 + 100], at(127.25, 177.75));
+  assert.equal(child[2 * 256 + 255], at(0.75, 255), "clamped at the parent's edge");
 });
 
 test("neighbouring high-resolution terrain fallbacks share the decoded parent", async () => {

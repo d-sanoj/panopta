@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import ais_replay, rasters
-from app.services import aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, place_labels, places
+from app.services import aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, place_labels, places, street_tiles
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
@@ -423,6 +423,27 @@ async def read_overture_buildings(
     return Response(body, media_type="application/x-protobuf", headers={**headers, "Content-Encoding": "gzip"})
 
 
+@router.get("/streets/{build}/{z}/{x}/{y}.pbf", summary="One OpenFreeMap street tile by way of this server, for when the direct download stalls",
+            responses={200: {"content": {"application/x-protobuf": {}}}, 204: {"description": "Nothing is mapped in this tile"}})
+async def read_street_tile(
+    request: Request,
+    build: Annotated[str, Path(pattern=r"^\d{8}_\d{6}_[a-z]{2,8}$", description="OpenFreeMap's name for a build of the map")],
+    z: Annotated[int, Path(ge=0, le=14)],
+    x: Annotated[int, Path(ge=0)],
+    y: Annotated[int, Path(ge=0)],
+) -> Response:
+    if x >= 2 ** z or y >= 2 ** z:
+        raise HTTPException(422, "That tile is outside the map at this zoom.")
+    try:
+        body = await street_tiles.tile(request.app.state.feed_client, build, z, x, y)
+    except FeedError as error:
+        raise HTTPException(503, str(error) or "The street map is unavailable right now.") from error
+    headers = {"Cache-Control": "public, max-age=2592000"}
+    if not body:
+        return Response(status_code=204, headers=headers)
+    return Response(body, media_type="application/x-protobuf", headers=headers)
+
+
 @router.get("/traffic/ndw", summary="Live road speeds measured by NDW sensors in the Netherlands, inside a box",
             responses={200: {"content": {"application/json": {"example": {"sensors": [[4.901155, 52.379673, 300, 87.5, 2400]]}}}}})
 async def read_ndw_speeds(
@@ -521,6 +542,16 @@ async def designed_landmark_index(
     reach: Annotated[int, Query(ge=0, le=2)] = 1,
 ) -> Response:
     rows = await run_in_threadpool(designed_landmarks.nearby, x, y, reach)
+    return Response(json.dumps(rows, separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/buildings/designed/8/{x}/{y}", summary="Designed Landmarks around one z8 tile, for views from the air")
+async def designed_landmark_region(
+    x: Annotated[int, Path(ge=0, lt=2**8)],
+    y: Annotated[int, Path(ge=0, lt=2**8)],
+) -> Response:
+    rows = await run_in_threadpool(designed_landmarks.around, x, y)
     return Response(json.dumps(rows, separators=(",", ":")), media_type="application/json",
                     headers={"Cache-Control": "public, max-age=3600"})
 

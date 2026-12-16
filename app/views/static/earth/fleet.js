@@ -42,7 +42,7 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
           for (let i = 0; i < st.billboards.length; i++) {
             const billboard = st.billboards.get(i);
             const feature = billboard.id?.feature;
-            if (!feature || billboard.id?.marker || feature.geometry?.type !== "Point") continue;
+            if (!feature || feature.geometry?.type !== "Point") continue;
             const d = Cesium.Cartesian3.distance(camera, billboard.position);
             if (d < range) near.push({ d, billboard, feature, key: `${st.layer.id}:${keyOf(feature.properties ?? {})}` });
           }

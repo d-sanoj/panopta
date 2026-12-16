@@ -7,7 +7,7 @@ import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { glyphFor, featureKind, hasKinds } from "./glyphmap.js";
 import { kindColor } from "./palette.js";
-import { FAR_LIFT, cellSize, clusterGrid, countLabel, heatImage, hexbin, hexCorners, normalize, rampAt, rampStops, valueOf } from "./stylemodel.js";
+import { FAR_LIFT, LIFT_BELOW, cellSize, clusterGrid, countLabel, heatImage, hexbin, hexCorners, normalize, rampAt, rampStops, valueOf } from "./stylemodel.js";
 import { pointTint } from "./layermodel.js";
 
 // The colour of the kinds a cluster has too few of to show one by one.
@@ -20,7 +20,7 @@ const WORLD = { west: -180, south: -85, east: 180, north: 85 };
 const REGIONAL = 3.5e6;
 const MAX_HEXES = 5000;
 
-export function createStyler(earth, { place, unplace }) {
+export function createStyler(earth, { place, unplace, settle }) {
   const { viewer, scene } = earth;
   let worker = null, workerFailed = false, jobs = 0;
   const waiting = new Map(); // job id -> resolve
@@ -106,7 +106,7 @@ export function createStyler(earth, { place, unplace }) {
     // fuller bubbles read better than a field of twos and threes.
     const size = cellSize(height) * (agg.style === "cluster" ? 2 : 0.8);
     // The same cells over the same ground: nothing to rebuild.
-    const lifted = agg.style === "cluster" && height > 3e5;
+    const lifted = agg.style === "cluster" && height > LIFT_BELOW;
     if (agg.size === size && agg.lifted === lifted && (covers(agg.covered, view) || agg.covered?.world)) return;
     agg.lifted = lifted;
     const covered = viewRect(0.6);
@@ -126,8 +126,8 @@ export function createStyler(earth, { place, unplace }) {
     const opacity = st.opacity ?? 1;
     const layerGlyph = glyphFor(st.layer);
     const kinds = hasKinds(st.layer.id);
-    // Close in, depth testing is off and markers sit on the ground; from afar they are lifted clear of it.
-    const height = earth.cameraHeight() > 3e5 ? FAR_LIFT : 0;
+    // Close in, depth testing is off and settle() puts markers on the terrain; from afar they are lifted clear of it.
+    const height = earth.cameraHeight() > LIFT_BELOW ? FAR_LIFT : 0;
     const kindOf = (feature) => featureKind(st.layer.id, feature.properties, feature.geometry.coordinates[1]);
     for (const cell of clusterGrid(subset, size)) {
       // A bubble saying 2 or 3 tells less than the icons would, and a cell has room for a few of them.
@@ -162,9 +162,10 @@ export function createStyler(earth, { place, unplace }) {
       agg.billboards.add({
         position: Cesium.Cartesian3.fromDegrees(cell.lon, cell.lat, height), image, width: diameter, height: diameter,
         color: Cesium.Color.WHITE.withAlpha(opacity), disableDepthTestDistance: 3e5,
-        id: { kind: "cluster", layerId: st.layer.id, count: cell.count, west: cell.west, south: cell.south, east: cell.east, north: cell.north },
+        id: { kind: "cluster", layerId: st.layer.id, at: [cell.lon, cell.lat], count: cell.count, west: cell.west, south: cell.south, east: cell.east, north: cell.north },
       });
     }
+    settle(st);
     scene.requestRender();
   }
 

@@ -1,17 +1,20 @@
 // Builds the roads of one z14 vector tile for the traffic simulation, entirely off the main thread.
 //
 // In:  {id, x, y, z, roadsUrl, demUrl (the z13 elevation tile holding this one), flowUrl?}
-// Out: {id, roads: [{cls, oneway, coords, pos, cum, startKey, endKey}], flow: [{level, closed, coords}]}
+// Out: {id, nodes, roads: [{cls, oneway, hidden, coords, pos, cum, start, end, startSeam, endSeam}], flow: [{level, closed, coords}]}
 //   coords  Float64Array lon, lat, ...           (degrees)
 //   pos     Float64Array x, y, z, ...            (Earth-fixed metres, on the ground + LIFT)
 //   cum     Float64Array distance along the road (km) at each vertex
 //
-// Roads come from the OpenMapTiles "transportation" layer (OpenFreeMap). Tunnels are left out (cars
-// would drive through hillsides) and so are paths, tracks, rail and ferries. Heights come from the
+// Roads come from the OpenMapTiles "transportation" layer (OpenFreeMap), made into a network by
+// road-graph.js (start and end number its junctions). Tunnels are marked hidden: cars pass through them
+// unseen. Paths, tracks, rail and ferries are left out. Heights come from the
 // z13 Terrarium elevation tile the globe itself draws from (usually already in the HTTP cache). With a
 // TomTom key, the live flow tile for the area gives each road segment its current relative speed.
 
 import { readLayer } from "../city-mvt.js";
+import { splitRoads } from "./road-graph.js";
+import { streetBytes } from "./street-tiles-worker.js";
 
 const DRIVABLE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "busway"]);
 const DEM_ZOOM = 13;
@@ -52,8 +55,6 @@ function dem(url) {
 }
 
 // --- Geometry -----------------------------------------------------------------------------------------
-const nodeKey = (lon, lat) => `${Math.round(lon * 1e5)},${Math.round(lat * 1e5)}`;
-
 function distanceKm(lon1, lat1, lon2, lat2) {
   const x = (lon2 - lon1) * RAD * Math.cos(((lat1 + lat2) / 2) * RAD);
   return Math.hypot(x, (lat2 - lat1) * RAD) * 6371;
@@ -73,7 +74,7 @@ self.onmessage = async ({ data: { id, x, y, z, roadsUrl, demUrl, flowUrl } }) =>
     const sub = (url, zz, xx, yy) => url.replace("{z}", zz).replace("{x}", xx).replace("{y}", yy);
     const shift = z - DEM_ZOOM;
     const [roadBytes, heights, flowBytes] = await Promise.all([
-      bytes(sub(roadsUrl, z, x, y)),
+      streetBytes(sub(roadsUrl, z, x, y)),
       demUrl ? dem(demUrl) : null,
       flowUrl ? flowTile(flowUrl, x, y, z) : null,
     ]);
@@ -94,56 +95,37 @@ self.onmessage = async ({ data: { id, x, y, z, roadsUrl, demUrl, flowUrl } }) =>
 
     const roads = [];
     const transfer = [];
-    if (roadBytes) {
+    let nodes = 0;
+    if (roadBytes?.length) {
       const layer = readLayer(roadBytes, "transportation", 2);
       const n = 2 ** z, extent = layer.extent;
-      const interior = new Set();
-      const endpoints = new Map();
-      const endpointCounts = new Map();
-      const vertexKey = (part, i) => part[i] + "," + part[i + 1];
-      const inside = (part, i) => {
-        const px = part[i], py = part[i + 1];
-        // A clipped or buffered tile edge is not a real end of a street.
-        return px > 16 && py > 16 && px < extent - 16 && py < extent - 16;
-      };
-      for (const feature of layer.features) {
-        const props = feature.properties;
-        if (!DRIVABLE.has(props.class) || props.brunnel === "tunnel") continue;
-        for (const part of feature.rings) {
-          const count = part.length / 2;
-          if (count < 2) continue;
-          const end = part.length - 2;
-          const startVertex = vertexKey(part, 0), endVertex = vertexKey(part, end);
-          for (const key of [startVertex, endVertex]) endpointCounts.set(key, (endpointCounts.get(key) ?? 0) + 1);
-          for (let i = 2; i < end; i += 2) interior.add(vertexKey(part, i));
-          const coords = new Float64Array(part.length);
-          const pos = new Float64Array(count * 3);
-          const cum = new Float64Array(count);
-          for (let i = 0; i < count; i++) {
-            const mx = (x + part[2 * i] / extent) / n;
-            const my = (y + part[2 * i + 1] / extent) / n;
-            const lon = mx * 360 - 180;
-            const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) / RAD;
-            coords[2 * i] = lon; coords[2 * i + 1] = lat;
-            ecef(lon, lat, heightAt(mx, my) + LIFT, pos, 3 * i);
-            if (i) cum[i] = cum[i - 1] + distanceKm(coords[2 * i - 2], coords[2 * i - 1], lon, lat);
-          }
-          if (cum[count - 1] < 0.02) continue;
-          const half = cum[count - 1] / 2;
-          let m = 1;
-          while (m < count - 1 && cum[m] < half) m++;
-          const road = { cls: props.class, oneway: Number(props.oneway) || 0, coords, pos, cum, midLon: coords[2 * m], midLat: coords[2 * m + 1],
-            startKey: nodeKey(coords[0], coords[1]), endKey: nodeKey(coords[end], coords[end + 1]),
-            startLocal: inside(part, 0), endLocal: inside(part, end) };
-          endpoints.set(road, [startVertex, endVertex]);
-          roads.push(road);
-          transfer.push(coords.buffer, pos.buffer, cum.buffer);
+      const network = splitRoads(layer.features.filter(({ properties }) => DRIVABLE.has(properties.class))
+        .flatMap(({ properties, rings }) => rings.map((pts) => ({ cls: properties.class, oneway: Number(properties.oneway) || 0,
+          hidden: properties.brunnel === "tunnel", level: Number(properties.layer) || 0, pts }))), extent);
+      nodes = network.nodes;
+      // One array for the whole tile, with a view of it per road: thousands of small ones are slow to send.
+      const total = network.roads.reduce((sum, { pts }) => sum + pts.length / 2, 0);
+      const allCoords = new Float64Array(total * 2), allPos = new Float64Array(total * 3), allCum = new Float64Array(total);
+      transfer.push(allCoords.buffer, allPos.buffer, allCum.buffer);
+      let from = 0;
+      for (const { pts, ...road } of network.roads) {
+        const count = pts.length / 2;
+        const coords = allCoords.subarray(from * 2, (from + count) * 2), pos = allPos.subarray(from * 3, (from + count) * 3);
+        const cum = allCum.subarray(from, from + count);
+        from += count;
+        for (let i = 0; i < count; i++) {
+          const mx = (x + pts[2 * i] / extent) / n;
+          const my = (y + pts[2 * i + 1] / extent) / n;
+          const lon = mx * 360 - 180;
+          const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) / RAD;
+          coords[2 * i] = lon; coords[2 * i + 1] = lat;
+          ecef(lon, lat, heightAt(mx, my) + LIFT, pos, 3 * i);
+          if (i) cum[i] = cum[i - 1] + distanceKm(coords[2 * i - 2], coords[2 * i - 1], lon, lat);
         }
-      }
-      // Short connectors and streets joining the middle of another line still make a junction.
-      for (const [road, [start, end]] of endpoints) {
-        road.startLocal &&= endpointCounts.get(start) === 1 && !interior.has(start);
-        road.endLocal &&= endpointCounts.get(end) === 1 && !interior.has(end);
+        const half = cum[count - 1] / 2;
+        let m = 1;
+        while (m < count - 1 && cum[m] < half) m++;
+        roads.push({ ...road, coords, pos, cum, midLon: coords[2 * m], midLat: coords[2 * m + 1] });
       }
     }
 
@@ -173,7 +155,7 @@ self.onmessage = async ({ data: { id, x, y, z, roadsUrl, demUrl, flowUrl } }) =>
         }
       }
     }
-    self.postMessage({ id, roads, flow }, transfer);
+    self.postMessage({ id, roads, nodes, flow }, transfer);
   } catch (error) {
     self.postMessage({ id, error: String(error && error.message || error) });
   }

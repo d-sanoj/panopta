@@ -20,9 +20,10 @@ const read = async (stream) => { let text = ""; for await (const chunk of stream
 const layers = JSON.parse(await read(process.stdin));
 const { glyphFor } = await import(process.argv[1] + "/glyphmap.js");
 const { PLANS } = await import(process.argv[1] + "/stylemodel.js");
-const { TOPICS } = await import(process.argv[1] + "/sidebar-topics.js");
+const { TOPICS, placeLayers } = await import(process.argv[1] + "/sidebar-topics.js");
 const icons = Object.fromEntries(layers.map((layer) => [layer.id, glyphFor(layer)]));
-process.stdout.write(JSON.stringify({ icons, plans: Object.keys(PLANS), members: TOPICS.flatMap((row) => row[4]) }));
+process.stdout.write(JSON.stringify({ icons, plans: Object.keys(PLANS), members: TOPICS.flatMap((row) => row[4]).flatMap((member) => Array.isArray(member) ? member[1] : member),
+  strays: placeLayers(layers).find((topic) => topic.id === "other")?.groups ?? [] }));
 """
 
 
@@ -49,6 +50,14 @@ def test_plans_and_topics_name_catalog_layers(evaluated):
     result, ids = evaluated
     assert not set(result["plans"]) - ids
     assert not set(result["members"]) - ids
+
+
+def test_every_layer_has_a_place_in_the_sidebar(evaluated):
+    # A new layer must be given a topic in sidebar-topics.js; until then it lands in "Everything else".
+    result, ids = evaluated
+    assert len(result["members"]) == len(set(result["members"]))
+    assert ids - set(result["members"]) == set()
+    assert result["strays"] == []
 
 
 def test_glyph_file_is_small_and_flat():

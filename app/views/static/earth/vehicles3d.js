@@ -67,15 +67,20 @@ export class VehicleInstances {
     for (const kind of this.kinds.values()) kind.count = 0;
   }
 
-  /** Add one vehicle: Earth-fixed position, unit forward and up, colour (0–1 rgb). */
-  add(kind, position, forward, up, r, g, b) {
+  /** Add one vehicle: Earth-fixed position, unit forward and up, colour (0–1 rgb), and size (0–1, as it comes or goes). */
+  add(kind, position, forward, up, r, g, b, size = 1) {
     const k = this.kinds.get(kind);
     if (k.count * STRIDE >= k.data.length) { const grown = new Float32Array(k.data.length * 2); grown.set(k.data); k.data = grown; }
     const d = k.data, i = k.count++ * STRIDE;
     d[i] = position.x - this.center.x; d[i + 1] = position.y - this.center.y; d[i + 2] = position.z - this.center.z;
-    d[i + 3] = forward.x; d[i + 4] = forward.y; d[i + 5] = forward.z;
-    d[i + 6] = up.x; d[i + 7] = up.y; d[i + 8] = up.z;
+    d[i + 3] = forward.x * size; d[i + 4] = forward.y * size; d[i + 5] = forward.z * size;
+    d[i + 6] = up.x * size; d[i + 7] = up.y * size; d[i + 8] = up.z * size;
     d[i + 9] = r; d[i + 10] = g; d[i + 11] = b;
+  }
+
+  /** How many times its real size the shader draws a vehicle this far away, up to `most`. */
+  grownAt(kind, distance, most) {
+    return Math.min(most, Math.max(1, MIN_PIXELS * distance * this._pixelFactor / this.kinds.get(kind).mesh.length));
   }
 
   commit() { this._dirty = true; }

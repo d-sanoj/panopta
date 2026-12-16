@@ -7,7 +7,8 @@ import { DENSITY_NAMES, DENSITY_STOPS } from "./tactical.js";
 import { Cesium, BASEMAPS, isStreetBasemap } from "./scene.js";
 import { GROUPS } from "./layers.js";
 import { OPTICS } from "./optics.js";
-import { distanceKm, getJSON, isShortPlusCode, placeSearchUrl } from "./net.js";
+import { distanceKm, getJSON } from "./net.js";
+import { createSearch } from "./searchbox.js";
 import { createWorkflows } from "./workflows.js";
 
 function el(tag, attrs = {}, ...children) {
@@ -557,96 +558,7 @@ export function createUI(app) {
     return box;
   }
 
-  // --- Search ----------------------------------------------------------------------------------
-  const form = document.querySelector("#search");
-  const input = form.querySelector("input");
-  const results = document.querySelector("#search-results");
-  let searchTimer;
-  let searchController;
-
-  function choose(item) {
-    results.hidden = true;
-    input.blur();
-    item.run();
-  }
-
-  function renderResults(items) {
-    results.replaceChildren(...items.slice(0, 9).map((item, index) => el("li", {},
-      el("button", { type: "button", class: index === 0 ? "is-first" : "", onclick: () => choose(item) },
-        el("span", { class: "result-kind" }, item.kind), el("span", { class: "result-title" }, item.title), item.sub ? el("small", {}, item.sub) : null))));
-    results.hidden = !items.length;
-    results._items = items;
-  }
-
-  function localMatches(q) {
-    const out = [];
-    const lower = q.toLowerCase();
-    const coords = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-    if (coords) {
-      const lat = Number(coords[1]); const lon = Number(coords[2]);
-      if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) out.push({ kind: "Point", title: `${lat}, ${lon}`, run: () => earth.flyTo({ lon, lat, height: 4000, pitch: -50 }) });
-    }
-    const plane = q.length >= 3 ? air.findByCallSign(q) : null;
-    if (plane) out.push({ kind: "Aircraft", title: plane.feature.properties.title, sub: "Flight view", run: () => air.follow(plane.layerId, plane.feature, "chase") });
-    for (const layer of layers.catalog) {
-      if (layer.mode === "reference" || !layer.name.toLowerCase().includes(lower)) continue;
-      const st = layers.state(layer.id);
-      out.push({ kind: "Layer", title: layer.name, sub: st.selected ? "on · turn off" : "turn on", run: () => { layers.setLayer(layer.id, !st.selected); say(`${layer.name} ${st.selected ? "on" : "off"}.`); } });
-      if (out.length > 5) break;
-    }
-    for (const view of [...(earth.config.cities ?? []), ...(earth.config.viewpoints ?? [])]) {
-      if (String(view.name ?? "").toLowerCase().includes(lower)) out.push({ kind: "View", title: view.name, run: () => flyToView(view) });
-    }
-    return out;
-  }
-
-  input.addEventListener("input", () => {
-    clearTimeout(searchTimer);
-    const q = input.value.trim();
-    if (!q) { results.hidden = true; return; }
-    const local = localMatches(q);
-    renderResults(local);
-    if (q.length < 3) return;
-    searchTimer = setTimeout(async () => {
-      searchController?.abort();
-      searchController = new AbortController();
-      try {
-        const reference = isShortPlusCode(q) ? earth.center() : null;
-        const data = await getJSON(placeSearchUrl(api, q, reference), { signal: searchController.signal }).catch((error) => {
-          if (error.name === "AbortError") throw error;
-          return []; // no place matched: the layer and call-sign results still show
-        });
-        const places = (Array.isArray(data) ? data : data.features ?? []).map((feature) => ({
-          kind: "Place", title: feature.properties.title, sub: feature.properties.subtitle,
-          run: () => {
-            const [lon, lat] = feature.geometry.coordinates;
-            const zoom = Number(feature.properties.Zoom) || 12;
-            earth.flyTo({ lon, lat, range: Math.max(600, 40075016 / 2 ** zoom * 1.4), pitch: zoom > 13 ? -35 : -55, heading: zoom > 13 ? 20 : 0 });
-          },
-        }));
-        if (input.value.trim() === q) renderResults([...localMatches(q), ...places]);
-      } catch { /* aborted */ }
-    }, 260);
-  });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const items = results._items ?? [];
-    if (items.length) choose(items[0]);
-  });
-  input.addEventListener("keydown", (event) => { if (event.key === "Escape") { results.hidden = true; input.blur(); } });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "/" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") { event.preventDefault(); input.focus(); }
-  });
-  document.addEventListener("pointerdown", (event) => { if (!form.contains(event.target) && !results.contains(event.target)) results.hidden = true; });
-
-  // Continents fly out to a whole-region view; cities to a low oblique 3D view along their bearing.
-  function flyToView(view) {
-    const lon = view.longitude ?? view.lon;
-    const lat = view.latitude ?? view.lat;
-    if (view.id) earth.flyTo({ lon, lat, range: 2200, pitch: -28, heading: view.bearing ?? 0, duration: 3 });
-    else earth.flyTo({ lon, lat, height: 7.5e6, pitch: -90, duration: 2.5 });
-  }
-
+  const search = createSearch({ earth, layers, air, say, api });
 
   // --- Status bar ------------------------------------------------------------------------------
   const status = document.querySelector("#status-camera");
@@ -764,8 +676,25 @@ export function createUI(app) {
     paint();
   }
 
+  // Controls that are not layers (simulations, the sky, a radio), for the new sidebar to list in its
+  // categories. `on` and `set` are there only when one switch says it all.
+  const streetView = streetViewControls();
+  const tools = [
+    { id: "traffic", name: "Traffic simulation", glyph: "car", category: "Travel and transport", node: traffic?.panel,
+      on: () => traffic.on, set: (on) => traffic.set(on), onChange: traffic?.onChange },
+    { id: "wind", name: "Moving wind and radar loop", glyph: "wind", category: "Weather and air", node: weather?.panel,
+      on: () => weather.wind, set: (on) => weather.setWind(on), onChange: weather?.onChange },
+    { id: "planets", name: "Sun, Moon and planets", glyph: "sun", category: "Space and sky", node: sky?.panel,
+      on: () => sky.on, set: (on) => sky.set(on), onChange: sky?.onChange },
+    { id: "watchlists", name: "Near-Earth watchlists", glyph: "meteor-orbit", category: "Space and sky", node: watchPanel,
+      opened: () => { watchPanel.open = true; } },
+    { id: "street-view", name: "Google Street View", glyph: "photo", category: "Cameras and photos", node: streetView },
+    { id: "receiver", name: "Your own aircraft receiver", glyph: "radio-set", category: "Moving now", node: sdr?.panel, onChange: sdr?.onChange },
+  ].filter((tool) => tool.node);
+
   const shell = {
-    setLayout, setBasemap,
+    tools,
+    setLayout, setBasemap, search,
     get layout() { return document.body.classList.contains("layout-new") ? "new" : "classic"; },
     toggle, close, paint, refreshBadges,
     show(id) { if (open !== id) toggle(id); }, // open a panel, never close it

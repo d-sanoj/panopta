@@ -10,7 +10,7 @@ import { getJSON } from "./net.js";
 import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
 import { featureKind, glyphFor } from "./glyphmap.js";
 import { assignColors, kindColor } from "./palette.js";
-import { AGGREGATE, FAR_LIFT, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueOf } from "./stylemodel.js";
+import { AGGREGATE, FAR_LIFT, LIFT_BELOW, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueOf } from "./stylemodel.js";
 import { createStyler } from "./styles.js";
 
 const CAMERA_CATEGORY = "Cameras";
@@ -88,6 +88,7 @@ export function createLayers(earth, { api, say }) {
   const styler = createStyler(earth, {
     place: (st, layer) => placeImagery(viewer.imageryLayers, layer, BANDS.overlay, rankFor(st.layer)),
     unplace: (layer) => { if (viewer.imageryLayers.contains(layer)) viewer.imageryLayers.remove(layer, true); },
+    settle: (st) => liftNearView(st),
   });
 
   // The Minimal icon shapes load once, the first time a point layer draws or the sidebar asks; layers
@@ -550,8 +551,8 @@ export function createLayers(earth, { api, say }) {
   // level: under hills, and seen from above they drift away from the spot they mark. Close to the
   // ground, set the icons near the view on the terrain height Cesium already has loaded (cheap).
   const scratchCarto = new Cesium.Cartographic();
-  function liftNearView() {
-    if (earth.cameraHeight() > 250000) return;
+  function liftNearView(only = null) {
+    if (earth.cameraHeight() > LIFT_BELOW) return;
     const rect = viewer.camera.computeViewRectangle();
     if (!rect) return;
     const pad = 0.01;
@@ -560,16 +561,16 @@ export function createLayers(earth, { api, say }) {
       east: Cesium.Math.toDegrees(rect.east), north: Cesium.Math.toDegrees(rect.north),
     };
     let lifted = 0;
-    for (const st of states.values()) {
-      if (!st.selected || !st.billboards || st.clamped) continue;
-      const collection = st.billboards;
-      const indices = st.grid ? indicesInView(st.grid, view, Cesium.Math.toDegrees(pad)) : null;
+    for (const st of only ? [only] : states.values()) {
+      const collection = st.billboards ? (st.clamped ? null : st.billboards) : st.agg?.billboards;
+      if (!st.selected || !collection) continue;
+      const indices = st.billboards && st.grid ? indicesInView(st.grid, view, Cesium.Math.toDegrees(pad)) : null;
       const count = indices ? indices.length : collection.length;
       for (let k = 0; k < count; k++) {
         const i = indices ? indices[k] : k;
         if (i >= collection.length) continue;
         const billboard = collection.get(i);
-        const [lon, lat] = billboard.id?.feature?.geometry?.coordinates ?? [];
+        const [lon, lat] = billboard.id?.at ?? billboard.id?.feature?.geometry?.coordinates ?? [];
         if (!Number.isFinite(lon)) continue;
         const x = Cesium.Math.toRadians(lon), y = Cesium.Math.toRadians(lat);
         if (x < rect.west - pad || x > rect.east + pad || y < rect.south - pad || y > rect.north + pad) continue;
@@ -585,8 +586,13 @@ export function createLayers(earth, { api, say }) {
     }
     if (lifted) scene.requestRender();
   }
+  // The icons a layer is drawn with now: its own, its clusters', or a specialist renderer's.
+  function iconsOf(id) {
+    const st = states.get(id);
+    return st?.billboards ?? st?.agg?.billboards ?? st?.renderer?.billboards?.(st) ?? null;
+  }
   let liftTimer = 0;
-  const liftSoon = () => { clearTimeout(liftTimer); liftTimer = setTimeout(liftNearView, 120); };
+  const liftSoon = () => { clearTimeout(liftTimer); liftTimer = setTimeout(() => liftNearView(), 120); };
   viewer.camera.moveEnd.addEventListener(liftSoon);
   scene.globe.tileLoadProgressEvent.addEventListener((queued) => { if (queued === 0) liftSoon(); });
 
@@ -789,17 +795,17 @@ export function createLayers(earth, { api, say }) {
     },
     filtered: () => [...states.values()].filter((st) => st.selected && st.filter),
     // The icon drawn for a feature (and its collection), so a marker can share its exact placement.
+    iconsOf,
     iconOf(layerId, feature) {
-      const st = states.get(layerId);
-      const collection = st?.billboards;
+      const collection = iconsOf(layerId);
       if (!collection) return null;
       const [lon, lat] = feature.geometry?.coordinates ?? [];
       const title = feature.properties?.title;
       for (let i = 0; i < collection.length; i++) {
         const billboard = collection.get(i);
         const other = billboard.id?.feature;
-        if (!other || billboard.id?.marker) continue;
-        if (other === feature || (other.properties?.title === title && other.geometry?.coordinates?.[0] === lon && other.geometry?.coordinates?.[1] === lat)) return { collection, billboard };
+        if (!other) continue;
+        if (other === feature || (other.properties?.title === title && other.geometry?.coordinates?.[0] === lon && other.geometry?.coordinates?.[1] === lat)) return billboard;
       }
       return null;
     },

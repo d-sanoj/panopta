@@ -226,6 +226,7 @@ def landmark_search(base, page, ctx):
     page.goto(base)
     page.wait_for_function("() => window.earth?.assistant", timeout=90000)
     page.locator("#search-input").fill("Apple Park")
+    # A fast click, before the places arrive, must not land on Ask.
     page.locator("#search-results button").filter(has_text="Apple Park").first.click(timeout=10000)
     page.wait_for_function("""() => { const c = window.earth.earth.center();
       return Math.abs(c.lat - 37.3348) < .06 && Math.abs(c.lon + 122.009) < .06; }""", timeout=20000)
@@ -312,14 +313,55 @@ def camera_ring_and_outline(base, page, ctx):
       v.camera.setView({ destination: C.Cartesian3.fromDegrees(x, y, 3000), orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } });
       E.select({ kind: 'feature', layer: st.layer, feature: f, key: '' });
       await new Promise(r => setTimeout(r, 6000));
-      let icon = null, ring = null;
-      for (let i = 0; i < st.billboards.length; i++) { const b = st.billboards.get(i);
-        if (b.id?.feature?.properties?.title === f.properties.title) { const p = b.computeScreenSpacePosition(v.scene); if (b.id.marker) ring = p; else icon = p; } }
+      const icon = E.layers.iconOf('caltrans-cameras', f)?.computeScreenSpacePosition(v.scene);
+      const ring = E.ring.billboard.computeScreenSpacePosition(v.scene);
       return { gap: icon && ring ? Math.hypot(icon.x - ring.x, icon.y - ring.y) : null, wedge: !!E.viewshed.current?.wedge };
     }""")
     page.screenshot(path=str(OUT / "camera.jpg"), type="jpeg", quality=60)
     assert result["gap"] is not None and result["gap"] < 1 and result["wedge"], result
     return f"ring on icon ({result['gap']:.1f} px), coverage outline drawn"
+
+
+@check
+def selection_ring_stays_on_symbol(base, page, ctx):
+    # Crater Lake lies 1,880 m up: a symbol drawn at sea level slides
+    # away from its ring as soon as the view tilts. Each layer is drawn a different way.
+    spots = {"global-volcanoes": (-122.107, 42.942, 1800), "airports": (-104.6738, 39.86, 1500), "caltrans-cameras": (-119.93, 38.8, 1500)}
+    point = lambda lon, lat, title: {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": {"title": title}}
+    feed = "**/api/v1/layers/*/features*"
+    def answer(route, request):
+        layer = urllib.parse.urlsplit(request.url).path.split("/")[-2]
+        lon, lat, _ = spots.get(layer, (0, 0, 0))
+        route.fulfill(json={"type": "FeatureCollection", "features": [point(lon, lat, "Here"), *(
+            point(lon + 2 + (i % 60) * 0.5, lat - 8 + (i // 60) * 0.5, f"Far {i}") for i in range(1600 if layer == "airports" else 20))]})
+    page.route(feed, answer)
+    gaps = {}
+    try:
+        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        for style in ("icon", "cluster"):
+            for layer, (lon, lat, floor) in spots.items():
+                page.evaluate("([id, style]) => { window.earth.layers.setStyle(id, style); window.earth.layers.setLayer(id, true); }", [layer, style])
+                page.wait_for_function("id => window.earth.layers.state(id).features?.length", arg=layer, timeout=20000)
+                page.evaluate("""id => { const E = window.earth, st = E.layers.state(id);
+                  E.select({ kind: 'feature', layer: st.layer, feature: st.features[0], key: '' }); }""", layer)
+                page.evaluate("([lon, lat]) => window.earth.earth.flyTo({ lon, lat, range: 14000, pitch: -40, heading: 0, duration: 0 })", [lon, lat])
+                page.wait_for_timeout(1200)
+                page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=30000)
+                page.wait_for_function("""id => window.earth.layers.iconOf(id, window.earth.layers.state(id).features[0])""", arg=layer, timeout=10000)
+                page.wait_for_timeout(600)
+                gap, height = page.evaluate("""id => { const E = window.earth, C = E.Cesium, s = E.earth.scene;
+                  const icon = E.layers.iconOf(id, E.layers.state(id).features[0]), at = b => b.computeScreenSpacePosition(s);
+                  const [a, b] = [at(icon), at(E.ring.billboard)];
+                  return [Math.hypot(a.x - b.x, a.y - b.y), C.Cartographic.fromCartesian(icon._clampedPosition ?? icon.position).height]; }""", layer)
+                gaps[f"{layer}/{style}"] = gap
+                assert gap < 1 and height > floor, (layer, style, gap, height)
+                if style == "cluster" and layer == "global-volcanoes":
+                    page.screenshot(path=str(OUT / "ring-on-symbol.jpg"), type="jpeg", quality=85)
+                page.evaluate("id => window.earth.layers.setLayer(id, false)", layer)
+    finally:
+        page.unroute(feed)
+    return f"ring and symbol coincide on high ground in {len(gaps)} layer and style pairs, worst {max(gaps.values()):.2f} px"
 
 
 @check
@@ -769,6 +811,70 @@ def flight_imagery_stays_consistent(base, page, ctx):
 
 
 @check
+def flight_view_shows_landmarks(base, page, ctx):
+    path = "**/api/v1/aircraft/abc123**"
+    page.route(path, lambda route: route.fulfill(json={"path": []}))
+    drawn = """() => {
+      const { earth, buildings } = window.earth;
+      const models = Array.from({length: earth.scene.primitives.length}, (_, i) => earth.scene.primitives.get(i))
+        .filter(model => model.id?.landmarkId && model.show && model.ready);
+      return { landmarks: models.length, tiles: [...buildings.tiles.values()].filter(tile => tile.primitive?.show).length };
+    }"""
+    try:
+        for name, feet, knots, lon, lat in (("low", 2200, 170, -74.035, 40.66), ("cruise", 31000, 460, -74.2, 40.35)):
+            page.goto(base + "/?welcome=0&buildings=1", wait_until="domcontentloaded")
+            page.locator("#splash").wait_for(state="detached", timeout=30000)
+            page.evaluate("""([lon, lat, feet, knots]) => {
+              window.earth.ui.setBasemap("dark", false);
+              window.earth.air.follow("flights", {
+                geometry: { type: "Point", coordinates: [lon, lat] },
+                properties: { title: "SMOKE843", "ICAO address": "abc123", "Track (°)": 25,
+                  "Barometric altitude (ft)": feet, "Ground speed (kt)": knots },
+              }, "chase");
+            }""", [lon, lat, feet, knots])
+            enough = "landmarks >= 10 && tiles >= 3" if name == "low" else "landmarks >= 10 && tiles === 0"
+            page.wait_for_function(f"() => {{ const {{ landmarks, tiles }} = ({drawn})(); return {enough}; }}", timeout=35000)
+            page.screenshot(path=str(OUT / f"flight-landmarks-{name}.png"))
+        page.get_by_role("button", name="Leave flight view").click()
+        page.wait_for_function(f"() => ({drawn})().landmarks === 0", timeout=10000)
+    finally:
+        page.unroute(path)
+    return "landmarks and buildings while following an aircraft low, landmarks at cruise, cleared on leaving"
+
+
+@check
+def street_roads_stay_crisp(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("window.earth.ui.setBasemap('dark', false)")
+    # Screen pixels per painted pixel over the visible street tiles; above 1 the roads are being enlarged.
+    stretch = """() => {
+      const { earth } = window.earth;
+      const { scene, globe } = earth;
+      const street = earth.basemapLayers[0];
+      const perMetre = scene.canvas.height / (2 * Math.tan(scene.camera.frustum.fovy / 2));
+      const found = globe._surface._tilesToRender.map(tile => {
+        const levels = (tile.data?.imagery ?? []).filter(item => item.readyImagery?.imageryLayer === street).map(item => item.readyImagery.level);
+        const texel = 40075016 * Math.cos(tile.rectangle.south) / 2 ** Math.max(0, ...levels) / 512;
+        return texel / Math.max(1, tile._distance) * perMetre;
+      });
+      return Math.max(...found);
+    }"""
+    took = []
+    for lon, lat, height in ((2.3522, 48.8566, 9000), (139.76, 35.68, 2000), (2.3522, 48.8566, 900)):
+        page.evaluate("""([lon, lat, height]) => {
+          const { earth, Cesium } = window.earth;
+          earth.viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, height) });
+        }""", [lon, lat, height])
+        started = time.monotonic()
+        page.wait_for_timeout(150)  # let the new view draw, or the old one's tiles answer for it
+        page.wait_for_function(f"() => window.earth.earth.globe.tilesLoaded && ({stretch})() < 1.35", timeout=15000, polling=50)
+        took.append(round(time.monotonic() - started, 1))
+    page.screenshot(path=str(OUT / "street-roads-crisp.png"))
+    return f"whole city views painted at full sharpness in {took} s"
+
+
+@check
 def concise_feature_and_flight_details(base, page, ctx):
     registry = "**/api/v1/aircraft/abc123"
     track = "**/api/v1/aircraft/abc123/track"
@@ -1083,10 +1189,10 @@ def overture_buildings(base, page, ctx):
               b.facadeStyle('house', 6, 120), b.facadeStyle('church', 20, 600)];
     }""")
     assert facades == [1, 2, 3, 0, 4], facades
-    # The light build keeps a 3×3 ring of tiles around the view centre.
+    # Every tile in view is kept, and a few around it, but never without limit.
     page.wait_for_function("() => window.earth?.buildings?.count >= 6", timeout=60000)
     busy = page.evaluate("() => window.earth.buildings.tiles.size")
-    assert busy <= 25, f"{busy} building tiles held: the light build should keep at most 25"
+    assert busy <= 60, f"{busy} building tiles held: at most 60 should be kept"
     page.wait_for_timeout(4000)
     page.screenshot(path=str(OUT / "overture-buildings.jpg"), type="jpeg", quality=70)
     return f"Overture tile answered ({len(body):,} bytes) and buildings draw over Hyderabad"
@@ -2476,6 +2582,52 @@ def orbit_ring(base, page, ctx):
 
 
 @check
+def traffic_keeps_moving(base, page, ctx):
+    # Beside a Dallas expressway: cars on it, and none stopped in the road at a tile edge or a one-way street's end.
+    page.goto(f"{base}/?welcome=0&c=32.8135,-96.7905,17,0,55", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("() => window.earth.traffic.set(true)")
+    page.wait_for_function("() => window.earth.traffic.cars.filter((car) => car.line.cls === 'motorway').length > 20", timeout=40000)
+    page.wait_for_timeout(2000)
+    moved = page.evaluate("""async () => {
+      const { traffic } = window.earth, last = new Map(), driven = new Map();
+      for (let i = 0; i < 40; i++) {
+        for (const car of traffic.cars) {
+          const { x, y, z } = car.pos, was = last.get(car);
+          if (was) driven.set(car, (driven.get(car) ?? 0) + Math.hypot(x - was[0], y - was[1], z - was[2]));
+          last.set(car, [x, y, z]);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const followed = traffic.cars.filter((car) => driven.has(car) && !car.leaving && car.size === 1);
+      return { followed: followed.length, stopped: followed.filter((car) => driven.get(car) < 2).length };
+    }""")
+    page.screenshot(path=str(OUT / "traffic-expressway.jpg"), type="jpeg", quality=80)
+    assert moved["followed"] > 100 and not moved["stopped"], moved
+    return f"{moved['followed']} cars followed for 4 s, none stopped"
+
+
+@check
+def buildings_fill_the_view(base, page, ctx):
+    # After a flight the whole view has buildings, out to the far tiles, even when the terrain under the camera
+    # is still coarse on landing (its height once read 11 km off, and no building was ever asked for).
+    page.goto(f"{base}/?welcome=0&buildings=1&c=48.86,2.335,16,10,60", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_timeout(2500)
+    shown = []
+    for lon, lat in ((2.1734, 41.4036), (12.4924, 41.8902)):
+        page.evaluate("([lon, lat]) => window.earth.earth.flyTo({ lon, lat, range: 1500, pitch: -30 })", [lon, lat])
+        page.wait_for_timeout(2500)
+        page.wait_for_function("""(lon) => {
+          const x = (lon + 180) / 360 * 2 ** 14, near = [...window.earth.buildings.tiles.values()].filter((tile) => Math.abs(tile.x - x) < 8);
+          return near.length >= 8 && near.every((tile) => tile.status === "ok" && (!tile.primitive || tile.primitive.show));
+        }""", arg=lon, timeout=20000)
+        shown.append(page.evaluate("() => [...window.earth.buildings.tiles.values()].filter((tile) => tile.primitive?.show).length"))
+    page.screenshot(path=str(OUT / "buildings-after-flight.jpg"), type="jpeg", quality=80)
+    return f"tiles shown: {shown}"
+
+
+@check
 def traffic_vehicle_models(base, page, ctx):
     # Every vehicle is a tiny 3D model (cars, vans, lorries, buses) in a random colour, drawn instanced;
     # there are no dots, close up or from kilometres up, and turning traffic off clears them.
@@ -2907,18 +3059,17 @@ def landmarks_positron_globe(base, page, ctx):
       tile.data?.imagery?.some(item => item.readyImagery?.imageryLayer === window.earth.earth.basemapLayers[0] &&
         item.readyImagery.level >= 1))""", timeout=22000)
     page.screenshot(path=str(OUT / "landmarks-positron-globe.png"))
-    # Check the MapLibre paint in isolation so the normal globe queue cannot delay this probe.
+    # Check the tile paint in isolation so the normal globe queue cannot delay this probe.
     sample_context = page.context.browser.new_context()
     sample = sample_context.new_page()
     try:
         sample.goto(base + "/static/earth/positron.json")
         colors = sample.evaluate("""async () => {
-          const { requestPositron } = await import('/static/earth/positron.js');
+          const { streetProvider } = await import('/static/earth/street-map.js');
           const paint = new OffscreenCanvas(512, 512).getContext("2d");
           const tile = async (x, y, z, theme) => {
-            const image = await requestPositron(x, y, z, theme, 'https://tiles.openfreemap.org/planet',
-              null, () => Promise.resolve(null), false);
-            if (!image) throw new Error("Positron fell back while rendering the sample tile");
+            const provider = await streetProvider('https://tiles.openfreemap.org/planet', '', theme, false);
+            const image = await provider.requestImage(x, y, z);
             paint.clearRect(0, 0, 512, 512);
             paint.drawImage(image, 0, 0);
             image.close();
@@ -2959,10 +3110,28 @@ def street_mountain_and_landmark_render(base, page, ctx):
     page.wait_for_function("""() => {
       const { earth } = window.earth;
       const visible = earth.globe._surface._tilesToRender;
-      return Boolean(earth.globe.material) && visible.some(tile => tile.level >= 12) &&
-        visible.some(tile => tile.data?.imagery?.some(item => item.readyImagery?.imageryLayer === earth.basemapLayers[0]));
+      const drawn = (layer, level) => layer && visible.some(tile => tile.data?.imagery?.some(item =>
+        item.readyImagery?.imageryLayer === layer && item.readyImagery.level >= level));
+      return visible.some(tile => tile.level >= 12) && drawn(earth.basemapLayers[0], 0) && drawn(earth.streetReliefLayer, 12);
     }""", timeout=20000)
+    # The keyless mesh has no normals to shade with, so the relief has to come from the elevation layer,
+    # and it belongs to the street maps only.
+    assert page.evaluate("window.earth.earth.globe.material === undefined && window.earth.earth.streetReliefLayer.alpha > 0.8")
+    page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=30000)
     page.screenshot(path=str(OUT / "positron-shigar-relief.png"))
+    # Only two shades, handed over as raw bytes: Safari turns a see-through ImageBitmap into rainbow bands.
+    shades = page.evaluate("""async () => {
+      const provider = window.earth.earth.streetReliefLayer.imageryProvider;
+      const { arrayBufferView: p } = await provider.requestImage(5812, 3224, 13);
+      const seen = new Set();
+      for (let i = 0; i < p.length; i += 4) seen.add(`${p[i]},${p[i + 1]},${p[i + 2]}`);
+      return [...seen].sort();
+    }""")
+    assert shades == ["12,11,10", "219,212,194"], shades
+    page.evaluate("window.earth.ui.setBasemap('esri', false)")
+    assert page.evaluate("window.earth.earth.streetReliefLayer") is None
+    page.evaluate("window.earth.ui.setBasemap('osm', false)")
+    assert page.evaluate("window.earth.earth.streetReliefLayer.alpha < 0.7")
     assert page.evaluate("window.streetRenderErrors") == []
     page.goto(base + "/?welcome=0&buildings=1&c=40.6952,-73.9903,16,317,80", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
@@ -2980,7 +3149,7 @@ def street_mountain_and_landmark_render(base, page, ctx):
     page.screenshot(path=str(OUT / "positron-skyline-night.png"))
     assert page.evaluate("window.streetRenderErrors") == []
     assert not page.locator(".cesium-widget-errorPanel").count()
-    return "continuous terrain shading in Shigar and individually cached, lit models in Lower Manhattan"
+    return "smooth shaded relief in Shigar and individually cached, lit models in Lower Manhattan"
 
 
 @check
@@ -3214,6 +3383,126 @@ def new_sidebar_and_styles(base, page, ctx):
     finally:
         page.unroute(feed)
     return "new sidebar turns layers on, switches styles and opacity, zooms into a cluster, and swaps with the classic rail"
+
+
+@check
+def sidebar_lists_every_layer(base, page, ctx):
+    # Every layer in the catalog has one place in the new sidebar, reachable without searching.
+    page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    sidebar = page.locator("aside.side-a")
+    sidebar.locator("[data-topic]").first.wait_for()
+    listed = []
+    topics = page.eval_on_selector_all(".side-a [data-topic]:not([data-topic^='tool-'])", "rows => rows.map(row => row.dataset.topic)")
+    for topic in topics:
+        row = sidebar.locator(f'[data-topic="{topic}"]')
+        row.locator(".side-a-topic-main").click()
+        listed += row.locator(".side-a-members input").evaluate_all("boxes => boxes.map(box => box.dataset.focus.split('/')[1])")
+    assert len(listed) == len(set(listed)), "a layer is listed twice"
+    assert set(listed) == set(page.evaluate("window.earth.layers.catalog.map(layer => layer.id)"))
+    sidebar.locator('[data-topic="aerial"] .side-a-topic-main').click()
+    assert sidebar.locator('[data-topic="aerial"] .side-a-topic-switch').count() == 0
+    page.screenshot(path=str(OUT / "sidebar-aerial.jpg"), type="jpeg", quality=85)
+    for name in ("Moving now", "Cameras and photos", "Maps and imagery", "Hazards"):
+        jump = sidebar.get_by_role("navigation", name="Categories").get_by_role("button", name=name, exact=True)
+        jump.click()
+        page.wait_for_function("name => document.querySelector('.side-a-jump[aria-current]')?.title === name", arg=name)
+    assert page.evaluate("getComputedStyle(document.querySelector('.side-a-body')).scrollbarWidth") == "none"
+    page.screenshot(path=str(OUT / "sidebar-categories.jpg"), type="jpeg", quality=85)
+    sidebar.get_by_label("Search layers and topics").fill("alaska statewide")
+    sidebar.get_by_role("checkbox", name="Alaska Statewide Imagery (2023)").first.wait_for()
+    return f"all {len(listed)} layers sit in {len(topics)} topics, each once, and the category icons jump to them"
+
+
+@check
+def search_and_assistant_panel(base, page, ctx):
+    # One search box finds places, layers and flights, remembers places, and hands requests to the assistant,
+    # which keeps the whole conversation beside the sidebar.
+    places = "**/api/v1/places?*"
+    def answer(route, request):
+        time.sleep(0.4)
+        route.fulfill(json={"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.107, 42.942]},
+            "properties": {"title": "Crater Lake", "subtitle": "Volcanogenic lake · US", "Zoom": 12}}]})
+    page.route(places, answer)
+    page.route("**/api/v1/assistant", lambda route: route.fulfill(json={"provider": "openai", "model": "test"}) if route.request.method == "GET"
+               else route.fulfill(json={"reply": "It is 594 m deep.", "actions": []}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.evaluate("localStorage.removeItem('panopta.recentPlaces')")
+        box, rows = page.get_by_role("combobox", name="Search places, flights, layers or coordinates"), page.get_by_role("option")
+        # Enter straight after typing waits for the place instead of asking or flying to whatever is on top.
+        box.fill("crater lake")
+        box.press("Enter")
+        page.wait_for_function("window.earth.earth.center().lat > 42", timeout=15000)
+        assert page.locator("#ask").is_hidden()
+        box.fill("")
+        box.click()
+        assert "Crater Lake" in rows.first.inner_text()
+        page.wait_for_timeout(200)
+        # The list lies over the sidebar, not under it.
+        assert page.evaluate("""() => { const r = document.querySelector('#search-results button').getBoundingClientRect();
+          return Boolean(document.elementFromPoint(r.left + 30, r.top + 15).closest('#search-results')); }""")
+        page.screenshot(path=str(OUT / "search-open.jpg"), type="jpeg", quality=85)
+        box.fill("earthquakes")
+        box.press("ArrowDown")
+        box.press("ArrowUp")
+        assert rows.first.get_attribute("aria-selected") == "true"
+        box.fill("how deep is that lake?")
+        assert rows.first.locator(".search-hint").inner_text() == "Ask"
+        box.press("Enter")
+        panel = page.get_by_role("region", name="Assistant")
+        panel.get_by_text("It is 594 m deep.").wait_for()
+        ask_box = panel.get_by_role("textbox", name="Ask the globe")
+        ask_box.fill("earthquakes near crater lake")
+        ask_box.press("Enter")
+        page.wait_for_function("window.earth.layers.state('earthquakes').selected")
+        assert panel.locator(".ask-said").all_inner_texts() == ["how deep is that lake?", "earthquakes near crater lake"]
+        assert panel.locator(".ask-past").all_inner_texts() == ["It is 594 m deep."]
+        gap = page.evaluate("document.querySelector('#ask').getBoundingClientRect().left - document.querySelector('.side-a').getBoundingClientRect().right")
+        assert gap > 0, gap
+        page.screenshot(path=str(OUT / "assistant-panel.jpg"), type="jpeg", quality=85)
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.wait_for_timeout(300)
+        sheet = panel.bounding_box()
+        assert sheet["x"] >= 0 and sheet["x"] + sheet["width"] <= 390, sheet
+        page.screenshot(path=str(OUT / "assistant-phone.jpg"), type="jpeg", quality=85)
+        panel.get_by_role("button", name="New conversation").click()
+        assert panel.locator(".ask-said").count() == 0 and panel.locator(".ask-examples button").first.is_visible()
+        page.keyboard.press("Escape")
+        assert page.locator("#ask").is_hidden()
+        page.evaluate("window.earth.layers.setLayer('earthquakes', false)")
+    finally:
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.unroute(places)
+        page.unroute("**/api/v1/assistant")
+    return "search waits for places, remembers them and lies over the sidebar; requests open a conversation that keeps every reply and fits a phone"
+
+
+@check
+def sidebar_has_every_control(base, page, ctx):
+    # What is not a layer is in the new sidebar too: simulated traffic, moving wind, the sky, a receiver.
+    page.goto(base + "/?welcome=0&buildings=0&sidebar=new&c=48.8606,2.3376,16,0,40", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    sidebar = page.locator("aside.side-a")
+    sidebar.get_by_role("button", name="Travel and transport", exact=True).click()
+    sidebar.get_by_role("checkbox", name="Traffic simulation", exact=True).first.check()
+    page.wait_for_function("window.earth.traffic.on && Object.values(window.earth.traffic.drawn).some(count => count > 0)", timeout=60000)
+    sidebar.get_by_label("Simulation speed").select_option("5")
+    assert page.evaluate("window.earth.traffic.speedUp") == 5
+    page.wait_for_timeout(1500)
+    page.screenshot(path=str(OUT / "sidebar-traffic.jpg"), type="jpeg", quality=85)
+    sidebar.get_by_label("Simulation speed").evaluate("select => select.blur()")
+    sidebar.get_by_role("checkbox", name="Traffic simulation", exact=True).first.uncheck()
+    assert not page.evaluate("window.earth.traffic.on")
+    search = sidebar.get_by_label("Search layers and topics")
+    for words, label in (("traffic sim", "Traffic simulation"), ("wind and radar", "Moving wind and radar loop"), ("sun, moon", "Sun, Moon and planets"),
+                         ("watchlists", "Near-Earth watchlists"), ("street view", "Google Street View"), ("receiver", "Your own aircraft receiver")):
+        search.fill(words)
+        row = sidebar.locator('[data-topic^="tool-"]').filter(has_text=label)
+        row.locator(".side-a-topic-main").click()
+        assert row.locator(".side-a-panel").inner_text().strip(), label
+    return "traffic runs from its switch under Travel and transport; wind, sky, watchlists, Street View and the receiver are listed and open"
 
 
 @check

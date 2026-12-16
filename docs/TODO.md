@@ -251,3 +251,12 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
   OpenFreeMap vectors without point symbols and keep the same detail threshold through camera movement.
   Rapid zooms skip more intermediate terrain levels, and adjacent
   high-resolution terrain fallbacks share one decoded parent tile.
+- Shade the street maps from elevation tiles (`street-relief.js`, worker and `slopeShade` in `relief.js`) instead of
+  from mesh triangles, so relief is smooth at every zoom. Source tiles stop at z13: finer ones cost about eight times
+  the downloads and looked the same, because most of the data is 30 m. Terrain heights keep their fractions.
+- Paint street tiles in a pool of workers from the vector data (`street-map-worker.js`, style in `positron.js`) in
+  place of one hidden MapLibre map, whose queue held tiles for up to 3.5 s. One source tile serves every level below
+  z14. Split the tiles' merged features first: one held 16,000 building outlines and took 0.5 s to draw.
+- Street views swap in whole (`loadingDescendantLimit`), with slimmer roads and dark colours for every road at night.
+- Flight view draws designed landmarks out to 60 km by apparent size, and 3D buildings under the normal height
+  limits. The plan runs on a clock there, because a followed aircraft never lets the camera rest.

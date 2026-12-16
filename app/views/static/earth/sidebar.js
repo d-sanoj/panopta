@@ -1,10 +1,11 @@
-// The new sidebar: search first, then shelves of topics, with a card for each layer that is on where
-// its drawing style and opacity are chosen. It sits where the classic rail and drawer were and can be
+// The new sidebar: search first, then every layer in one list of categories and topics, with a card for
+// each layer that is on where its drawing style and opacity are chosen. It sits where the classic rail and drawer were and can be
 // switched back to them at any time (ui.js loads this module only when it is used). The tools that
 // are not about layers (directions, 3D, time, Director, keys) open the classic drawer beside it.
 
 import * as icons from "./icons.js";
-import { POPULAR, SHELVES, TOPICS } from "./sidebar-topics.js";
+import { hasArchiveDate } from "./layermodel.js";
+import { CATEGORIES, PICK_FROM, placeLayers } from "./sidebar-topics.js";
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -30,22 +31,20 @@ const MORE = [
 
 export function createSidebar({ layers, ui }) {
   document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("./sidebar.css", import.meta.url).href }));
-  const topics = TOPICS.map(([id, name, glyph, shelf, members]) => {
-    const extra = layers.catalog.filter((layer) =>
-      (id === "satellites" && layer.id.startsWith("sat-")) ||
-      (id === "cameras" && layer.category === "Cameras" && !layer.library_family &&
-        !["alpr", "commons-photos", "mapillary"].includes(layer.id)));
-    const ids = [...new Set([...members, ...extra.map((layer) => layer.id)])].filter((id) => layers.state(id));
-    return { id, name, glyph, shelf, members: ids, available: ids.filter((id) => layers.state(id).layer.mode !== "reference") };
-  }).filter((topic) => topic.members.length);
+  const usable = (st) => st && st.layer.mode !== "reference";
+  const topics = placeLayers(layers.catalog).map((topic) => {
+    // What can be turned on comes first; entries that only describe a source or need a key follow.
+    const groups = topic.groups.map(({ heading, ids }) => ({ heading, ids: [...ids].sort((a, b) => usable(layers.state(b)) - usable(layers.state(a))) }));
+    const members = groups.flatMap((group) => group.ids);
+    return { ...topic, groups, members, available: members.filter((id) => usable(layers.state(id))) };
+  });
+  const controls = (ui.tools ?? []).map((tool) => ({ ...tool, id: `tool-${tool.id}`, category: CATEGORIES.findIndex(([name]) => name === tool.category) }));
   let query = "";
-  let shelf = null; // index into SHELVES, or null for the opening list
   let expanded = null; // topic id with its layers listed
   let focus = null; // layer id whose card is open
   let menuOpen = false;
 
   const icon = (glyph, color, size = 18) => icons.glyphSvg(glyph, color, size) ?? el("span", { class: "side-a-dot", style: `background:${color}`, "aria-hidden": "true" });
-  const usable = (st) => st && st.layer.mode !== "reference";
   const onIn = (topic) => topic.available.filter((id) => layers.state(id).selected);
 
   // --- Skeleton ---------------------------------------------------------------------------------
@@ -53,7 +52,7 @@ export function createSidebar({ layers, ui }) {
     "aria-label": "Search layers and topics", oninput: () => { query = search.value.trim().toLowerCase(); paintBody(); } });
   const onMap = el("div", { class: "side-a-on", "aria-label": "On the map" });
   const card = el("section", { class: "side-a-card", hidden: true, "aria-live": "polite" });
-  const shelves = el("div", { class: "side-a-shelves", role: "tablist", "aria-label": "Shelves" });
+  const jumps = el("nav", { class: "side-a-jumps", "aria-label": "Categories" });
   const body = el("div", { class: "side-a-body" });
   const menu = el("div", { class: "side-a-menu", hidden: true, role: "menu" });
   const tools = el("nav", { class: "side-a-tools", "aria-label": "Tools" },
@@ -62,7 +61,7 @@ export function createSidebar({ layers, ui }) {
   const root = el("aside", { class: "side-a", "aria-label": "Layers" },
     el("div", { class: "side-a-head" }, search,
       el("button", { type: "button", class: "icon-button side-a-switch", title: "Switch to the classic sidebar", "aria-label": "Switch to the classic sidebar", onclick: () => ui.setLayout("classic") }, "⇆")),
-    onMap, card, shelves, body, tools, menu);
+    onMap, card, jumps, body, tools, menu);
   document.body.append(root);
 
   // --- On the map: one chip per layer that is on ----------------------------------------------
@@ -102,7 +101,9 @@ export function createSidebar({ layers, ui }) {
         el("strong", {}, layer.name),
         el("button", { type: "button", class: "icon-button", "aria-label": "Close the card", onclick: () => { focus = null; paintOnMap(); paintCard(); } }, "×")),
       el("p", { class: "side-a-meta" }, [countText(st), st.error || st.note || layer.coverage].filter(Boolean).join(" · ")),
-      ...[style, legend(layer.id)].filter(Boolean),
+      ...[style, hasArchiveDate(layer) ? el("label", { class: "side-a-field" }, el("span", {}, "Date (UTC)"),
+        el("input", { type: "date", value: layers.archiveDay ?? "", max: new Date().toISOString().slice(0, 10), "aria-label": "Archive date (UTC)",
+          onchange: (event) => layers.setArchiveDay(event.target.value || null) })) : null, legend(layer.id)].filter(Boolean),
       el("label", { class: "side-a-field" }, el("span", {}, "Opacity"),
         el("input", { type: "range", min: 10, max: 100, step: 5, value: opacity, "aria-label": `Opacity of ${layer.name}`,
           onchange: (event) => layers.setOpacity(layer.id, Number(event.target.value) / 100) })),
@@ -121,12 +122,29 @@ export function createSidebar({ layers, ui }) {
         el("span", {}, kind.label), el("small", {}, kind.count.toLocaleString()))));
   }
 
-  // --- Shelves and topics -----------------------------------------------------------------------
-  function paintShelves() {
-    shelves.hidden = Boolean(query);
-    shelves.replaceChildren(...SHELVES.map(([name, glyph], index) => el("button", { type: "button", role: "tab", class: "side-a-pill", "aria-selected": String(shelf === index),
-      onclick: () => { shelf = shelf === index ? null : index; expanded = null; paintShelves(); paintBody(); } }, icon(glyph, shelf === index ? "#181818" : "#ebe8e1", 14), name)));
+  // --- Categories and topics --------------------------------------------------------------------
+  // One icon per category, all in view at once, to jump down the list.
+  function paintJumps() {
+    jumps.replaceChildren(...CATEGORIES.map(([name, glyph], index) => el("button", { type: "button", class: "side-a-jump", title: name, "aria-label": name,
+      onclick: () => { const part = sectionAt(index); if (part) body.scrollTop = part.offsetTop; } }, icon(glyph, "currentColor", 16))));
+    markJump();
   }
+
+  const sectionAt = (index) => body.querySelector(`[data-category="${index}"]`);
+
+  // Light up the category being read.
+  function markJump() {
+    jumps.hidden = Boolean(query);
+    if (query) return;
+    const parts = [...body.querySelectorAll("[data-category]")];
+    const atEnd = body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
+    const current = atEnd ? parts.at(-1) : parts.findLast((part) => part.offsetTop <= body.scrollTop + 4);
+    [...jumps.children].forEach((button, index) => {
+      if (index === Number(current?.dataset.category)) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    });
+  }
+  body.addEventListener("scroll", markJump, { passive: true });
 
   function showTopic(topic, open) {
     expanded = open ? topic.id : null;
@@ -135,7 +153,9 @@ export function createSidebar({ layers, ui }) {
     const row = body.querySelector(`[data-topic="${topic.id}"]`);
     const bounds = body.getBoundingClientRect();
     const rowBounds = row?.getBoundingClientRect();
-    if (rowBounds && rowBounds.bottom > bounds.bottom) body.scrollTop += rowBounds.top - bounds.top;
+    // The category's name stays at the top of the list, so the row goes below it.
+    const heading = row?.closest("section")?.querySelector("h3")?.offsetHeight ?? 0;
+    if (rowBounds && rowBounds.bottom > bounds.bottom) body.scrollTop += rowBounds.top - bounds.top - heading;
   }
 
   function setTopic(topic, on) {
@@ -156,59 +176,83 @@ export function createSidebar({ layers, ui }) {
       el("small", { title: st.error || layer.access || "" }, reference ? (/add [A-Z0-9_]+ to \.env/.test(layer.access ?? "") ? "needs key" : "info") : st.selected ? countText(st) : ""));
   }
 
+  // A control that is not a layer: the same row, opening onto its own settings.
+  function toolRow(tool) {
+    const open = expanded === tool.id;
+    const on = tool.on?.() ?? false;
+    return el("li", { class: `side-a-topic${on ? " is-on" : ""}`, "data-topic": tool.id },
+      el("button", { type: "button", class: "side-a-topic-main", "aria-expanded": String(open), "data-focus": `${tool.id}/open`,
+        onclick: () => { if (!open) tool.opened?.(); showTopic(tool, !open); } },
+        icon(tool.glyph, "#ebe8e1", 20), el("span", { class: "side-a-topic-text" }, el("span", {}, tool.name)),
+        el("span", { class: "side-a-chevron", "aria-hidden": "true" }, open ? "⌄" : "›")),
+      tool.set ? el("label", { class: "switch side-a-topic-switch", title: tool.name }, el("input", { type: "checkbox", checked: on,
+        "data-focus": `${tool.id}/toggle`, "aria-label": tool.name, onchange: (event) => { tool.set(event.target.checked); showTopic(tool, event.target.checked); } })) : null,
+      open ? el("div", { class: "side-a-topic-menu side-a-panel" }, tool.node) : null);
+  }
+
   function topicRow(topic) {
     const on = onIn(topic);
     const color = layers.state(topic.members[0])?.layer.color || "#7be5fb";
     const total = topic.available.length;
-    const detail = on.length ? `${on.length} of ${total} on` : `${total} available`;
+    const detail = on.length ? `${on.length} of ${total} on` : total || "info";
+    const pickFrom = PICK_FROM.has(topic.id);
     const toggle = el("input", { type: "checkbox", checked: on.length > 0,
       disabled: !total, "data-focus": `${topic.id}/toggle`, "aria-label": `Show ${topic.name}`, onchange: (event) => setTopic(topic, event.target.checked) });
     toggle.indeterminate = on.length > 0 && on.length < total;
     const open = expanded === topic.id;
     return el("li", { class: `side-a-topic${on.length ? " is-on" : ""}`, "data-topic": topic.id },
       el("button", { type: "button", class: "side-a-topic-main", "aria-expanded": String(open), "data-focus": `${topic.id}/open`, onclick: () => showTopic(topic, !open) },
-        icon(topic.glyph, color, 20), el("span", { class: "side-a-topic-text" }, el("span", {}, topic.name), el("small", {}, detail)),
+        icon(topic.glyph, color, 20), el("span", { class: "side-a-topic-text" }, el("span", {}, topic.name), el("small", { title: `${total} to turn on` }, detail)),
         el("span", { class: "side-a-chevron", "aria-hidden": "true" }, open ? "⌄" : "›")),
-      el("label", { class: "switch side-a-topic-switch", title: toggle.checked ? `Turn off all ${topic.name}` : `Show all ${topic.name}` }, toggle),
+      pickFrom ? null : el("label", { class: "switch side-a-topic-switch", title: toggle.checked ? `Turn off all ${topic.name}` : `Show all ${topic.name}` }, toggle),
       open ? el("div", { class: "side-a-topic-menu" },
         el("div", { class: "side-a-topic-actions" },
-          on.length < total ? el("button", { type: "button", class: "link", "data-focus": `${topic.id}/on`,
+          on.length < total && !pickFrom ? el("button", { type: "button", class: "link", "data-focus": `${topic.id}/on`,
             onclick: () => setTopic(topic, true) }, "Turn all on") : null,
           on.length ? el("button", { type: "button", class: "link", "data-focus": `${topic.id}/off`,
             onclick: () => setTopic(topic, false) }, "Turn all off") : null),
-        el("ul", { class: "side-a-members", "aria-label": `${topic.name} layers` }, ...topic.members.map((id) => memberRow(id, topic.id)))) : null);
+        ...topic.groups.flatMap(({ heading, ids }) => [heading ? el("h4", { class: "side-a-group" }, heading) : "",
+          el("ul", { class: "side-a-members", "aria-label": `${heading || topic.name} layers` }, ...ids.map((id) => memberRow(id, topic.id)))])) : null);
   }
 
   function searchResults() {
     const words = query.split(/\s+/).filter(Boolean);
     const hit = (text) => words.every((word) => text.includes(word));
     const topicHits = topics.filter((topic) => hit(`${topic.name} ${topic.members.map((id) => layers.state(id).layer.name).join(" ")}`.toLowerCase()));
-    const layerHits = layers.states.filter((st) => !st.layer.library_family && hit(`${st.layer.name} ${st.layer.description ?? ""} ${st.layer.category}`.toLowerCase()))
-      .sort((a, b) => Number(usable(b)) - Number(usable(a))).slice(0, 30);
+    const layerHits = layers.states.filter((st) => hit(`${st.layer.name} ${st.layer.description ?? ""} ${st.layer.category}`.toLowerCase()))
+      .sort((a, b) => Number(usable(b)) - Number(usable(a)));
+    const shown = layerHits.slice(0, 40);
+    const toolHits = controls.filter((tool) => hit(tool.name.toLowerCase()));
     return el("div", {},
-      topicHits.length ? el("ul", { class: "side-a-topics" }, ...topicHits.map(topicRow)) : null,
+      toolHits.length || topicHits.length ? el("ul", { class: "side-a-topics" }, ...toolHits.map(toolRow), ...topicHits.map(topicRow)) : null,
       layerHits.length ? el("h3", { class: "side-a-sub" }, "Layers") : null,
-      layerHits.length ? el("ul", { class: "side-a-members" }, ...layerHits.map((st) => memberRow(st.layer.id))) : null,
-      topicHits.length || layerHits.length ? null : el("p", { class: "drawer-note" }, "Nothing matches. Try another word, or open the Data Library from More."));
+      layerHits.length ? el("ul", { class: "side-a-members" }, ...shown.map((st) => memberRow(st.layer.id))) : null,
+      layerHits.length > shown.length ? el("p", { class: "drawer-note" }, `${layerHits.length - shown.length} more match. Add a word to narrow them down.`) : null,
+      toolHits.length || topicHits.length || layerHits.length ? null : el("p", { class: "drawer-note" }, "Nothing matches. Try another word."));
   }
 
   function paintBody() {
     const scroll = body.scrollTop;
     const active = document.activeElement;
-    const focusKey = body.contains(active) ? active.dataset.focus : null;
+    const inside = body.contains(active);
+    // A slider or list being used in a control's panel is left alone; the next change repaints.
+    if (inside && active.closest(".side-a-panel") && (active.tagName === "SELECT" || active.type === "range")) return;
+    const focusKey = inside ? active.dataset.focus : null;
     if (query) body.replaceChildren(searchResults());
-    else if (shelf !== null) body.replaceChildren(el("ul", { class: "side-a-topics" }, ...topics.filter((topic) => topic.shelf === shelf).map(topicRow)));
-    else {
-      const popular = POPULAR.map((id) => topics.find((topic) => topic.id === id)).filter(Boolean);
-      body.replaceChildren(el("h3", { class: "side-a-sub" }, "Popular"), el("ul", { class: "side-a-topics" }, ...popular.map(topicRow)),
-        el("p", { class: "drawer-note" }, "Pick a shelf above for everything else, or search."));
-    }
+    else body.replaceChildren(...CATEGORIES.map(([name], index) => {
+      const inside = topics.filter((topic) => topic.category === index);
+      const on = inside.reduce((sum, topic) => sum + onIn(topic).length, 0);
+      const total = inside.reduce((sum, topic) => sum + topic.available.length, 0);
+      return inside.length ? el("section", { "data-category": index, "aria-label": name },
+        el("h3", { class: "side-a-sub" }, name, el("small", {}, on ? `${on} of ${total} on` : `${total} layers`)),
+        el("ul", { class: "side-a-topics" }, ...inside.map(topicRow), ...controls.filter((tool) => tool.category === index).map(toolRow))) : "";
+    }));
     if (focusKey) {
       const next = body.querySelector(`[data-focus="${CSS.escape(focusKey)}"]`);
       next?.focus({ preventScroll: true });
-    }
+    } else if (inside && active.isConnected) active.focus({ preventScroll: true });
     body.scrollTop = scroll;
-    shelves.hidden = Boolean(query);
+    markJump();
   }
 
   function paintMenu() {
@@ -232,7 +276,7 @@ export function createSidebar({ layers, ui }) {
   function paintAll() {
     paintOnMap();
     paintCard();
-    paintShelves();
+    paintJumps();
     paintBody();
     paintToolIcons();
   }
@@ -247,7 +291,7 @@ export function createSidebar({ layers, ui }) {
     timer = setTimeout(() => {
       if (pressing) return;
       const active = document.activeElement;
-      const busy = root.contains(active) && (active.tagName === "SELECT" || active.type === "range");
+      const busy = root.contains(active) && (active.tagName === "SELECT" || active.type === "range" || active.type === "date");
       paintOnMap();
       if (!busy) paintCard();
       paintBody();
@@ -264,6 +308,7 @@ export function createSidebar({ layers, ui }) {
   window.addEventListener("pointercancel", releasePress);
   window.addEventListener("blur", releasePress);
   layers.onChange(repaintSoon);
+  for (const tool of controls) tool.onChange?.(repaintSoon);
   // A layer turned on anywhere (search, the assistant, a shared link) gets the card.
   document.addEventListener("earth:layerdata", (event) => { if (!focus && !expanded && event.detail?.id) { focus = event.detail.id; paintOnMap(); paintCard(); } });
 

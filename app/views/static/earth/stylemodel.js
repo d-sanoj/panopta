@@ -358,6 +358,8 @@ export const DENSE = 400;
  * nearly all land, and from that far away the lift moves them by less than a pixel.
  */
 export const FAR_LIFT = 4500;
+/** Below this camera height (metres) markers sit on the terrain itself. */
+export const LIFT_BELOW = 3e5;
 
 export function stylesFor(layerId, { count = 0, hasValue = false, specialist = false } = {}) {
   const plan = planFor(layerId);

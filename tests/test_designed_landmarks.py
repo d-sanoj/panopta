@@ -42,3 +42,19 @@ def test_light_model_preserves_authored_emission_and_adds_named_lights():
 def test_unlit_models_keep_their_bytes_and_get_the_uplight_shader():
     body = make_glb([{"name": "limestone"}])
     assert source.light_model(body) == (body, "uplight")
+
+
+def test_a_region_holds_every_landmark_for_about_100_km():
+    _, models = source.catalog()
+    liberty = models["statue-of-liberty"]
+    x, y = (part // source.REGION for part in source.tile_of(*liberty["anchor"]))
+    rows = source.around(x, y)
+    ids = [row["id"] for row in rows]
+    assert "statue-of-liberty" in ids and "one-world-trade-center" in ids and "agra-taj-mahal" not in ids
+    assert len(ids) == len(set(ids))
+
+
+def test_the_region_endpoint_checks_its_tile(app_client):
+    answer = app_client.get("/api/v1/buildings/designed/8/75/96")
+    assert answer.status_code == 200 and len(answer.json()) > 100
+    assert app_client.get("/api/v1/buildings/designed/8/256/0").status_code == 422

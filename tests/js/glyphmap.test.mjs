@@ -4,14 +4,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { LAYER_GLYPHS, SUBTYPE_SETS, featureGlyph, glyphFor } from "../../app/views/static/earth/glyphmap.js";
-import { TOPICS, SHELVES, POPULAR } from "../../app/views/static/earth/sidebar-topics.js";
+import { CATEGORIES, PICK_FROM, TOPICS, placeLayers } from "../../app/views/static/earth/sidebar-topics.js";
 
 const shapes = JSON.parse(readFileSync(new URL("../../app/views/static/earth/minimal-glyphs.json", import.meta.url), "utf8"));
 
 test("every icon a layer or topic names is in the shapes file", () => {
   for (const [id, name] of Object.entries(LAYER_GLYPHS)) assert.ok(shapes[name], `${id} → ${name}`);
   for (const [, , glyph] of TOPICS) assert.ok(shapes[glyph], glyph);
-  for (const [, glyph] of SHELVES) assert.ok(shapes[glyph], glyph);
+  for (const [, glyph] of CATEGORIES) assert.ok(shapes[glyph], glyph);
   for (const [name, [box, ...paths]] of Object.entries(shapes)) {
     assert.ok(box > 0 && paths.length, name);
     for (const d of paths) assert.match(d, /^[Mm]/, name);
@@ -61,12 +61,17 @@ test("every sub-type rule names a real icon", () => {
   for (const rules of Object.values(SUBTYPE_SETS)) for (const [, name] of rules) assert.ok(shapes[name], name);
 });
 
-test("topics are unique and the popular ones exist", () => {
+test("topics are unique and every category has one", () => {
   const ids = TOPICS.map(([id]) => id);
   assert.equal(new Set(ids).size, ids.length);
-  for (const id of POPULAR) assert.ok(ids.includes(id), id);
-  for (const [, , , shelf, members] of TOPICS) {
-    assert.ok(shelf >= 0 && shelf < SHELVES.length);
-    assert.ok(members.length);
-  }
+  for (const id of PICK_FROM) assert.ok(ids.includes(id), id);
+  assert.deepEqual([...new Set(TOPICS.map((row) => row[3]))], CATEGORIES.map((_, index) => index), "topics run in category order");
+  assert.ok(TOPICS.every((row) => row[4].length));
+});
+
+test("the sidebar places every layer once, even one no topic names", () => {
+  const catalog = ["sat-brand-new", "brand-new", "brand-new-cams", "flights", "london-cameras"]
+    .map((id) => ({ id, category: id.endsWith("cams") || id.endsWith("cameras") ? "Cameras" : "Hazards" }));
+  const placed = Object.fromEntries(placeLayers(catalog).map((topic) => [topic.id, topic.groups.flatMap((group) => group.ids)]));
+  assert.deepEqual(placed, { aircraft: ["flights"], satellites: ["sat-brand-new"], cameras: ["london-cameras", "brand-new-cams"], other: ["brand-new"] });
 });

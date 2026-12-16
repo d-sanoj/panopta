@@ -14,6 +14,7 @@ from app.services.feeds.http import FeedError
 ORIGIN = "https://landmarks.barrelman.dev"
 SNAPSHOT = Path(__file__).resolve().parents[1] / "data" / "designed-landmarks.json.gz"
 WORLD = 2**14
+REGION = 2**6  # z14 tiles along one side of a z8 region
 # Panopta attaches its animated display to this bundled copy of the Landmarks Sphere.
 LOCAL_MODELS = {"lv-sphere"}
 
@@ -40,6 +41,20 @@ def nearby(x, y, reach):
     tiles, _ = catalog()
     return [row for dy in range(-reach, reach + 1) for dx in range(-reach, reach + 1)
             for row in tiles.get(((x + dx) % WORLD, y + dy), ())]
+
+
+@lru_cache(maxsize=1)
+def regions():
+    grouped = defaultdict(list)
+    for (x, y), rows in catalog()[0].items():
+        grouped[(x // REGION, y // REGION)].extend(rows)
+    return grouped
+
+
+def around(x, y):
+    """The landmarks in a z8 tile and its neighbours: everything within about 100 km, for views from the air."""
+    size = WORLD // REGION
+    return [row for dy in (-1, 0, 1) for dx in (-1, 0, 1) for row in regions().get(((x + dx) % size, y + dy), ())]
 
 
 def light_model(body):

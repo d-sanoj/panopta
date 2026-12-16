@@ -13,6 +13,7 @@ import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
 import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
 import { NATIONAL_HEIGHT, meshCovers } from "./coverage.js";
 import { streetProvider } from "./street-map.js";
+import { streetReliefProvider } from "./street-relief.js";
 
 const BUDGET = deviceBudget();
 
@@ -54,29 +55,25 @@ export async function groundHeight(viewer, lon, lat, wait = 2500) {
 
 const REEARTH_TERRAIN = "https://terrain.reearth.land/cesium-mesh/ellipsoid";
 
-// A north-west cartographic light derived from the terrain Cesium is drawing.
-// Use position derivatives so this works with quantized mesh and heightmaps.
+// A north-west cartographic light for terrain meshes that carry their own smooth normals (Cesium World
+// Terrain, Re:Earth). The keyless heightmaps have none and use the street-relief.js layer instead.
 function streetReliefMaterial() {
   return new Cesium.Material({
     fabric: {
-      uniforms: { strength: 0.82, smoothTerrain: false },
+      uniforms: { strength: 0.82 },
       source: `
         czm_material czm_getMaterial(czm_materialInput materialInput) {
           czm_material m = czm_getDefaultMaterial(materialInput);
-          vec3 eye = -materialInput.positionToEyeEC;
-          vec3 world = czm_viewerPositionWC + czm_inverseViewRotation * eye;
+          vec3 world = czm_viewerPositionWC - czm_inverseViewRotation * materialInput.positionToEyeEC;
           vec3 up = normalize(vec3(world.xy, world.z * 1.0067395));
           vec3 east = normalize(vec3(-up.y, up.x, 1e-8));
           vec3 north = cross(up, east);
-          vec3 face = czm_inverseViewRotation * cross(dFdx(eye), dFdy(eye));
-          vec3 normal = smoothTerrain ? czm_inverseViewRotation * m.normal
-            : face * inversesqrt(max(dot(face, face), 1e-16));
+          vec3 normal = czm_inverseViewRotation * m.normal;
           normal *= dot(normal, up) < 0.0 ? -1.0 : 1.0;
           float exposure = dot(normal, (north - east) * 0.70710678);
           float shade = smoothstep(0.025, 0.82, abs(exposure)) * strength;
           m.diffuse = exposure < 0.0 ? vec3(0.048, 0.044, 0.039) : vec3(0.86, 0.83, 0.76);
-          // Keep coarse heightmap faces from looking like a dark mosaic.
-          m.alpha = shade * (smoothTerrain ? 1.0 : 0.76) * (exposure < 0.0 ? 0.71 : 0.30);
+          m.alpha = shade * (exposure < 0.0 ? 0.71 : 0.30);
           return m;
         }`,
     },
@@ -187,7 +184,7 @@ export function imageryProvider(spec) {
 // level; a fade by height keeps one look across the whole view and blends the change in.
 function basemapLayers(spec, config, names) {
   if (spec.street) {
-    const layer = Cesium.ImageryLayer.fromProviderAsync(streetProvider(config.street_tiles_url, spec.credit, spec.theme, names));
+    const layer = Cesium.ImageryLayer.fromProviderAsync(streetProvider(config.street_tiles_url, spec.credit, spec.theme, names, BUDGET.tier === "low"));
     layer.errorEvent.addEventListener((error) => console.warn("Street tiles unavailable", error));
     return [layer];
   }
@@ -263,10 +260,34 @@ export async function createScene(container, config) {
     for (const layer of baseLayers) layers.remove(layer, true);
     baseLayers = next;
   }
-  let reliefMaterial;
-  viewer.scene.globe.terrainProviderChanged.addEventListener(provider => {
-    if (reliefMaterial) reliefMaterial.uniforms.smoothTerrain = Boolean(provider.hasVertexNormals);
-  });
+  let reliefMaterial, reliefLayer, reliefSeafloor = false;
+  // Street maps show the shape of the land: from the mesh when it has smooth normals, else from a layer
+  // of shaded elevation tiles between the streets and the data.
+  function applyStreetRelief() {
+    const surface = viewer.scene.globe;
+    const meshNormals = Boolean(viewer.terrainProvider.hasVertexNormals);
+    const strength = activeBasemap === "dark" ? 0.88 : 0.63;
+    if (streetView && meshNormals) {
+      reliefMaterial ??= streetReliefMaterial();
+      reliefMaterial.uniforms.strength = strength;
+    }
+    surface.material = streetView && meshNormals ? reliefMaterial : undefined;
+    const layered = streetView && !meshNormals;
+    const seafloor = Boolean(viewer.terrainProvider.seafloor);
+    if (reliefLayer && layered && seafloor !== reliefSeafloor) {
+      viewer.imageryLayers.remove(reliefLayer, true);
+      reliefLayer = null;
+    }
+    if (layered && !reliefLayer) {
+      reliefLayer = new Cesium.ImageryLayer(streetReliefProvider({ seafloor, lowMemory: BUDGET.tier === "low" }));
+      reliefSeafloor = seafloor;
+      viewer.imageryLayers.add(reliefLayer, overviewCount + baseLayers.length);
+    }
+    if (!reliefLayer) return;
+    reliefLayer.show = layered;
+    reliefLayer.alpha = strength;
+  }
+  viewer.scene.globe.terrainProviderChanged.addEventListener(applyStreetRelief);
   function applyBasemapPresentation(id) {
     preview.show = !streetView;
     for (const [theme, overview] of Object.entries(streetOverviews)) overview.show = theme === id;
@@ -274,12 +295,10 @@ export async function createScene(container, config) {
     attribution?.toggleAttribute("hidden", !streetView);
     const surface = viewer.scene.globe;
     surface.showGroundAtmosphere = !streetView;
-    if (streetView) {
-      reliefMaterial ??= streetReliefMaterial();
-      reliefMaterial.uniforms.strength = id === "dark" ? 0.88 : 0.63;
-      reliefMaterial.uniforms.smoothTerrain = Boolean(surface.terrainProvider.hasVertexNormals);
-    }
-    surface.material = streetView ? reliefMaterial : undefined;
+    // Street tiles are painted here in milliseconds, so wait for a whole view and swap it in together.
+    // Photo tiles are downloads: there, showing a coarser level first is better than waiting.
+    surface.loadingDescendantLimit = streetView ? 1000 : BUDGET.tier === "low" ? 18 : 28;
+    applyStreetRelief();
     surface.baseColor = Cesium.Color.fromCssColorString(id === "osm" ? "#c2c8ca" : id === "dark" ? "#656767" : "#0b1520");
   }
   applyBasemapPresentation(activeBasemap);
@@ -348,8 +367,6 @@ export async function createScene(container, config) {
   // made the visible tiles wait behind them. Look-ahead below is aimed where the camera is going instead.
   globe.preloadSiblings = false;
   globe.preloadAncestors = true;
-  // Give the loader room to skip intermediate levels on a long zoom without fanning out on low-memory devices.
-  globe.loadingDescendantLimit = lowDetail ? 18 : 28;
   // Budget tile work in short slices so it does not crowd out a moving camera.
   if (globe._surface && "_loadQueueTimeSlice" in globe._surface) globe._surface._loadQueueTimeSlice = 6;
   Cesium.TerrainData.maximumAsynchronousTasks = 8;
@@ -441,6 +458,7 @@ export async function createScene(container, config) {
       return false;
     },
     get basemapLayers() { return baseLayers; },
+    get streetReliefLayer() { return reliefLayer?.show ? reliefLayer : null; },
     get basemapId() { return activeBasemap; },
     get streetView() { return streetView; },
     setFlightImagery(on) {
@@ -779,16 +797,15 @@ function createPrefetch(earth) {
     const street = earth.streetView;
     const key = (street ? "street/" : "") + provider.url + ":" + target + "/" + cx + "/" + cy + (flight ? "/flight" : "");
     if (street) {
-      if (focus === key || flight) return;
+      if (focus === key) return;
       focus = key;
       controller.abort();
       complete?.();
       queue = [];
-      const terrainLevel = Math.max(0, Math.min(13, target - 3));
-      return Promise.allSettled([
-        viewer.terrainProvider.warm?.(lon, lat, [terrainLevel], 0),
-        provider.warmSource?.(lon, lat, target),
-      ]);
+      // Terrain tiles sit one level above the imagery drawn on them, and the relief shading reads the same files.
+      const points = [{ lon, lat }, ...context];
+      provider.warmSource?.(points, target + 1);
+      return Promise.allSettled(points.map((p) => viewer.terrainProvider.warm?.(p.lon, p.lat, [Math.max(0, Math.min(13, target - 1))], 0)));
     }
     if (focus === key) return completion;
     focus = key;

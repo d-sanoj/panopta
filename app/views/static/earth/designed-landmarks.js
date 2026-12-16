@@ -1,36 +1,41 @@
+import { intersects, replacesFootprint } from "./building-mesh.js";
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
+
+export { replacesFootprint };
 
 const MAX_LOADS = 3;
 const AXES = () => Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.fromRotationX(Math.PI / 2));
 
-function intersects([west, south, east, north], area) {
-  return area.west <= east && area.east >= west && area.south <= north && area.north >= south;
-}
-
-export function replacesFootprint(site, part) {
-  if (!site.osm.length || !intersects(site.bounds, part)) return false;
-  if (site.osm.includes(part.osmId) || site.osm.includes(part.id) || site.osm.includes(part.parentId)) return true;
-  const [west, south, east, north] = site.bounds;
-  const area = (part.east - part.west) * (part.north - part.south);
-  if (area <= 0) return false;
-  const overlap = (Math.min(east, part.east) - Math.max(west, part.west)) *
-    (Math.min(north, part.north) - Math.max(south, part.south));
-  if (overlap < area * 0.82) return false;
-  if (part.name && part.name.toLowerCase() === site.name.toLowerCase()) return true;
-
-  // Overture IDs do not always link back to OSM. A geometry match must also
-  // contain the placement or belong to a building part well inside its bounds.
-  if (!["building", "stadium", "tower"].includes(site.type)) return false;
-  const [lon, lat] = site.anchor;
-  if (part.mappedPart) return overlap >= area * 0.96 && (part.base > 0 || part.height <= site.height * 1.15);
-  return lon >= part.west && lon <= part.east && lat >= part.south && lat <= part.north &&
-    area >= (east - west) * (north - south) * 0.13;
-}
-
 function metres(lon, lat, [x, y]) {
   const dx = (((x - lon + 540) % 360) - 180) * 111320 * Math.cos(lat * Math.PI / 180);
   return Math.hypot(dx, (y - lat) * 110540);
+}
+
+const FLIGHT_RANGE = 60000;
+const FLIGHT_ANGLE = 0.006; // radians: about 7 pixels on a laptop screen
+
+/**
+ * The landmarks worth drawing from an aircraft, the largest in the picture first. `eye` is { lon, lat, height }
+ * above the ground and `forward` the [east, north] part of the view direction. `kept` (a landmark is already
+ * drawn) lowers the bar, so one at the limit does not come and go.
+ */
+export function landmarksFromAir(catalog, eye, forward, kept = () => false) {
+  const found = [];
+  for (const site of catalog) {
+    const [lon, lat] = site.anchor;
+    const across = metres(eye.lon, eye.lat, site.anchor);
+    if (across > FLIGHT_RANGE) continue;
+    const distance = Math.max(1, Math.hypot(across, eye.height - (site.height || 0) / 2));
+    const [west, south, east, north] = site.bounds;
+    const size = Math.max(site.height || 0, metres(west, lat, [east, lat]), metres(lon, south, [lon, north]));
+    const angle = size / distance * (kept(site.id) ? 1.4 : 1);
+    if (angle < FLIGHT_ANGLE) continue;
+    const ahead = (((lon - eye.lon + 540) % 360) - 180) * Math.cos(lat * Math.PI / 180) * forward[0] + (lat - eye.lat) * forward[1];
+    if (ahead < 0 && across > 3000) continue; // behind the aircraft
+    found.push({ site, distance, angle });
+  }
+  return found.sort((a, b) => b.angle - a.angle);
 }
 
 export function createDesignedLandmarks(earth, api, lighting, replaced) {
@@ -173,13 +178,16 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
 
   function select() {
     if (!currentView || !active) return;
-    const { lon, lat, height } = currentView;
+    const { lon, lat, height, flying } = currentView;
     const camera = viewer.camera.positionCartographic;
     const eyeLon = Cesium.Math.toDegrees(camera.longitude), eyeLat = Cesium.Math.toDegrees(camera.latitude);
     const distanceLimit = Math.min(2900, Math.max(560, height * 1.65));
-    const candidates = catalog.map((site) => ({ site, distance: metres(lon, lat, site.anchor) }))
-      .filter(({ site, distance }) => distance <= distanceLimit + Math.min(400, site.height || 0))
-      .sort((a, b) => a.distance - b.distance);
+    const heading = viewer.camera.heading;
+    const candidates = flying
+      ? landmarksFromAir(catalog, { lon: eyeLon, lat: eyeLat, height }, [Math.sin(heading), Math.cos(heading)], (id) => records.has(id))
+      : catalog.map((site) => ({ site, distance: metres(lon, lat, site.anchor) }))
+        .filter(({ site, distance }) => distance <= distanceLimit + Math.min(400, site.height || 0))
+        .sort((a, b) => a.distance - b.distance);
     const selected = new Set();
     let bytes = 0, details = 0;
     queue = [];
@@ -209,10 +217,20 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
     pump();
   }
 
-  function plan(x, y, reach, view) {
+  // Near the ground: the landmarks around the z14 tile in view.
+  const plan = (x, y, reach, view) => follow(`14/${x}/${y}?reach=${reach}`, view);
+
+  // From an aircraft: everything large enough to make out, over a much wider area.
+  function flyover(lon, lat, height) {
+    const n = 2 ** 8, rad = lat * Math.PI / 180;
+    const x = Math.floor((lon + 180) / 360 * n) % n;
+    const y = Math.max(0, Math.min(n - 1, Math.floor((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2 * n)));
+    follow(`8/${x}/${y}`, { lon, lat, height, flying: true });
+  }
+
+  function follow(key, view) {
     active = true;
     currentView = view;
-    const key = `${x}/${y}/${reach}`;
     if (catalogKey === key) { select(); return; }
     select();
     if (lookup?.key === key) return;
@@ -221,7 +239,7 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
     const job = { key, controller };
     lookup = job;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]);
-    getJSON(`${api}/buildings/designed/14/${x}/${y}?reach=${reach}`, { signal }).then((value) => {
+    getJSON(`${api}/buildings/designed/${key}`, { signal }).then((value) => {
       if (!active || lookup !== job || !Array.isArray(value)) return;
       catalogKey = key;
       catalog = value;
@@ -240,10 +258,11 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
     for (const row of records.values()) drop(row);
   }
 
-  function filter(parts, area) {
-    const sites = [...records.values()].filter((row) => row.current && intersects(row.site.bounds, area)).map((row) => row.site);
-    return sites.length ? parts.filter((part) => !sites.some((site) => replacesFootprint(site, part))) : parts;
+  // The models standing in an area, with what is needed to leave out the plain buildings under them.
+  function sitesIn(area) {
+    return [...records.values()].filter((row) => row.current && intersects(row.site.bounds, area))
+      .map(({ site: { osm, bounds, name, type, anchor, height } }) => ({ osm, bounds, name, type, anchor, height }));
   }
 
-  return { plan, clear, filter };
+  return { plan, flyover, clear, sitesIn };
 }

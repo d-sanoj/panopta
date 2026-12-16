@@ -1,199 +1,236 @@
-// Draw only land, water, boundaries, buildings and roads. Point symbols are deliberately unstyled.
+// Paints street tiles from OpenMapTiles vector data, away from the main thread (see street-map.js).
+// In: {id, url, theme, names, z, span, column, row, top, bottom}, or {warm: url} to fetch and decode ahead.
+// Out: {id, image} or {id, error}.
+
 import { readLayers } from "../city-mvt.js";
+import { streetBytes } from "./street-tiles-worker.js";
+import { matches, nightPositron, paintLayers, polarAlpha, polarStops, touchesPole } from "./positron.js";
 
-const palettes = {
-  dark: {
-    land: "#4e504c", text: "#e5e5e3", casing: "#5d5d5c", buildingEdge: "#5d5d5c",
-    fills: { landcover: "#595c59", landuse: "#565653", park: "#545754", water: "#656767", building: "#575753" },
-    lines: { waterway: "#636769", boundary: "#6d6d6d" },
-    roads: ["#505050", "#494949", "#454545", "#424242", "#424242", "#424242", "#424242", "#424242"],
-  },
-  light: {
-    land: "#f2f3f0", text: "#454545", casing: "#d5d5d5", buildingEdge: "#dbdbda",
-    fills: { landcover: "#dce0dc", landuse: "#eaeaea", park: "#e6e9e5", water: "#c2c8ca", building: "#eaeae5" },
-    lines: { waterway: "#becbd0", boundary: "#b3b3b3" },
-    roads: ["#ddd", "#eee", "#fafafa", "#fff", "#fff", "#fff", "#fff", "#fff"],
-  },
+const SIZE = 512;
+const RATIO = 2; // canvas pixels per style pixel
+const DECODED = 24;
+const NAMES_FROM = 15;
+const BATCH_POINTS = 600; // a path with a whole city in it draws far slower than the same shapes in small paths
+const FIELDS = new Set(["class", "subclass", "brunnel", "admin_level", "maritime", "disputed", "claimed_by", "service", "name", "ref"]);
+// Not ferries, whose names would float on open water, or railways.
+const STREETS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "track", "path"]);
+const TEXT = { light: { color: "#454545", halo: "#f2f3f0" }, dark: { color: "#e5e5e3", halo: "#4e504c" } };
+
+const canvas = new OffscreenCanvas(SIZE, SIZE);
+const context = canvas.getContext("2d");
+
+const read = async (name) => {
+  const response = await fetch(new URL(name, import.meta.url), { signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(`Street style HTTP ${response.status}`);
+  return response.json();
 };
-const roadClasses = new Map([
-  ["path", 0], ["track", 0], ["service", 1], ["minor", 2], ["tertiary", 3],
-  ["secondary", 4], ["primary", 5], ["trunk", 6], ["motorway", 7],
-]);
-
-function addGeometry(context, feature, scale, closed) {
-  for (const part of feature.rings) {
-    context.moveTo(part[0] * scale, part[1] * scale);
-    for (let i = 2; i < part.length; i += 2) context.lineTo(part[i] * scale, part[i + 1] * scale);
-    if (closed) context.closePath();
-  }
+let stylesPromise;
+function styles() {
+  stylesPromise ??= Promise.all([read("./positron.json"), read("./positron-night.json")]).then(([day, paint]) => {
+    const night = nightPositron(day, paint);
+    const themed = style => ({ layers: paintLayers(style), land: style.layers.find(({ type }) => type === "background").paint["background-color"] });
+    return { light: themed(day), dark: themed(night) };
+  }).catch((error) => {
+    stylesPromise = null;
+    throw error;
+  });
+  return stylesPromise;
 }
 
-function drawRoadNames(context, layer, features, size, palette, geometrySize, left, top) {
-  if (!layer) return;
-  const scale = geometrySize / layer.extent;
+const tiles = new Map(); // URL → Promise of the decoded tile, oldest first
+
+// Twice the signed area. Outer rings and holes turn opposite ways.
+function turn(ring) {
+  let sum = 0;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) sum += ring[j] * ring[i + 1] - ring[i] * ring[j + 1];
+  return sum;
+}
+
+// The tiles join every building of one height, or every stretch of one kind of road, into a single feature.
+// Painting only what a tile shows needs them apart: one piece per line, or per outer ring with its holes.
+function pieces({ properties, rings }, type) {
+  const found = [];
+  for (const ring of rings) {
+    if (type === 3 && found.length && turn(ring) < 0) { found.at(-1).rings.push(ring); continue; }
+    let west = Infinity, north = Infinity, east = -Infinity, south = -Infinity;
+    for (let i = 0; i < ring.length; i += 2) {
+      west = Math.min(west, ring[i]); east = Math.max(east, ring[i]);
+      north = Math.min(north, ring[i + 1]); south = Math.max(south, ring[i + 1]);
+    }
+    found.push({ type, properties, rings: [ring], west, north, east, south });
+  }
+  return found;
+}
+
+// Filters do not depend on the zoom, so each style layer's features are picked once for every child tile.
+async function decode(url) {
+  const [{ light: { layers } }, bytes] = await Promise.all([styles(), streetBytes(url)]);
+  const wanted = [...new Set(layers.map(({ source }) => source))];
+  const read = [[3, readLayers(bytes, wanted, 3, FIELDS)], [2, readLayers(bytes, [...wanted, "transportation_name"], 2, FIELDS)]]
+    .map(([type, found]) => [type, Object.fromEntries(Object.entries(found).map(([name, { extent, features }]) =>
+      [name, { extent, features: features.flatMap(feature => pieces(feature, type)) }]))]);
+  const byType = Object.fromEntries(read);
+  const groups = new Map();
+  for (const { id, type, source, filter } of layers) {
+    const layer = byType[type === "fill" ? 3 : 2][source];
+    const features = layer?.features.filter(feature => matches(filter, feature));
+    if (features?.length) groups.set(id, { extent: layer.extent, features });
+  }
+  const named = byType[2].transportation_name;
+  return { groups, names: named && { ...named, features: named.features.filter(({ properties }) => STREETS.has(properties.class)) } };
+}
+
+function tile(url) {
+  const found = tiles.get(url);
+  tiles.delete(url);
+  const decoded = found ?? decode(url);
+  tiles.set(url, decoded);
+  if (!found) decoded.catch(() => { if (tiles.get(url) === decoded) tiles.delete(url); });
+  while (tiles.size > DECODED) tiles.delete(tiles.keys().next().value);
+  return decoded;
+}
+
+// Features touching this part of the source tile, with room for the width of their lines.
+function visible({ extent, features }, { span, column, row }, pad) {
+  const step = extent / span, margin = pad / SIZE * step;
+  const west = column * step - margin, east = (column + 1) * step + margin;
+  const north = row * step - margin, south = (row + 1) * step + margin;
+  return features.filter(f => f.east >= west && f.west <= east && f.south >= north && f.north <= south);
+}
+
+// Adds features to one path and draws it whenever it holds `limit` numbers.
+function draw(features, scale, left, top, closed, limit, finish) {
+  let size = 0;
+  context.beginPath();
+  for (const { rings } of features) {
+    for (const ring of rings) {
+      context.moveTo(ring[0] * scale - left, ring[1] * scale - top);
+      for (let i = 2; i < ring.length; i += 2) context.lineTo(ring[i] * scale - left, ring[i + 1] * scale - top);
+      if (closed) context.closePath();
+      size += ring.length;
+    }
+    if (size < limit) continue;
+    finish();
+    context.beginPath();
+    size = 0;
+  }
+  if (size) finish();
+}
+
+function drawNames(features, scale, left, top, { color, halo }) {
   const used = [];
-  const names = new Set();
-  context.font = "15px sans-serif";
+  const drawn = new Set();
+  context.font = "500 21px 'Noto Sans', system-ui, sans-serif";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillStyle = palette.text;
-  context.strokeStyle = palette.land;
-  context.lineWidth = 3;
-
+  context.lineJoin = "round";
+  context.fillStyle = color;
+  context.strokeStyle = halo;
+  context.lineWidth = 4;
   for (const { properties, rings } of features) {
     const name = properties.name || properties.ref;
-    if (!name || names.has(name) || name.length > 38) continue;
+    if (!name || drawn.has(name) || name.length > 38) continue;
     const width = context.measureText(name).width;
+    const radius = width / 2 + 8;
     let best = null;
-    for (const part of rings) {
-      for (let i = 2; i < part.length; i += 2) {
-        const dx = (part[i] - part[i - 2]) * scale;
-        const dy = (part[i + 1] - part[i - 1]) * scale;
-        const length = Math.hypot(dx, dy);
-        if (length < width + 12 || (best && length <= best.length)) continue;
-        const startX = part[i - 2] * scale - left;
-        const startY = part[i - 1] * scale - top;
-        const radius = width / 2 + 8;
-        const inset = Math.min(0.5, radius / length);
-        const center = ((size / 2 - startX) * dx + (size / 2 - startY) * dy) / (length * length);
-        const t = Math.max(inset, Math.min(1 - inset, center));
-        const x = startX + dx * t;
-        const y = startY + dy * t;
-        if (x < radius || x > size - radius || y < radius || y > size - radius) continue;
-        if (used.some((other) => Math.hypot(x - other.x, y - other.y) < radius + other.radius)) continue;
-        best = { x, y, length, radius, angle: Math.atan2(dy, dx) };
-      }
+    for (const ring of rings) for (let i = 2; i < ring.length; i += 2) {
+      const dx = (ring[i] - ring[i - 2]) * scale, dy = (ring[i + 1] - ring[i - 1]) * scale;
+      const length = Math.hypot(dx, dy);
+      if (length < width + 12 || (best && length <= best.length)) continue;
+      const startX = ring[i - 2] * scale - left, startY = ring[i - 1] * scale - top;
+      const inset = Math.min(0.5, radius / length);
+      const middle = ((SIZE / 2 - startX) * dx + (SIZE / 2 - startY) * dy) / (length * length);
+      const t = Math.max(inset, Math.min(1 - inset, middle));
+      const x = startX + dx * t, y = startY + dy * t;
+      // A name crossing the tile's edge would be cut, because the next tile places its own.
+      const reachX = Math.abs(dx / length) * radius + 14, reachY = Math.abs(dy / length) * radius + 14;
+      if (x < reachX || x > SIZE - reachX || y < reachY || y > SIZE - reachY) continue;
+      if (used.some(other => Math.hypot(x - other.x, y - other.y) < radius + other.radius)) continue;
+      best = { x, y, length, radius, angle: Math.atan2(dy, dx) };
     }
     if (!best) continue;
+    const { x, y, angle } = best;
     context.save();
-    context.translate(best.x, best.y);
-    const angle = best.angle;
+    context.translate(x, y);
     context.rotate(Math.abs(angle) > Math.PI / 2 ? angle - Math.sign(angle) * Math.PI : angle);
     context.strokeText(name, 0, 0);
     context.fillText(name, 0, 0);
     context.restore();
     used.push(best);
-    names.add(name);
-    if (used.length === 16) break;
+    drawn.add(name);
+    if (used.length === 12) break;
   }
 }
 
-const parsedTiles = new Map();
-const lineProperties = new Set(["class", "brunnel", "admin_level", "name", "ref"]);
-
-function geometryBounds(layers) {
-  for (const layer of Object.values(layers)) for (const feature of layer.features) {
-    let west = Infinity, north = Infinity, east = -Infinity, south = -Infinity;
-    for (const ring of feature.rings) for (let i = 0; i < ring.length; i += 2) {
-      west = Math.min(west, ring[i]); east = Math.max(east, ring[i]);
-      north = Math.min(north, ring[i + 1]); south = Math.max(south, ring[i + 1]);
-    }
-    feature.bounds = [west, north, east, south];
-  }
-  return layers;
-}
-
-function visibleFeatures(layer, span, column, row, size) {
-  if (!layer || span === 1) return layer?.features ?? [];
-  const step = layer.extent / span;
-  const pad = (60 / size) * step;
-  const west = column * step - pad, east = west + step + 2 * pad;
-  const north = row * step - pad, south = north + step + 2 * pad;
-  return layer.features.filter(({ bounds: [x1, y1, x2, y2] }) => x2 >= west && x1 <= east && y2 >= north && y1 <= south);
-}
-
-function decodeTile(bytes, key, z) {
-  let decoded = parsedTiles.get(key);
-  if (!decoded) {
-    const tile = new Uint8Array(bytes);
-    const lineLayers = ["waterway", "boundary", "transportation"];
-    if (z >= 13 || key) lineLayers.push("transportation_name");
-    decoded = {
-      polygons: geometryBounds(readLayers(tile, Object.keys(palettes.dark.fills))),
-      lines: geometryBounds(readLayers(tile, lineLayers, 2, lineProperties)),
-    };
-  }
-  if (key) {
-    parsedTiles.delete(key);
-    parsedTiles.set(key, decoded);
-    if (parsedTiles.size > 8) parsedTiles.delete(parsedTiles.keys().next().value);
-  }
-  return decoded;
-}
-
-const canvas = new OffscreenCanvas(512, 512);
-const context = canvas.getContext("2d");
-
-self.onmessage = ({ data: { id, bytes, z, size, theme, names, span, column, row, key } }) => {
-  try {
-    const { polygons, lines } = decodeTile(bytes, key, z);
-    const palette = palettes[theme];
-    // Cesium expects ImageBitmap imagery to arrive in texture orientation.
-    context.setTransform(1, 0, 0, -1, 0, size);
-    context.fillStyle = palette.land;
-    context.fillRect(0, 0, size, size);
-    // The canvas clips to this child. Scale the geometry while keeping strokes in screen pixels.
-    context.translate(-column * size, -row * size);
-    const geometrySize = size * span;
-    const onTile = layer => visibleFeatures(layer, span, column, row, size);
-    for (const [name, color] of Object.entries(palette.fills)) {
-      const layer = polygons[name];
-      if (!layer) continue;
+function paint({ groups, names: streets }, { layers, land }, job) {
+  const { z, theme, names, span, column, row, top: worldTop, bottom: worldBottom } = job;
+  const zoom = z - 1; // the style counts zooms for 512 px tiles, Cesium for 256 px ones
+  const left = column * SIZE, top = row * SIZE;
+  // Cesium expects ImageBitmap imagery south edge first.
+  context.setTransform(1, 0, 0, -1, 0, SIZE);
+  context.globalCompositeOperation = "source-over";
+  context.globalAlpha = 1;
+  context.fillStyle = land;
+  context.fillRect(0, 0, SIZE, SIZE);
+  for (const layer of layers) {
+    const group = groups.get(layer.id);
+    if (!group || zoom < layer.minzoom || zoom >= layer.maxzoom) continue;
+    const opacity = layer.opacity(zoom);
+    const width = layer.type === "line" ? layer.width(zoom) * RATIO : 1;
+    if (opacity <= 0 || width < 0.1) continue;
+    const features = visible(group, job, width + 2);
+    if (!features.length) continue;
+    const fill = layer.type === "fill";
+    const color = layer.color(zoom);
+    context.globalAlpha = opacity;
+    if (fill) {
       context.fillStyle = color;
-      context.beginPath();
-      for (const feature of onTile(layer)) addGeometry(context, feature, geometrySize / layer.extent, true);
-      context.fill();
-      if (name === "building" && z >= 16) {
-        context.lineJoin = "round";
-        context.strokeStyle = palette.buildingEdge;
-        context.lineWidth = 1;
-        context.stroke();
-      }
-    }
-    context.lineJoin = context.lineCap = "round";
-    for (const [name, color] of Object.entries(palette.lines)) {
-      const layer = lines[name];
-      if (!layer) continue;
-      context.beginPath();
-      for (const feature of onTile(layer)) {
-        if (name === "boundary" && Number(feature.properties.admin_level) > (z < 7 ? 2 : 4)) continue;
-        addGeometry(context, feature, geometrySize / layer.extent, false);
-      }
+      context.strokeStyle = layer.outline ?? color;
+      context.lineWidth = 1;
+      context.lineJoin = "round";
+      context.setLineDash([]);
+    } else {
       context.strokeStyle = color;
-      context.lineWidth = 1.2;
-      context.stroke();
+      context.lineWidth = width;
+      context.lineCap = layer.cap;
+      context.lineJoin = layer.join;
+      context.setLineDash(layer.dash ? layer.dash.map(part => part * width) : []);
     }
-    const roads = lines.transportation;
-    if (roads) {
-      const groups = Array.from({ length: palette.roads.length }, () => []);
-      for (const feature of onTile(roads)) {
-        const road = roadClasses.get(feature.properties.class);
-        if (road !== undefined && feature.properties.brunnel !== "tunnel") groups[road].push(feature);
-      }
-      for (let index = 0; index < groups.length; index++) {
-        if (!groups[index].length) continue;
-        context.beginPath();
-        for (const feature of groups[index]) addGeometry(context, feature, geometrySize / roads.extent, false);
-        const width = z >= 16 ? (0.76 + index * 0.25) * (3 + (z - 15) * 1.65)
-          : 0.75 + index * (z < 10 ? 0.28 : 0.46);
-        if (z >= 16 && index >= 2) {
-          context.strokeStyle = palette.casing;
-          context.lineWidth = width + 1.5;
-          context.stroke();
-        }
-        context.strokeStyle = palette.roads[index];
-        context.lineWidth = width;
-        context.stroke();
-      }
+    // Batches of a see-through colour would show where they overlap, so those stay in one path.
+    const limit = opacity < 0.9 || color.startsWith("hsla") ? Infinity : 2 * BATCH_POINTS;
+    draw(features, SIZE * span / group.extent, left, top, fill, limit, () => {
+      if (fill) context.fill();
+      if (!fill || layer.outline) context.stroke();
+    });
+  }
+  context.globalAlpha = 1;
+  context.setLineDash([]);
+  if (names && z >= NAMES_FROM && streets) {
+    drawNames(visible(streets, job, 0), SIZE * span / streets.extent, left, top, TEXT[theme]);
+  }
+  if (touchesPole(worldTop, worldBottom)) {
+    // Blend into the overview picture, which covers the poles.
+    const fade = context.createLinearGradient(0, 0, 0, SIZE);
+    for (const y of [worldTop, ...polarStops(worldTop, worldBottom), worldBottom]) {
+      fade.addColorStop((y - worldTop) / (worldBottom - worldTop), `rgba(0,0,0,${polarAlpha(y)})`);
     }
-    context.setTransform(1, 0, 0, -1, 0, size);
-    if (names && z >= 13) {
-      const layer = lines.transportation_name;
-      drawRoadNames(context, layer, onTile(layer), size, palette, geometrySize, column * size, row * size);
-    }
-    const image = canvas.transferToImageBitmap();
-    self.postMessage({ id, image }, [image]);
+    context.globalCompositeOperation = "destination-in";
+    context.fillStyle = fade;
+    context.fillRect(0, 0, SIZE, SIZE);
+  }
+  return canvas.transferToImageBitmap();
+}
+
+self.onmessage = async ({ data }) => {
+  if (data.warm) {
+    tile(data.warm).catch(() => {}); // the visible tile asks again and reports its own failure
+    return;
+  }
+  try {
+    const [decoded, themed] = await Promise.all([tile(data.url), styles()]);
+    const image = paint(decoded, themed[data.theme], data);
+    self.postMessage({ id: data.id, image }, [image]);
   } catch (error) {
-    self.postMessage({ id, error: error.message });
+    self.postMessage({ id: data.id, error: String(error?.message || error) });
   }
 };
