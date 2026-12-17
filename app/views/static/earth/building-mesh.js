@@ -2,10 +2,12 @@
 // facades, and writes the vertices. No Cesium and no page access here, so building-worker.js can run it
 // away from the main thread (and Node can test it).
 
+import clipping from "../vendor/polygon-clipping/index.mjs";
 import { triangulate } from "./triangulate.js";
 
 export const Z = 14;
 export const GRID = 8; // ground heights per tile side, less one
+export const DETAIL_GRID = 48;
 const SLICE_MS = 6; // yield during dense tiles, so a worker can notice that a tile is no longer wanted
 
 // Simple fixed light for the baked shading: walls facing it are brighter, roofs brightest, wall feet
@@ -476,9 +478,43 @@ function sphereAround(values) {
 }
 
 /** One merged mesh for a tile's footprints: positions (double), colours (bytes) and indices. */
+// Use the uphill edge and the ground under the interior. Sampling the centre
+// alone lets narrow or irregular footprints disappear into the higher side.
+export function footprintGround(part, centre, terrainAt) {
+  if (!terrainAt) return centre;
+  const sample = (lon, lat) => {
+    const height = terrainAt(lon, lat);
+    if (Number.isFinite(height)) highest = Math.max(highest, height);
+  };
+  let highest = centre;
+  const ring = part.ring;
+  const spacing = 16;
+  const lonMetres = M_LON * Math.cos(ring[1] * RADIANS);
+  for (let i = 0; i < ring.length; i += 2) {
+    const next = (i + 2) % ring.length;
+    const dx = ring[next] - ring[i], dy = ring[next + 1] - ring[i + 1];
+    const steps = Math.min(20, Math.max(1, Math.ceil(Math.hypot(dx * lonMetres, dy * M_LAT) / spacing)));
+    for (let j = 0; j < steps; j++) sample(ring[i] + dx * j / steps, ring[i + 1] + dy * j / steps);
+  }
+  const width = part.east - part.west, depth = part.north - part.south;
+  const cols = Math.min(12, Math.max(1, Math.ceil(width * lonMetres / spacing)));
+  const rows = Math.min(12, Math.max(1, Math.ceil(depth * M_LAT / spacing)));
+  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+    const lon = part.west + width * (col + 0.5) / cols;
+    const lat = part.south + depth * (row + 0.5) / rows;
+    if (insideFootprint(part, lon, lat)) sample(lon, lat);
+  }
+  // Elevated parts retain their clearance. Ground-level walls extend down to grade.
+  // Leave room for interpolation between terrain samples. The solid
+  // foundation fills this gap while the entire façade remains above grade.
+  return Math.max(centre, highest - part.base) + 0.6;
+}
+
 export async function meshOf(parts, groundAt, cancelled, terrainAt = null, street = false) {
   let vertexCount = 0, indexCount = 0;
   const plans = [];
+  const parents = new Set(parts.map(part => part.parentId).filter(id => id != null));
+  const sharedGround = new Map();
   let deadline = performance.now() + SLICE_MS;
   for (const part of parts) {
     if (performance.now() >= deadline) {
@@ -493,7 +529,10 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
     const frame = kind === "flat" ? null : part.roof.frame ?? frameOf(part.ring);
     const pitched = kind === "gabled" || kind === "hipped" ? pitchedRoof(rings, frame, part.roof) : null;
     if (!pitched && (kind === "gabled" || kind === "hipped")) kind = "flat";
-    plans.push({ rings, frame, pitched, kind, height: kind === "flat" ? 0 : height });
+    const ground = footprintGround(part, groundAt(...part.uv), terrainAt);
+    const parent = part.parentId ?? (parents.has(part.id) ? part.id : null);
+    if (parent != null) sharedGround.set(parent, Math.max(ground, sharedGround.get(parent) ?? -Infinity));
+    plans.push({ rings, frame, pitched, kind, height: kind === "flat" ? 0 : height, ground, parent });
     const need = partBudget(part, rings, kind, pitched);
     vertexCount += need.vertices;
     indexCount += need.indices;
@@ -542,10 +581,11 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
     const part = parts[index];
     const ring = part.ring; // [lon, lat, ...], closing point removed
     const n = ring.length / 2;
-    const ground = groundAt(part.uv[0], part.uv[1]);
+    const plan = plans[index];
+    const ground = sharedGround.get(plan.parent) ?? plan.ground;
     const bottom = ground + part.base - (part.base ? 0 : 2); // sink 2 m so slopes never show a gap
     const roof = part.roof;
-    const { rings, frame, kind, pitched, height: roofHeight } = plans[index];
+    const { rings, frame, kind, pitched, height: roofHeight } = plan;
     const eave = ground + part.height - roofHeight;
     const styleId = part.style ?? 0;
     const palette = styleId === 0 ? HOUSE_WALLS : street ? (styleId === 2 ? CITY_GLASS : CITY_WALLS) : PALETTE;
@@ -732,7 +772,7 @@ export function withoutCovered(parts, landmarks) {
 
 /** Heights of a 9×9 grid over a tile as a function of the place in it (0 to 1 each way). */
 export function gridSampler(heights) {
-  const N = GRID;
+  const N = Math.sqrt(heights.length) - 1;
   return (u, v) => {
     const fx = Math.min(N - 1e-9, Math.max(0, u * N)), fy = Math.min(N - 1e-9, Math.max(0, v * N));
     const i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j;
@@ -747,9 +787,13 @@ export function intersects([west, south, east, north], area) {
   return area.west <= east && area.east >= west && area.south <= north && area.north >= south;
 }
 
+function matchesOsm(site, part) {
+  return site.osm.includes(part.osmId) || site.osm.includes(part.id) || site.osm.includes(part.parentId);
+}
+
 export function replacesFootprint(site, part) {
-  if (!site.osm.length || !intersects(site.bounds, part)) return false;
-  if (site.osm.includes(part.osmId) || site.osm.includes(part.id) || site.osm.includes(part.parentId)) return true;
+  if (!intersects(site.bounds, part)) return false;
+  if (matchesOsm(site, part)) return true;
   const [west, south, east, north] = site.bounds;
   const area = (part.east - part.west) * (part.north - part.south);
   if (area <= 0) return false;
@@ -762,9 +806,58 @@ export function replacesFootprint(site, part) {
   // contain the placement or belong to a building part well inside its bounds.
   if (!["building", "stadium", "tower"].includes(site.type)) return false;
   const [lon, lat] = site.anchor;
+  if (!site.osm.length) {
+    // The catalog has neither a footprint nor an OSM ID for some placements.
+    // Only replace a geometry match that actually contains the anchor.
+    const siteArea = (east - west) * (north - south);
+    return overlap >= area * 0.95 && area >= siteArea * 0.25 &&
+      part.ring && insideFootprint(part, lon, lat);
+  }
   if (part.mappedPart) return overlap >= area * 0.96 && (part.base > 0 || part.height <= site.height * 1.15);
   return lon >= part.west && lon <= part.east && lat >= part.south && lat <= part.north &&
     area >= (east - west) * (north - south) * 0.13;
+}
+
+function ringPairs(ring) {
+  const pairs = [];
+  for (let i = 0; i < ring.length; i += 2) pairs.push([ring[i], ring[i + 1]]);
+  return pairs;
+}
+
+export function subtractLandmarkFootprints(part, sites, x, y) {
+  const masks = [];
+  for (const site of sites) {
+    if (!intersects(site.bounds, part)) continue;
+    if (matchesOsm(site, part) || (!site.footprint && replacesFootprint(site, part))) return [];
+    if (site.footprint) masks.push(site.footprint);
+  }
+  if (!masks.length) return [part];
+
+  const areaOf = ([outer, ...holes]) => ringArea(outer) - holes.reduce((area, hole) => area + ringArea(hole), 0);
+  const polygon = [part.ring, ...(part.holes ?? [])];
+  const originalArea = areaOf(polygon);
+  if (originalArea <= 0) return [part];
+  let pieces;
+  try {
+    pieces = clipping.difference(polygon.map(ringPairs), ...masks).map(rings => rings.map(ring => ring.slice(0, -1).flat()));
+  } catch {
+    // Malformed provider geometries leave the rest of the building tile usable.
+    return [part];
+  }
+  const remainingArea = pieces.reduce((area, piece) => area + areaOf(piece), 0);
+  if (remainingArea >= originalArea * 0.999) return [part];
+  if (remainingArea <= originalArea * 0.04) return [];
+
+  // Tiny strips are rounding differences between source footprints and vector tiles.
+  const minArea = Math.min(originalArea * 0.04, 12 / (M_LAT * M_LON * Math.cos(part.south * Math.PI / 180)));
+  return pieces.filter(piece => areaOf(piece) > minArea).map(([ring, ...holes]) => {
+    let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+    for (let i = 0; i < ring.length; i += 2) {
+      west = Math.min(west, ring[i]); east = Math.max(east, ring[i]);
+      south = Math.min(south, ring[i + 1]); north = Math.max(north, ring[i + 1]);
+    }
+    return { ...part, ring, holes, west, south, east, north, uv: uvOf(x, y, (west + east) / 2, (south + north) / 2) };
+  });
 }
 
 export function overlapsLandmark(site, part) {

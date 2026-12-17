@@ -4,7 +4,44 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
 import { buildingParts, facadeStyle, landmarkParts, roofKind, withoutCovered } from "../../app/views/static/earth/buildings.js";
+import { footprintGround, gridSampler, meshOf } from "../../app/views/static/earth/building-mesh.js";
 import { boundsOf, detectFormat, displayName, ImportError, MAX_FEATURES, readGeoJson, readZip } from "../../app/views/static/earth/geoimport.js";
+
+test("foundations keep level roofs above terrain and connect to the downhill grade", async () => {
+  const ring = [0, 0, 0.0004, 0, 0.0004, 0.0004, 0, 0.0004];
+  const base = { ring, west: 0, south: 0, east: 0.0004, north: 0.0004, uv: [0.5, 0.5], base: 0,
+    height: 5, tint: 1, id: "house" };
+  const terrain = lon => lon >= 0.0003 ? 115 : 100;
+  const roofPart = { ...base, id: "upper", parentId: "house", base: 5, height: 8 };
+  const mesh = await meshOf([base, roofPart], () => 100, () => false, terrain);
+  const positions = mesh.geometry.attributes.position.values;
+  const heights = [];
+  for (let i = 0; i < positions.length; i += 3) {
+    heights.push(Math.hypot(...positions.subarray(i, i + 3)) - 6378137);
+  }
+  const rounded = heights.map(Math.round);
+  assert.equal(Math.min(...rounded), 98, "downhill foundation reaches below grade");
+  assert.ok(rounded.includes(113), "uphill foundation stays connected");
+  assert.ok(heights.some(height => Math.abs(height - 120.6) < 0.01), "the full five metre height clears the uphill edge");
+  assert.ok(Math.abs(Math.max(...heights) - 123.6) < 0.01, "the elevated part shares the parent's foundation datum");
+  const facade = mesh.geometry.attributes.facade.values;
+  const wallVertices = heights.flatMap((height, i) => facade[4 * i + 3] > 0 ? [[height, facade[4 * i + 1]]] : []);
+  assert.ok(wallVertices.some(([height, floor]) => height < 100 && floor < 0), "downhill foundations have no facade floors");
+  assert.ok(wallVertices.every(([height, floor]) => floor < 0 || height > 115), "all facade floors are above the uphill grade");
+});
+
+test("an interior terrain bump sets the floor height even when the center and corners are lower", () => {
+  const ring = [0, 0, 0.0008, 0, 0.0008, 0.0008, 0, 0.0008];
+  const building = { ring, west: 0, south: 0, east: 0.0008, north: 0.0008, base: 0 };
+  const terrain = (lon, lat) => lon > 0.00019 && lon < 0.00022 && lat > 0.00019 && lat < 0.00022 ? 114 : 100;
+  assert.equal(footprintGround(building, 100, terrain), 114.6);
+});
+
+test("terrain interpolation accepts both coarse and dense square grids", () => {
+  const ground = gridSampler(Float64Array.from({length: 25}, (_, i) => Math.floor(i / 5) * 10 + i % 5));
+  assert.equal(ground(0.125, 0.375), 15.5);
+  assert.ok(Math.abs(ground(1, 1) - 44) < 1e-6);
+});
 
 test("facade styles from type, height and size", () => {
   assert.equal(facadeStyle("warehouse", 30, 100), 3);

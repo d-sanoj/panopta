@@ -1,4 +1,4 @@
-import { intersects, replacesFootprint } from "./building-mesh.js";
+import { tileOf, replacesFootprint } from "./building-mesh.js";
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
 
@@ -12,6 +12,9 @@ function metres(lon, lat, [x, y]) {
   return Math.hypot(dx, (y - lat) * 110540);
 }
 
+
+const CITY_ANGLE = 0.005; // ~6 pixels on a typical laptop
+const CITY_RANGE = 14000;
 const FLIGHT_RANGE = 60000;
 const FLIGHT_ANGLE = 0.006; // radians: about 7 pixels on a laptop screen
 
@@ -38,7 +41,25 @@ export function landmarksFromAir(catalog, eye, forward, kept = () => false) {
   return found.sort((a, b) => b.angle - a.angle);
 }
 
-export function createDesignedLandmarks(earth, api, lighting, replaced) {
+export function landmarksInCity(catalog, aim, eye, kept = () => false) {
+  const found = [];
+  for (const site of catalog) {
+    const across = metres(eye.lon, eye.lat, site.anchor);
+    const fromAim = metres(aim.lon, aim.lat, site.anchor);
+    const retained = kept(site.id);
+    const reach = Math.min(CITY_RANGE, Math.max(1000, aim.height * 2.4));
+    if (fromAim > reach * (retained ? 1.35 : 1) && across > 1800) continue;
+    const [west, south, east, north] = site.bounds;
+    const [lon, lat] = site.anchor;
+    const size = Math.max(site.height || 0, metres(west, lat, [east, lat]), metres(lon, south, [lon, north]));
+    const distance = Math.max(1, Math.hypot(across, aim.height - (site.height || 0) / 2));
+    const angle = size / distance * (retained ? 1.3 : 1);
+    if (angle >= CITY_ANGLE) found.push({ site, angle, distance });
+  }
+  return found.sort((a, b) => b.angle - a.angle);
+}
+
+export function createDesignedLandmarks(earth, api, lighting, { footprintsChanged, canShow }) {
   const { scene, viewer } = earth;
   const axes = AXES();
   const lowBudget = earth.budget?.tier === "low";
@@ -46,6 +67,9 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
   const byteLimit = (lowBudget ? 6 : 14) * 1024 ** 2;
   const records = new Map();
   const failures = new Map();
+  const catalogs = new Map();
+  const knownSites = new Set();
+  const footprintsByTile = new Map();
   let catalogKey = "";
   let catalog = [];
   let lookup = null;
@@ -53,6 +77,8 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
   let busy = 0;
   let queue = [];
   let currentView = null;
+  let retryTimer = 0;
+  let groundTimer = 0;
 
   function groundFor(site, fallback) {
     const [lon, lat] = site.anchor;
@@ -74,10 +100,11 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
     return Cesium.Matrix4.multiplyTransformation(Cesium.Transforms.eastNorthUpToFixedFrame(world), axes, new Cesium.Matrix4());
   }
 
-  function settle() {
+  function settle(rows) {
+    if (!active) return;
     let changed = false;
-    for (const row of records.values()) {
-      if (!row.current) continue;
+    for (const row of rows.splice(0, 4)) {
+      if (!row.current || !isCurrent(row)) continue;
       const height = groundFor(row.site, row.ground);
       if (Math.abs(height - row.ground) < 1) continue;
       row.ground = height;
@@ -85,17 +112,34 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
       changed = true;
     }
     if (changed) scene.requestRender();
+    if (rows.length) groundTimer = setTimeout(() => settle(rows), 40);
   }
-  scene.globe.tileLoadProgressEvent.addEventListener((remaining) => { if (!remaining && active) settle(); });
+  scene.globe.tileLoadProgressEvent.addEventListener((remaining) => {
+    clearTimeout(groundTimer);
+    if (!remaining && active) groundTimer = setTimeout(() => settle([...records.values()]), 180);
+  });
+
+  function syncVisibility() {
+    let changed = false;
+    for (const row of records.values()) {
+      if (!row.current) continue;
+      const show = canShow(row.tile);
+      if (row.current.show === show) continue;
+      row.current.show = show;
+      changed = true;
+    }
+    return changed;
+  }
+
+  function loadingIn(keys) {
+    return [...records.values()].some(row => keys.has(row.tile) && row.controller && !row.current);
+  }
 
   function drop(row) {
     records.delete(row.site.id);
     row.controller?.abort();
     if (row.incoming) scene.primitives.remove(row.incoming);
-    if (row.current) {
-      scene.primitives.remove(row.current);
-      replaced(row.site.bounds);
-    }
+    if (row.current) scene.primitives.remove(row.current);
   }
 
   function isCurrent(row) {
@@ -105,6 +149,18 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
   function rememberFailure(key) {
     failures.set(key, Date.now() + 30000);
     if (failures.size > 96) failures.delete(failures.keys().next().value);
+    scheduleRetry();
+  }
+
+  function scheduleRetry() {
+    if (retryTimer || !active) return;
+    const now = Date.now();
+    const next = Math.min(...[...failures.values()].filter(until => until > now));
+    if (Number.isFinite(next)) retryTimer = setTimeout(() => {
+      retryTimer = 0;
+      select();
+      scheduleRetry();
+    }, next - now);
   }
 
   async function load(row, tier) {
@@ -116,7 +172,7 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
     if (!response.ok) throw new Error(`Landmark model returned HTTP ${response.status}.`);
     const gltf = new Uint8Array(await response.arrayBuffer());
     if (!isCurrent(row) || row.desired !== tier) return;
-    const mode = response.headers.get("X-Landmark-Lighting") ?? "uplight";
+    const mode = response.headers.get("X-Landmark-Lighting");
     row.ground = groundFor(site, row.ground);
     const model = await Cesium.Model.fromGltfAsync({
       // Cesium keys embedded buffers by the base resource, even when model bytes
@@ -131,33 +187,45 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
     });
     if (!isCurrent(row) || row.desired !== tier) { model.destroy(); return; }
     row.incoming = model;
-    const removeError = model.errorEvent.addEventListener(() => {
-      if (row.incoming !== model) return;
-      row.incoming = null;
-      rememberFailure(`${site.id}/${tier}`);
-      scene.primitives.remove(model);
-      pump();
+    model.show = false;
+    await new Promise((resolve, reject) => {
+      const finish = (error) => {
+        removeError();
+        removeReady();
+        signal.removeEventListener("abort", abort);
+        if (row.incoming === model) row.incoming = null;
+        if (error) {
+          if (!model.isDestroyed()) scene.primitives.remove(model);
+          reject(error);
+        } else resolve();
+      };
+      const abort = () => finish(signal.reason);
+      const removeError = model.errorEvent.addEventListener(finish);
+      const removeReady = model.readyEvent.addEventListener(() => {
+        if (!isCurrent(row) || row.desired !== tier) {
+          scene.primitives.remove(model);
+          finish();
+          return;
+        }
+        model.show = canShow(row.tile);
+        if (row.current) scene.primitives.remove(row.current);
+        row.current = model;
+        row.tier = tier;
+        row.desired = row.target;
+        if (row.desired !== tier) queue.push(row);
+        finish();
+        scene.requestRender();
+      });
+      scene.primitives.add(model);
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) abort();
+      else scene.requestRender();
     });
-    model.readyEvent.addEventListener(() => {
-      if (row.incoming !== model) return;
-      removeError();
-      if (row.current) scene.primitives.remove(row.current);
-      else replaced(site.bounds);
-      row.current = model;
-      row.incoming = null;
-      row.tier = tier;
-      row.desired = row.target;
-      if (row.desired !== tier) queue.push(row);
-      settle();
-      pump();
-    });
-    scene.primitives.add(model);
-    scene.requestRender();
   }
 
   function pump() {
     if (!active) return;
-    while (busy < MAX_LOADS && queue.length) {
+    while (busy < (lowBudget ? 1 : MAX_LOADS) && queue.length) {
       const row = queue.shift();
       const tier = row.desired;
       if (!isCurrent(row) || row.controller || row.incoming || row.tier === tier) continue;
@@ -181,30 +249,35 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
     const { lon, lat, height, flying } = currentView;
     const camera = viewer.camera.positionCartographic;
     const eyeLon = Cesium.Math.toDegrees(camera.longitude), eyeLat = Cesium.Math.toDegrees(camera.latitude);
-    const distanceLimit = Math.min(2900, Math.max(560, height * 1.65));
     const heading = viewer.camera.heading;
     const candidates = flying
       ? landmarksFromAir(catalog, { lon: eyeLon, lat: eyeLat, height }, [Math.sin(heading), Math.cos(heading)], (id) => records.has(id))
-      : catalog.map((site) => ({ site, distance: metres(lon, lat, site.anchor) }))
-        .filter(({ site, distance }) => distance <= distanceLimit + Math.min(400, site.height || 0))
-        .sort((a, b) => a.distance - b.distance);
+      : landmarksInCity(catalog, currentView, { lon: eyeLon, lat: eyeLat }, (id) => Boolean(records.get(id)?.current));
     const selected = new Set();
-    let bytes = 0, details = 0;
+    const closeEnough = (site, ground, range) =>
+      Math.hypot(metres(eyeLon, eyeLat, site.anchor), camera.height - ground - site.height / 2) < range;
+    // Reserve detail slots already in use so small changes in ranking do not
+    // fetch a low model and then the same detail model again on the next pan.
+    const retainedDetail = new Set(candidates.filter(({ site }) => {
+      const row = records.get(site.id);
+      return row?.target === "detail" && closeEnough(site, row.ground, 560);
+    }).map(({ site }) => site.id));
+    let bytes = 0, details = retainedDetail.size;
     queue = [];
     for (const { site } of candidates) {
       if (selected.size >= countLimit) break;
       const low = site.lods.low;
       const detail = site.lods.detail;
-      const ground = groundFor(site, camera.height - height);
-      const distance = Math.hypot(metres(eyeLon, eyeLat, site.anchor), camera.height - ground - site.height / 2);
       const cached = records.get(site.id);
-      const canRefine = detail && details < (lowBudget ? 2 : 5) && distance < (cached?.tier === "detail" ? 560 : 390) &&
+      const ground = cached?.ground ?? camera.height - height;
+      const retained = retainedDetail.has(site.id);
+      const canRefine = detail && (retained || (details < (lowBudget ? 2 : 5) && closeEnough(site, ground, 390))) &&
         bytes + detail.bytes + (cached?.tier === "low" ? low.bytes : 0) <= byteLimit;
       const tier = canRefine && (failures.get(`${site.id}/detail`) ?? 0) <= Date.now() ? "detail" : "low";
       if (bytes + site.lods[tier].bytes > byteLimit) continue;
       bytes += site.lods[tier].bytes;
-      if (tier === "detail") details++;
-      const row = cached ?? { site, ground };
+      if (tier === "detail" && !retained) details++;
+      const row = cached ?? { site, ground, tile: tileOf(...site.anchor).join("/") };
       selected.add(site.id);
       records.set(site.id, row);
       // Load the low mesh first and keep it until the detail mesh can draw.
@@ -213,25 +286,46 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
       if (row.tier !== row.desired) queue.push(row);
     }
     for (const [id, row] of records) if (!selected.has(id)) drop(row);
-    settle();
     pump();
   }
 
-  // Near the ground: the landmarks around the z14 tile in view.
-  const plan = (x, y, reach, view) => follow(`14/${x}/${y}?reach=${reach}`, view);
+  // A regional catalog covers a whole skyline and remains valid while panning nearby.
+  const plan = view => follow(regionKey(view.lon, view.lat), view);
 
   // From an aircraft: everything large enough to make out, over a much wider area.
-  function flyover(lon, lat, height) {
+  function regionKey(lon, lat) {
     const n = 2 ** 8, rad = lat * Math.PI / 180;
     const x = Math.floor((lon + 180) / 360 * n) % n;
     const y = Math.max(0, Math.min(n - 1, Math.floor((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2 * n)));
-    follow(`8/${x}/${y}`, { lon, lat, height, flying: true });
+    return `8/${x}/${y}`;
+  }
+
+  function flyover(lon, lat, height) {
+    follow(regionKey(lon, lat), { lon, lat, height, flying: true });
   }
 
   function follow(key, view) {
     active = true;
     currentView = view;
-    if (catalogKey === key) { select(); return; }
+    if (catalogKey === key) {
+      lookup?.controller.abort();
+      lookup = null;
+      select();
+      scheduleRetry();
+      return;
+    }
+    const cached = catalogs.get(key);
+    if (cached) {
+      lookup?.controller.abort();
+      lookup = null;
+      catalogs.delete(key);
+      catalogs.set(key, cached);
+      catalogKey = key;
+      catalog = cached;
+      select();
+      scheduleRetry();
+      return;
+    }
     select();
     if (lookup?.key === key) return;
     lookup?.controller.abort();
@@ -243,6 +337,25 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
       if (!active || lookup !== job || !Array.isArray(value)) return;
       catalogKey = key;
       catalog = value;
+      catalogs.set(key, value);
+      if (catalogs.size > 4) catalogs.delete(catalogs.keys().next().value);
+      const affectedTiles = new Set();
+      for (const site of value) {
+        if (knownSites.has(site.id)) continue;
+        knownSites.add(site.id);
+        const { id, osm, bounds, name, type, anchor, height, footprint } = site;
+        const [west, south, east, north] = bounds;
+        const [x0, y0] = tileOf(west, north);
+        const [x1, y1] = tileOf(east, south);
+        const reserved = { id, osm, bounds, name, type, anchor, height, footprint };
+        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+          const tile = `${x}/${y}`;
+          if (!footprintsByTile.has(tile)) footprintsByTile.set(tile, []);
+          footprintsByTile.get(tile).push(reserved);
+          affectedTiles.add(tile);
+        }
+      }
+      footprintsChanged(affectedTiles);
       select();
     }).catch(() => { /* The normal building tiles remain available. */ }).finally(() => {
       if (lookup === job) lookup = null;
@@ -254,15 +367,15 @@ export function createDesignedLandmarks(earth, api, lighting, replaced) {
     currentView = null;
     lookup?.controller.abort();
     lookup = null;
+    clearTimeout(groundTimer);
+    clearTimeout(retryTimer);
+    retryTimer = 0;
     queue = [];
     for (const row of records.values()) drop(row);
   }
 
-  // The models standing in an area, with what is needed to leave out the plain buildings under them.
-  function sitesIn(area) {
-    return [...records.values()].filter((row) => row.current && intersects(row.site.bounds, area))
-      .map(({ site: { osm, bounds, name, type, anchor, height } }) => ({ osm, bounds, name, type, anchor, height }));
-  }
+  // Keep the footprint reserved while its model loads or is too small to draw.
+  const sitesIn = key => footprintsByTile.get(key) ?? [];
 
-  return { plan, flyover, clear, sitesIn };
+  return { plan, flyover, clear, sitesIn, syncVisibility, loadingIn };
 }

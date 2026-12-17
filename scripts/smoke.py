@@ -836,10 +836,16 @@ def flight_view_shows_landmarks(base, page, ctx):
             page.wait_for_function(f"() => {{ const {{ landmarks, tiles }} = ({drawn})(); return {enough}; }}", timeout=35000)
             page.screenshot(path=str(OUT / f"flight-landmarks-{name}.png"))
         page.get_by_role("button", name="Leave flight view").click()
+        page.wait_for_function("() => !window.earth.air.following", timeout=10000)
+        page.evaluate("""() => {
+          const { earth, Cesium } = window.earth;
+          earth.viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(-74.05, 40.66, 100000) });
+          earth.scene.requestRender();
+        }""")
         page.wait_for_function(f"() => ({drawn})().landmarks === 0", timeout=10000)
     finally:
         page.unroute(path)
-    return "landmarks and buildings while following an aircraft low, landmarks at cruise, cleared on leaving"
+    return "landmarks and buildings while following an aircraft low, landmarks at cruise, cleared at globe scale after leaving"
 
 
 @check
@@ -1166,6 +1172,28 @@ def transit_vehicle_trail(base, page, ctx):
 
 
 @check
+def street_buildings_on_uneven_terrain(base, page, ctx):
+    page.goto(f"{base}/?welcome=0&buildings=1&c=17.3728,78.4845,16.8,0,55")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("window.earth.ui.setBasemap('dark', false)")
+    page.wait_for_function("""async () => {
+      const {buildings, earth, Cesium} = window.earth;
+      const tile = buildings.tiles.get("11763/7388");
+      if (!tile?.street || !tile.primitive?.show || !tile.primitive.ready ||
+          tile.painting || tile.ground?.length < 9000) return false;
+      const {gridSampler, uvOf} = await import("/static/earth/building-mesh.js");
+      const sample = gridSampler(tile.ground);
+      return [[78.48444, 17.37196], [78.48410, 17.37162], [78.48547, 17.37196]].every(([lon, lat]) => {
+        const height = earth.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
+        return Number.isFinite(height) && Math.abs(height - sample(...uvOf(tile.x, tile.y, lon, lat))) < 2;
+      });
+    }""", timeout=60000)
+    page.screenshot(path=str(OUT / "malakpet-building-foundations.png"))
+    assert not page.locator(".cesium-widget-errorPanel").count()
+    return "Malakpet building foundations match the drawn terrain at known problem points"
+
+
+@check
 def overture_buildings(base, page, ctx):
     # Hyderabad, where OpenStreetMap footprints are thin and Overture fills in.
     request = urllib.request.Request(base + "/api/v1/buildings/overture/14/11761/7493")
@@ -1202,6 +1230,7 @@ def overture_buildings(base, page, ctx):
 def procedural_residential_roofs(base, page, ctx):
     page.goto(base + "/?welcome=0&buildings=1&c=32.6594,-97.3831,16,25,47")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("window.earth.ui.setBasemap('esri', false)")
     page.wait_for_function("""() => [...window.earth.buildings.tiles.values()].some((tile) =>
       tile.primitive?.ready && tile.primitive.show && tile.footprints?.some((part) => part.roofInferred))""", timeout=45000)
     heights = page.evaluate("""async () => {
@@ -1209,12 +1238,12 @@ def procedural_residential_roofs(base, page, ctx):
       const { meshOf } = await import("/static/earth/buildings.js");
       const west = -97.39, east = -97.3899, south = 32.65, north = 32.6501;
       const ring = [west, south, east, south, east, north, west, north];
-      const part = {ring, uv: [0.5, 0.5], base: 0, height: 8, tint: 0};
+      const part = {ring, west, east, south, north, uv: [0.5, 0.5], base: 0, height: 8, tint: 0};
       const { geometry } = await meshOf([part], () => 110, () => false, (lon) => lon === west ? 98 : 112);
       return [0, 3, 6, 9].map((i) => Math.round(Cesium.Cartographic.fromCartesian(
         Cesium.Cartesian3.fromArray(geometry.attributes.position.values, i)).height));
     }""")
-    assert heights == [96, 108, 118, 118], heights
+    assert heights == [96, 110, 121, 121], heights
     page.evaluate("""() => {
       const { Cesium, earth } = window.earth;
       earth.viewer.clock.currentTime = Cesium.JulianDate.fromIso8601("2026-12-11T18:00:00Z");
@@ -1543,6 +1572,11 @@ def designed_buildings_and_night_lighting(base, page, ctx):
     page.evaluate("window.earth.ui.setBasemap('osm', false)")
     page.wait_for_function(f"() => ({courthouse})()?.customShader.uniforms.u_night.value === 0")
     page.screenshot(path=str(OUT / "landmark-courthouse-light.png"))
+    assert page.evaluate("""async () => {
+      const { createLandmarkLighting } = await import("/static/earth/landmark-lighting.js");
+      const shaderFor = createLandmarkLighting(window.earth.earth);
+      return shaderFor("unlit") === undefined && shaderFor("uplight") === undefined && shaderFor() === undefined;
+    }""")
     measured = page.evaluate("""() => {
       const entries = performance.getEntriesByType('resource').filter(e => e.name.includes('/buildings/designed/model/'));
       return {count: entries.length, bytes: entries.reduce((sum, entry) => sum + entry.encodedBodySize, 0)};
@@ -1551,6 +1585,89 @@ def designed_buildings_and_night_lighting(base, page, ctx):
     page.evaluate("window.earth.buildings.setEnabled(false)")
     assert page.evaluate(f"() => !({courthouse})()")
     return f"{measured['count']} nearby landmark GLBs transferred {measured['bytes']:,} body bytes; day/night and building visibility verified"
+
+
+@check
+def eiffel_replaces_generated_tower(base, page, ctx):
+    page.goto(f"{base}/?welcome=0&buildings=0&c=48.8582685,2.2945138,15.4,270,50")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    eiffel = """() => {
+      const p = window.earth.earth.scene.primitives;
+      return Array.from({length: p.length}, (_, i) => p.get(i)).find(model =>
+        model.id?.landmarkId === "eiffel-tower" && model.ready && model.show);
+    }"""
+    page.evaluate("""() => {
+      const { earth, buildings, ui } = window.earth;
+      ui.setBasemap("dark", false);
+      window.eiffelReveal = {};
+      const stop = earth.scene.preRender.addEventListener(() => {
+        const batch = window.eiffelReveal;
+        const at = performance.now();
+        const tile = buildings.tiles.get("8296/5636");
+        if (tile?.primitive?.show) batch.city ??= at;
+        const models = earth.scene.primitives;
+        for (let i = 0; i < models.length; i++) {
+          const model = models.get(i);
+          if (model.id?.landmarkId !== "eiffel-tower" || !model.ready) continue;
+          batch.ready ??= at;
+          if (model.show) {
+            batch.landmark ??= at;
+          }
+        }
+        if (batch.city && batch.landmark) stop();
+      });
+      buildings.setEnabled(true);
+    }""")
+    page.wait_for_function(f"() => ({eiffel})()?.customShader?.uniforms.u_night.value === 1", timeout=45000)
+    page.wait_for_function("""async () => {
+      const p = window.earth.earth.scene.primitives;
+      const tile = Array.from({length: p.length}, (_, i) => p.get(i)).find(m => m.show && m.id?.tile?.key === "8296/5636");
+      const parts = tile?.id.tile.footprints;
+      if (!parts) return false;
+      return parts.length > 15 && !parts.some(part => part.height > 45 &&
+        part.west > 2.2933 && part.east < 2.2957 && part.south > 48.8574 && part.north < 48.8591);
+    }""", timeout=30000)
+    timing = page.evaluate("window.eiffelReveal")
+    assert timing["landmark"] >= timing["city"], timing
+    if timing["ready"] < timing["city"]:
+        assert timing["landmark"] == timing["city"], timing
+    for distance in (650, 1700, 6500):
+        page.evaluate("""(range) => {
+          const { earth, Cesium: C } = window.earth;
+          const { camera } = earth.viewer;
+          const ground = earth.globe.getHeight(C.Cartographic.fromDegrees(2.2945138, 48.8582685)) ?? 35;
+          camera.lookAt(C.Cartesian3.fromDegrees(2.2945138, 48.8582685, ground + 140),
+            new C.HeadingPitchRange(C.Math.toRadians(260), C.Math.toRadians(-37), range));
+          camera.lookAtTransform(C.Matrix4.IDENTITY);
+          earth.scene.requestRender();
+        }""", distance)
+        page.wait_for_function(f"""() => {{
+            const model = ({eiffel})();
+            return model?.customShader?.uniforms.u_night.value === 1 &&
+              model.customShader.fragmentShaderText.includes("attributes.floodlight");
+        }}""", timeout=18000)
+        page.screenshot(path=str(OUT / f"landmark-eiffel-{distance}.png"))
+    page.wait_for_function("""() => {
+      const {earth, buildings} = window.earth;
+      return earth.viewer.camera.positionCartographic.height > 3500 &&
+        !buildings.tiles.get("8296/5636")?.footprints?.some(part => part.height > 45 &&
+          part.west > 2.2933 && part.east < 2.2957 && part.south > 48.8574 && part.north < 48.8591);
+    }""")
+    page.evaluate(f"() => {{ window.savedEiffel = ({eiffel})(); }}")
+    page.evaluate("""() => {
+      const { earth } = window.earth;
+      earth.viewer.camera.lookLeft(0.15);
+      earth.scene.requestRender();
+    }""")
+    page.wait_for_function(f"() => ({eiffel})() === window.savedEiffel && !window.savedEiffel.isDestroyed()")
+    page.evaluate("""() => {
+      const { earth, Cesium } = window.earth;
+      earth.viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(2.2945138, 48.8582685, 7400) });
+      earth.scene.requestRender();
+    }""")
+    page.wait_for_function(f"() => !({eiffel})()", timeout=10000)
+    assert not page.locator(".cesium-widget-errorPanel").count()
+    return "the replacement mask clears the Eiffel Tower's anonymous building parts and the model stays lit up close and from farther away"
 
 
 @check
@@ -1567,8 +1684,19 @@ def landmark_model_refinement(base, page, ctx):
 
         page.on("response", observe)
         try:
-            page.goto(f"{base}/?welcome=0&buildings=1&c={position}")
+            page.goto(f"{base}/?welcome=0&buildings=1&c={position}", wait_until="domcontentloaded")
             page.locator("#splash").wait_for(state="detached", timeout=30000)
+            if "detail" in tiers:
+                page.evaluate("""() => {
+                  const { earth, Cesium } = window.earth;
+                  const { camera } = earth.viewer;
+                  const lon = 78.04209, lat = 27.17502;
+                  const ground = earth.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat)) ?? 165;
+                  camera.lookAt(Cesium.Cartesian3.fromDegrees(lon, lat, ground + 25),
+                    new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-64), 160));
+                  camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+                  earth.scene.requestRender();
+                }""")
             page.wait_for_function("""([id, name, tier]) => {
               const p = window.earth?.earth.scene.primitives;
               return p && Array.from({length: p.length}, (_, i) => p.get(i)).some(model =>
@@ -3415,6 +3543,45 @@ def sidebar_lists_every_layer(base, page, ctx):
 
 
 @check
+def sidebar_layer_info(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    sidebar = page.locator("aside.side-a")
+    search = sidebar.get_by_label("Search layers and topics")
+    search.fill("earthquakes")
+    row = sidebar.locator(".side-a-members > li").filter(
+        has=page.get_by_role("checkbox", name="Earthquakes", exact=True))
+    info = row.get_by_role("button", name="About Earthquakes", exact=True)
+    details = page.locator("#side-a-layer-info")
+    layout = row.bounding_box()
+    info.hover()
+    details.wait_for()
+    assert row.bounding_box() == layout
+    assert details.get_by_role("link").first.is_visible()
+    assert not row.get_by_role("checkbox").is_checked()
+    assert not page.evaluate("window.earth.layers.state('earthquakes').selected")
+    details.get_by_role("link").first.hover()
+    assert details.is_visible()
+    page.screenshot(path=str(OUT / "sidebar-layer-info.png"))
+    search.hover()
+    details.wait_for(state="hidden")
+    info.press("Enter")
+    assert details.get_by_role("link").first.evaluate("(node) => document.activeElement === node")
+    page.keyboard.press("Escape")
+    assert details.is_hidden()
+    assert info.evaluate("(node) => document.activeElement === node")
+
+    search.fill("")
+    sidebar.locator('[data-topic="satellites"] .side-a-topic-main').click()
+    topic = sidebar.locator('[data-topic="satellites"]')
+    reference = topic.get_by_role("checkbox", name="NASA ISS engineering telemetry", exact=True)
+    assert reference.is_disabled()
+    topic.get_by_role("button", name="About NASA ISS engineering telemetry", exact=True).hover()
+    assert details.inner_text().strip()
+    return "layer info floats above the map on hover and keyboard focus, including for reference entries"
+
+
+@check
 def search_and_assistant_panel(base, page, ctx):
     # One search box finds places, layers and flights, remembers places, and hands requests to the assistant,
     # which keeps the whole conversation beside the sidebar.
@@ -3488,11 +3655,19 @@ def sidebar_has_every_control(base, page, ctx):
     sidebar.get_by_role("button", name="Travel and transport", exact=True).click()
     sidebar.get_by_role("checkbox", name="Traffic simulation", exact=True).first.check()
     page.wait_for_function("window.earth.traffic.on && Object.values(window.earth.traffic.drawn).some(count => count > 0)", timeout=60000)
-    sidebar.get_by_label("Simulation speed").select_option("5")
+    traffic = sidebar.locator('[data-topic="tool-traffic"]')
+    speed = traffic.get_by_label("Simulation speed")
+    assert speed.is_hidden()
+    traffic.get_by_role("button", name="Traffic simulation", exact=True).click()
+    assert speed.is_visible()
+    assert speed.bounding_box()["y"] > traffic.locator(".side-a-topic-main").bounding_box()["y"]
+    speed.select_option("5")
     assert page.evaluate("window.earth.traffic.speedUp") == 5
     page.wait_for_timeout(1500)
     page.screenshot(path=str(OUT / "sidebar-traffic.jpg"), type="jpeg", quality=85)
-    sidebar.get_by_label("Simulation speed").evaluate("select => select.blur()")
+    speed.evaluate("select => select.blur()")
+    traffic.get_by_role("button", name="Traffic simulation", exact=True).click()
+    assert speed.is_hidden() and page.evaluate("window.earth.traffic.on")
     sidebar.get_by_role("checkbox", name="Traffic simulation", exact=True).first.uncheck()
     assert not page.evaluate("window.earth.traffic.on")
     search = sidebar.get_by_label("Search layers and topics")

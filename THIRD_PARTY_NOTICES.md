@@ -27,6 +27,7 @@ are adapted from software released under the MIT License:
 
 ## Bundled libraries
 
+- polygon-clipping and its dependencies: `app/views/static/vendor/polygon-clipping/LICENSE.txt`.
 - CesiumJS, Apache License 2.0: `app/views/static/vendor/cesium/LICENSE.md`.
 - hls.js, Apache License 2.0: `app/views/static/vendor/hls-LICENSE.txt`.
 - @jtarrio/webrtlsdr 3.0.7, Copyright 2024 Jacobo Tarrio Barreiro, Apache License 2.0:
@@ -55,3 +56,5 @@ Its drifting cloud layer uses a [NOAA Climate Prediction Center composite publis
 The designed-building catalog uses [Landmarks](https://github.com/alexwohlbruck/landmarks).
 The imported release's GLBs are CC0 1.0, and the placement metadata is ODbL 1.0,
 © OpenStreetMap contributors. Each building card lists the model's recorded authors.
+
+Landmark replacement polygons come from the Landmarks project’s [OpenStreetMap footprint data](https://github.com/alexwohlbruck/landmarks/blob/2f75356bf8737e323c072df567627d20ab4530ca/web/replacement-footprints.json) under ODbL 1.0.

@@ -6,7 +6,7 @@
 
 import { readLayers } from "../city-mvt.js";
 import { BUILDING_FIELDS, buildingParts, gridSampler, heightSampler, landmarkParts, meshOf, overlapsLandmark, packFootprints,
-  replacesFootprint, uvOf, withoutCovered } from "./building-mesh.js";
+  subtractLandmarkFootprints, uvOf, withoutCovered } from "./building-mesh.js";
 
 const tiles = new Map(); // key → what a tile was built from, for painting it again
 
@@ -17,13 +17,15 @@ async function paint(tile) {
   const { x, y } = tile;
   if (tile.marks) { tile.roofs = landmarkParts(x, y, tile.marks); tile.marks = null; }
   const marks = tile.roofs ?? [];
-  const parts = [...withoutCovered(tile.parts, marks), ...marks].filter((part) =>
-    !(tile.landmark && overlapsLandmark(tile.landmark, part)) && !tile.sites.some((site) => replacesFootprint(site, part)));
+  const siteKey = tile.sites.map(site => site.id).join("/");
   const cancelled = () => tiles.get(tile.key) !== tile;
-  if (tile.drawn?.ground === tile.ground && tile.drawn.ids.length === parts.length && parts.every((part, i) => part === tile.drawn.ids[i])) {
+  if (tile.drawn?.ground === tile.ground && tile.drawn.roofs === tile.roofs && tile.drawn.siteKey === siteKey) {
     return { same: true, marks: marks.length };
   }
-  tile.drawn = { ids: parts, ground: tile.ground };
+  const parts = [...withoutCovered(tile.parts, marks), ...marks]
+    .filter(part => !tile.landmark || !overlapsLandmark(tile.landmark, part))
+    .flatMap(part => subtractLandmarkFootprints(part, tile.sites, x, y));
+  tile.drawn = { ground: tile.ground, roofs: tile.roofs, siteKey };
   if (!parts.length) return { mesh: null, marks: 0 };
   const groundAt = gridSampler(tile.ground);
   const mesh = await meshOf(parts, groundAt, cancelled, (lon, lat) => groundAt(...uvOf(x, y, lon, lat)), tile.street);

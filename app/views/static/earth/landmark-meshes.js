@@ -56,11 +56,16 @@ export function createLandmarkMeshes(earth) {
     }
   }
 
-  function sync(visible) {
-    for (const record of attached.values()) {
+  function sync(canShow) {
+    let changed = false;
+    for (const [key, record] of attached) {
+      const visible = canShow(key);
+      if (record.visible === visible) continue;
       record.visible = visible;
       if (record.model) record.model.show = visible;
+      changed = true;
     }
+    return changed;
   }
 
   function drop(key) {

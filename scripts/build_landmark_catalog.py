@@ -11,6 +11,10 @@ import urllib.request
 from pathlib import Path
 
 ORIGIN = "https://landmarks.barrelman.dev"
+# The public release carries OSM IDs but does not bundle the generated replacement polygons.
+FOOTPRINT_REVISION = "2f75356bf8737e323c072df567627d20ab4530ca"
+FOOTPRINT_URL = (f"https://raw.githubusercontent.com/alexwohlbruck/landmarks/{FOOTPRINT_REVISION}"
+                 "/web/replacement-footprints.json")
 OUTPUT = Path(__file__).resolve().parents[1] / "app/data/designed-landmarks.json.gz"
 
 
@@ -28,6 +32,9 @@ def main():
     if len(assets) != release["count"]:
         raise ValueError("The release pointer and the catalog contain different asset counts.")
 
+    with urllib.request.urlopen(FOOTPRINT_URL, timeout=25) as response:
+        masks = json.load(response)["assets"]
+
     models = []
     for row in assets:
         key = row["id"]
@@ -44,11 +51,30 @@ def main():
                 raise ValueError(f"Unexpected model path: {path}")
             lods[tier] = {"path": path, "sha256": digest, "bytes": lod["bytes"], "triangles": lod["triangles"]}
         ids = [f"{ref['type']}/{ref['id']}" for ref in [row.get("osm"), *row.get("additionalOsm", [])] if ref]
-        models.append({
+        model = {
             "id": key, "name": row["name"], "anchor": row["anchor"], "bounds": row["bounds"],
             "height": row["height"], "elevation": row.get("elevation", 0), "type": row["type"],
             "place": row["place"]["name"], "authors": row["authors"], "osm": ids, "lods": lods,
-        })
+        }
+        geometry = row.get("replacementFootprint")
+        if geometry:
+            polygons = geometry["coordinates"]
+            if geometry["type"] == "Polygon":
+                polygons = [polygons]
+        else:
+            polygons = masks.get(key)
+        if polygons:
+            model["footprint"] = [
+                [[[round(lon, 7), round(lat, 7)] for lon, lat in ring] for ring in polygon]
+                for polygon in polygons
+            ]
+            west, south, east, north = model["bounds"]
+            points = [point for polygon in model["footprint"] for ring in polygon for point in ring]
+            model["bounds"] = [
+                min(west, min(point[0] for point in points)), min(south, min(point[1] for point in points)),
+                max(east, max(point[0] for point in points)), max(north, max(point[1] for point in points)),
+            ]
+        models.append(model)
     data = json.dumps({"release": release["release"], "models": models}, ensure_ascii=False,
                       separators=(",", ":")).encode()
     OUTPUT.write_bytes(gzip.compress(data, mtime=0))

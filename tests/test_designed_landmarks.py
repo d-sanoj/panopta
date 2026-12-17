@@ -27,21 +27,26 @@ def test_catalog_indexes_landmarks_and_reserves_the_animated_sphere():
     assert any(row["id"] == "indy-birch-bayh-federal-building" for row in source.nearby(x, y, 0))
 
 
-def test_light_model_preserves_authored_emission_and_adds_named_lights():
+def test_light_model_preserves_authored_emission_and_flood_masks():
     neon = {"name": "neon-main", "emissiveFactor": [0.2, 0.4, 0.7]}
     body = make_glb([{"name": "window-bank"}, neon, {"name": "stone"}], {"_FLOODLIGHT": 1})
     output, mode = source.light_model(body)
     materials = json.loads(output[20:])["materials"]
     assert mode == "flood"
-    assert materials[0]["emissiveFactor"] == [0.64, 0.34, 0.12]
+    assert materials[0] == {"name": "window-bank"}
     assert materials[1] == neon
     assert materials[2] == {"name": "stone"}
     assert struct.unpack_from("<I", output, 8)[0] == len(output)
 
 
-def test_unlit_models_keep_their_bytes_and_get_the_uplight_shader():
-    body = make_glb([{"name": "limestone"}])
-    assert source.light_model(body) == (body, "uplight")
+def test_unlit_models_keep_their_bytes_even_if_materials_have_light_related_names():
+    body = make_glb([{"name": "limestone"}, {"name": "window-bank"}, {"name": "neon-sign"}])
+    assert source.light_model(body) == (body, "unlit")
+
+
+def test_emissive_material_without_a_flood_mask_remains_authored():
+    body = make_glb([{"name": "accent", "emissiveFactor": [0.3, 0.1, 0.0]}])
+    assert source.light_model(body) == (body, "authored")
 
 
 def test_a_region_holds_every_landmark_for_about_100_km():

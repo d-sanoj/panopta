@@ -1089,11 +1089,12 @@ export function createAssistant(app, { api, say }) {
     start({ continuous: true });
   });
 
-  const typing = () => ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+  const inControl = () => document.activeElement?.isContentEditable ||
+    document.activeElement?.closest("input, textarea, select, button, summary, [role=button]");
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !bar.hidden) closeBar();
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); openBar(); }
-    if (event.code === "Space" && !event.repeat && !typing() && !conversation && !realtime.active && Recognition) {
+    if (event.code === "Space" && !event.repeat && !event.defaultPrevented && !inControl() && !conversation && !realtime.active && Recognition) {
       event.preventDefault();
       pushing = true;
       speechSynthesis?.cancel();

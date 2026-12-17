@@ -58,16 +58,16 @@ def around(x, y):
 
 
 def light_model(body):
-    """Use the catalog's named light materials and report whether uplight is needed."""
+    """Report authored lighting and fill in missing floodlight attributes for Cesium."""
     size, chunk = struct.unpack_from("<II", body, 12)
     if chunk != 0x4E4F534A or size > len(body) - 20:
         raise FeedError("The landmark has an invalid GLB header.")
     doc = json.loads(body[20:20 + size])
     extras = [entry for mesh in doc.get("meshes", []) for entry in mesh.get("primitives", [])]
     flood = any("_FLOODLIGHT" in primitive["attributes"] for primitive in extras)
-    authored = flood
+    authored = any(material.get("emissiveTexture") is not None or any(material.get("emissiveFactor", []))
+                   for material in doc.get("materials", []))
     rest = body[20 + size:]
-    modified = False
     # Cesium compiles the same custom shader for every primitive in a model.
     # Preserve the artist's floodlight values, giving unlit primitives a zero attribute.
     missing = [primitive["attributes"] for primitive in extras
@@ -90,27 +90,11 @@ def light_model(body):
             attributes["_FLOODLIGHT"] = zero_accessors[positions[attributes["POSITION"]]["count"]]
         doc["buffers"][0]["byteLength"] = length + zeros
         rest = struct.pack("<II", length + zeros, kind) + rest[8:] + bytes(zeros)
-        modified = True
-    for material in doc.get("materials", []):
-        if material.get("emissiveTexture") is not None or any(material.get("emissiveFactor", [])):
-            authored = True
-            continue
-        name = material.get("name", "").lower()
-        if name.startswith(("window", "lamp")) or name == "entrance":
-            emissive = [0.64, 0.34, 0.12]
-        elif name.startswith("neon"):
-            rgb = material.get("pbrMetallicRoughness", {}).get("baseColorFactor", [1, 1, 1, 1])
-            emissive = [min(1, value * 0.8 + 0.025) for value in rgb[:3]]
-        else:
-            continue
-        material["emissiveFactor"] = emissive
-        authored = modified = True
-    if modified:
         encoded = json.dumps(doc, separators=(",", ":")).encode()
         encoded += b" " * (-len(encoded) % 4)
         size = len(encoded)
         body = struct.pack("<4sIIII", b"glTF", 2, 20 + size + len(rest), size, chunk) + encoded + rest
-    return body, "flood" if flood else "authored" if authored else "uplight"
+    return body, "flood" if flood else "authored" if authored else "unlit"
 
 
 async def model(client, landmark_id, digest, tier):
@@ -125,4 +109,4 @@ async def model(client, landmark_id, digest, tier):
             raise FeedError("The landmark download did not match the catalog.")
         return light_model(body)
 
-    return await client.cached(("designed-landmark-v2", digest), 86400, load)
+    return await client.cached(("designed-landmark-v3", digest), 86400, load)
