@@ -3,6 +3,7 @@
 // (Apache-2.0), tunes it to 1090 MHz at 2 Msps, and streams raw samples to sdr.worker.js, which
 // decodes ADS-B (adsb.js). Nothing leaves the browser. Feature modelled on MIT-licensed prior work (THIRD_PARTY_NOTICES.md).
 // Panopta's other path, a decoder you already run (SDR_AIRCRAFT_URL), is unchanged.
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 import { CENTER_FREQUENCY, SAMPLE_RATE, hexToBytes, synthesize } from "./adsb.js";
 
@@ -60,7 +61,7 @@ export function createSdr(earth, { say = () => {} } = {}) {
         id: { kind: "sdr", icao: t.icao } });
       labels.add({ position, text: t.callsign || t.icao, font: "12px sans-serif", fillColor: Cesium.Color.WHITE, showBackground: true,
         backgroundColor: Cesium.Color.fromCssColorString("#000a"), pixelOffset: new Cesium.Cartesian2(10, -10),
-        style: Cesium.LabelStyle.FILL, disableDepthTestDistance: Number.POSITIVE_INFINITY });
+        style: Cesium.LabelStyle.FILL, disableDepthTestDistance: TO_HORIZON });
     }
     scene.requestRender();
   }

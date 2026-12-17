@@ -2,6 +2,7 @@
 // the rules that apply, most restrictive first, and a one-line verdict. Opened with U (the view centre)
 // or from a Drone airspace card (the point that was clicked). Placeholder look; the owner decides.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
 
@@ -29,7 +30,7 @@ export function createDroneCheck({ earth }, { api = "/api/v1" } = {}) {
   box.querySelector("button").addEventListener("click", () => close());
   const marker = viewer.entities.add({ show: false, position: Cesium.Cartesian3.ZERO,
     point: { pixelSize: 11, color: Cesium.Color.WHITE, outlineColor: Cesium.Color.fromCssColorString("#ffb020"), outlineWidth: 3,
-      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON } });
   let request = null;
   let lastClick = null;
 

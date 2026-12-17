@@ -4,6 +4,7 @@
 // server's pack folder (by manifest, never a free URL) or be written inline in the scene file.
 // Adapted from MIT-licensed data packs (THIRD_PARTY_NOTICES.md); the bundled pack is Panopta's own.
 
+import { TO_HORIZON } from "./farside.js";
 import { getJSON } from "./net.js";
 import { Cesium } from "./scene.js";
 
@@ -116,7 +117,7 @@ function geojsonEntities(source, pack, bytes) {
       positions += 1;
       source.entities.add({ name, description: text(feature), position: at(g.coordinates),
         point: { pixelSize: Number.isFinite(mag) ? Math.max(5, mag * 3) : 8, color: colour.withAlpha(0.85), outlineColor: Cesium.Color.WHITE, outlineWidth: 1,
-          heightReference: ground ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+          heightReference: ground ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE, disableDepthTestDistance: TO_HORIZON } });
     } else if (g.type === "LineString") {
       positions += g.coordinates.length;
       source.entities.add({ name, description: text(feature), polyline: { positions: g.coordinates.map(at), width: 3, material: colour, clampToGround: ground } });
@@ -157,9 +158,9 @@ function mediaCard(card, pack, bytes, type, anchor, source) {
   if (player.tagName === "VIDEO") player.playsInline = true;
   card.append(player);
   source.entities.add({ name: anchor.label ?? pack.title, position: Cesium.Cartesian3.fromDegrees(anchor.lon, anchor.lat, anchor.height ?? 0),
-    point: { pixelSize: 10, color: Cesium.Color.fromCssColorString("#7ad7ff"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+    point: { pixelSize: 10, color: Cesium.Color.fromCssColorString("#7ad7ff"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: TO_HORIZON },
     label: { text: `▶ ${anchor.label ?? pack.title}`, font: "13px system-ui", pixelOffset: new Cesium.Cartesian2(0, -18), fillColor: Cesium.Color.WHITE, showBackground: true,
-      backgroundColor: Cesium.Color.BLACK.withAlpha(0.6), disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+      backgroundColor: Cesium.Color.BLACK.withAlpha(0.6), disableDepthTestDistance: TO_HORIZON } });
   return () => { player.pause(); player.removeAttribute("src"); player.load(); URL.revokeObjectURL(url); };
 }
 

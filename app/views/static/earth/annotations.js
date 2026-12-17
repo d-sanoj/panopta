@@ -1,3 +1,4 @@
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
 
@@ -29,7 +30,7 @@ export function createAnnotations(earth, { api, onRemove }) {
       point: {
         color, pixelSize: 11, outlineColor: Cesium.Color.WHITE, outlineWidth: 2,
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        disableDepthTestDistance: TO_HORIZON,
       },
     };
     if (pin.kind === "line" || pin.kind === "area") feature.properties.Shape = `${pin.kind === "line" ? "Line" : "Area"}, ${points.length} points`;
@@ -42,7 +43,7 @@ export function createAnnotations(earth, { api, onRemove }) {
         backgroundColor: Cesium.Color.fromCssColorString("#07141de8"),
         pixelOffset: new Cesium.Cartesian2(0, -15), verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        disableDepthTestDistance: TO_HORIZON,
         distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 850000),
       },
     });

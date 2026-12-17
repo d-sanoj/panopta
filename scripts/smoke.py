@@ -3813,6 +3813,53 @@ def sidebar_has_every_control(base, page, ctx):
 
 
 @check
+def far_side_stays_hidden(base, page, ctx):
+    # Cameras and big line layers show through hills, but not through the planet. Each test layer has something on
+    # both sides: Cesium skips a layer that is wholly behind the globe, which would hide the fault.
+    pattern = "**/api/v1/layers/*/features*"
+    def feed(route, request):
+        layer = urllib.parse.urlsplit(request.url).path.split("/")[-2]
+        features = []
+        if layer == "delaware-cameras":
+            features = [{"type": "Feature", "geometry": {"type": "Point", "coordinates": at},
+                         "properties": {"title": f"Camera {at}"}} for at in ([-75.5, 38.6], [-75.5, 39], [115.9, -32])]
+        elif layer == "rivers-and-lakes":
+            features = [{"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[x + i * 0.05, y], [x + i * 0.05, y + 15]]},
+                         "properties": {"title": f"River {x} {i}"}} for x, y in ((-100, 30), (120, -35)) for i in range(225)]
+        route.fulfill(json={"type": "FeatureCollection", "features": features})
+    page.route(pattern, feed)
+    try:
+        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.evaluate("() => window.earth.layers.setLayers(['delaware-cameras', 'rivers-and-lakes'], true)")
+        page.wait_for_function("""() => {
+          const { layers } = window.earth;
+          return layers.state('delaware-cameras')?.billboards?.length === 3 && layers.state('rivers-and-lakes')?.surface?.ready;
+        }""", timeout=20000)
+        seen = {}
+        for name, lon, lat in (("near", -82, 38), ("far", 98, -38)):
+            seen[name] = page.evaluate("""async ([lon, lat]) => {
+              const { earth, layers, Cesium } = window.earth;
+              const { scene, camera } = earth.viewer;
+              camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, 1.2e7) });
+              for (let i = 0; i < 20; i++) { scene.requestRender(); await new Promise(r => setTimeout(r, 60)); }
+              const hit = (position, id) => {
+                const at = Cesium.SceneTransforms.worldToWindowCoordinates(scene, position);
+                return Boolean(at) && scene.drillPick(at, 30, 9, 9).some(o => o.id?.layerId === id);
+              };
+              const marks = layers.state('delaware-cameras').billboards;
+              return { cameras: hit(marks.get(1).position, 'delaware-cameras'),
+                       rivers: hit(Cesium.Cartesian3.fromDegrees(-94, 38), 'rivers-and-lakes') };
+            }""", [lon, lat])
+            page.screenshot(path=str(OUT / f"far-side-{name}.png"))
+        assert seen["near"] == {"cameras": True, "rivers": True}, seen
+        assert seen["far"] == {"cameras": False, "rivers": False}, seen
+        return "cameras and rivers drawn on the near side, hidden from the far side"
+    finally:
+        page.unroute(pattern, feed)
+
+
+@check
 def sidebar_group_toggles(base, page, ctx):
     pattern = "**/api/v1/layers/*/features*"
     def feed(route, request):

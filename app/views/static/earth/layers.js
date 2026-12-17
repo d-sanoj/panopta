@@ -2,6 +2,7 @@
 // and draws them in Cesium. Raster layers become imagery layers; feature layers become billboards,
 // ground-clamped lines and areas. Specialists (aircraft, satellites) register their own renderers.
 
+import { surfaceLines, TO_HORIZON } from "./farside.js";
 import { reliefProvider } from "./relief.js";
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
@@ -216,6 +217,7 @@ export function createLayers(earth, { api, say }) {
     if (st.labels) { scene.primitives.remove(st.labels); st.labels = null; }
     if (st.source) { viewer.dataSources.remove(st.source, true); st.source = null; }
     if (st.ground) { scene.groundPrimitives.remove(st.ground); st.ground = null; }
+    if (st.surface) { scene.primitives.remove(st.surface); st.surface = null; }
     if (st.extras) {
       pulsing.delete(st.extras.halos);
       scene.primitives.remove(st.extras.halos);
@@ -339,7 +341,7 @@ export function createLayers(earth, { api, say }) {
       specialist.render(st, features);
       return;
     }
-    if (st.signature === signature && (st.billboards || st.source || st.ground)) return;
+    if (st.signature === signature && (st.billboards || st.source || st.ground || st.surface)) return;
     clearDrawing(st);
     st.signature = signature;
     if (points.length && !icons.hasGlyphs()) void loadGlyphs();
@@ -409,7 +411,7 @@ export function createLayers(earth, { api, say }) {
           heightReference,
           // Cameras stay visible from any distance; everything shrinks gently with distance.
           scaleByDistance: isCamera ? new Cesium.NearFarScalar(2e3, 1.15, 1.2e7, 0.45) : new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.35),
-          disableDepthTestDistance: isCamera ? Number.POSITIVE_INFINITY : clamp ? 6e3 : 3e5,
+          disableDepthTestDistance: isCamera ? TO_HORIZON : clamp ? 6e3 : 3e5,
         });
         if (!st.extras) continue;
         const shade = stops ? Cesium.Color.fromBytes(...rampAt(stops, t), 255) : Cesium.Color.fromCssColorString(color);
@@ -513,6 +515,7 @@ export function createLayers(earth, { api, say }) {
           }));
         }
       }
+      const surface = []; // lines too many to drape
       for (const feature of shapes) {
         const g = feature.geometry;
         if (areas.length && /Polygon$/.test(g.type)) continue;
@@ -521,11 +524,11 @@ export function createLayers(earth, { api, say }) {
         for (const line of lines) {
           if (line.length < 2) continue;
           const material = own(feature, 0.95);
-          const entity = st.source.entities.add({
-            // Lines too many to drape run on the ellipsoid; where a hill rises over them they still show
-            // (drawn through the terrain) instead of vanishing under it.
-            polyline: { positions: ring(line), width, material, clampToGround: drape, ...(drape ? {} : { depthFailMaterial: material, arcType: Cesium.ArcType.GEODESIC }) },
-          });
+          if (!drape) {
+            surface.push({ positions: ring(line), width, color: material, id: { layerId: layer.id, feature } });
+            continue;
+          }
+          const entity = st.source.entities.add({ polyline: { positions: ring(line), width, material, clampToGround: true } });
           entity.pick = { layerId: layer.id, feature };
         }
         for (const polygon of polygons) {
@@ -544,6 +547,7 @@ export function createLayers(earth, { api, say }) {
           outline.pick = entity.pick;
         }
       }
+      if (surface.length) st.surface = scene.primitives.add(surfaceLines(surface));
     }
   }
 

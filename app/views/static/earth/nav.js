@@ -3,6 +3,7 @@
 // geostationary belt where the Earth is a dot; and routes from place to place (driving, cycling,
 // walking on OpenStreetMap roads, or a great-circle flight for anything farther).
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium, isStreetBasemap } from "./scene.js";
 import { getJSON, resolvePlace } from "./net.js";
 
@@ -347,11 +348,11 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
     for (const [point, label, colour] of [[from, "A", "#8ff0a4"], [to, "B", "#ff8a8a"]]) {
       source.entities.add({
         position: Cesium.Cartesian3.fromDegrees(point.lon, point.lat),
-        point: { pixelSize: 14, color: Cesium.Color.fromCssColorString(colour), outlineColor: Cesium.Color.fromCssColorString("#03080d"), outlineWidth: 3, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        point: { pixelSize: 14, color: Cesium.Color.fromCssColorString(colour), outlineColor: Cesium.Color.fromCssColorString("#03080d"), outlineWidth: 3, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON },
         label: {
           text: `${label} · ${point.name}`, font: "600 13px Avenir Next, system-ui, sans-serif", fillColor: Cesium.Color.WHITE,
           outlineColor: Cesium.Color.fromCssColorString("#03080d"), outlineWidth: 3, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-          pixelOffset: new Cesium.Cartesian2(0, -22), heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          pixelOffset: new Cesium.Cartesian2(0, -22), heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON,
         },
       });
     }

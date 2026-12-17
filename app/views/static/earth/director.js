@@ -5,6 +5,7 @@
 //   Scenes    save everything (camera, layers, basemap, imagery dates, drawings, tour) to a file or a
 //             link, and open it again later or on another machine
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 
 const STORE = "panopta.earth.director";
@@ -68,12 +69,12 @@ export function createDirector(earth, { say, getScene, setScene }) {
     if (item.type === "pin") {
       entities.push(source.entities.add({
         position: positions[0],
-        point: { pixelSize: 11, color, outlineColor: Cesium.Color.BLACK, outlineWidth: 2, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        point: { pixelSize: 11, color, outlineColor: Cesium.Color.BLACK, outlineWidth: 2, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON },
         label: item.label ? {
           text: item.label, font: "600 14px Avenir Next, system-ui, sans-serif", fillColor: Cesium.Color.WHITE,
           outlineColor: Cesium.Color.BLACK, outlineWidth: 3, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
           pixelOffset: new Cesium.Cartesian2(0, -20), heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY, showBackground: true, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 1.5e6),
+          disableDepthTestDistance: TO_HORIZON, showBackground: true, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 1.5e6),
           backgroundColor: Cesium.Color.fromCssColorString("#07131f").withAlpha(0.75),
         } : undefined,
       }));
@@ -98,7 +99,7 @@ export function createDirector(earth, { say, getScene, setScene }) {
           text: item.type === "measure" ? `${item.label ? `${item.label} · ` : ""}${distanceText(geodesicLength(item.points))}` : item.label,
           font: "600 13px Avenir Next, system-ui, sans-serif", fillColor: Cesium.Color.WHITE, showBackground: true,
           backgroundColor: Cesium.Color.fromCssColorString("#07131f").withAlpha(0.8), pixelOffset: new Cesium.Cartesian2(0, -16),
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON,
           distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 1.5e6),
         },
       }));

@@ -11,6 +11,7 @@
 // Stories panel) plays through the same player. The idea of a story browser with pins and a scrub-able
 // player follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md); none of its content is used.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 
 export const SHIPPED = [
@@ -464,10 +465,10 @@ export function createStoryPlayer(app, { say = () => {} } = {}) {
   for (const item of SHIPPED) {
     const position = Cesium.Cartesian3.fromDegrees(item.place[0], item.place[1], 20000);
     pins.add({ position, pixelSize: 11, color: Cesium.Color.fromCssColorString("#ffd166"), outlineColor: Cesium.Color.fromCssColorString("#06141c"),
-      outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY, id: { kind: "story", story: item.id } });
+      outlineWidth: 2, disableDepthTestDistance: TO_HORIZON, id: { kind: "story", story: item.id } });
     labels.add({ position, text: item.title, font: "600 12px system-ui, sans-serif", fillColor: Cesium.Color.WHITE,
       outlineColor: Cesium.Color.fromCssColorString("#03080d"), outlineWidth: 3, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-      pixelOffset: new Cesium.Cartesian2(0, -16), disableDepthTestDistance: Number.POSITIVE_INFINITY, id: { kind: "story", story: item.id } });
+      pixelOffset: new Cesium.Cartesian2(0, -16), disableDepthTestDistance: TO_HORIZON, id: { kind: "story", story: item.id } });
   }
   pins.show = labels.show = false;
   const handler = new Cesium.ScreenSpaceEventHandler(canvas);

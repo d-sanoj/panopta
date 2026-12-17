@@ -6,6 +6,7 @@
 // cohort whose feed cannot answer shown as unknown rather than zero. The look is a placeholder in the
 // style of Panopta's other floating panels; the owner decides the design.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
 
@@ -126,7 +127,7 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
       drawn.entities.add({
         position: Cesium.Cartesian3.fromDegrees(d.lon, d.lat),
         point: { pixelSize: 7, color: Cesium.Color.fromCssColorString(d.color), outlineColor: Cesium.Color.BLACK, outlineWidth: 1,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON },
       });
     }
   }

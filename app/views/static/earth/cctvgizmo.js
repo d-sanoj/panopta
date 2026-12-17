@@ -6,6 +6,7 @@
 // The drag math (ray to axis closest point, ray to plane with a grazing guard, ring angles) is adapted
 // from MIT-licensed prior work (THIRD_PARTY_NOTICES.md). Placeholder look; the owner decides the design.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 
 const GRAZING = 0.08;      // reject plane hits when the view ray is almost parallel to the plane
@@ -90,7 +91,7 @@ export function createCctvGizmo(earth, viewshed, { onChange } = {}) {
         depthFailMaterial: new Cesium.ColorMaterialProperty(lit(id, color).withAlpha(0.45)) } });
     const knob = (id, position, color, size = 14) => source.entities.add({ id: PREFIX + id, name: id, position: toC3(position),
       point: { pixelSize: size, color: lit(id, color), outlineColor: Cesium.Color.BLACK.withAlpha(0.7), outlineWidth: 2,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+        disableDepthTestDistance: TO_HORIZON } });
 
     // Heading ring in the horizontal plane, pitch ring in the vertical plane of the view.
     const ring = (fn) => Array.from({ length: 73 }, (_, i) => fn((i / 72) * Math.PI * 2));

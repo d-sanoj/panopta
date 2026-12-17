@@ -12,6 +12,7 @@ import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
 import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
 import { NATIONAL_HEIGHT, meshCovers } from "./coverage.js";
+import { followHorizon } from "./farside.js";
 import { streetProvider } from "./street-map.js";
 import { streetReliefProvider } from "./street-relief.js";
 
@@ -328,6 +329,7 @@ export async function createScene(container, config) {
   const globe = scene.globe;
   // Native pinch, drag and fly-to can refine sooner once their camera stops.
   scene.cameraEventWaitTime = 180;
+  followHorizon(scene, Cesium.Ellipsoid.WGS84.radii);
   const firstMap = new Promise((resolve) => {
     let timer;
     const done = () => { clearTimeout(timer); remove(); resolve(); };

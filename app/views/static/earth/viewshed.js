@@ -1,5 +1,6 @@
 // A selected camera has an estimated coverage outline and a 3D plane that shares the card's media.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium, sampleGround } from "./scene.js";
 
 const AIM_STORE = "panopta.earth.aim";
@@ -116,7 +117,7 @@ export function createViewshed(earth) {
     source.entities.add({ polyline: { positions: far, width: 2.5, material: glow } });
     source.entities.add({
       position: apex,
-      point: { pixelSize: 9, color: tint, outlineColor: Cesium.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+      point: { pixelSize: 9, color: tint, outlineColor: Cesium.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: TO_HORIZON },
       polyline: { positions: [apex, Cesium.Cartesian3.fromDegrees(lon, lat, ground(samples[0]))], width: 1.5, material: tint.withAlpha(0.6) },
     });
     api.onDraw?.();

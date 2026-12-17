@@ -1,6 +1,7 @@
 // Boot the 3D Earth: scene, data layers, aircraft, satellites, buildings, time machine, director, UI,
 // and clicking on things.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium, createScene, groundHeight } from "./scene.js";
 import { createLayers } from "./layers.js";
 import { AIR_LAYERS, createAir } from "./air.js";
@@ -275,7 +276,7 @@ async function boot() {
     const collection = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
     const id = target.layer?.id && target.feature ? { layerId: target.layer.id, feature: target.feature, kind: target.kind, key: target.key } : undefined;
     ring = { collection, target, icon: null, from: undefined,
-      billboard: collection.add({ image: icons.ring("#ffffff"), width: 44, height: 44, disableDepthTestDistance: Number.POSITIVE_INFINITY, id }) };
+      billboard: collection.add({ image: icons.ring("#ffffff"), width: 44, height: 44, disableDepthTestDistance: TO_HORIZON, id }) };
     placeRing();
     scene.requestRender();
   }

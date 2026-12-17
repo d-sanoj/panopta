@@ -8,6 +8,7 @@
 //
 // The limits, format sniffing, zip reader and GPX reading are adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the KML reader is Panopta's own.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 import { SHIP_FILES } from "./aisreplay.js";
 
@@ -370,7 +371,7 @@ export function createGeoImport(earth, { say = () => {}, ships = null } = {}) {
         // Small round markers, drawn on top, rather than the default pin images.
         entity.billboard = undefined;
         entity.point = new Cesium.PointGraphics({ pixelSize: 9, color, outlineColor: Cesium.Color.fromCssColorString("#06141c"), outlineWidth: 2,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY });
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON });
       }
       entity.pick = { kind: "imported", layer, feature };
     }
