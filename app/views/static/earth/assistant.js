@@ -885,6 +885,26 @@ export function createAssistant(app, { api, say }) {
       open(hit);
       return { note: String(hit.feature.properties.title), ...featureFacts(hit.feature, hit.st.layer, hit.st.fetchedAt, hit.st.status === "stale") };
     },
+    show_live_channel: async ({ name, country, show = true }) => {
+      const params = new URLSearchParams({ name, ...(country ? { country } : {}) });
+      const match = await getJSON(`${api}/media/channels/lookup?${params}`);
+      const sources = [{ name: "iptv-org", url: "https://github.com/iptv-org/iptv" }];
+      if (match.status !== "match") {
+        const options = match.matches.map((item) => `${item.name} (${item.country}${match.status === "ambiguous" ? `, ${item.id}` : ""})`);
+        const where = match.country ? ` in ${match.country}` : "";
+        const note = match.status === "unknown_country" ? `I couldn’t identify the country “${country}”. Try its name or two-letter code.`
+          : match.status === "ambiguous" ? `Which channel did you mean? ${options.join(", ")}.`
+            : `I couldn’t find an exact public stream for “${name}”${where}.${options.length ? ` Similar channels: ${options.join(", ")}.` : ""}`;
+        return { ok: false, status: match.status, note, matches: match.matches, sources };
+      }
+      const { feature } = match;
+      const st = layers.state(match.layer);
+      if (!st) throw new Error("The matching channel’s layer is unavailable.");
+      const p = feature.properties;
+      if (show) open({ st, feature });
+      return { note: `${show ? "Opened" : "Found"} ${p.title} from ${p.Country}.`, channel: p.title,
+        id: p._channel_id, country: p.Country, country_code: p._country_code, opened: show, sources };
+    },
     show_nearest_camera: async ({ place, lat: hintLat, lon: hintLon }) => {
       const hint = hintOf(hintLat, hintLon);
       if (place || hint) { await flyToPlace(place ?? "", "city", hint); await wait(3400); }
@@ -1217,10 +1237,10 @@ export function createAssistant(app, { api, say }) {
               const value = await ACTIONS[action.name](action.args, text);
               const note = typeof value === "string" ? value : value?.note;
               const result = typeof value === "object" && value !== null ? value : {};
-              receipt = { ...result, ok: true, note: note ?? describe(action) };
+              receipt = { ...result, ok: result.ok ?? true, note: note ?? describe(action) };
               if (JSON.stringify(receipt).length > 8200) receipt = { ok: true, note: receipt.note?.slice(0, 1000), truncated: true };
               if (receipt.note) notes.push(receipt.note);
-              finished.push(action.name);
+              if (receipt.ok) finished.push(action.name);
               if (action.name !== "read_map_state") prior.set(key, receipt);
             } catch (error) {
               receipt = { ok: false, error: String(error.message).slice(0, 500) };

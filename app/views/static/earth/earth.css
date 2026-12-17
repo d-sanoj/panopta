@@ -584,10 +584,18 @@ body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer
 .nav-view { font: 700 12px var(--font); letter-spacing: 0.02em; }
 .nav-view[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
 .nav-map { width: 42px; }
+.nav-labels { width: 48px; }
 @media (max-width: 420px) {
   .nav-controls { gap: 1px; }
   .nav-button { width: 30px; }
   .nav-map { width: 36px; }
+}
+
+@media (max-width: 380px) {
+  .nav-controls { gap: 0; padding-inline: 4px; }
+  .nav-button { width: 23px; }
+  .nav-map { width: 31px; }
+  .nav-labels { width: 44px; }
 }
 
 /* On a phone the conversation is a sheet along the bottom. */

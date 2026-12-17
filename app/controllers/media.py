@@ -13,10 +13,21 @@ from urllib.parse import quote, urljoin, urlsplit
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from app.core.config import API_PREFIX
+from app.services.feeds.http import FeedError
+from app.services.feeds.media import find_live_channel
 
 router = APIRouter(prefix=API_PREFIX, tags=["Media"])
 MAX_BYTES = 4_000_000
 _cache: OrderedDict = OrderedDict()  # url → (expires, content type, body)
+
+
+@router.get("/media/channels/lookup", summary="Find a public live TV channel by exact name or alias and country")
+async def lookup_channel(request: Request, name: Annotated[str, Query(min_length=1, max_length=160)],
+                         country: Annotated[str | None, Query(max_length=100)] = None):
+    try:
+        return await find_live_channel(request.app.state.feed_client, name.strip(), country.strip() if country else None)
+    except FeedError as error:
+        raise HTTPException(502, "The live TV directory is temporarily unavailable.") from error
 
 
 async def _public(url: str) -> bool:

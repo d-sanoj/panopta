@@ -732,10 +732,35 @@ def place_names_and_marks(base, page, ctx):
         label = page.evaluate("""() => { const n = document.querySelector('.globe-label.is-on'), m = new DOMMatrix(getComputedStyle(n).transform);
           return { tag: n.tagName, whole: Number.isInteger(m.e) && Number.isInteger(m.f) }; }""")
         assert label == {"tag": "DIV", "whole": True}, label
+        labels = page.get_by_role("button", name="Map labels", exact=True)
+        assert labels.get_attribute("aria-pressed") == "true"
+        page.wait_for_function("window.earth.sky.data")
+        page.evaluate("""() => {
+          const { sky, earth, Cesium, select } = window.earth;
+          const mars = sky.data.bodies.find(body => body.id === 'mars');
+          select({ kind: 'sky', layer: { id: 'sky', name: 'Sun, Moon and planets' }, feature: sky.featureOf(mars), key: 'mars' });
+          const all = [...Array(earth.scene.primitives.length)].map((_, i) => earth.scene.primitives.get(i));
+          window.skyLabels = all.find(p => p instanceof Cesium.LabelCollection && p.length && p.get(0).id?.kind === 'sky');
+          window.skyMarkers = all.find(p => p instanceof Cesium.BillboardCollection && p.length && p.get(0).id?.kind === 'sky');
+        }""")
+        card = page.locator(".info-panel")
+        assert card.get_by_role("heading", name="Mars").is_visible()
+        assert card.get_by_role("button", name="Look at it").count() == 0
+        labels.click()
+        page.wait_for_function("document.querySelector('.globe-labels').hidden && !window.skyLabels.show && window.skyMarkers.show")
+        assert labels.get_attribute("aria-pressed") == "false"
+        assert page.evaluate("JSON.parse(localStorage.getItem('panopta.earth.prefs')).placeNames") is False
+        page.mouse.move(500, 180)
+        page.screenshot(path=str(OUT / "globe-labels-off.jpg"), type="jpeg", quality=85)
+        labels.click()
+        page.wait_for_function("!document.querySelector('.globe-labels').hidden && window.skyLabels.show")
+        assert labels.get_attribute("aria-pressed") == "true"
+        card.get_by_role("button", name="Close").click()
         page.screenshot(path=str(OUT / "place-names.jpg"), type="jpeg", quality=85)
-        page.evaluate("() => window.earth.earth.setPlaceNames(false)")
-        page.wait_for_function("() => document.querySelector('.globe-labels').hidden")
-        page.evaluate("() => window.earth.earth.setPlaceNames(true)")
+        page.set_viewport_size({"width": 390, "height": 844})
+        bounds = labels.bounding_box()
+        assert bounds and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 390, bounds
+        page.set_viewport_size({"width": 1440, "height": 900})
         before = page.evaluate("() => window.earth.earth.viewer.camera.positionCartographic.height")
         reply = page.evaluate("() => window.earth.assistant.actions.mark_place({ place: 'Taj Mahal' })")
         assert reply.startswith("Marked Taj Mahal (Tomb, IN)"), reply
@@ -761,7 +786,7 @@ def place_names_and_marks(base, page, ctx):
         assert page.evaluate("() => window.earth.assistant.placemarks.count") == 0
     finally:
         page.unroute(places)
-    return "sharp text place names that switch off; sharp HTML pins, fly there, individual removal, and clearing visible and out-of-view pins"
+    return "toolbar toggles globe and planet labels, Mars details have no camera action, and place pins remain usable"
 
 
 @check
@@ -3866,6 +3891,60 @@ def assistant_grounded_workflow(base, page, ctx):
         for pattern in patterns:
             page.unroute(pattern)
     return "keyless weather frames the right city, a question runs a two-step grounded model turn, and both walking directions and an ISS pass work without a model"
+
+
+@check
+def assistant_live_channel(base, page, ctx):
+    lookup = "**/api/v1/media/channels/lookup?*"
+    relay = "**/api/v1/media/hls?*"
+    providers = "**/api/v1/assistant/providers"
+    calls = []
+    playback = []
+    source = "https://tv.example/uk/bbc-news.m3u8"
+
+    def channel(route):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)
+        calls.append(query)
+        if query["country"] != ["United Kingdom"]:
+            return route.fulfill(json={"status": "not_found", "country": query["country"][0], "matches": []})
+        return route.fulfill(json={"status": "match", "layer": "news-tv", "feature": {
+            "type": "Feature", "geometry": {"type": "Point", "coordinates": [-0.126, 51.5]},
+            "properties": {"title": "BBC News", "Country": "United Kingdom", "Live HLS": source,
+                           "_channel_id": "BBCNews.uk", "_country_code": "GB"},
+        }})
+
+    def hls(route):
+        playback.append(urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)["url"][0])
+        route.fulfill(content_type="application/vnd.apple.mpegurl", body="#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n")
+
+    page.route(lookup, channel)
+    page.route(relay, hls)
+    page.route(providers, lambda route: route.fulfill(json={"local": {"state": "disabled"}, "cloud": {}, "preferred_cloud": None}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.locator("#ask-button").click()
+        ask = page.get_by_role("textbox", name="Ask the globe")
+        card = page.locator(".info-panel")
+        with page.expect_request(relay):
+            ask.fill("Watch BBC News from the United Kingdom")
+            ask.press("Enter")
+        card.get_by_role("heading", name="BBC News", exact=True).wait_for()
+        assert calls[0] == {"name": ["BBC News"], "country": ["United Kingdom"]}
+        assert playback and set(playback) == {source}
+        assert page.evaluate("!window.earth.layers.state('news-tv').selected")
+        page.wait_for_function("Math.abs(window.earth.earth.center().lat - 51.5) < 0.08", timeout=15000)
+        page.screenshot(path=str(OUT / "assistant-live-channel.jpg"), type="jpeg", quality=85)
+        card.get_by_role("button", name="Close").click()
+        count = len(playback)
+        ask.fill("Watch BBC News from India")
+        ask.press("Enter")
+        page.locator(".ask-reply").get_by_text("I couldn’t find an exact public stream for “BBC News” in India.").wait_for()
+        assert card.is_hidden() and len(playback) == count
+    finally:
+        for pattern in [lookup, relay, providers]:
+            page.unroute(pattern)
+    return "exact TV channel and country open one player without loading the TV layer, and the wrong country never substitutes a stream"
 
 
 @check

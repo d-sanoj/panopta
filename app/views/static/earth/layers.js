@@ -279,9 +279,15 @@ export function createLayers(earth, { api, say }) {
         }
       }
     }
-    st.labels && (st.labels.show = !applies);
+    if (st.labels) st.labels.show = earth.placeNames && !applies;
     st.spotlit = applies ? matched : null;
   }
+
+  document.addEventListener("earth:labels", () => {
+    for (const st of states.values()) {
+      if (st.labels) st.labels.show = earth.placeNames && st.spotlit == null;
+    }
+  });
 
   function setSpotlight(spec) {
     const match = spec ? matcherFor(spec) : null;
@@ -441,6 +447,7 @@ export function createLayers(earth, { api, say }) {
       const chips = style === "label";
       if (points.length <= (chips ? MAX_VALUE_LABELS : MAX_LABELS)) {
         st.labels = scene.primitives.add(new Cesium.LabelCollection({ scene }));
+        st.labels.show = earth.placeNames;
         for (const feature of points) {
           const [lon, lat] = feature.geometry.coordinates;
           const value = chips ? valueOf(feature, key) : null;

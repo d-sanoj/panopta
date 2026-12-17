@@ -237,3 +237,28 @@ async def test_nps_and_windy(feed, monkeypatch):
     [zermatt] = valid(features)
     assert zermatt.properties["Live embed"] == "https://webcams.windy.com/live" and "Timelapse embed" not in zermatt.properties
     assert calls.calls[0].request.headers["x-windy-api-key"] == "windy-test"
+
+
+async def test_live_channel_lookup_is_exact_and_country_scoped(feed, media_state, monkeypatch):
+    channels = [*IPTV_DATA["channels"], channel("OtherBBC.us", "BBC News", "US", alt_names=["American BBC"]),
+                channel("BBCThree.uk", "BBC News 3", "UK")]
+    streams = [*IPTV_DATA["streams"], stream("OtherBBC.us"), stream("BBCThree.uk")]
+
+    async def directory(client):
+        return channels, streams, IPTV_DATA["feeds"], IPTV_DATA["subdivisions"], IPTV_DATA["cities"]
+
+    monkeypatch.setattr(media, "_news_sources", directory)
+    monkeypatch.setattr(media, "_stream_health", lambda *_: None)
+    found, _ = await run(media.find_live_channel, feed, "BBC News", "U.K.", routes=iptv_routes())
+    assert found["status"] == "match" and found["layer"] == "news-tv"
+    assert found["feature"].properties["Live HLS"].endswith("bbc/1080.m3u8")
+    wrong, _ = await run(media.find_live_channel, feed, "BBC News", "India")
+    assert wrong == {"status": "not_found", "country": "India", "matches": []}
+    ambiguous, _ = await run(media.find_live_channel, feed, "BBC News")
+    assert ambiguous["status"] == "ambiguous"
+    assert {option["country"] for option in ambiguous["matches"]} == {"United Kingdom", "United States"}
+    alias, _ = await run(media.find_live_channel, feed, "American BBC", "US")
+    assert alias["feature"].properties["_channel_id"] == "OtherBBC.us"
+    suggestions, _ = await run(media.find_live_channel, feed, "BBC", "GB")
+    assert suggestions["status"] == "not_found" and "feature" not in suggestions
+    assert "OtherBBC.us" not in {option["id"] for option in suggestions["matches"]}

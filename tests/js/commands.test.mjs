@@ -132,3 +132,14 @@ test("current weather has a keyless action, while other questions do not become 
     assert.equal(question.unparsed.some(needsModel), true);
   }
 });
+
+
+test("watching a named channel preserves the exact channel and broadcast country", () => {
+  for (const prompt of ["Watch BBC News from the United Kingdom", "Show me live BBC News in the United Kingdom",
+    "BBC News live from the United Kingdom"]) {
+    assert.deepEqual(parseCommand(prompt, CATALOG).steps, [
+      { name: "show_live_channel", args: { name: "BBC News", country: "United Kingdom" } },
+    ]);
+  }
+  assert.equal(parseCommand("Show me BBC News in the United Kingdom", CATALOG).complete, false);
+});

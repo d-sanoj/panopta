@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import unicodedata
 from time import time
 
 from app.services.feeds.http import FeedError
@@ -219,17 +220,16 @@ def _stream_health(client, urls):
         except ValueError:
             saved = None
     stale = not saved or time() - saved["at"] > 86400
-    if stale and (_health_task is None or _health_task.done()):
+    if urls and stale and (_health_task is None or _health_task.done()):
         _health_task = asyncio.create_task(_check_streams(client, sorted(urls)))
     if not saved:
         return None
     return set(saved["live"]), set(saved["checked"])
 
 
-async def _placed_channels(client):
-    """{group: [features]} for every playable channel, placed by _plan_channels. Cached for an hour."""
+async def _tv_directory(client):
     async def load():
-        (channels, streams, feeds, subdivisions, cities), places = await asyncio.gather(_news_sources(client), capitals(client))
+        channels, streams, feeds, subdivisions, cities = await _news_sources(client)
         chosen = {c["id"]: c for c in channels
                   if not c.get("is_nsfw") and not c.get("closed") and _tv_group(c.get("categories"))}
         best = {}
@@ -242,12 +242,22 @@ async def _placed_channels(client):
             quality = int(re.sub(r"\D", "", stream.get("quality") or "") or 0)
             if channel not in best or quality > best[channel][0]:
                 best[channel] = (quality, stream)
-        # Hide channels whose stream did not answer at the last daily check. New streams stay until checked.
-        health = _stream_health(client, {stream["url"] for _, stream in best.values()})
+        return chosen, best, feeds, subdivisions, cities
+    return await client.cached(("iptv-directory",), 6 * 3600, load)
+
+
+async def _placed_channels(client, *, check_streams=True):
+    """Return playable map features by category, shared with the channel search."""
+    (chosen, best, feeds, subdivisions, cities), places = await asyncio.gather(_tv_directory(client), capitals(client))
+    # A single lookup can use cached health without triggering a probe of every channel.
+    health = _stream_health(client, {stream["url"] for _, stream in best.values()} if check_streams else ())
+
+    async def load():
+        available = best
         if health:
             live, checked = health
-            best = {key: value for key, value in best.items() if value[1]["url"] in live or value[1]["url"] not in checked}
-        placed = await _plan_channels(client, chosen, best, feeds, subdivisions, cities, places)
+            available = {key: value for key, value in best.items() if value[1]["url"] in live or value[1]["url"] not in checked}
+        placed = await _plan_channels(client, chosen, available, feeds, subdivisions, cities, places)
 
         groups = {key: {} for key, _, _ in TV_GROUPS}
         for channel_id, (position, country_name, scope, where, stream, feed) in placed.items():
@@ -267,10 +277,76 @@ async def _placed_channels(client):
                         **{"Live HLS": stream["url"], "Country": country_name, "Coverage": scope, "Placed at": where,
                            "Categories": ", ".join(channel.get("categories") or []), "Quality": stream.get("quality"),
                            "Languages": ", ".join(feed.get("languages") or []) or None,
-                           "_color": color if scope == "Regional" or key != "news" else "#ff8a5c"}))
+                           "_color": color if scope == "Regional" or key != "news" else "#ff8a5c",
+                           "_channel_id": channel_id, "_channel_aliases": json.dumps(channel.get("alt_names") or [], ensure_ascii=False),
+                           "_country_code": ISO_FIX.get(channel.get("country", ""), channel.get("country", ""))}))
             result[key] = features
         return result
     return await client.cached(("iptv-placed",), 3600, load)
+
+
+def _station_name(value):
+    # Ignore spelling punctuation/accents while preserving marks in non-Latin channel names.
+    parts = []
+    latin = False
+    for char in unicodedata.normalize("NFKD", value.casefold()):
+        if unicodedata.category(char).startswith("M"):
+            if not latin:
+                parts.append(char)
+        else:
+            latin = char.isascii() and char.isalpha()
+            if char.isalnum():
+                parts.append(char)
+    return "".join(parts)
+
+
+_COUNTRY_ALIASES = {
+    "uk": "GB", "greatbritain": "GB", "britain": "GB", "usa": "US", "unitedstatesofamerica": "US",
+    "uae": "AE", "southkorea": "KR", "northkorea": "KP", "czechrepublic": "CZ", "turkey": "TR",
+}
+
+
+async def find_live_channel(client, name, country=None):
+    groups = await _placed_channels(client, check_streams=False)
+    places = await capitals(client)
+    country_code = None
+    if country:
+        wanted = _station_name(country)
+        country_code = _COUNTRY_ALIASES.get(wanted) or next(
+            (code for code, (label, *_) in places.items() if wanted in {code.lower(), _station_name(label)}), None)
+        if not country_code:
+            return {"status": "unknown_country", "country": country, "matches": []}
+
+    target = _station_name(name)
+    if not target:
+        return {"status": "not_found", "matches": []}
+    exact, similar = [], []
+    for group, features in groups.items():
+        layer = "news-tv" if group == "news" else f"tv-{group}"
+        for feature in features:
+            p = feature.properties
+            if country_code and p["_country_code"] != country_code:
+                continue
+            if name.casefold() == p["_channel_id"].casefold():
+                return {"status": "match", "layer": layer, "feature": feature}
+            names = (p["title"], *json.loads(p["_channel_aliases"]))
+            keys = [_station_name(value) for value in names if isinstance(value, str)]
+            if target in keys:
+                exact.append((layer, feature))
+            elif len(target) >= 3 and any(target in key for key in keys):
+                similar.append((layer, feature))
+
+    if len(exact) == 1:
+        layer, feature = exact[0]
+        return {"status": "match", "layer": layer, "feature": feature}
+
+    def summary(feature):
+        p = feature.properties
+        return {"name": p["title"], "id": p["_channel_id"], "country": p["Country"], "region": p.get("Placed at")}
+
+    candidates = sorted(exact or similar, key=lambda item: (item[1].properties["title"].casefold(), item[1].properties["_channel_id"]))
+    return {"status": "ambiguous" if exact else "not_found", "country": places.get(country_code, (country,))[0],
+            "matches": [summary(feature) for _, feature in candidates[:6]]}
 
 
 async def _plan_channels(client, chosen, best, feeds, subdivisions, cities, places):

@@ -168,6 +168,17 @@ export function parseClause(clause, catalog, stories = []) {
     const story = stories.find((entry) => entry.id === wanted.replace(/ /g, "-") || entry.title.toLowerCase().includes(wanted));
     if (story) return [{ name: "play_story", args: { id: story.id } }];
   }
+  const channel = /^(?:watch|play|tune to|(?:show|open)(?: me)? (?:the )?(?:live(?: tv)?(?: channel)?|tv channel|channel)) (.+?)(?: (?:from|in) (.+))?$/
+    .exec(clause);
+  const namedLive = /^(.+?) live(?: (?:from|in) (.+))?$/.exec(clause);
+  const tv = channel ?? namedLive;
+  if (tv) {
+    const name = tv[1].replace(/^(?:the )?(?:live )?(?:tv channel |channel )/, "").replace(/ live$/, "");
+    const country = tv[2]?.replace(/^the /, "");
+    if (name && !/(?:places?|countries|show me|what|which)/i.test(name)) {
+      return [{ name: "show_live_channel", args: { name, ...(country ? { country } : {}) } }];
+    }
+  }
   if ((m = /^(ride( along)?( with)?|follow|track) (the )?(iss|international space station|space station|tiangong|hubble|hst)$/.exec(clause))) {
     return [{ name: "follow_satellite", args: { name: m[5] === "hst" ? "hubble" : m[5] } }];
   }
@@ -187,7 +198,7 @@ export function parseClause(clause, catalog, stories = []) {
     const near = NEAR.exec(m[4]);
     const ids = matchLayers(near ? near[1] : m[4], catalog);
     if (ids.length) return [...(near ? [{ name: "fly_to_place", args: { place: near[3], view: "city" } }] : []), { name: "set_layers", args: { on: ids } }];
-    if (m[1].startsWith("show") && placeOrNull(m[4])) return [{ name: "mark_place", args: { place: m[4] } }];
+    if (!near && m[1].startsWith("show") && placeOrNull(m[4])) return [{ name: "mark_place", args: { place: m[4] } }];
   }
   const near = NEAR.exec(clause);
   if (near) {
@@ -248,6 +259,7 @@ export function parseCommand(text, catalog = [], stories = []) {
       for (const step of whole) {
         if (step.args.place && ["fly_to_place", "mark_place", "weather_here", "satellite_pass"].includes(step.name)) step.args.place = typed(step.args.place);
         if (step.name === "navigate") for (const key of ["from", "to"]) if (step.args[key]) step.args[key] = typed(step.args[key]);
+        if (step.name === "show_live_channel") for (const key of ["name", "country"]) if (step.args[key]) step.args[key] = typed(step.args[key]);
       }
       return { steps: whole, complete: true, unparsed: [] };
     }
@@ -260,6 +272,7 @@ export function parseCommand(text, catalog = [], stories = []) {
   for (const step of steps) {
     if (step.args.place && ["fly_to_place", "mark_place", "weather_here", "satellite_pass"].includes(step.name)) step.args.place = restore(step.args.place);
     if (step.name === "navigate") for (const key of ["from", "to"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
+    if (step.name === "show_live_channel") for (const key of ["name", "country"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
     if (step.name === "analyst_query") for (const key of ["region", "near"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
   }
   // Two set_layers steps become one, so layers load together.

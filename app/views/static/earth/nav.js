@@ -24,7 +24,7 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-export function createNavigation(earth, { api, say, onTilt, onBasemap, streetBlocked }) {
+export function createNavigation(earth, { api, say, onTilt, onBasemap, onLabels, streetBlocked }) {
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   const canvas = scene.canvas;
@@ -371,8 +371,11 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap, streetBlo
     "aria-label": "Standard map", onclick: () => {
       onBasemap(isStreetBasemap(earth.basemapId) ? imageryBasemap : streetBasemap);
     } }, "Map");
+  const labels = el("button", { type: "button", class: "nav-button nav-view nav-labels", title: "Show or hide globe labels",
+    "aria-label": "Map labels", "aria-pressed": String(earth.placeNames), onclick: () => onLabels(!earth.placeNames) }, "Labels");
+  document.addEventListener("earth:labels", () => labels.setAttribute("aria-pressed", String(earth.placeNames)));
   const controls = el("div", { class: "nav-controls", role: "group", "aria-label": "Map controls" },
-    compass, topDown, tilted, tiltButton, map, orbit,
+    compass, topDown, tilted, tiltButton, map, labels, orbit,
     el("button", { type: "button", class: "nav-button", title: "Zoom in", "aria-label": "Zoom in", onclick: zoomIn }, "+"),
     el("button", { type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
     el("button", { type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),

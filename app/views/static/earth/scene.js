@@ -488,11 +488,12 @@ export async function createScene(container, config) {
       scene.requestRender();
       document.dispatchEvent(new Event("earth:basemap"));
     },
-    // Place names over the basemap (on by default).
+    // Text labels on the globe and in the sky (on by default).
     get placeNames() { return placeNames; },
     setPlaceNames(on) {
       if (placeNames === Boolean(on)) return;
       placeNames = Boolean(on);
+      document.dispatchEvent(new Event("earth:labels"));
       scene.requestRender();
     },
     setBloom(on) { bloom.enabled = on; },

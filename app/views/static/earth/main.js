@@ -161,6 +161,7 @@ async function boot() {
   let ui;
   const nav = createNavigation(earth, { api, say, onTilt: () => ui?.enableDefaultBuildings(),
     onBasemap: (id) => ui?.setBasemap(id, false),
+    onLabels: (on) => ui?.setMapLabels(on),
     streetBlocked: (point) => buildings.onGround([Cesium.Math.toDegrees(point.longitude), Cesium.Math.toDegrees(point.latitude)]),
   });
   const optics = createOptics(earth);
@@ -344,7 +345,7 @@ async function boot() {
         { label: "✈ Flight view", primary: true, run: () => air.follow(layer.id, feature, "chase") },
       ];
     }
-    if (kind === "sky") return [{ label: "Look at it", primary: true, run: () => sky.lookAt(feature.sky) }];
+    if (kind === "sky") return [];
     if (VESSEL_LAYERS.has(layer.id)) return [
       { label: "Bridge view", primary: true, run: () => bridge.start(layer, feature) },
       { label: "Fly here", run: () => flyToFeature(feature, layer) },

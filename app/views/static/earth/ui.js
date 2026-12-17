@@ -397,6 +397,13 @@ export function createUI(app) {
       el("span", {}, label), hint ? el("small", {}, hint) : null);
   }
 
+  function setMapLabels(on, refreshDrawer = true) {
+    earth.setPlaceNames(on);
+    prefs.placeNames = on;
+    savePrefs();
+    if (refreshDrawer && open === "globe") paint();
+  }
+
   function renderGlobe() {
     const ion = Boolean(earth.config.cesium_ion_token);
     // Daylight follows the world clock; this moves it by up to half a day (the timeline goes further).
@@ -430,8 +437,8 @@ export function createUI(app) {
       el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(BASEMAPS).map(([id, spec]) => el("button", {
         type: "button", role: "radio", "aria-checked": String(earth.basemapId === id), class: earth.basemapId === id ? "is-on" : "",
         onclick: () => setBasemap(id) }, spec.name))),
-      switchRow("Place names", earth.placeNames, (on) => { earth.setPlaceNames(on); prefs.placeNames = on; savePrefs(); },
-        { hint: "Countries, cities and neighbourhoods by zoom (Overture Maps)" }),
+      switchRow("Map labels", earth.placeNames, (on) => setMapLabels(on, false),
+        { hint: "Place names, map features and planets" }),
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
       cityMesh,
@@ -694,7 +701,7 @@ export function createUI(app) {
 
   const shell = {
     tools,
-    setLayout, setBasemap, search,
+    setLayout, setBasemap, setMapLabels, search,
     get layout() { return document.body.classList.contains("layout-new") ? "new" : "classic"; },
     toggle, close, paint, refreshBadges,
     show(id) { if (open !== id) toggle(id); }, // open a panel, never close it

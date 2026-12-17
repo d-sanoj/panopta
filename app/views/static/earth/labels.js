@@ -382,6 +382,7 @@ export function createLabels(earth) {
   const refreshView = () => { if (visible()) { chooseTiles(); scene.requestRender(); } };
   viewer.camera.moveEnd.addEventListener(refreshView);
   earth.zoomSettled.addEventListener(refreshView);
+  document.addEventListener("earth:labels", refreshView);
 
   return {
     get ready() { return !visible() || wanted.some((key) => tiles.has(key) && tiles.get(key) !== "loading"); },

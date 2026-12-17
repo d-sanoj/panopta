@@ -136,7 +136,8 @@ export function createSky(earth, { api, say }) {
 
   function set(value) {
     on = Boolean(value);
-    billboards.show = labels.show = scene.moon.show = on;
+    billboards.show = scene.moon.show = on;
+    labels.show = on && earth.placeNames;
     viewer.camera.frustum.far = on ? 1e13 : nearFar;
     scene.requestRender();
     notify();
@@ -182,6 +183,7 @@ export function createSky(earth, { api, say }) {
     hint.textContent = moonBody ? `True positions now · Moon ${Math.round(moonBody.lit_fraction * 100)}% lit · zoom out (✦) to see them` : "True positions from Astronomy Engine";
   });
 
+  document.addEventListener("earth:labels", () => { labels.show = on && earth.placeNames; });
   set(true);
   return { panel, set, lookAt, featureOf, get on() { return on; }, get data() { return data; }, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     positionOf: (id) => items.get(id)?.fixed ?? null };
