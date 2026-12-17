@@ -131,7 +131,7 @@ async def test_openai_secret_carries_every_tool_and_is_paced(feed, fresh_voice):
             await realtime.create_secret(feed)
     sent = json.loads(route.calls[0].request.content)
     names = {tool["name"] for tool in sent["session"]["tools"]}
-    assert {"read_map_state", "find_map_layers"} <= names and len(names) == len(realtime.TOOLS) + len(realtime.EXTRA_TOOLS)
+    assert {"read_map_state", "find_map_layers"} <= names and len(names) == len(realtime.TOOLS) == len(sent["session"]["tools"])
     assert route.calls[0].request.headers["Authorization"] == "Bearer openai-test"
     no_args = next(tool for tool in sent["session"]["tools"] if tool["name"] == "read_map_state")
     assert "required" not in no_args["parameters"]

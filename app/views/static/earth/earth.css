@@ -436,12 +436,20 @@ body.is-clean .ask { display: none; }
 .ask-thread p { margin: 0; overflow-wrap: anywhere; }
 .ask-said { align-self: flex-end; max-width: 85%; padding: 7px 12px; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .ask-reply, .ask-past { max-width: 95%; line-height: 1.5; white-space: pre-line; }
+.ask-evidence { color: var(--muted); font-size: 12px; max-width: 95%; }
+.ask-evidence summary { cursor: pointer; width: fit-content; }
+.ask-evidence ul { margin: 5px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.ask-evidence a { color: var(--text); }
 .ask-reply:empty { display: none; }
 .ask.is-busy .ask-reply { color: var(--muted); animation: pulse 0.8s infinite alternate; }
 .ask-start { display: grid; gap: 10px; color: var(--muted); }
 .ask-examples { display: flex; flex-wrap: wrap; gap: 6px; }
 .ask-examples button { padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 15px; background: none; color: var(--text); cursor: pointer; font-size: 13px; text-align: left; }
 .ask-examples button:hover, .ask-examples button:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); outline: none; }
+.ask-provider { display: flex; flex: 1 0 100%; min-width: 0; align-items: center; gap: 8px; padding-bottom: 4px; font-size: 12px; }
+.ask-provider[hidden] { display: none; }
+.ask-provider select { flex: 0 0 auto; width: auto; height: 28px; margin: 0; padding-inline: 8px; }
+.ask-provider span { color: var(--muted); overflow-wrap: anywhere; }
 .ask-note { font-size: 12.5px; }
 .ask form { display: flex; align-items: center; gap: 2px; margin: 0 10px; padding: 0 4px 0 14px; height: 44px; border: 1px solid var(--line-strong); border-radius: 22px; background: color-mix(in srgb, var(--shadow) 25%, transparent); }
 .ask form:focus-within { border-color: var(--accent); }
@@ -471,6 +479,11 @@ body.is-clean .ask { display: none; }
 body.has-drawer .nav-controls { left: calc(50% + (var(--rail) + var(--drawer)) / 2); }
 body.has-ask .nav-controls { left: calc(50% + (var(--rail) + var(--ask)) / 2); }
 body.has-ask.has-drawer .nav-controls { left: calc(50% + (var(--rail) + var(--drawer) + var(--ask)) / 2); }
+@media (min-width: 1180px) {
+  body.has-ask:not(.has-drawer):has(.info-panel:not([hidden])) .nav-controls {
+    left: calc(50% + (var(--rail) + var(--ask) - 384px) / 2);
+  }
+}
 .nav-button { width: 34px; height: 34px; border-radius: 50%; border: 0; background: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--text); display: grid; place-items: center; transition: background 0.15s, color 0.15s; }
 .nav-button:hover, .nav-button:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); outline: none; }
 /* A hairline between the view buttons (compass, 2D/3D) and the zoom buttons. */
@@ -809,3 +822,24 @@ body.is-gizmo-drag, body.is-gizmo-drag canvas { cursor: grabbing !important; }
 .observation-chart small { color: var(--muted, #aaa); }
 .observation-table { width: 100%; border-collapse: collapse; font-size: .86em; }
 .observation-table th, .observation-table td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--line, #ffffff20); }
+
+.nav-tilt[aria-expanded="true"], .nav-street-button[aria-pressed="true"] {
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.nav-tilt-panel {
+  position: absolute; top: calc(100% + 8px); left: 50%; translate: -50% 0;
+  width: min(258px, calc(100vw - 24px)); padding: 12px; display: grid; gap: 7px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--glass-edge); border-radius: 14px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow) 35%, transparent); font-size: 13px;
+}
+.nav-tilt-panel [hidden], .nav-tilt-panel[hidden] { display: none; }
+.nav-tilt-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.nav-tilt-row output { color: var(--accent); font-variant-numeric: tabular-nums; }
+.nav-tilt-scale, .nav-tilt-panel p { color: var(--muted); font-size: 12px; }
+.nav-tilt-panel input { width: 100%; margin: 0; accent-color: var(--accent); }
+.nav-street-button { justify-self: start; margin-top: 3px; }
+.nav-tilt-panel p { margin: 1px 0 8px; }
+.nav-walk { display: flex; gap: 5px; }
+.nav-walk .button { flex: 1; padding-inline: 5px; min-height: 34px; touch-action: none; }
+canvas.street-camera { cursor: grab !important; touch-action: none; }
+canvas.street-camera:active { cursor: grabbing !important; }

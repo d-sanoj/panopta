@@ -15,11 +15,12 @@ import { createAnalyst, describe as describeAnswer, numberOf, resolveField } fro
 import { SHIPPED as STORIES } from "./storyplayer.js";
 import { currentLocale, t, tf } from "./i18n.js";
 import { lineIcon } from "./searchbox.js";
+import { satellitePasses } from "./workflows.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Offered in an empty conversation. Each works without an AI key; the last is a question for the model.
-const EXAMPLES = ["Earthquakes near Tokyo", "Fly to Mount Everest", "Thermal view, north up", "Directions from Paris to Lyon"];
+const EXAMPLES = ["Weather in Hyderabad", "Earthquakes near Tokyo", "Fly to Mount Everest", "Directions from Paris to Lyon"];
 const QUESTION = "Which of these earthquakes is deepest?";
 const SATELLITE_GROUPS = ["sat-stations", "sat-imaging", "sat-weather", "sat-gnss", "sat-telecom", "sat-starlink", "sat-active", "satellites"];
 
@@ -52,12 +53,89 @@ export function createAssistant(app, { api, say }) {
   document.body.append(orb);
   let provider = null;
   const history = [];
+  let local = { state: "disabled" }, clouds = {}, preferredCloud, poll = 0;
+  const modelName = { local: "Local AI", openai: "OpenAI", gemini: "Gemini" };
+  const preferenceKey = "panopta.assistant.provider";
+  let preferred = null;
+  try { preferred = localStorage.getItem(preferenceKey); } catch { /* private mode */ }
+  const picker = document.createElement("select");
+  picker.className = "filter";
+  picker.setAttribute("aria-label", "Assistant model provider");
+  const modelStatus = document.createElement("span");
+  modelStatus.setAttribute("aria-live", "polite");
+  const retry = Object.assign(document.createElement("button"), { type: "button", textContent: "Retry", className: "button", hidden: true });
+  const modelRow = document.createElement("div");
+  modelRow.className = "ask-provider";
+  modelRow.hidden = true;
+  modelRow.append(picker, modelStatus, retry);
+  foot.prepend(modelRow);
 
-  getJSON(`${api}/assistant`).then((data) => {
-    provider = data.provider;
-    button.title = provider ? `Ask the globe (${data.model}) · Ctrl+K · hold Space to talk` : "Command the globe (Ctrl+K): plain commands work without an AI key";
-    paintStart();
-  }).catch(() => {});
+  function updateProviderStatus() {
+    modelRow.hidden = !provider;
+    picker.value = provider ?? "";
+    retry.hidden = provider !== "local" || local.state !== "error";
+    if (provider === "local") {
+      const progress = local.progress == null ? "" : ` ${local.progress}%`;
+      modelStatus.textContent = ({
+        idle: "Preparing…", starting: "Starting Ollama…", installing: `Installing Ollama…${progress}`,
+        downloading: `Downloading model…${progress}`, ready: "Ready on this device", error: local.detail || "Local AI is unavailable.",
+      })[local.state] ?? "";
+    } else modelStatus.textContent = clouds[provider] ?? "";
+    button.title = provider ? `Ask the globe (${modelName[provider]}) · Ctrl+K · hold Space to talk` : "Command the globe (Ctrl+K)";
+  }
+
+  function updateProviders(data) {
+    local = data.local;
+    clouds = data.cloud;
+    preferredCloud = data.preferred_cloud;
+    const choices = [...(local.state !== "disabled" ? ["local"] : []), ...Object.keys(clouds)];
+    if (choices.join() !== Array.from(picker.options, (option) => option.value).join()) {
+      picker.replaceChildren(...choices.map((name) => new Option(modelName[name], name)));
+    }
+    const next = choices.includes(preferred) ? preferred : choices.includes("local") ? "local" : preferredCloud ?? null;
+    if (provider !== next) { provider = next; paintStart(); }
+    updateProviderStatus();
+  }
+
+  function pollLocal() {
+    clearTimeout(poll);
+    if (local.state === "disabled" || (bar.hidden && ["ready", "error"].includes(local.state))) return;
+    poll = setTimeout(async () => {
+      try { updateProviders(await getJSON(`${api}/assistant/providers`, { signal: AbortSignal.timeout(2500) })); }
+      catch { /* Keep the last status through a brief dev-server restart. */ }
+      pollLocal();
+    }, ["ready", "error"].includes(local.state) ? 8000 : 2400);
+  }
+
+  async function prepareLocal(retrying = false) {
+    if (local.state === "disabled") return;
+    try {
+      local = await getJSON(`${api}/assistant/local${retrying ? "?retry=true" : ""}`, { method: "POST", signal: AbortSignal.timeout(2500) });
+    } catch (error) {
+      local = { ...local, state: "error", detail: error.message };
+    }
+    updateProviderStatus();
+    pollLocal();
+  }
+
+  picker.addEventListener("change", () => {
+    provider = preferred = picker.value;
+    try { localStorage.setItem(preferenceKey, provider); } catch { /* private mode */ }
+    updateProviderStatus();
+    if (provider === "local" && local.state === "idle") void prepareLocal();
+  });
+  retry.addEventListener("click", () => { void prepareLocal(true); });
+
+  const providerReady = getJSON(`${api}/assistant/providers`, { signal: AbortSignal.timeout(2500) }).then((data) => {
+    updateProviders(data);
+    if (provider === "local") void prepareLocal();
+  }).catch(async () => {
+    // Keep older servers and callers using the original provider endpoint working.
+    try {
+      const data = await getJSON(`${api}/assistant`, { signal: AbortSignal.timeout(2500) });
+      updateProviders({ local, cloud: data.provider ? { [data.provider]: data.model } : {}, preferred_cloud: data.provider });
+    } catch { /* Keyless commands remain available. */ }
+  });
 
   // --- The conversation ------------------------------------------------------------------------
   function paintStart() {
@@ -71,7 +149,7 @@ export function createAssistant(app, { api, say }) {
     const lead = Object.assign(document.createElement("p"), { textContent: provider ? "Ask about what is on the globe, or say what to show." : "Say what to show." });
     opening.replaceChildren(lead, examples);
     if (!provider) opening.append(Object.assign(document.createElement("p"), { className: "ask-note",
-      textContent: "Commands work without an AI key. To ask questions too, add one under More, API keys." }));
+      textContent: "Weather, routes and other map commands work without a model. API providers can be set under More, API keys." }));
   }
   paintStart();
 
@@ -88,15 +166,22 @@ export function createAssistant(app, { api, say }) {
     opening.hidden = true;
     fresh.hidden = false;
     if (output.textContent.trim()) output.before(bubble("ask-past", output.textContent));
+    if (output.nextElementSibling?.classList.contains("ask-evidence")) output.before(output.nextElementSibling);
     output.before(bubble("ask-said", text));
-    while (thread.querySelectorAll(".ask-said").length > 30) thread.querySelector(".ask-said, .ask-past").remove();
+    while (thread.querySelectorAll(".ask-said").length > 30) {
+      thread.querySelector(".ask-said").remove();
+      while (thread.querySelector(".ask-said, .ask-past, .ask-evidence")?.matches(".ask-past, .ask-evidence")) {
+        thread.querySelector(".ask-past, .ask-evidence").remove();
+      }
+    }
     output.textContent = "…";
     follow();
   }
   fresh.addEventListener("click", () => {
     if (busy) return;
     history.length = 0;
-    for (const node of thread.querySelectorAll(".ask-said, .ask-past")) node.remove();
+    lastPlace = null;
+    for (const node of thread.querySelectorAll(".ask-said, .ask-past, .ask-evidence")) node.remove();
     output.textContent = "";
     opening.hidden = false;
     fresh.hidden = true;
@@ -107,6 +192,7 @@ export function createAssistant(app, { api, say }) {
     bar.hidden = !on;
     document.body.classList.toggle("has-ask", on);
     button.setAttribute("aria-expanded", String(on));
+    if (on) pollLocal();
   }
   function closeBar() {
     showBar(false);
@@ -135,7 +221,7 @@ export function createAssistant(app, { api, say }) {
 
   // --- Helpers the actions use -----------------------------------------------------------------
   // `hint` is the model's own idea of where the place is ({ lat, lon }); see resolvePlace.
-  const hintOf = (lat, lon) => (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)) ? { lat: Number(lat), lon: Number(lon) } : null);
+  const hintOf = (lat, lon) => (lat != null && lon != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)) ? { lat: Number(lat), lon: Number(lon) } : null);
   const findPlace = (name, hint) => resolvePlace(api, name, hint ?? (isShortPlusCode(name) ? earth.center() : null));
   // Flying to a place marks it too; "there" (or "it") is the place marked last.
   async function flyToPlace(name, view, hint) {
@@ -430,16 +516,23 @@ export function createAssistant(app, { api, say }) {
       const p = pointOf(top.feature);
       if (p) earth.flyTo({ lon: p[0], lat: p[1], range: 60000, pitch: -55, duration: 2.5 });
     }
+    const evidence = { count: result.all.length, layers: states.map((st) => ({
+      id: st.layer.id, status: st.status, fetched_at: st.fetchedAt, sources: st.layer.sources?.slice(0, 2),
+    })), rows: result.rows.slice(0, 4).map(({ feature, distanceKm }) => {
+      const st = owner.get(feature);
+      const { title, fields, point } = featureFacts(feature, st?.layer);
+      return { title, fields: Object.fromEntries(Object.entries(fields).slice(0, 8)), point, distanceKm };
+    }) };
     if (sortBy && !result.aggregate && result.rows[0]) {
       const { feature: top, distanceKm } = result.rows[0];
       const name = top.properties?.title ?? "one";
-      if (sortBy === "distance") return `${answer} Closest: ${name}${distanceKm !== null ? `, ${distanceKm} km away` : ""}.`;
+      if (sortBy === "distance") return { ...evidence, note: `${answer} Closest: ${name}${distanceKm !== null ? `, ${distanceKm} km away` : ""}.` };
       const key = resolveField(sortBy, result.fields.available.map((k) => ({ key: k })));
       const value = key ? numberOf(top.properties?.[key]) : null;
       const label = (key ?? sortBy).replace(/\s*\((.*?)\)/, " ($1)").toLowerCase();
       return `${answer} ${order === "asc" ? "Lowest" : "Highest"} ${label}: ${name}${value !== null ? ` at ${(Math.round(value * 10) / 10).toLocaleString()}` : ""}.`;
     }
-    return answer;
+    return { ...evidence, note: answer };
   }
 
   // Airlines by IATA code and name → the ICAO prefix of their call signs (UA 837 flies as UAL837).
@@ -583,14 +676,119 @@ export function createAssistant(app, { api, say }) {
     return `Showing ${pick.sensor} from ${when}${pick.cloud != null ? ` with ${pick.cloud}% cloud` : ""}, at ${pick.resolution_m} m. ${count} sharper passes in the last 30 days are listed in the Imagery panel.`;
   }
 
+  // Keep observations separate from map actions. Only request the feed the user asked for.
+  let lastPlace = null;
+  async function weatherHere({ place, lat, lon, show = true }) {
+    const hint = hintOf(lat, lon);
+    const view = { ...earth.center(), name: "the map center" };
+    let found = hint ? { ...hint, name: "this location" } : view;
+    if (place && !meansLastMark(place) && !/^here$/i.test(place)) found = await findPlace(place, hint);
+    else if (!hint && !/^here$/i.test(place ?? "")) found = lastPlace ?? placemarks.last() ?? view;
+    if (Math.abs(found.lat) > 85) throw new Error("The weather layer only covers locations between 85°S and 85°N.");
+    lastPlace = found;
+    const layer = layers.state("weather").layer;
+    const query = new URLSearchParams({ lat: found.lat, lon: found.lon });
+    const snapshot = await getJSON(`${api}/layers/weather/features?${query}`);
+    const sample = snapshot.features?.[0];
+    if (!sample || !Object.entries(sample.properties).some(([key, value]) => /temperature|wind speed|precipitation|cloud cover/i.test(key) && value != null)) {
+      throw new Error(`Weather for ${found.name} is unavailable right now.`);
+    }
+    const samplePoint = pointOf(sample);
+    const data = featureFacts(sample, layer, snapshot.fetched_at, snapshot.stale);
+    const values = Object.entries(data.fields).filter(([key, value]) => value != null && /temperature|wind speed|precipitation|cloud cover/i.test(key))
+      .map(([key, value]) => `${value} ${/temperature/i.test(key) ? "°C" : /wind/i.test(key) ? "km/h wind" : /precipitation/i.test(key) ? "mm precipitation" : "% cloud cover"}`);
+    const note = `${snapshot.stale ? "Last available" : "Current"} modeled weather ${found.approximate ? "near the approximate location of" : "for"} ${found.name}: ${values.join(", ")}. ${sample.properties.subtitle ?? ""} · Open-Meteo`;
+    if (show) {
+      const feature = { ...sample, properties: { ...sample.properties, title: `Weather for ${found.name}` } };
+      placemarks.mark({ ...found, name: `Weather for ${found.name}` });
+      select({ kind: "feature", layer, feature, key: keyOf(feature) });
+      void earth.flyTo({ lon: samplePoint?.[0] ?? found.lon, lat: samplePoint?.[1] ?? found.lat, range: 28000, pitch: -65, duration: 1.15 });
+    }
+    return { note, place: found, ...data, observation_at: sample.properties.subtitle?.replace(" UTC", "Z") };
+  }
+
+  function featureFacts(feature, layer, fetchedAt, stale) {
+    const properties = feature?.properties ?? {};
+    return {
+      title: String(properties.title ?? "").slice(0, 160),
+      layer: layer?.id,
+      fields: Object.fromEntries(Object.entries(properties).filter(([key]) => !key.startsWith("_") && !["title", "url"].includes(key))
+        .slice(0, 22).map(([key, value]) => [key.slice(0, 100), typeof value === "string" ? value.slice(0, 160) : value])),
+      point: feature?.geometry ? pointOf(feature) : null,
+      fetched_at: fetchedAt ?? null,
+      stale: Boolean(stale),
+      sources: layer?.sources?.slice(0, 3) ?? [],
+    };
+  }
+
+  function findMapLayers({ query }) {
+    const words = String(query ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0, 10) ?? [];
+    const matches = [];
+    for (const layer of layers.catalog) {
+      if (layer.mode === "reference") continue;
+      const name = `${layer.name} ${layer.id} ${layer.category}`.toLowerCase();
+      const description = String(layer.description ?? "").toLowerCase();
+      const score = words.reduce((total, word) => total + (name.includes(word) ? 3 : description.includes(word) ? 1 : 0), 0);
+      if (words.length && !score) continue;
+      matches.push({ layer, score });
+    }
+    return { matches: matches.sort((a, b) => b.score - a.score).slice(0, 12).map(({ layer }) => ({
+      id: layer.id, name: layer.name, mode: layer.mode, coverage: layer.coverage, local: layer.local,
+      sources: layer.sources?.slice(0, 2), status: layers.state(layer.id)?.status,
+    })) };
+  }
+
   const ACTIONS = {
+    read_map_state: () => context(),
+    find_map_layers: findMapLayers,
+    weather_here: weatherHere,
+    satellite_pass: async ({ satellite, norad, place, lat, lon, visible = false, show = true }) => {
+      const name = String(satellite ?? "").trim();
+      const aliases = { iss: 25544, "international space station": 25544, hubble: 20580, tiangong: 48274 };
+      const match = name && search(name, (st) => st.layer.id === "iss" || st.layer.id.startsWith("sat-") || st.layer.id === "satellites");
+      const id = Number(norad ?? (name ? aliases[name.toLowerCase()] ?? match?.feature.properties["NORAD ID"] : 25544));
+      if (!Number.isInteger(id) || id < 1 || id > 999999) throw new Error("Choose a satellite by NORAD ID or turn on its layer so I can find it by name.");
+      const observer = place ? await findPlace(place, hintOf(lat, lon)) : { ...(hintOf(lat, lon) ?? earth.center()), name: "the map center" };
+      if (Math.abs(observer.lat) > 85) throw new Error("This pass service covers locations between 85°S and 85°N.");
+      const data = await satellitePasses(api, observer, id);
+      const pass = data.passes.find((entry) => !visible || entry.visible);
+      if (show) {
+        placemarks.mark(observer);
+        void earth.flyTo({ lon: observer.lon, lat: observer.lat, range: 45000, pitch: -65, duration: 1.15 });
+      }
+      const at = pass ? new Date(pass.peak).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
+      const note = pass
+        ? `The next ${visible ? "potentially visible " : ""}${data.name} pass over ${observer.name} peaks at ${at}, ${pass.peak_elevation}° above the horizon toward ${pass.peak_direction}. ${pass.visible ? "Cloud cover can affect visibility." : ""}`.trim()
+        : `No ${visible ? "potentially visible " : ""}${data.name} passes over ${observer.name} in the next 48 hours.`;
+      return { note, pass: pass ?? null, satellite: data.name, norad: id, observer, criteria: data.note,
+        sources: [{ name: "CelesTrak orbital elements", url: "https://celestrak.org/NORAD/elements/" }] };
+    },
+    read_layer_snapshot: async ({ layer: id, place, lat, lon, match, limit }) => {
+      const layer = layers.state(id)?.layer;
+      if (layer?.mode !== "data") throw new Error("Choose a data layer with records. Use find_map_layers to look up its ID.");
+      const point = place ? await findPlace(place, hintOf(lat, lon)) : hintOf(lat, lon) ?? earth.center();
+      const query = new URLSearchParams({ lat: Math.max(-85, Math.min(85, point.lat)), lon: point.lon,
+        limit: Math.max(1, Math.min(4, Math.round(Number(limit) || 3))), match: String(match ?? "").slice(0, 100) });
+      const snapshot = await getJSON(`${api}/layers/${encodeURIComponent(id)}/sample?${query}`);
+      const { rows, note: feedNote, ...metadata } = snapshot;
+      return { ...metadata, feed_note: feedNote, layer: layer.name,
+        place: layer.local ? { name: point.name, lat: point.lat, lon: point.lon } : null,
+        rows: rows.map((feature) => { const { title, fields, point } = featureFacts(feature, layer); return {
+          title, fields: Object.fromEntries(Object.entries(fields).slice(0, 8)), point }; }),
+        note: `${metadata.count.toLocaleString()} matching records in the ${metadata.stale ? "last available" : "current"} ${layer.name} snapshot.` };
+    },
+    resolve_map_place: async ({ place, lat, lon }) => {
+      lastPlace = await findPlace(place, hintOf(lat, lon));
+      return { place: lastPlace, note: `Located ${lastPlace.name}${lastPlace.approximate ? " approximately" : ""}.` };
+    },
     fly_to_place: async ({ place, view, lat, lon }) => {
-      const found = await flyToPlace(place, view, hintOf(lat, lon));
-      return tf("Flying to {place}.", { place: found?.name || place });
+      lastPlace = await flyToPlace(place, view, hintOf(lat, lon));
+      return { note: tf("Flying to {place}.", { place: lastPlace.name }), place: lastPlace };
     },
     // Mark a place where it is, without moving the camera (the user flies there when they ask to).
     mark_place: async ({ place, lat, lon }) => {
       const found = await findPlace(place, hintOf(lat, lon));
+      lastPlace = found;
       placemarks.mark(found);
       const where = String(found.subtitle ?? "").split("·").map((part) => part.trim()).filter((part) => part && !/wikidata|openstreetmap|nominatim|photon/i.test(part)).slice(0, 2).join(", ");
       const named = where ? `${found.name} (${where})` : found.name;
@@ -635,14 +833,15 @@ export function createAssistant(app, { api, say }) {
       // Models sometimes drop the start; take it from the request itself ("from X to Y") when they do.
       const named = /\bfrom\s+(.+?)\s+to\s+(.+?)(?:[.?!]|\s+(?:and|then|by|in)\b|$)/i.exec(said);
       if (!from && named) { from = named[1]; to = to || named[2]; }
-      ui.toggle("navigate");
+      ui.show("navigate");
       nav.setRoute(from, to);
       const result = await nav.navigate(from ?? "", to, mode, { from: hintOf(from_lat, from_lon), to: hintOf(to_lat, to_lon) });
       if (result && drive) setTimeout(() => nav.startDrive(), 2600);
-      if (!result) return null;
+      if (!result) throw new Error("The requested route could not be calculated.");
+      lastPlace = result.to;
       const minutes = Math.round(result.duration_min);
       const time = minutes < 90 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
-      return `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km).toLocaleString()} km, about ${time}.`;
+      return { ...result, note: `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km).toLocaleString()} km, about ${time}.` };
     },
     follow_flight: ({ call_sign, view }) => filterFlights({ call_sign, follow: true, view }),
     find_features: (args) => findFeatures(args),
@@ -679,11 +878,12 @@ export function createAssistant(app, { api, say }) {
       await wait(400);
       space.ride(hit.feature);
     },
-    select_feature: ({ query }) => {
-      const hit = search(query);
+    select_feature: async ({ query, layer }) => {
+      if (layer && !layers.state(layer)?.selected) { layers.setLayer(layer, true); await waitForLayers([layer]); }
+      const hit = search(query, (st) => !layer || st.layer.id === layer);
       if (!hit) throw new Error(`Nothing called “${query}” is loaded. Turn its layer on first.`);
       open(hit);
-      return String(hit.feature.properties.title);
+      return { note: String(hit.feature.properties.title), ...featureFacts(hit.feature, hit.st.layer, hit.st.fetchedAt, hit.st.status === "stale") };
     },
     show_nearest_camera: async ({ place, lat: hintLat, lon: hintLon }) => {
       const hint = hintOf(hintLat, hintLon);
@@ -826,7 +1026,13 @@ export function createAssistant(app, { api, say }) {
     return {
       camera: { lat: +Cesium.Math.toDegrees(camera.latitude).toFixed(3), lon: +Cesium.Math.toDegrees(camera.longitude).toFixed(3), altitude_m: Math.round(camera.height) },
       view_centre: { lat: +centre.lat.toFixed(3), lon: +centre.lon.toFixed(3) },
-      layers_on: layers.active().map((st) => ({ id: st.layer.id, count: st.count ?? null, status: st.status })),
+      basemap: earth.basemapId,
+      layers_on: layers.active().slice(0, 32).map((st) => ({ id: st.layer.id, count: st.count ?? null, status: st.status, fetched_at: st.fetchedAt })),
+      active_layer_count: layers.active().length,
+      route: nav.routeSummary,
+      last_place: lastPlace,
+      selected_feature: current?.feature ? featureFacts(current.feature, layers.state(current.layerId)?.layer ?? current.layer,
+        layers.state(current.layerId)?.fetchedAt, layers.state(current.layerId)?.status === "stale") : null,
       following_flight: following ? String(air.findByKey?.(following.key)?.properties?.title ?? following.key) : null,
       selected: current ? String(current.feature?.properties?.title ?? "") : null,
       utc: new Date().toISOString().slice(0, 16),
@@ -863,6 +1069,42 @@ export function createAssistant(app, { api, say }) {
   }
   meter();
 
+  function showEvidence(values) {
+    const entries = new Map();
+    for (const value of values) {
+      for (const item of [value, ...(Array.isArray(value?.layers) ? value.layers : [])]) {
+        for (const source of item?.sources ?? []) {
+          const name = typeof source === "string" ? source : source?.name;
+          if (!name || entries.has(name) || entries.size >= 8) continue;
+          const url = typeof source === "object" ? source?.url : null;
+          entries.set(name, { url, at: item.observation_at ?? item.fetched_at, stale: item.stale || item.status === "stale" });
+        }
+      }
+    }
+    if (!entries.size) return;
+    const details = document.createElement("details");
+    details.className = "ask-evidence";
+    const summary = document.createElement("summary");
+    summary.textContent = "Sources";
+    const list = document.createElement("ul");
+    for (const [name, { url, at, stale }] of entries) {
+      const row = document.createElement("li");
+      if (/^https?:\/\//i.test(url ?? "")) {
+        const link = document.createElement("a");
+        Object.assign(link, { href: url, textContent: name, rel: "noopener noreferrer", target: "_blank" });
+        row.append(link);
+      } else row.textContent = name;
+      const timestamp = at ? new Date(at) : null;
+      const time = timestamp && Number.isFinite(timestamp.getTime()) ? timestamp.toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
+      const details = [time, stale ? "Last available" : ""].filter(Boolean).join(" · ");
+      if (details) row.append(` · ${details}`);
+      list.append(row);
+    }
+    details.append(summary, list);
+    output.after(details);
+    follow();
+  }
+
   // --- Asking ----------------------------------------------------------------------------------
   let busy = false;
   // "highlight Delta flights", "spotlight tankers", "clear spotlight": answered here, no model needed.
@@ -893,67 +1135,121 @@ export function createAssistant(app, { api, say }) {
 
   // The keyless command bar (commands.js): a line made only of plain commands runs here, instantly and at
   // no cost, with or without a model. Without one, a line that is not a command is tried as a place.
-  async function command(text) {
+  async function command(text, withEvidence = false) {
     const plan = parseCommand(text, layers.catalog ?? [], STORIES);
+    if (!plan.complete) await providerReady;
     if (!plan.complete && provider) return null;
     if (!plan.complete) {
-      if (plan.unparsed.some(needsModel) || plan.unparsed.length > 1) {
+      if (plan.unparsed.some(needsModel) || plan.unparsed.length !== 1 || /[?？]/.test(text) || plan.unparsed[0].split(/\s+/).length > 5) {
         return t("Without an AI key I understand plain commands: places, layers (“show earthquakes”, “hide flights”), styles (“thermal”), camera (“north up”, “orbit”), “follow BAW123”, “rewind 3 hours”, “military context”, “can I fly a drone here”. Add OPENAI_API_KEY or GEMINI_API_KEY for questions.");
       }
       // A bare place name marks it; the camera moves only when asked to fly there.
       if (!plan.steps.some((step) => step.name === "fly_to_place" || step.name === "mark_place")) plan.steps.unshift({ name: "mark_place", args: { place: plan.unparsed[0] } });
     }
-    const notes = [], problems = [];
+    const notes = [], problems = [], evidence = [];
     for (const step of plan.steps) {
       try {
         const note = await ACTIONS[step.name]?.(step.args, text);
-        notes.push(typeof note === "string" ? note : describe(step));
+        notes.push(typeof note === "string" ? note : note?.note ?? describe(step));
+        if (note && typeof note === "object") evidence.push(note);
       } catch (error) { problems.push(error.message); }
     }
-    // A quick command that went wrong is not the last word when a model is set up: it reads the whole
-    // request and may understand what the parser did not.
-    if (problems.length && provider) return null;
     const reply = [...notes, ...problems].filter(Boolean).join(" ") || t("Done.");
     history.push({ role: "user", text }, { role: "assistant", text: `${reply} [did: ${plan.steps.map((a) => `${a.name}${JSON.stringify(a.args)}`).join("; ")}]` });
     if (history.length > 16) history.splice(0, history.length - 16);
-    return reply;
+    return withEvidence ? { reply, evidence } : reply;
   }
 
   async function ask(text) {
     text = text.trim();
     if (!text || busy) return;
     beginTurn(text);
-    const local = await (async () => { try { return spotlightFrom(text) ?? await command(text); } catch (error) { return error.message; } })();
-    if (local) {
-      output.textContent = local; showOrb(local, false);
-      if (voiceUsed) await speak(local);
-      setTimeout(() => { if (!listening) orb.hidden = true; }, 3500);
-      return;
-    }
     busy = true;
-    output.textContent = "Thinking…";
-    showOrb(`“${text}”`, true);
-    bar.classList.add("is-busy");
     try {
-      const data = await getJSON(`${api}/assistant`, {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, context: context(), history: history.slice(-8) }),
-      });
-      const notes = [], problems = [];
-      for (const action of data.actions ?? []) {
-        try {
-          const note = await ACTIONS[action.name]?.(action.args ?? {}, text);
-          if (typeof note === "string") notes.push(note);
-        } catch (error) { problems.push(error.message); console.warn(action, error); }
+      const quick = await (async () => { try { return spotlightFrom(text) ?? await command(text, true); } catch (error) { return error.message; } })();
+      if (quick) {
+        const message = typeof quick === "string" ? quick : quick.reply;
+        output.textContent = message;
+        if (quick.evidence) showEvidence(quick.evidence);
+        showOrb(message, false);
+        if (voiceUsed) await speak(message);
+        setTimeout(() => { if (!listening) orb.hidden = true; }, 3500);
+        return;
       }
-      // Notes are what actually happened (counts found, routes); the model's reply was written before.
-      // The model sometimes copies the action log kept in the history ("[did: …]"); never show that.
+      if (provider === "local" && local.state !== "ready") {
+        if (local.state === "idle") void prepareLocal();
+        const message = local.state === "error" ? modelStatus.textContent : "Local AI is getting ready. You can still ask for weather, routes or satellite passes.";
+        output.textContent = message;
+        showOrb(message, false);
+        return;
+      }
+      const selectedProvider = provider;
+      picker.disabled = true;
+      output.textContent = "Thinking…";
+      showOrb(`“${text}”`, true);
+      bar.classList.add("is-busy");
+      const request = (path, body) => getJSON(`${api}${path}`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(50000),
+      });
+      let data = await request("/assistant", { text, context: context(), history: history.slice(-8), agent: true, ...(selectedProvider ? { provider: selectedProvider } : {}) });
+      const finished = [], notes = [], problems = [];
+      const prior = new Map();
+      const deadline = performance.now() + 90000;
+      const usage = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
+      function accumulate(pass) {
+        if (!pass.usage) return;
+        for (const key of Object.keys(usage)) usage[key] += pass.usage[key] || 0;
+      }
+      accumulate(data);
+      for (let round = 0; data.actions?.length && round < 4 && !data.limit_reached; round++) {
+        const receipts = [];
+        for (const action of data.actions.slice(0, 8)) {
+          let receipt;
+          const key = JSON.stringify(action);
+          if (prior.has(key)) {
+            receipt = { ...prior.get(key), already_executed: true };
+          } else {
+            try {
+              if (!Object.hasOwn(ACTIONS, action.name) || !action.args || typeof action.args !== "object" || Array.isArray(action.args)) {
+                throw new Error("This map tool or its arguments are unavailable.");
+              }
+              const value = await ACTIONS[action.name](action.args, text);
+              const note = typeof value === "string" ? value : value?.note;
+              const result = typeof value === "object" && value !== null ? value : {};
+              receipt = { ...result, ok: true, note: note ?? describe(action) };
+              if (JSON.stringify(receipt).length > 8200) receipt = { ok: true, note: receipt.note?.slice(0, 1000), truncated: true };
+              if (receipt.note) notes.push(receipt.note);
+              finished.push(action.name);
+              if (action.name !== "read_map_state") prior.set(key, receipt);
+            } catch (error) {
+              receipt = { ok: false, error: String(error.message).slice(0, 500) };
+              problems.push(receipt.error);
+            }
+          }
+          receipts.push(receipt);
+        }
+        if (!data.continuation || performance.now() >= deadline || receipts.every((item) => item.already_executed)) {
+          data = { reply: "", limit_reached: Boolean(data.continuation) };
+          break;
+        }
+        try {
+          data = await request("/assistant/continue", { token: data.continuation, results: receipts });
+          accumulate(data);
+        } catch (error) {
+          problems.push(error.message);
+          data = { reply: "" };
+        }
+      }
+      // Model preambles cannot confirm an action. Prefer the final, grounded answer and fall back to receipts.
       const said = String(data.reply ?? "").replace(/\s*\[did:[\s\S]*$/, "").trim();
-      const reply = [...(notes.length ? notes : [said]), ...problems].filter(Boolean).join(" ")
-        || (data.actions?.length ? data.actions.map(describe).filter(Boolean).join(" ") || "Done." : "I could not turn that into an action.");
+      const reply = (said && !data.actions?.length && !data.limit_reached ? said :
+        [...notes, ...problems, data.limit_reached ? "I reached the action limit for this request." : ""].filter(Boolean).join(" "))
+        || "I could not complete that request.";
       output.textContent = reply;
-      meter(data.usage);
-      history.push({ role: "user", text }, { role: "assistant", text: `${reply} [did: ${(data.actions ?? []).map((a) => `${a.name}${JSON.stringify(a.args ?? {})}`).join("; ")}]` });
+      showEvidence([...prior.values()]);
+      meter(usage);
+      history.push({ role: "user", text }, { role: "assistant", text: `${reply}${finished.length ? ` [did: ${finished.join(", ")}]` : ""}` });
       if (history.length > 16) history.splice(0, history.length - 16);
       showOrb(reply, false);
       if (voiceUsed) await speak(reply);
@@ -964,6 +1260,7 @@ export function createAssistant(app, { api, say }) {
       setTimeout(() => { if (!listening) orb.hidden = true; }, 4500);
     } finally {
       bar.classList.remove("is-busy");
+      picker.disabled = false;
       busy = false;
     }
   }
@@ -1073,13 +1370,8 @@ export function createAssistant(app, { api, say }) {
     speechSynthesis?.cancel();
     orb.hidden = true;
     mic.classList.remove("is-on");
-  }, tools: { ...ACTIONS, find_map_layers: ({ query }) => {
-    const term = String(query ?? "").trim().toLowerCase();
-    if (!term) return [];
-    return layers.catalog.filter((layer) => layer.mode !== "reference" &&
-      [layer.name, layer.id, layer.category].some((part) => part.toLowerCase().includes(term)))
-      .slice(0, 20).map(({ id, name, coverage }) => ({ id, name, coverage }));
-  } } });
+  }, tools: ACTIONS });
+
 
   mic.addEventListener("click", () => {
     realtime.stop();

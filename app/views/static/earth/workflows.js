@@ -10,6 +10,11 @@ const clock = (value) => new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
 }).format(new Date(value)) + " UTC";
 
+export function satellitePasses(api, { lat, lon }, norad, signal) {
+  const params = new URLSearchParams({ lat: Math.max(-85, Math.min(85, lat)).toFixed(4), lon: lon.toFixed(4) });
+  return getJSON(`${api}/satellites/${norad}/passes?${params}`, { signal });
+}
+
 export function createWorkflows({ api, earth, layers, inspect }) {
   const panel = node("section");
   panel.className = "viewport-context";
@@ -90,9 +95,7 @@ export function createWorkflows({ api, earth, layers, inspect }) {
   }
 
   async function runPasses(center, norad, signal) {
-    const { lat, lon } = center;
-    const params = new URLSearchParams({ lat: Math.max(-85, Math.min(85, lat)).toFixed(4), lon: lon.toFixed(4) });
-    const data = await getJSON(`${api}/satellites/${norad}/passes?${params}`, { signal });
+    const data = await satellitePasses(api, center, norad, signal);
     const rows = data.passes.map((pass) => ({
       label: `${clock(pass.peak)} · ${pass.peak_elevation}° ${pass.peak_direction}`,
       sub: `${pass.visible ? "Potentially visible" : "Outside visibility criteria"} · Rise ${clock(pass.rise)} · Set ${clock(pass.set)}`,

@@ -172,7 +172,9 @@ async def test_gemini_answer(feed, monkeypatch):
     assert set(declarations) == {name for name, *_ in premium.TOOLS}
     for declaration in declarations.values():
         for prop in (declaration.get("parameters") or {}).get("properties", {}).values():
-            assert prop["type"].isupper() and (prop["type"] != "ARRAY" or prop["items"] == {"type": "STRING"})
+            assert prop["type"].isupper()
+    filters = declarations["analyst_query"]["parameters"]["properties"]["filters"]
+    assert filters["items"]["type"] == "OBJECT" and filters["items"]["properties"]["field"]["type"] == "STRING"
     assert calls.calls[0].request.headers["x-goog-api-key"] == "g-test"
 
 
@@ -331,3 +333,57 @@ def test_gemini_live_route(app_with, monkeypatch):
     assert body["token"] == "auth_tokens/test" and "Spanish" in json.dumps(body["setup"])
     assert client.post("/api/v1/assistant/realtime", headers=origin).status_code == 503
     assert client.post("/api/v1/assistant/realtime/gemini", json={}).status_code == 403
+
+
+@pytest.mark.parametrize("provider", ["openai", "gemini"])
+def test_agent_sees_browser_tool_results_and_keeps_provider_state(app_with, monkeypatch, provider):
+    monkeypatch.setattr(premium, f"{provider.upper()}_KEY", "test-key")
+    calls = []
+    if provider == "openai":
+        part = {"id": "call_weather", "type": "function", "function": {"name": "weather_here", "arguments": '{"place":"Hyderabad"}'}}
+        first = {"choices": [{"message": {"role": "assistant", "tool_calls": [part]}}]}
+        last = {"choices": [{"message": {"content": "Hyderabad is 23 °C."}}]}
+        pattern = r"api\.openai\.com"
+    else:
+        part = {"functionCall": {"name": "weather_here", "args": {"place": "Hyderabad"}}, "thoughtSignature": "signed-part"}
+        first = {"candidates": [{"content": {"role": "model", "parts": [part]}}]}
+        last = {"candidates": [{"content": {"parts": [{"text": "Hyderabad is 23 °C."}]}}]}
+        pattern = r"generativelanguage"
+
+    def model(request):
+        calls.append(json.loads(request.content))
+        return answer(first if len(calls) == 1 else last)
+
+    client = app_with(("POST", pattern, model))
+    initial = client.post("/api/v1/assistant", json={"text": "Check conditions in Hyderabad", "agent": True}).json()
+    assert initial["actions"] == [{"name": "weather_here", "args": {"place": "Hyderabad"}}]
+    assert "_native" not in initial
+    result = {"ok": True, "temperature_c": 23, "source": "Open-Meteo"}
+    continuation = {"token": initial["continuation"], "results": [result]}
+    completed = client.post("/api/v1/assistant/continue", json=continuation)
+    assert completed.status_code == 200 and completed.json()["reply"] == "Hyderabad is 23 °C."
+    assert "continuation" not in completed.json()
+    assert client.post("/api/v1/assistant/continue", json=continuation).status_code == 409
+    if provider == "openai":
+        assert calls[1]["messages"][-2]["tool_calls"] == [part]
+        assert calls[1]["messages"][-1]["tool_call_id"] == "call_weather"
+        assert json.loads(calls[1]["messages"][-1]["content"]) == result
+    else:
+        assert calls[1]["contents"][-2]["parts"] == [part]
+        assert calls[1]["contents"][-1]["parts"] == [
+            {"functionResponse": {"name": "weather_here", "response": {"result": result}}}]
+    assert len(calls) == 2
+
+
+def test_agent_sample_uses_cached_layer_and_projects_records(app_with):
+    feed = {"current": {"temperature_2m": 23, "time": "2026-12-17T12:00"},
+            "current_units": {"temperature_2m": "°C"}}
+    client = app_with(("GET", r"api\.open-meteo\.com", answer(feed)))
+    url = "/api/v1/layers/weather/sample?lat=17.4&lon=78.5"
+    result = client.get(f"{url}&match=weather&limit=1")
+    assert result.status_code == 200, result.text
+    sample = result.json()
+    assert sample["count"] == 1 and sample["rows"][0]["properties"]["Temperature 2M (°C)"] == 23
+    assert sample["sources"][0]["name"] == "Open-Meteo"
+    assert client.get(f"{url}&match=missing").json()["count"] == 0
+    assert sum(call.request.url.host == "api.open-meteo.com" for call in client.calls) == 1

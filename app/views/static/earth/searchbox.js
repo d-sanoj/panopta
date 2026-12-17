@@ -47,13 +47,13 @@ export function readPoint(text) {
 /** Whether the words ask for something to be done or answered, rather than name a thing to find. */
 export function readsAsRequest(text, catalog = []) {
   const said = text.trim();
-  if (/\?\s*$/.test(said)) return true;
+  if (/[?？]\s*$/.test(said)) return true;
   const words = said.split(/\s+/);
   if (words.length < 2 || readPoint(said)) return false;
   // "airports", "london cameras": naming layers is a search, and the layer's own row does it.
   const plan = parseCommand(said, catalog, []);
   if (plan.complete && plan.steps.some((step) => step.name !== "set_layers")) return true;
-  if (words.length < 3) return /^(show|hide|follow|zoom|fly|compare|rewind)$/i.test(words[0]);
+  if (words.length < 3) return /^(show|hide|follow|zoom|fly|compare|rewind)$/i.test(words[0]) || plan.unparsed.some(needsModel);
   return /^(show|hide|follow|find|compare|play|turn|fly|go|take|zoom|rewind|what|what's|how|where|where's|why|who|which|is|are|can|list|count)$/i.test(words[0])
     || plan.unparsed.some(needsModel);
 }

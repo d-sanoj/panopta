@@ -160,7 +160,9 @@ async function boot() {
   earth.onCityMeshChange = () => buildings.sync();
   let ui;
   const nav = createNavigation(earth, { api, say, onTilt: () => ui?.enableDefaultBuildings(),
-    onBasemap: (id) => ui?.setBasemap(id, false) });
+    onBasemap: (id) => ui?.setBasemap(id, false),
+    streetBlocked: (point) => buildings.onGround([Cesium.Math.toDegrees(point.longitude), Cesium.Math.toDegrees(point.latitude)]),
+  });
   const optics = createOptics(earth);
   const timemachine = createTimeMachine(earth, { api, say });
   const weather = createWeather(earth, { api, layers, say });
@@ -552,7 +554,7 @@ async function boot() {
   scene.canvas.addEventListener("pointerdown", () => { dragging = true; clearTimeout(hoverTimer); });
   window.addEventListener("pointerup", () => { dragging = false; });
   handler.setInputAction((move) => {
-    if (dragging) return;
+    if (dragging || scene.canvas.classList.contains("street-camera")) return;
     hoverAt = move.endPosition;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {

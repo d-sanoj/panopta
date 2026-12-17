@@ -117,3 +117,18 @@ test("directions become a route, never a place called “directions from …”"
   assert.equal(parseClause("show me the way to the nearest airport", CATALOG, STORIES), null);
   assert.ok(needsModel("show the distance from here to delhi"));
 });
+
+
+test("current weather has a keyless action, while other questions do not become places", () => {
+  const plan = parseCommand("What’s the weather in Hyderabad?", CATALOG);
+  assert.deepEqual(plan.steps, [{ name: "weather_here", args: { place: "Hyderabad" } }]);
+  assert.equal(plan.complete, true);
+  assert.deepEqual(parseCommand("When is the next visible ISS pass over Hyderabad?", CATALOG).steps, [
+    { name: "satellite_pass", args: { satellite: "iss", visible: true, place: "Hyderabad" } },
+  ]);
+  for (const prompt of ["Can I see a meteor from here?", "Explain what the radar colours mean", "What’s the weather in Paris tomorrow?"]) {
+    const question = parseCommand(prompt, CATALOG);
+    assert.equal(question.complete, false);
+    assert.equal(question.unparsed.some(needsModel), true);
+  }
+});

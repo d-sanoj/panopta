@@ -1,13 +1,17 @@
 """Keyed features: tile proxies (keys stay on the server), the imagery providers list and the globe assistant."""
 
+import json
+import re
 from collections import OrderedDict
 from datetime import date as Date
 from ipaddress import ip_address
+from secrets import token_urlsafe
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field
 
+from app.core.clock import monotonic
 from app.core.config import API_PREFIX
 from app.services import realtime
 from app.services.feeds import premium
@@ -98,10 +102,40 @@ class AssistantRequest(BaseModel):
     text: str = Field(min_length=1, max_length=600)
     context: dict = Field(default_factory=dict)
     history: list[dict] = Field(default_factory=list, max_length=20)
+    agent: bool = False
+    provider: Literal["local", "gemini", "openai"] | None = None
+
+
+class AssistantContinuation(BaseModel):
+    token: str = Field(min_length=32, max_length=64)
+    results: list[dict] = Field(max_length=8)
+
+
+# Only pending browser tools need state. Each token is single-use and never contains model messages.
+_pending_assistant: OrderedDict = OrderedDict()
+_AGENT_ROUNDS = 4
+_AGENT_CALLS = 8
+
+
+def _agent_response(result, round_number=0):
+    native = result.pop("_native", None)
+    if not native:
+        return result
+    if round_number >= _AGENT_ROUNDS or len(result["actions"]) > _AGENT_CALLS:
+        return {**result, "actions": [], "limit_reached": True}
+    now = monotonic()
+    while _pending_assistant and (len(_pending_assistant) >= 128 or next(iter(_pending_assistant.values()))[0] <= now):
+        _pending_assistant.popitem(last=False)
+    token = token_urlsafe(32)
+    _pending_assistant[token] = (now + 180, round_number + 1, native)
+    return {**result, "continuation": token}
 
 
 @router.get("/assistant", summary="Which model answers the globe assistant, if any")
-async def assistant_status() -> dict:
+async def assistant_status(request: Request) -> dict:
+    local = request.app.state.local_assistant
+    if local_browser(request) and local.state == "ready":
+        return {"provider": "local", "model": local.model}
     provider = premium.assistant_provider()
     return {"provider": provider, "model": premium.OPENAI_MODEL if provider == "openai" else premium.GEMINI_MODEL if provider == "gemini" else None}
 
@@ -111,6 +145,22 @@ def local_browser(request):
         return request.url.hostname in {"127.0.0.1", "localhost", "::1"} and ip_address(request.client.host).is_loopback
     except (ValueError, AttributeError):
         return False
+
+
+@router.get("/assistant/providers", summary="Read local AI setup and configured cloud model options")
+async def assistant_providers(request: Request) -> dict:
+    local = request.app.state.local_assistant
+    return {"local": local.status() if local_browser(request) else {"state": "disabled"},
+            "cloud": premium.cloud_models(), "preferred_cloud": premium.assistant_provider()}
+
+
+@router.post("/assistant/local", summary="Prepare the local assistant for this browser")
+async def prepare_local_assistant(request: Request, retry: bool = False) -> dict:
+    if not local_browser(request) or request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "Local AI setup is available from the local app.")
+    local = request.app.state.local_assistant
+    local.start(retry=retry)
+    return local.status()
 
 
 @router.get("/assistant/realtime", summary="Whether realtime voice is configured for this local browser, and with whom")
@@ -160,11 +210,51 @@ async def realtime_secret(request: Request, response: Response):
 
 @router.post("/assistant", summary="Turn a text or voice request into globe actions (OpenAI or Gemini)")
 async def assistant(request: Request, body: AssistantRequest) -> dict:
-    if not premium.assistant_provider():
-        raise HTTPException(404, "Add OPENAI_API_KEY or GEMINI_API_KEY to .env and restart to use the assistant.")
+    local = request.app.state.local_assistant
+    provider = body.provider
+    if provider is None and local_browser(request) and local.state == "ready":
+        provider = "local"
+    if provider == "local":
+        if not local_browser(request):
+            raise HTTPException(403, "Local AI is available from the local app.")
+        if local.state != "ready":
+            local.start()
+            raise HTTPException(503, local.detail or "Local AI is getting ready. Try again once the model is ready.")
+    elif (provider and provider not in premium.cloud_models()) or (not provider and not premium.assistant_provider()):
+        raise HTTPException(404, "Add OPENAI_API_KEY or GEMINI_API_KEY to .env or use the local assistant.")
     layers = [{"id": layer.id, "name": layer.name} for layer in LAYERS.values() if layer.mode != "reference"]
+    if body.agent:
+        words = set(re.findall(r"[a-z0-9]+", body.text.lower())) - {"the", "a", "in", "at", "of", "to", "and"}
+        layers = sorted(layers, key=lambda layer: -len(words.intersection(re.findall(r"[a-z0-9]+", layer["name"].lower()))))[:28]
+    if len(json.dumps(body.context)) > 20_000:
+        raise HTTPException(422, "The map context is too large.")
     try:
-        return await premium.assistant(request.app.state.feed_client, body.text, body.context, layers, body.history)
+        result = await premium.assistant(request.app.state.feed_client, body.text, body.context, layers, body.history, agent=body.agent, preferred=provider, local=local)
+        return _agent_response(result)
     except Exception as error:
         status = getattr(getattr(error, "response", None), "status_code", None)
+        if provider == "local":
+            raise HTTPException(502, "Local AI could not answer. Try again in a moment.") from error
+        if status in (401, 403):
+            raise HTTPException(502, "The model provider rejected the configured credentials. Check the assistant API keys in .env.") from error
         raise HTTPException(502, f"The assistant could not answer ({type(error).__name__}{f' {status}' if status else ''}).") from error
+
+
+@router.post("/assistant/continue", summary="Continue an assistant turn after the browser runs its map tools")
+async def assistant_continue(request: Request, body: AssistantContinuation) -> dict:
+    if any(len(json.dumps(result, ensure_ascii=False)) > 9000 for result in body.results):
+        raise HTTPException(422, "A map tool result was too large.")
+    cached = _pending_assistant.pop(body.token, None)
+    if not cached or cached[0] < monotonic():
+        raise HTTPException(409, "This assistant turn expired. The map still shows the actions that finished.")
+    _, round_number, state = cached
+    if state[0] == "local" and not local_browser(request):
+        raise HTTPException(403, "Local AI is available from the local app.")
+    if len(body.results) != len(state[3]):
+        raise HTTPException(422, "Each map tool call needs one result.")
+    try:
+        result = await premium.continue_assistant(request.app.state.feed_client, state, body.results,
+                                                  final=round_number >= _AGENT_ROUNDS, local=request.app.state.local_assistant)
+        return _agent_response(result, round_number)
+    except Exception as error:
+        raise HTTPException(502, "The assistant could not finish this turn after running the map tools.") from error

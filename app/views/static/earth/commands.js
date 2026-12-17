@@ -62,7 +62,7 @@ const WHERE = /^(where is|where's|wheres|where are|locate|mark|pin|show me where
 const CLEAR_MARKS = /^(clear|remove|hide|delete|drop)( all)?( the| my)? (marks|pins|markers|marked places|place ?marks)$/;
 const CALLSIGN = /^[a-z]{2,3}\d{1,4}[a-z]{0,2}$/;
 // Words that make "show me …" a question for the model, not a place name: "the busiest airports".
-const NOT_A_PLACE = /\b(directions?|routes?|navigat\w*|distance|far|from|driving|walking|cycling|busiest|biggest|largest|tallest|highest|deepest|longest|nearest|closest|best|worst|most|least|top|all|every|any|some|which|where|what|how|why|who|flights?|planes?|ships?|with|without|that|than|between|compare|today|yesterday|last|latest|recent)\b/;
+const NOT_A_PLACE = /\b(directions?|routes?|navigat\w*|distance|far|from|driving|walking|cycling|busiest|biggest|largest|tallest|highest|deepest|longest|nearest|closest|best|worst|most|least|top|all|every|any|some|which|where|what|how|why|who|flights?|planes?|ships?|with|without|that|than|between|compare|today|yesterday|last|latest|recent|tomorrow|tonight|forecast|weekend|should|would|could)\b/;
 // Directions between two places: "directions from the Taj Mahal to Charminar", "walking route to the Louvre",
 // "how do I get from Agra to Hyderabad", "from Paris to Lyon by bike". No start means "from the current view".
 const ROUTE = [
@@ -92,7 +92,7 @@ function routeOf(clause) {
 const placeOrNull = (place) => (place && !NOT_A_PLACE.test(place) && place.split(" ").length <= 8 ? place : null);
 
 export function normalise(text) {
-  return String(text ?? "").toLowerCase().replace(/[“”"!?.]+/g, " ").replace(/\bblack[- ]and[- ]white\b/g, "noir")
+  return String(text ?? "").toLowerCase().replace(/[‘’]/g, "'").replace(/[“”"!?.]+/g, " ").replace(/\bblack[- ]and[- ]white\b/g, "noir")
     .replace(/\s+/g, " ").trim().replace(FILLER, "").trim();
 }
 
@@ -127,6 +127,15 @@ export function parseClause(clause, catalog, stories = []) {
   const route = routeOf(clause);
   if (route) return [route];
   let m;
+  if ((m = /^(?:(?:when is|show(?: me)?) (?:the )?)?next (visible )?(iss|international space station|hubble|tiangong) pass(?: (?:over|above|near|in) (.+)| (here))?$/.exec(clause))
+      && (!m[3] || placeOrNull(m[3]))) {
+    return [{ name: "satellite_pass", args: { satellite: m[2], ...(m[1] ? { visible: true } : {}), ...(m[3] ? { place: m[3] } : {}) } }];
+  }
+  if ((m = /^(?:(?:what is|what's|what s|how is|how's|how s|show me|show|check|get) (?:the )?)?(?:(?:current )?weather|(?:current )?temperature)(?: like)?(?: (?:in|at|for|near) (.+)| (here|there))?$/.exec(clause))
+      && (!m[1] || placeOrNull(m[1]) && !/\b(?:today|tomorrow|tonight|yesterday|forecast|week|weekend)\b/.test(m[1]))) {
+    const place = m[1] ?? m[2];
+    return [{ name: "weather_here", args: place ? { place } : {} }];
+  }
   if ((m = /^(military( context| awareness)?|what military (is|are) (near|around) (here|me)|military (near|around) (here|me))$/.exec(clause))) return [{ name: "military_context", args: {} }];
   // Analyst questions answered from loaded data: counts, superlatives and follow-ups.
   if (/^(?:how many|count|number of) /.test(clause)) clause = clause.replace(/ (?:are there |is there |are |is )?(here|in view|on (?:the )?screen|in sight)$/, " in view");
@@ -212,7 +221,7 @@ function superlative(word, layerId) {
   return size ? { aggregate: "max", field: size } : null;
 }
 
-const ORDER = { navigate: 1, clear_marks: 0, mark_place: 0, fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
+const ORDER = { navigate: 1, weather_here: 0, clear_marks: 0, mark_place: 0, fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
   clear_spotlight: 7, show_nearest_camera: 8, military_context: 9, analyst_query: 9, drone_check: 10, radio_tuner: 10, sonar: 10, play_story: 11, follow_satellite: 12, follow_flight: 13 };
 
 /**
@@ -237,7 +246,7 @@ export function parseCommand(text, catalog = [], stories = []) {
         return at >= 0 ? String(text).slice(at, at + value.length) : value;
       };
       for (const step of whole) {
-        if (step.name === "fly_to_place" || step.name === "mark_place") step.args.place = typed(step.args.place);
+        if (step.args.place && ["fly_to_place", "mark_place", "weather_here", "satellite_pass"].includes(step.name)) step.args.place = typed(step.args.place);
         if (step.name === "navigate") for (const key of ["from", "to"]) if (step.args[key]) step.args[key] = typed(step.args[key]);
       }
       return { steps: whole, complete: true, unparsed: [] };
@@ -249,7 +258,7 @@ export function parseCommand(text, catalog = [], stories = []) {
     return at >= 0 ? String(text).slice(at, at + place.length) : place;
   };
   for (const step of steps) {
-    if (step.name === "fly_to_place" || step.name === "mark_place") step.args.place = restore(step.args.place);
+    if (step.args.place && ["fly_to_place", "mark_place", "weather_here", "satellite_pass"].includes(step.name)) step.args.place = restore(step.args.place);
     if (step.name === "navigate") for (const key of ["from", "to"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
     if (step.name === "analyst_query") for (const key of ["region", "near"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
   }
@@ -266,6 +275,6 @@ export function parseCommand(text, catalog = [], stories = []) {
 
 /** A clause that asks something a model must answer: "what is…", "take me to the closest volcano". */
 export function needsModel(clause) {
-  return /^(what|whats|what's|how|why|when|who|which|where is the|is there|are there|does|do|did|can you tell|tell me|explain|compare|list|count)\b/.test(clause)
+  return /^(what|whats|what's|how|why|when|who|which|where|is|are|was|were|will|would|should|could|does|do|did|can (?:i|you|we|they|he|she|it|this|that)|tell me|explain|compare|list|count|summarize|analyse|analyze|describe|help)\b/.test(clause)
     || NOT_A_PLACE.test(clause.replace(FLY, "$4").replace(SHOW, "$4"));
 }

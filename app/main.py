@@ -9,6 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.services import flight_history
+from app.services.local_assistant import LocalAssistant
 from app.services.feeds import aviation
 from app.controllers import annotations, clouds, globe, health, history, layers, media, packs, pages, premium, streetview, tiles3d
 from app.core.config import VIEWS_DIR
@@ -27,6 +28,7 @@ async def _warm(client):
 async def lifespan(app: FastAPI):
     client = FeedClient()
     app.state.feed_client = client
+    app.state.local_assistant = LocalAssistant()
     annotations.watch_shutdown()
     # Fetch the opening view's aircraft (the worldwide snapshot is the slowest feed, ~4 s) while the
     # server starts, so the first page load reads it from the cache instead of waiting on it.
@@ -43,6 +45,7 @@ async def lifespan(app: FastAPI):
         for task in tasks:
             task.cancel()
         await gather(*tasks, return_exceptions=True)
+        await app.state.local_assistant.close()
         await client.http.aclose()
 
 

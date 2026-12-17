@@ -6,9 +6,11 @@
 import { TO_HORIZON } from "./farside.js";
 import { Cesium, isStreetBasemap } from "./scene.js";
 import { getJSON, resolvePlace } from "./net.js";
+import { createStreetCamera, STREET_PITCH_MIN, STREET_PITCH_MAX } from "./street-camera.js";
 
 const RAD = Math.PI / 180;
 const MIN_HEIGHT = 20;
+const ORBIT_TILT_MAX = 85;
 const MAX_DISTANCE = 6e8; // meters from the Earth's centre: the whole Earth is a dot, GEO a small ring
 
 function el(tag, attrs = {}, ...children) {
@@ -22,7 +24,7 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
+export function createNavigation(earth, { api, say, onTilt, onBasemap, streetBlocked }) {
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   const canvas = scene.canvas;
@@ -114,6 +116,7 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
     }
   }
   function queue(logScale, point) {
+    if (street.active) return;
     pending += logScale;
     pending = Math.max(-4, Math.min(4, pending));
     if (!raf || !anchor || Cesium.Cartesian2.distanceSquared(anchor, point) > 9) {
@@ -175,14 +178,17 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
 
   // Far out, past the geostationary belt: every satellite in one view.
   function wholeSky() {
+    street.stop();
     const { lon } = earth.center();
     camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, 8, 1.6e8), orientation: { heading: 0, pitch: -90 * RAD, roll: 0 }, duration: 2.8 });
   }
   function wholeEarth() {
+    street.stop();
     const { lon, lat } = earth.center();
     camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, Math.max(-60, Math.min(60, lat)), 2.2e7), duration: 2.2 });
   }
   function northUp() {
+    street.stop(true);
     const target = groundAt(center());
     if (!target) { camera.setView({ orientation: { heading: 0, pitch: camera.pitch, roll: 0 } }); return; }
     const distance = Cesium.Cartesian3.distance(camera.positionWC, target);
@@ -200,6 +206,7 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
     lookTimer = 0;
   }
   function setViewMode(mode) {
+    street.stop(true);
     stopZoom();
     const target = focus?.() ?? groundAt(center());
     const distance = target ? Cesium.Cartesian3.distance(camera.positionWC, target) : camera.positionCartographic.height;
@@ -218,10 +225,11 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
   function toggle3D() { setViewMode(flat() ? "3D" : "2D"); }
 
   function orbitAnchor() {
-    if (!controller.enableInputs) return null;
-    camera.cancelFlight();
+    if (street.active || !controller.enableInputs || drive) return null;
     if (!Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return null;
-    const target = groundAt(center());
+    camera.cancelFlight();
+    const point = center();
+    const target = groundAt(point) ?? camera.pickEllipsoid(point, scene.globe.ellipsoid);
     if (!target) return null;
     stopZoom();
     return { target, heading: camera.heading, pitch: camera.pitch,
@@ -229,7 +237,7 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
   }
 
   function orbitFrom(view, yaw, tilt) {
-    const pitch = Cesium.Math.clamp(view.pitch + tilt, -89.9 * RAD, -15 * RAD);
+    const pitch = Cesium.Math.clamp(view.pitch + tilt, -89.9 * RAD, (ORBIT_TILT_MAX - 90) * RAD);
     camera.lookAt(view.target, new Cesium.HeadingPitchRange(view.heading + yaw, pitch, view.range));
     camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
     scene.requestRender();
@@ -242,6 +250,87 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
     onclick: () => setViewMode("2D") }, "2D");
   const tilted = el("button", { type: "button", class: "nav-button nav-view nav-3d", title: "Tilt to 3D (around the selected camera, if any)",
     onclick: () => setViewMode("3D") }, "3D");
+  const tiltButton = el("button", { type: "button", class: "nav-button nav-view nav-tilt",
+    "aria-controls": "nav-tilt-panel", "aria-expanded": "false" }, "Tilt");
+  const slider = el("input", { type: "range", min: 0, max: ORBIT_TILT_MAX, step: 1, id: "nav-tilt-angle" });
+  const tiltLabel = el("label", { for: slider.id }, "Camera tilt");
+  const angle = el("output", { for: slider.id, "aria-hidden": "true" });
+  const minLabel = el("span"), maxLabel = el("span");
+  const street = createStreetCamera(earth, { blocked: streetBlocked, onChange: syncTilt });
+  earth.leaveStreetView = () => street.stop();
+  const walk = el("div", { class: "nav-walk" });
+  for (const [direction, label, symbol] of [
+    ["left", "Move left", "←"], ["forward", "Move forward", "↑"], ["back", "Move backward", "↓"], ["right", "Move right", "→"],
+  ]) {
+    const button = el("button", { type: "button", class: "button", "aria-label": label }, symbol);
+    street.bindButton(button, direction);
+    walk.append(button);
+  }
+  const movement = el("div", { hidden: true }, el("p", {}, "Drag the map to look around. Move with WASD or the arrows."), walk);
+  const streetButton = el("button", { type: "button", class: "button nav-street-button", "aria-pressed": "false", onclick: () => {
+    if (street.active) { street.stop(true); return; }
+    const view = orbitAnchor();
+    if (!view || !street.start(view.target)) {
+      say("Center the map on a place to enter Street level.");
+      return;
+    }
+    onTilt?.();
+    earth.refineMap();
+  } }, "Street level");
+  const tiltPanel = el("div", { class: "nav-tilt-panel", id: "nav-tilt-panel", hidden: true },
+    el("div", { class: "nav-tilt-row" }, tiltLabel, angle), slider,
+    el("div", { class: "nav-tilt-row nav-tilt-scale" }, minLabel, maxLabel), streetButton, movement);
+
+  let tiltAnchor;
+  function syncTilt() {
+    if (tiltPanel.hidden) return;
+    const walking = street.active;
+    const degrees = walking ? street.pitch : 90 + camera.pitch / RAD;
+    slider.min = walking ? STREET_PITCH_MIN : 0;
+    slider.max = walking ? STREET_PITCH_MAX : ORBIT_TILT_MAX;
+    if (!tiltAnchor || walking) slider.value = Math.round(degrees);
+    const value = Number(slider.value);
+    angle.value = `${value}°`;
+    slider.setAttribute("aria-valuetext", walking && value ? `${Math.abs(value)} degrees ${value > 0 ? "up" : "down"}` : `${value} degrees`);
+    tiltLabel.textContent = walking ? "Look up or down" : "Camera tilt";
+    minLabel.textContent = walking ? "Down" : "Overhead";
+    maxLabel.textContent = walking ? "Up" : "Low angle";
+    streetButton.setAttribute("aria-pressed", String(walking));
+    movement.hidden = !walking;
+  }
+  function showTilt(show) {
+    tiltPanel.hidden = !show;
+    tiltButton.setAttribute("aria-expanded", String(show));
+    tiltAnchor = null;
+    syncTilt();
+  }
+  tiltButton.addEventListener("click", () => showTilt(tiltPanel.hidden));
+  slider.addEventListener("input", () => {
+    if (street.active) { street.setPitch(Number(slider.value)); return; }
+    tiltAnchor ??= orbitAnchor();
+    if (!tiltAnchor) { syncTilt(); return; }
+    const degrees = Number(slider.value);
+    orbitFrom(tiltAnchor, 0, (degrees - 90) * RAD - tiltAnchor.pitch);
+    if (degrees >= 15) onTilt?.();
+    syncTilt();
+  });
+  slider.addEventListener("change", () => {
+    tiltAnchor = null;
+    if (!street.active) earth.refineMap();
+    syncTilt();
+  });
+  slider.addEventListener("pointercancel", () => { tiltAnchor = null; syncTilt(); });
+  document.addEventListener("pointerdown", (event) => {
+    if (!street.active && !tiltPanel.hidden && !tiltPanel.contains(event.target) && !tiltButton.contains(event.target)) showTilt(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || (tiltPanel.hidden && !street.active)) return;
+    const focusInside = tiltPanel.contains(document.activeElement);
+    street.stop(true);
+    showTilt(false);
+    if (focusInside) tiltButton.focus();
+    event.stopPropagation();
+  }, true);
   const orbit = el("button", { type: "button", class: "nav-button nav-orbit", title: "Drag to rotate and tilt the view",
     "aria-label": "Orbit view" }, "⤾");
   let orbitDrag = null, orbitMoved = false;
@@ -283,11 +372,11 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
       onBasemap(isStreetBasemap(earth.basemapId) ? imageryBasemap : streetBasemap);
     } }, "Map");
   const controls = el("div", { class: "nav-controls", role: "group", "aria-label": "Map controls" },
-    compass, topDown, tilted, map, orbit,
+    compass, topDown, tilted, tiltButton, map, orbit,
     el("button", { type: "button", class: "nav-button", title: "Zoom in", "aria-label": "Zoom in", onclick: zoomIn }, "+"),
     el("button", { type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
     el("button", { type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),
-    el("button", { type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, "✦"));
+    el("button", { type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, "✦"), tiltPanel);
   document.body.append(controls);
   function updateControls() {
     compass.firstChild.style.transform = `rotate(${-90 - camera.heading / RAD}deg)`;
@@ -298,6 +387,7 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
     if (street) streetBasemap = earth.basemapId;
     else imageryBasemap = earth.basemapId;
     map.setAttribute("aria-pressed", String(street));
+    syncTilt();
   }
   updateControls();
   camera.changed.addEventListener(updateControls);
@@ -401,7 +491,7 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
       const hours = data.duration_min >= 90 ? `${Math.floor(data.duration_min / 60)} h ${data.duration_min % 60} min` : `${data.duration_min} min`;
       const label = { car: "Drive", bike: "Cycle", foot: "Walk", flight: "Flight" }[effective];
       status.textContent = `${label}: ${Number(data.distance_km).toLocaleString()} km · about ${hours}${effective !== mode ? " (too far for the chosen mode)" : ""}.`;
-      return { from, to, mode: effective, distance_km: data.distance_km, duration_min: data.duration_min };
+      return routeSummary();
     } catch (error) {
       status.textContent = error.message;
       say(error.message);
@@ -409,9 +499,16 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
     }
   }
 
+  function routeSummary() {
+    if (!route) return null;
+    const { from, to, data, mode } = route;
+    return { from, to, mode, distance_km: data.distance_km, duration_min: data.duration_min, source: data.source };
+  }
+
   // Fly the camera along the route like a drone over the road (or a plane along the arc).
   function startDrive() {
     if (!route) return;
+    street.stop();
     stopDrive();
     const coords = route.positions;
     const flight = route.mode === "flight";
@@ -481,6 +578,7 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap }) {
   }
 
   return {
+    get routeSummary() { return routeSummary(); },
     set focus(provider) { focus = provider; },
     panel, navigate, clearRoute, startDrive, stopDrive, zoomIn, zoomOut, warmFirstZoom, zoomBy: (factor) => queue(Math.log(factor), center()), wholeSky, wholeEarth, northUp, toggle3D,
     setRoute(from, to) { fromInput.value = from ?? ""; toInput.value = to ?? ""; },

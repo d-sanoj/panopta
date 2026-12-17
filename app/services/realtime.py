@@ -22,10 +22,6 @@ INSTRUCTIONS = ("You are the voice of Panopta, a live 3D globe. Use its tools wh
                 "Read the map state for questions about what is selected, what is in view or what the user is pointing at "
                 "(\"what's this?\", \"fly there\"). Speak briefly and distinguish estimates from live measurements.")
 
-EXTRA_TOOLS = [
-    ("read_map_state", "Read the current map center, the point under the user's pointer, the selected item and active layers.", {}, []),
-    ("find_map_layers", "Find usable layer ids by name, such as cameras or earthquakes.", {"query": {"type": "string"}}, ["query"]),
-]
 
 
 class RealtimeBusy(FeedError):
@@ -64,11 +60,8 @@ async def create_secret(client):
     take_session_slot(now)
     _last_request = now
     tools = [{"type": "function", "name": name, "description": description,
-              "parameters": {"type": "object", "properties": properties, "required": required}}
+              "parameters": {"type": "object", "properties": properties, **({"required": required} if required else {})}}
              for name, description, properties, required in TOOLS]
-    tools += [{"type": "function", "name": name, "description": description,
-               "parameters": {"type": "object", "properties": properties, **({"required": required} if required else {})}}
-              for name, description, properties, required in EXTRA_TOOLS]
     session = {
         "type": "realtime",
         "model": MODEL,
@@ -112,7 +105,7 @@ def _gemini_schema(schema):
 
 def gemini_setup(language=None):
     declarations = []
-    for name, description, properties, required in [*TOOLS, *EXTRA_TOOLS]:
+    for name, description, properties, required in TOOLS:
         declaration = {"name": name, "description": description}
         if properties:
             declaration["parameters"] = _gemini_schema({"type": "object", "properties": properties, "required": required})

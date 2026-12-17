@@ -629,6 +629,7 @@ export async function createScene(container, config) {
       return Math.max(0, Math.min(22, Math.log2(40075016.686 / (height * 1.2)) - 1));
     },
     async flyTo({ lon, lat, height = 15000, heading = 0, pitch = -45, duration = 1.35, range }) {
+      earth.leaveStreetView?.();
       const request = ++navigationRequest;
       if (range) {
         // Aim at the ground, not sea level: in a high city (Hyderabad is ~500 m up) a short range

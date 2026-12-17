@@ -79,6 +79,43 @@ async def read_layer(request: Request, layer_id: str, lat: Annotated[float | Non
     return snapshot
 
 
+def _sample_records(features, words, limit):
+    if not words:
+        return len(features), features[:limit]
+    matches = []
+    count = 0
+    for feature in features:
+        text = " ".join(str(value) for key, value in feature.properties.items()
+                        if not key.startswith("_") and key != "url").casefold()
+        if all(word in text for word in words):
+            count += 1
+            if len(matches) < limit:
+                matches.append(feature)
+    return count, matches
+
+
+@router.get("/layers/{layer_id}/sample", summary="Read a small sample of a layer without sending the full snapshot")
+async def sample_layer(request: Request, layer_id: str, lat: Latitude, lon: Longitude,
+                       limit: Annotated[int, Query(ge=1, le=6)] = 3,
+                       match: Annotated[str, Query(max_length=100)] = ""):
+    snapshot = await read_layer(request, layer_id, lat, lon)
+    words = match.casefold().split()
+    features = snapshot.features
+    if words and len(features) > 2000:
+        matched, examples = await run_in_threadpool(_sample_records, features, words, limit)
+    else:
+        matched, examples = _sample_records(features, words, limit)
+    rows = []
+    for feature in examples:
+        fields = {key: value[:160] if isinstance(value, str) else value
+                  for key, value in feature.properties.items() if not key.startswith("_") and key != "url"}
+        rows.append({"properties": dict(list(fields.items())[:18]),
+                     "geometry": feature.geometry if feature.geometry.get("type") == "Point" else None})
+    layer = LAYERS.get(layer_id) or library.LAYERS[layer_id]
+    return {"count": matched, "count_before_filter": len(features), "rows": rows, "fetched_at": snapshot.fetched_at,
+            "stale": snapshot.stale, "note": snapshot.note[:350], "coverage": layer.coverage, "sources": layer.sources[:3]}
+
+
 # Last result per layer since the server started, for the provider status panel.
 STATUS: dict[str, dict] = {}
 

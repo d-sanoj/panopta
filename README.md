@@ -13,6 +13,18 @@ uv run fastapi dev --port 4173
 
 Open [the globe](http://127.0.0.1:4173) or [the interactive API docs](http://127.0.0.1:4173/docs).
 
+### Local assistant
+
+Open Panopta normally. The first local browser launch starts Ollama in the background and downloads
+the default 2.5 GB Qwen3 model once. The Assistant shows setup status while the globe and keyless
+commands are usable. On macOS, Panopta can fetch a pinned portable runtime into its user cache if
+Ollama is missing. On Linux and Windows it starts an installed Ollama runtime or reuses one already
+running. The model loads when a question needs it and unloads after a short idle period.
+
+If Gemini or OpenAI keys are configured, the Assistant's provider menu also offers those models.
+Local questions stay with Ollama, and live map feeds still use the network. Set `PANOPTA_LOCAL_AI=0`
+to disable local setup or `PANOPTA_LOCAL_MODEL` to choose another local tool-capable model.
+
 ## The globe
 
 The app lives in `app/views/static/earth/` and uses the backend's API for every layer.

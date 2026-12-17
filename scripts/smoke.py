@@ -2108,8 +2108,7 @@ def first_run_missions(base, page, ctx):
 @check
 def command_bar(base, page, ctx):
     # No AI key: the assistant status route says so, as on a keyless install.
-    page.route("**/api/v1/assistant", lambda route: route.fulfill(json={"provider": None, "model": None})
-               if route.request.method == "GET" else route.continue_())
+    page.route("**/api/v1/assistant/providers", lambda route: route.fulfill(json={"local": {"state": "disabled"}, "cloud": {}, "preferred_cloud": None}))
     page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
     page.wait_for_function("window.earth?.assistant?.command && window.earth.layers.states.length > 0", timeout=60000)
     result = page.evaluate("""async () => {
@@ -2130,7 +2129,7 @@ def command_bar(base, page, ctx):
       return { plan: plan.steps.map((s) => s.name), complete: plan.complete, after, question, posts: posts.length,
         live: w.clock.live, optics: w.optics.mode ?? w.optics.current, on: w.layers.active().map((s) => s.layer.id) };
     }""")
-    page.unroute("**/api/v1/assistant")
+    page.unroute("**/api/v1/assistant/providers")
     assert result["complete"] and result["plan"] == ["fly_to_place", "camera", "set_optics", "set_layers"], result
     assert result["after"]["optics"] == "nvg" and "earthquakes" in result["after"]["on"] and -125 < result["after"]["shifted"] < -115, result
     assert "Without an AI key" in result["question"] and result["posts"] == 0, result
@@ -2514,7 +2513,7 @@ def camera_view_presets(base, page, ctx):
     page.goto(base + "/?welcome=0&c=32.75,-97.33,16,0,20")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("window.earth?.earth.globe.tilesLoaded")
-    before = page.evaluate("""() => {
+    page.evaluate("""() => {
       const { Cesium, earth } = window.earth;
       const { camera, globe, canvas } = earth.scene;
       window.viewRange = () => {
@@ -2526,8 +2525,9 @@ def camera_view_presets(base, page, ctx):
       const target = Cesium.Cartesian3.fromRadians(place.longitude, place.latitude, globe.getHeight(place) ?? 0);
       camera.lookAt(target, new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-70), 120));
       camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
-      return window.viewRange();
+      earth.scene.requestRender();
     }""")
+    before = page.wait_for_function("window.viewRange()").json_value()
     assert 50 < before < 200, before
     three_d = page.get_by_role("button", name="3D", exact=True)
     two_d = page.get_by_role("button", name="2D", exact=True)
@@ -2558,6 +2558,66 @@ def camera_view_presets(base, page, ctx):
     assert two_d.get_attribute("aria-pressed") == "true"
     page.screenshot(path=str(OUT / "camera-view-presets.jpg"), type="jpeg", quality=85)
     return "3D, an orbit drag and the 2D preset all preserve street-level zoom"
+
+
+@check
+def camera_tilt_and_street_level(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=1&c=51.5079,-0.1280,16,0,20")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("window.earth?.earth.globe.tilesLoaded")
+    page.evaluate("""() => {
+      const { Cesium, earth } = window.earth;
+      const { camera, globe } = earth.scene;
+      const place = Cesium.Cartographic.fromDegrees(-0.1280, 51.5079);
+      place.height = globe.getHeight(place) ?? 0;
+      window.streetTarget = globe.ellipsoid.cartographicToCartesian(place);
+      camera.lookAt(window.streetTarget, new Cesium.HeadingPitchRange(0, -1.5, 160));
+      camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+      window.streetEye = () => {
+        const point = camera.positionCartographic;
+        return {
+          height: point.height - (globe.getHeight(point) ?? place.height),
+          pitch: Cesium.Math.toDegrees(camera.pitch),
+          position: [camera.positionWC.x, camera.positionWC.y, camera.positionWC.z],
+        };
+      };
+    }""")
+    page.get_by_role("button", name="Tilt", exact=True).click()
+    slider = page.get_by_role("slider", name="Camera tilt")
+    slider.press("End")
+    page.wait_for_function("window.streetEye().pitch > -6")
+    distance = page.evaluate("window.earth.Cesium.Cartesian3.distance(window.earth.earth.scene.camera.positionWC, window.streetTarget)")
+    assert 145 < distance < 175, distance
+    page.get_by_role("button", name="Street level").click()
+    page.wait_for_function("document.querySelector('canvas.street-camera') && Math.abs(window.streetEye().height - 1.75) < 0.1")
+    page.get_by_role("slider", name="Look up or down").press("End")
+    assert page.evaluate("window.streetEye().pitch") > 80
+    size = page.locator("canvas.street-camera").bounding_box()
+    x, y = size["x"] + size["width"] / 2, size["y"] + size["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 45, y - 302, steps=10)
+    page.mouse.up()
+    page.wait_for_function("window.streetEye().pitch > 10 && window.streetEye().pitch < 15")
+    before = page.evaluate("window.streetEye().position")
+    page.keyboard.down("w")
+    page.wait_for_function("(before) => Math.hypot(...window.streetEye().position.map((p, i) => p - before[i])) > 1", arg=before)
+    page.keyboard.up("w")
+    assert abs(page.evaluate("window.streetEye().height") - 1.75) < 0.15
+    page.wait_for_function("""() => {
+      const { Cesium, earth } = window.earth;
+      const { camera, canvas, globe } = earth.scene;
+      const ray = camera.getPickRay(new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight * 0.98));
+      return !earth.scene.cameraUnderground && globe.tilesLoaded && Boolean(globe.pick(ray, earth.scene));
+    }""")
+    page.screenshot(path=str(OUT / "camera-street-level.jpg"), type="jpeg", quality=85)
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.querySelector('canvas.street-camera') && window.streetEye().height > 10")
+    assert page.evaluate("window.earth.earth.scene.screenSpaceCameraController.enableCollisionDetection")
+    page.set_viewport_size({"width": 390, "height": 844})
+    toolbar = page.get_by_role("group", name="Map controls").bounding_box()
+    assert toolbar["x"] >= 0 and toolbar["x"] + toolbar["width"] <= 390, toolbar
+    return "Custom orbit tilt, street-level sky view, walking, and return to the original camera"
 
 
 @check
@@ -3714,6 +3774,101 @@ def sidebar_layer_info(base, page, ctx):
 
 
 @check
+def assistant_grounded_workflow(base, page, ctx):
+    calls = []
+    expected = [78.4867, 17.3850]
+    weather = {"type": "FeatureCollection", "fetched_at": "2026-12-17T12:00:00Z", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": expected}, "properties":
+         {"title": "Current modeled weather", "subtitle": "2026-12-17T12:00 UTC", "Temperature 2M (°C)": 23}}]}
+    patterns = ["**/api/v1/assistant", "**/api/v1/assistant/continue", "**/api/v1/layers/weather/features*", "**/api/v1/places?*",
+                "**/api/v1/routes/foot?*", "**/api/v1/satellites/25544/passes?*",
+                "**/api/v1/assistant/providers", "**/api/v1/assistant/local"]
+
+    def start(route):
+        if route.request.method == "GET":
+            return route.fulfill(json={"provider": "gemini", "model": "test"})
+        body = route.request.post_data_json
+        calls.append(body)
+        assert body["agent"] is True
+        if body["provider"] == "gemini":
+            return route.fulfill(json={"actions": [], "reply": "Gemini provider selected."})
+        assert body["provider"] == "local"
+        return route.fulfill(json={"continuation": "sample-1", "actions": [{"name": "read_map_state", "args": {}}]})
+
+    def next_step(route):
+        body = route.request.post_data_json
+        calls.append(body)
+        receipt = body["results"][0]
+        if body["token"] == "sample-1":
+            assert receipt["ok"] and receipt["camera"] and receipt["selected_feature"]["title"] == "Weather for Hyderabad"
+            return route.fulfill(json={"continuation": "sample-2", "actions": [{"name": "weather_here", "args": {"place": "Hyderabad"}}]})
+        assert receipt["ok"] and receipt["fields"]["Temperature 2M (°C)"] == 23
+        assert receipt["sources"][0]["name"] == "Open-Meteo"
+        return route.fulfill(json={"actions": [], "reply": "The Open-Meteo model reports 23 °C in Hyderabad."})
+
+    def geocode(route):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)["q"][0].lower()
+        places = {"hyderabad": expected, "charminar": [78.4747, 17.3616]}
+        point = places.get(query, expected)
+        route.fulfill(json=[{"type": "Feature", "geometry": {"type": "Point", "coordinates": point},
+                             "properties": {"title": query.title(), "Kind": "city"}}])
+
+    local = {"state": "ready", "model": "qwen3:4b-instruct"}
+    page.route(patterns[6], lambda route: route.fulfill(json={"local": local, "cloud": {"gemini": "test", "openai": "test"}, "preferred_cloud": "gemini"}))
+    page.route(patterns[7], lambda route: route.fulfill(json=local))
+    page.route(patterns[0], start)
+    page.route(patterns[1], next_step)
+    page.route(patterns[2], lambda route: route.fulfill(json=weather))
+    page.route(patterns[3], geocode)
+    page.route(patterns[5], lambda route: route.fulfill(json={
+        "name": "ISS", "passes": [{"visible": True, "peak": "2026-12-18T04:20:00Z", "peak_elevation": 54, "peak_direction": "NE"}],
+    }))
+    page.route(patterns[4], lambda route: route.fulfill(json={
+        "geometry": {"type": "LineString", "coordinates": [expected, [78.4747, 17.3616]]},
+        "distance_km": 4, "duration_min": 48, "steps": [], "source": "OpenStreetMap test route",
+    }))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.locator("#ask-button").click()
+        ask = page.get_by_role("textbox", name="Ask the globe")
+        reply = page.locator(".ask-reply")
+        ask.fill("What’s the weather in Hyderabad?")
+        ask.press("Enter")
+        reply.get_by_text("23 °C", exact=False).wait_for()
+        page.wait_for_function("Math.abs(window.earth.earth.center().lat - 17.385) < 0.08", timeout=15000)
+        assert page.locator(".ask-evidence a", has_text="Open-Meteo").count() == 1
+        assert not calls
+        ask.fill("What data did you use, and what is it measuring?")
+        ask.press("Enter")
+        reply.get_by_text("The Open-Meteo model reports 23 °C in Hyderabad.").wait_for()
+        assert len(calls) == 3
+        page.screenshot(path=str(OUT / "assistant-grounded-weather.jpg"), type="jpeg", quality=85)
+        ask.fill("Walking directions from Hyderabad to Charminar")
+        ask.press("Enter")
+        reply.get_by_text("Route 4 km, about 48 minutes.", exact=True).wait_for()
+        assert len(calls) == 3
+        assert page.evaluate("window.earth.nav.routeSummary.mode") == "foot"
+        ask.fill("When is the next visible ISS pass over Hyderabad?")
+        ask.press("Enter")
+        reply.get_by_text("54° above the horizon", exact=False).wait_for()
+        assert len(calls) == 3
+        picker = page.get_by_role("combobox", name="Assistant model provider")
+        assert picker.input_value() == "local"
+        picker.select_option("gemini")
+        ask.fill("Explain which provider is answering.")
+        ask.press("Enter")
+        reply.get_by_text("Gemini provider selected.", exact=True).wait_for()
+        assert calls[-1]["provider"] == "gemini"
+        picker.select_option("local")
+        page.evaluate("localStorage.removeItem('panopta.assistant.provider')")
+    finally:
+        for pattern in patterns:
+            page.unroute(pattern)
+    return "keyless weather frames the right city, a question runs a two-step grounded model turn, and both walking directions and an ISS pass work without a model"
+
+
+@check
 def search_and_assistant_panel(base, page, ctx):
     # One search box finds places, layers and flights, remembers places, and hands requests to the assistant,
     # which keeps the whole conversation beside the sidebar.
@@ -3723,8 +3878,9 @@ def search_and_assistant_panel(base, page, ctx):
         route.fulfill(json={"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.107, 42.942]},
             "properties": {"title": "Crater Lake", "subtitle": "Volcanogenic lake · US", "Zoom": 12}}]})
     page.route(places, answer)
-    page.route("**/api/v1/assistant", lambda route: route.fulfill(json={"provider": "openai", "model": "test"}) if route.request.method == "GET"
-               else route.fulfill(json={"reply": "It is 594 m deep.", "actions": []}))
+    page.route("**/api/v1/assistant/providers", lambda route: route.fulfill(json={"local": {"state": "disabled"},
+               "cloud": {"openai": "test"}, "preferred_cloud": "openai"}))
+    page.route("**/api/v1/assistant", lambda route: route.fulfill(json={"reply": "It is 594 m deep.", "actions": []}))
     try:
         page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
@@ -3775,6 +3931,7 @@ def search_and_assistant_panel(base, page, ctx):
         page.set_viewport_size({"width": 1440, "height": 900})
         page.unroute(places)
         page.unroute("**/api/v1/assistant")
+        page.unroute("**/api/v1/assistant/providers")
     return "search waits for places, remembers them and lies over the sidebar; requests open a conversation that keeps every reply and fits a phone"
 
 

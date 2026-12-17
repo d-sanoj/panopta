@@ -245,13 +245,20 @@ app/views/static/earth/    the browser app (ES modules, no build step)
 
 ### The assistant
 
-`app/services/feeds/premium.py` holds the system prompt and `TOOLS` (name, description, JSON schema).
-`ASSISTANT_PROVIDER` picks Gemini (default model `gemini-flash-lite-latest`, `GEMINI_MODEL` overrides) or
-OpenAI; one retry on 429/5xx, and the preferred provider's error is the one reported. The server only
-returns tool calls; the browser executes them in `ACTIONS` (assistant.js). Action notes (what really
-happened) take precedence over the model's own reply text. Place arguments carry the model's own
-coordinates (`lat`/`lon`, `from_lat`...), which `resolvePlace` uses to choose among same-named places.
-Gemini rejects integer enums in schemas: use strings or a description.
+`app/services/feeds/premium.py` holds the system prompt and shared tool schemas for text and realtime
+voice. Fully parsed commands such as current weather and directions run in the browser without a
+model. Other typed requests send a compact view, selection and layer summary. The browser executes the
+model's map tools and returns their bounded results, including failed actions, for the next step and
+final answer. The assistant can discover the layer catalog and sample snapshots through the existing
+feed cache, including layers that are off. Neither discovery nor sampling changes the map.
+
+Local browsers default to Ollama. The app starts or reuses the local service, provisions the model in
+the background and keeps Gemini and OpenAI available through the provider menu.
+`ASSISTANT_PROVIDER` picks the preferred configured cloud provider for callers that leave the choice open. After tool execution, the server keeps the same provider and preserves its native
+transcript. Continuation tokens are single-use, expire after three minutes and live in the current
+process. A deployment with multiple workers needs affinity or shared continuation storage. A turn
+allows up to four tool batches and eight calls per batch. The chat shows source links when tool
+results carry provenance.
 
 ### Keys
 
