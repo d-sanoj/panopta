@@ -227,8 +227,16 @@ async def weather(client, lat, lon, *, field="forecast", model=None):
 
 async def place_search(client, query):
     data = await json_data(client, "https://photon.komoot.io/api/", {"q": query, "limit": 6, "lang": "en"})
-    return collect(shape(row.get("geometry"), row["properties"].get("name"), ", ".join(str(row["properties"][key])
-        for key in ("city", "state", "country") if row["properties"].get(key))) for row in data["features"])
+    features = []
+    for row in data["features"]:
+        props = row["properties"]
+        name, number, street = props.get("name"), props.get("housenumber"), props.get("street")
+        subtitle = ", ".join(str(props[key]) for key in ("city", "state", "country") if props.get(key))
+        if number and street:
+            name = f"{number} {street}"
+        features.append(shape(row.get("geometry"), name, subtitle, Kind=props.get("type"),
+                              Zoom=17 if number and street else None, **{"House number": number, "Street": street}))
+    return collect(features)
 
 async def wind_grid(client, lat, lon, *, model):
     cells = [(lat + dy, lon + dx) for dy in (-2, -1, 0, 1, 2) for dx in (-2, -1, 0, 1, 2)

@@ -3,6 +3,27 @@
 // made the others wait; if that one was cancelled halfway, the rest hung until the browser gave up, about
 // 20 s later, and a whole band of the map stayed empty. So nothing here is ever cancelled.
 
+import { getJSON } from "./net.js";
+
+const sources = new Map();
+
+export function streetTileSource(url) {
+  if (!sources.has(url)) {
+    const source = getJSON(url, { signal: AbortSignal.timeout(8000) }).then(data => {
+      const template = data?.tiles?.[0];
+      if (!template) throw new Error("The street map returned no tile URL.");
+      return {
+        deepest: data.maxzoom ?? 14,
+        template,
+        urlOf: ({ x, y, z }) => template.replace("{z}", z).replace("{x}", x).replace("{y}", y),
+      };
+    });
+    sources.set(url, source);
+    source.catch(() => { if (sources.get(url) === source) sources.delete(url); });
+  }
+  return sources.get(url);
+}
+
 const KEPT_BYTES = (globalThis.navigator?.deviceMemory || 8) <= 4 ? 6e6 : 20e6;
 const LATE_MS = 1200, QUIET_MS = 700; // a stall: this old, with no other tile arriving for so long
 const GIVE_UP_MS = 25000;

@@ -31,6 +31,8 @@ class FeedClient:
         )
         self.cache = OrderedDict()
         self.inflight = {}
+        self._nominatim_lock = asyncio.Lock()
+        self._next_nominatim = 0.0
 
     async def read(self, url, params=None, max_bytes=16_000_000, headers=None):
         async with self.http.stream("GET", url, params=params, headers=headers) as response:
@@ -41,6 +43,14 @@ class FeedClient:
                 if len(body) > max_bytes:
                     raise FeedError("The upstream response exceeded its size limit.")
             return bytes(body)
+
+    async def nominatim_search(self, params, *, max_bytes):
+        async with self._nominatim_lock:
+            delay = self._next_nominatim - monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._next_nominatim = monotonic() + 1
+        return await self.read("https://nominatim.openstreetmap.org/search", params, max_bytes=max_bytes)
 
     async def snapshot(self, key, ttl, loader):
         async def load():

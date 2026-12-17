@@ -1,30 +1,14 @@
-// 3D buildings everywhere, with no key. The first source is Overture Maps (served and cached by our
-// server), which merges OpenStreetMap with Microsoft and Google open building footprints, so cities
-// where OpenStreetMap alone is sparse (much of India and Africa) still fill in. When Overture cannot be
-// reached, OpenStreetMap footprints from the OpenFreeMap vector tiles (z14) stand in. Buildings are
-// extruded on the terrain, loaded around the camera when it is low enough to see buildings, and
-// dropped when the camera moves away. Positron uses OpenMapTiles footprints and mapped extrusion heights, with GPU facades
-// for ordinary buildings and independent detailed models for landmarks.
-//
-// Kept deliberately light: each tile is ONE merged mesh built here in a single pass (walls and a roof
-// per footprint, lighting baked into vertex colours, no normals, no per-building pick ids, no worker
-// round-trips), only a few tiles near the view centre are held, and nothing loads while the camera is
-// high. A click finds its building by footprint.
-//
-// Procedural facades: no free source has photographs of every wall, so the walls are generated, the way
-// game engines and OSM renderers (Streets GL, OSM2World) do it. Each footprint gets a facade style from
-// its type, height and size (house, apartment block, glass tower, industrial shed); every wall gets a
-// whole number of window bays and floors, so windows never cut at a corner; the fragment shader draws
-// floor lines, window glass with a sky reflection, shopfronts on the ground floor and, after sunset,
-// randomly lit windows. Far away the pattern fades to its average colour, so it never shimmers.
+// Regular buildings use OpenStreetMap footprints from the same OpenFreeMap tiles as the street map.
+// The worker extrudes them onto Cesium terrain, with separate models for designed landmarks.
+// Each tile is one mesh, with solid wall and roof colours and directional shading baked into its vertices.
+// The worker builds the geometry, and a click finds a building by its footprint.
 // With a Cesium ion token, Cesium OSM Buildings (scene.js) or Google photoreal tiles replace this.
 
 // What loads is every tile the camera sees, out to where a house is a pixel or two. They download side by
 // side, building-worker.js makes the meshes away from this thread, and the tiles of a view appear together.
 
 import { Cesium, sampleGround } from "./scene.js";
-import { getJSON } from "./net.js";
-import { streetBytes } from "./street-tiles.js";
+import { streetBytes, streetTileSource } from "./street-tiles.js";
 import { createDesignedLandmarks } from "./designed-landmarks.js";
 import { createLandmarkLighting } from "./landmark-lighting.js";
 import { createLandmarkMeshes } from "./landmark-meshes.js";
@@ -35,6 +19,7 @@ export { buildingParts, facadeStyle, heightSampler, insideFootprint, landmarkPar
 const LOWEST_LAND = -440; // m
 const MAX_HEIGHT = 6000; // camera height (m) above which ordinary buildings are hidden
 const CLOSE_DETAIL_HEIGHT = 3500;
+const BEVEL_VIEW_HEIGHT = 475;
 const LANDMARK_VIEW_HEIGHT = MAX_HEIGHT + 900;
 const LANDMARK_BATCH_WAIT = 250;
 const KEEP_DEFAULT = 16; // tiles kept in memory (the device budget may lower it)
@@ -43,21 +28,19 @@ const REACH = { low: 3500, medium: 6500, high: 10000 };
 const MOST = { low: 9, medium: 16, high: 30 };
 const SPARE = { low: 0, medium: 4, high: 10 }; // tiles just outside the view, made ready for the next pan
 const PAN_GRACE_MS = 1800; // finish recently visible tiles while the camera turns back
-const HOLD_MS = 1800; // the longest a ready tile waits for the rest of its view
+const HOLD_MS = 650; // reveal groups without making nearby buildings wait for the farthest tile
 const DRAWN_GROUND_GRID = 96;
-const VERTICES_A_FRAME = 380000; // sent to the graphics card per frame, so a dense city does not stall one
+const UPLOAD_BYTES_MOVING = 768 * 1024;
+const UPLOAD_BYTES_SETTLED = 2 * 1024 ** 2;
 
 const VERTEX_SHADER = `
 in vec3 position; // metres from the tile's centre, along the Earth-fixed axes
 in vec4 buildingColor;
-in vec4 facade;
 out vec4 v_color;
-out vec4 v_facade;
 out float v_night;
 void main() {
   v_color = buildingColor;
-  v_facade = facade;
-  // Night where the sun is below this point's horizon: windows light up.
+  // Darken buildings where the sun is below the horizon.
   vec3 world = (czm_model * vec4(position, 1.0)).xyz;
   v_night = 1.0 - smoothstep(-0.1, 0.03, dot(normalize(world), normalize(czm_sunPositionWC)));
   gl_Position = czm_modelViewProjection * vec4(position, 1.0);
@@ -65,81 +48,11 @@ void main() {
 const FRAGMENT_SHADER = `
 uniform vec4 u_pickColor; // used only by the picking pass Cesium derives from this shader
 in vec4 v_color;
-in vec4 v_facade;
 in float v_night;
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
 void main() {
-  vec3 base = v_color.rgb;
   float shade = v_color.a * 1.3;
   float dark = 1.0 - 0.40 * v_night;
-  float style = floor(v_facade.z / 1024.0 + 0.001);
-  float seed = mod(v_facade.z, 512.0);
-  if (v_facade.w < 0.5) {
-    // Flat roofs of blocks, towers and sheds are tar, gravel or concrete, not the wall colour (a mapped
-    // roof:colour arrives with style bit 512 set and is kept).
-    bool mappedRoof = mod(v_facade.z, 1024.0) >= 512.0;
-    vec3 roof = style > 0.5 && style < 3.5 && !mappedRoof ? mix(base, vec3(0.47, 0.47, 0.45), 0.6) : base;
-    vec2 metres = v_facade.xy;
-    vec2 pixel = fwidth(metres);
-    float footprint = max(pixel.x, pixel.y);
-    // Blend out material detail when the roof is too small to resolve it.
-    float broadGrain = hash12(floor(metres * 0.6) + seed) - 0.5;
-    float fineGrain = hash12(floor(metres * 4.0) + seed + 19.0) - 0.5;
-    roof *= 1.0 + broadGrain * 0.19 * (1.0 - smoothstep(0.45, 1.3, footprint))
-      + fineGrain * 0.10 * (1.0 - smoothstep(0.07, 0.22, footprint));
-    out_FragColor = vec4(roof * shade * dark, 1.0);
-    return;
-  }
-  // The façade starts at floor level. The section that meets the
-  // downhill terrain is a solid foundation with no windows.
-  if (v_facade.y < 0.0) {
-    out_FragColor = vec4(base * shade * dark * 0.64, 1.0);
-    return;
-  }
-  if (style > 3.5) {
-    out_FragColor = vec4(base * shade * dark, 1.0);
-    return;
-  }
-  // x: window bays along the wall, y: floors above the ground (both whole numbers per wall).
-  vec2 cell = v_facade.xy;
-  vec2 f = fract(cell);
-  vec2 id = floor(cell);
-  float winW = 0.5, winH = 0.48, sill = 0.3;
-  vec3 wall = base;
-  if (style < 0.5) { winW = 0.42; winH = 0.45; sill = 0.32; }
-  else if (style < 1.5) { winW = 0.55; winH = 0.5; }
-  else if (style < 2.5) { winW = 0.9; winH = 0.74; sill = 0.13; wall = mix(base, vec3(0.5, 0.56, 0.62), 0.55); }
-  else { winW = 0.82; winH = 0.16; sill = 0.7; }
-  // Ground floor of apartment blocks and towers: tall shopfront glass.
-  bool shop = style > 0.5 && style < 2.5 && id.y < 0.5;
-  if (shop) { winW = 0.86; winH = 0.72; sill = 0.06; }
-  // Far away a bay is a few pixels: fade to the average so the grid never shimmers.
-  vec2 w = fwidth(cell);
-  vec2 aa = max(0.5 * w, vec2(0.002));
-  vec2 edge = vec2(winW * 0.5 - abs(f.x - 0.5), min(f.y - sill, sill + winH - f.y));
-  float win = smoothstep(-aa.x, aa.x, edge.x) * smoothstep(-aa.y, aa.y, edge.y);
-  if (id.y < -0.5) win = 0.0;
-  float detail = clamp(1.6 - max(w.x, w.y) * 2.2, 0.0, 1.0);
-  float r = hash12(id + vec2(seed * 7.13, seed * 1.37));
-  vec3 sky = mix(vec3(0.13, 0.16, 0.2), vec3(0.45, 0.53, 0.62), clamp(0.25 + 0.6 * f.y + 0.2 * r, 0.0, 1.0));
-  vec3 glass = sky * shade * dark;
-  float occupancy = 0.16 + 0.24 * hash12(vec2(seed, 17.0));
-  float lit = step(1.0 - (shop ? 0.34 : occupancy), r) * v_night;
-  glass = mix(glass, vec3(1.0, 0.8, 0.52) * (0.65 + 0.45 * hash12(id.yx + seed)), lit);
-  vec3 face = wall * shade * dark;
-  face *= 1.0 - 0.1 * step(f.y, 0.05) * detail; // floor line
-  float frame = 1.0 - smoothstep(0.025 - aa.y, 0.025 + aa.y, edge.y);
-  vec3 near = mix(face, mix(glass, face * 0.57, frame), win);
-  float windowCoverage = winW * winH * step(0.01, w.x);
-  vec3 far = mix(face, sky * shade * dark, windowCoverage * 0.65)
-    + vec3(1.0, 0.8, 0.52) * occupancy * 1.45 * v_night * windowCoverage;
-  vec3 colour = mix(far, near, detail);
-  colour *= mix(0.72, 1.0, clamp(cell.y * 1.4 + 0.3, 0.0, 1.0)); // darker at the foot of the wall
-  out_FragColor = vec4(colour, 1.0);
+  out_FragColor = vec4(v_color.rgb * shade * dark, 1.0);
 }`;
 const appearances = new Map();
 function buildingAppearance(basemap) {
@@ -154,36 +67,62 @@ function buildingAppearance(basemap) {
   return appearances.get(basemap);
 }
 
-const LOCATIONS = { position: 0, buildingColor: 1, facade: 2 };
+const LOCATIONS = { position: 0, buildingColor: 1 };
 
 // One tile's mesh as one draw call. The worker's arrays go to the graphics card as they are: Cesium's own
 // Primitive would go over every vertex again on this thread, which stalled the page for each dense tile.
 class BuildingMesh {
-  constructor(mesh, id, appearance) {
-    Object.assign(this, { mesh, id, appearance, show: true });
+  constructor(mesh, id, appearance, uploadBudget, onUploaded) {
+    Object.assign(this, { mesh, id, appearance, uploadBudget, onUploaded, show: false });
     this.modelMatrix = Cesium.Matrix4.fromTranslation(Cesium.Cartesian3.fromArray(mesh.center));
     this.boundingSphere = new Cesium.BoundingSphere(Cesium.Cartesian3.fromArray(mesh.center), mesh.radius);
   }
   get ready() { return Boolean(this._command); }
   update(frameState) {
     const { context, passes } = frameState;
-    if (!this._command) this._upload(context); // also while hidden, so that showing a whole view is instant
-    if (!this.show || !(passes.render || passes.pick)) return;
+    if (!this._command && passes.render) this._upload(frameState);
+    if (!this._command || !this.show || !(passes.render || passes.pick)) return;
     if (this._drawnAs !== this.appearance) this._shade(context);
     frameState.commandList.push(this._command);
   }
-  _upload(context) {
-    const { positions, colours, facades, indices } = this.mesh;
+  _upload(frameState) {
+    const { context } = frameState;
+    const budget = this.uploadBudget(frameState);
+    if (budget.left <= 0) return;
+    const { positions, colours, indices } = this.mesh;
     const usage = Cesium.BufferUsage.STATIC_DRAW, { ComponentDatatype: type } = Cesium;
-    const attribute = (index, typedArray, componentsPerAttribute, componentDatatype, normalize = false) => ({ index,
-      vertexBuffer: Cesium.Buffer.createVertexBuffer({ context, typedArray, usage }), componentsPerAttribute, componentDatatype, normalize });
+    const indexDatatype = indices.BYTES_PER_ELEMENT === 4 ? Cesium.IndexDatatype.UNSIGNED_INT : Cesium.IndexDatatype.UNSIGNED_SHORT;
+    this.uploads ??= [positions, colours, indices].map(data => ({ data, offset: 0 }));
+    let index = 0;
+    for (const upload of this.uploads) {
+      const { data } = upload;
+      if (upload.offset < data.length) {
+        const stride = data.BYTES_PER_ELEMENT;
+        const end = Math.min(data.length, upload.offset + Math.floor(budget.left / stride));
+        if (end === upload.offset) return;
+        if (!upload.buffer) {
+          const options = { context, sizeInBytes: data.byteLength, usage };
+          upload.buffer = index === 2
+            ? Cesium.Buffer.createIndexBuffer({ ...options, indexDatatype })
+            : Cesium.Buffer.createVertexBuffer(options);
+        }
+        upload.buffer.copyFromArrayView(data.subarray(upload.offset, end), upload.offset * stride);
+        budget.left -= (end - upload.offset) * stride;
+        upload.offset = end;
+        if (end < data.length) return;
+      }
+      index++;
+    }
+    const [p, c, i] = this.uploads;
     this._pickId = context.createPickId({ primitive: this, id: this.id });
     this._command = new Cesium.DrawCommand({
       vertexArray: new Cesium.VertexArray({
         context,
-        attributes: [attribute(0, positions, 3, type.FLOAT), attribute(1, colours, 4, type.UNSIGNED_BYTE, true), attribute(2, facades, 4, type.FLOAT)],
-        indexBuffer: Cesium.Buffer.createIndexBuffer({ context, typedArray: indices, usage,
-          indexDatatype: indices.BYTES_PER_ELEMENT === 4 ? Cesium.IndexDatatype.UNSIGNED_INT : Cesium.IndexDatatype.UNSIGNED_SHORT }),
+        attributes: [
+          { index: 0, vertexBuffer: p.buffer, componentsPerAttribute: 3, componentDatatype: type.FLOAT },
+          { index: 1, vertexBuffer: c.buffer, componentsPerAttribute: 4, componentDatatype: type.UNSIGNED_BYTE, normalize: true },
+        ],
+        indexBuffer: i.buffer,
       }),
       renderState: Cesium.RenderState.fromCache({ depthTest: { enabled: true } }),
       uniformMap: { u_pickColor: () => this._pickId.color },
@@ -191,7 +130,12 @@ class BuildingMesh {
       primitiveType: Cesium.PrimitiveType.TRIANGLES, pass: Cesium.Pass.OPAQUE,
       modelMatrix: this.modelMatrix, boundingVolume: this.boundingSphere, owner: this,
     });
-    this.mesh = null; // the graphics card has it now
+    this.uploads = null;
+    this.mesh = null;
+    this._shade(context);
+    const onUploaded = this.onUploaded;
+    this.onUploaded = null;
+    queueMicrotask(onUploaded);
   }
   _shade(context) {
     const old = this._command.shaderProgram;
@@ -201,6 +145,7 @@ class BuildingMesh {
   }
   isDestroyed() { return false; }
   destroy() {
+    for (const upload of this.uploads ?? []) upload.buffer?.destroy();
     this._command?.vertexArray.destroy();
     this._command?.shaderProgram?.destroy();
     this._pickId?.destroy();
@@ -370,6 +315,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   const landmarkMeshes = createLandmarkMeshes(earth);
   const designed = createDesignedLandmarks(earth, api, lighting, {
     footprintsChanged: invalidateFootprints,
+    canRefine: () => !movingCamera && !earth.lightDetail,
     canShow: key => !visible() || readyToShow(key),
   });
 
@@ -391,12 +337,10 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     }
   }
   const KEEP = earth.budget?.buildingTiles ?? KEEP_DEFAULT;
-  let template = null;
   // Off by default: over sharp satellite imagery the photo itself reads as 3D (buildings lean in it,
   // as comparable open globes do without a key). The switch turns on these generated buildings.
   let enabled = false;
   let busy = 0;
-  let centreTile = [0, 0];
   // Height above the ground. Just after a flight the terrain under the camera can still be one huge coarse
   // triangle, kilometres below the real surface, so ground deeper than the Dead Sea shore is not believed.
   const clearance = () => {
@@ -408,35 +352,20 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   // The photoreal tiles and the national city meshes carry their own buildings.
   const allowed = () => enabled && !earth.photoreal?.show && !earth.cityMeshInView();
   const queue = [];
-  let overtureDown = 0; // time until which Overture is skipped after it failed
+  // An explicitly configured offline archive remains available.
   const localArchive = earth.config.local_building_archive;
-  let street = earth.streetView && !localArchive;
+  const street = !localArchive;
+  let credited = false;
 
-  async function templateUrl() {
-    if (template) return template;
-    const tilejson = await getJSON(tilesUrl);
-    template = tilejson.tiles[0];
-    return template;
-  }
-
-  // The raw tile, decoded in the worker. Overture publishes footprints and parts in the same archive tile.
-  async function readTile(x, y, signal, street, skipOverture = false) {
-    if (!street && !skipOverture && (localArchive || Date.now() > overtureDown)) {
-      try {
-        // The server may be reading a cold Overture partition; past 30 s fall back to OSM for this tile.
-        const response = await fetch(`${api}/buildings/overture/14/${x}/${y}?render=1`,
-          { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) });
-        if (localArchive && response.status === 204) return { source: "overture", bytes: null };
-        if (response.ok && response.status !== 204) return { source: "overture", bytes: await response.arrayBuffer() };
-        if (localArchive) throw new Error(`Local building archive returned HTTP ${response.status}`);
-        if (response.status >= 500) overtureDown = Date.now() + 60000;
-      } catch (error) {
-        if (localArchive || signal.aborted) throw error;
-        console.warn("Overture buildings unavailable; using OpenStreetMap", error);
-        overtureDown = Date.now() + 60000;
-      }
+  async function readTile(x, y, signal) {
+    if (localArchive) {
+      const response = await fetch(`${api}/buildings/overture/14/${x}/${y}?render=1`,
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) });
+      if (!response.ok) throw new Error(`Local building archive returned HTTP ${response.status}`);
+      return { source: "overture", bytes: response.status === 204 ? null : await response.arrayBuffer() };
     }
-    const url = (await templateUrl()).replace("{z}", Z).replace("{x}", x).replace("{y}", y);
+    const { urlOf } = await streetTileSource(tilesUrl);
+    const url = urlOf({ x, y, z: Z });
     // The download is shared with the painted streets, so it goes on; only this tile stops waiting for it.
     const dropped = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
     const bytes = await Promise.race([streetBytes(url), dropped]);
@@ -459,54 +388,49 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       .catch(() => null);
   }
 
-  // Shaped and coloured OpenStreetMap buildings for a tile (domes, spires, pitched roofs); null when
-  // Overpass is busy, which only costs the tile its flat-topped stand-ins.
-  let landmarksDown = 0;
-  function readLandmarks(x, y) {
-    if (Date.now() < landmarksDown) return Promise.resolve(null);
-    return fetch(`${api}/buildings/landmarks/14/${x}/${y}`, { signal: AbortSignal.timeout(90000) })
-      .then((response) => {
-        if (response.ok) return response.json();
-        if (response.status >= 500) landmarksDown = Date.now() + 120000;
-        return null;
-      })
-      .catch(() => null);
-  }
-
   // --- Putting meshes on the globe ---
 
-  const arrived = []; // [entry, mesh], waiting for a frame
-  let frame = 0;
-
-  function place(entry, mesh) {
-    const old = entry.primitive;
-    entry.packedFootprints = mesh?.footprints ?? null;
-    entry.primitive = mesh && scene.primitives.add(new BuildingMesh(mesh, { kind: "building", tile: entry },
-      buildingAppearance(entry.street ? earth.basemapId : "satellite")));
-    // A tile new to the view waits, ready but unseen, until the others are ready too.
-    if (!old && entry.status === "loading" && wantedKeys.has(entry.key)) entry.held = true;
-    if (entry.primitive) entry.primitive.show = visible() && !entry.held;
-    if (old) scene.primitives.remove(old);
-    entry.status = mesh ? "ok" : "empty";
+  // All tiles share one upload allowance. A dense tile can span several frames,
+  // and the previous mesh stays visible until its replacement is ready.
+  let movingCamera = false;
+  const gpuUpload = { frame: -1, left: 0 };
+  function uploadBudget(frameState) {
+    if (gpuUpload.frame !== frameState.frameNumber) {
+      gpuUpload.frame = frameState.frameNumber;
+      gpuUpload.left = movingCamera || earth.lightDetail ? UPLOAD_BYTES_MOVING : UPLOAD_BYTES_SETTLED;
+      frameState.afterRender.push(() => true);
+    }
+    return gpuUpload;
   }
 
-  function nextFrame() {
-    frame = 0;
-    let vertices = 0;
-    while (arrived.length && vertices < VERTICES_A_FRAME) {
-      const [entry, mesh, done] = arrived.shift();
-      if (!entry.cancelled) { place(entry, mesh); vertices += (mesh?.positions.length ?? 0) / 3; }
-      done();
-    }
+  function place(entry, footprints, primitive) {
+    const old = entry.primitive;
+    entry.packedFootprints = footprints;
+    entry.primitive = primitive;
+    if (!old && entry.status === "loading" && wantedKeys.has(entry.key)) entry.held = true;
+    if (primitive) primitive.show = visible() && !entry.held;
+    if (old) scene.primitives.remove(old);
+    entry.status = primitive ? "ok" : "empty";
     scene.requestRender();
-    if (arrived.length) frame = requestAnimationFrame(nextFrame);
   }
 
   function show(entry, mesh) {
+    if (!mesh) {
+      place(entry, null, null);
+      return Promise.resolve();
+    }
+    const { footprints } = mesh;
     return new Promise((done) => {
-      arrived.push([entry, mesh, done]);
-      // A hidden page gets no frames, and has nobody to keep smooth.
-      frame ||= document.hidden ? setTimeout(nextFrame, 0) : requestAnimationFrame(nextFrame);
+      const primitive = new BuildingMesh(mesh, { kind: "building", tile: entry },
+        buildingAppearance(earth.streetView ? earth.basemapId : "satellite"), uploadBudget, () => {
+          if (entry.uploading?.primitive !== primitive) return;
+          entry.uploading = null;
+          place(entry, footprints, primitive);
+          done();
+        });
+      entry.uploading = { primitive, done };
+      scene.primitives.add(primitive);
+      scene.requestRender();
     });
   }
 
@@ -559,14 +483,13 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   // The smallest footprint (m²) worth drawing, by distance: sheds add thousands of triangles and little else.
   const minAreaOf = (detail, street) => (street ? [2, 16, 60] : clearance() > 1500 ? [40, 80, 120] : [12, 24, 60])[detail];
 
-  async function build(entry) {
+  async function build(entry, bevelAt) {
     const { key, x, y, street, detail } = entry;
     const refresh = entry.status !== "loading"; // finer detail for a tile on screen, which stays until that is ready
     try {
-      const near = Math.max(Math.abs(x - centreTile[0]), Math.abs(y - centreTile[1])) <= 1;
       const heightsAsk = street ? null : readHeights(x, y);
       const groundAsk = groundGrid(viewer, x, y, street, detail);
-      let { source, bytes } = await readTile(x, y, entry.controller.signal, street);
+      const { source, bytes } = await readTile(x, y, entry.controller.signal);
       if (entry.cancelled) return;
       // Heights already on the server's disk arrive with the footprints; a cold read (several seconds) is
       // not waited for, and is ready the next time the tile loads.
@@ -585,25 +508,16 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       entry.worker = entry.worker?.gone ? null : entry.worker;
       entry.worker ??= workers().reduce((best, worker) => (worker.busy < best.busy ? worker : best));
       const job = () => ({ kind: "build", key, x, y, source, bytes, heights: heights?.slice(0) ?? null, ground, street,
-        minArea: minAreaOf(detail, street), sites: designed.sitesIn(entry.key), landmark });
+        minArea: minAreaOf(detail, street), bevelAt, sites: designed.sitesIn(entry.key), landmark });
       entry.maskDirty = false;
-      let made = await ask(entry.worker, job(), bytes ? [bytes] : []);
-      if (made.empty && source === "overture" && !localArchive && !entry.cancelled) {
-        ({ source, bytes } = await readTile(x, y, entry.controller.signal, street, true));
-        if (entry.cancelled) return;
-        made = await ask(entry.worker, job(), [bytes]);
-      }
+      const made = await ask(entry.worker, job(), bytes ? [bytes] : []);
       if (entry.cancelled) return;
+      entry.bevelAt = bevelAt;
       entry.source = source;
       nameSource(entry, made);
       await show(entry, made.mesh);
-      if (entry.maskDirty) void repaint(entry);
+      if (entry.maskDirty || entry.change) void repaint(entry);
       if (scene.globe.tilesLoaded) scheduleGroundCheck();
-      // Domes and spires come from a slow service: the tile is drawn again when they are in.
-      if (!street && near && source === "osm" && !entry.cancelled) {
-        void readLandmarks(x, y).then((found) => { if (found?.parts?.length && !entry.cancelled) return repaint(entry, { marks: found.parts }); })
-          .catch((error) => console.warn("Landmark roofs could not be drawn", error));
-      }
       return true;
     } catch (error) {
       if (entry.cancelled) return;
@@ -614,10 +528,17 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       setTimeout(() => { if (tiles.get(key) === entry) plan(); }, 8200);
     } finally {
       entry.refining = false;
+      if (!entry.cancelled && entry.change && entry.status !== "error") void repaint(entry);
     }
   }
 
   function nameSource(entry, { marks }) {
+    if (!credited && entry.source === "osm") {
+      credited = true;
+      viewer.creditDisplay?.addStaticCredit?.(new Cesium.Credit(
+        'Buildings: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, OpenFreeMap',
+      ));
+    }
     const name = entry.source === "overture" ? "Overture Maps (OSM, Microsoft, Google)" : "OpenStreetMap";
     entry.sourceName = marks ? `${name}; roofs from OpenStreetMap` : name;
   }
@@ -625,7 +546,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   // The same tile again after a landmark model arrived or left, or finer terrain. One at a time per tile.
   async function repaint(entry, change = {}) {
     entry.change = { ...entry.change, ...change };
-    if (entry.painting) return;
+    if (entry.painting || entry.refining || entry.status === "loading") return;
     entry.painting = true;
     try {
       while (entry.change && !entry.cancelled) {
@@ -633,7 +554,9 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
         entry.change = null;
         entry.maskDirty = false;
         const made = await ask(entry.worker, { kind: "paint", key: entry.key, ...next, sites: designed.sitesIn(entry.key) });
-        if (made.same || made.cancelled || entry.cancelled) continue;
+        if (made.cancelled || entry.cancelled) continue;
+        if (Object.hasOwn(next, "bevelAt")) entry.bevelAt = next.bevelAt;
+        if (made.same) continue;
         nameSource(entry, made);
         await show(entry, made.mesh);
       }
@@ -645,11 +568,11 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   }
 
   function pump() {
-    const most = street && earth.budget?.tier === "high" && !earth.lightDetail ? 6 : 3;
+    const most = movingCamera ? 2 : street && earth.budget?.tier === "high" && !earth.lightDetail ? 6 : 3;
     while (busy < most && queue.length) {
-      const { key, detail } = queue.shift();
+      const { key, detail, bevelAt } = queue.shift();
       const entry = tiles.get(key);
-      if (!entry || entry.cancelled || (detail == null ? entry.started : entry.refining)) continue;
+      if (!entry || entry.cancelled || (detail == null ? entry.started : entry.refining || entry.painting)) continue;
       const priorDetail = entry.detail;
       if (detail != null) Object.assign(entry, { detail, refining: true });
       entry.started = true;
@@ -667,7 +590,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
         if (entry.status === "loading" && tiles.get(entry.key) === entry) drop(entry.key);
         free();
       }, 60000);
-      build(entry).then((ready) => {
+      build(entry, bevelAt).then((ready) => {
         if (detail != null && !ready) entry.detail = priorDetail;
       }).finally(() => { clearTimeout(timer); free(); });
     }
@@ -681,6 +604,11 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     entry.controller?.abort();
     if (entry.worker && !entry.worker.gone) entry.worker.port.postMessage({ kind: "drop", key });
     landmarkMeshes.drop(key);
+    if (entry.uploading) {
+      scene.primitives.remove(entry.uploading.primitive);
+      entry.uploading.done();
+      entry.uploading = null;
+    }
     if (entry.primitive) scene.primitives.remove(entry.primitive);
     tiles.delete(key);
   }
@@ -752,7 +680,6 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     }
     if (height > MAX_HEIGHT) return;
     const [cx, cy] = tileOf(lon, lat);
-    centreTile = [cx, cy];
     const wanted = tilesInView(height);
     if (!wanted.length) wanted.push({ x: cx, y: cy, distance: 0 });
     const now = Date.now();
@@ -763,23 +690,33 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       if (entry.status === "loading" && (!entry.started || now - entry.used > PAN_GRACE_MS)) drop(key);
     }
     const finer = [];
+    const bevelCenter = !air && !moving && earth.budget?.tier !== "low" && !earth.lightDetail &&
+      height <= BEVEL_VIEW_HEIGHT ? { lon, lat } : null;
+    const lonScale = Math.cos(Cesium.Math.toRadians(lat));
     for (const { x, y, distance } of wanted) {
       const key = `${x}/${y}`;
+      const bevelAt = distance < 900 ? bevelCenter : null;
       const detail = height <= CLOSE_DETAIL_HEIGHT && distance < 2600 ? 0 : distance < 5200 ? 1 : 2;
       const entry = tiles.get(key);
       if (entry) entry.used = now;
       // A tile queued earlier but not started yet goes back in the (rebuilt) queue, nearest first.
-      if (entry?.status === "loading") { if (!entry.started) { entry.detail = detail; queue.push({ key }); } continue; }
+      if (entry?.status === "loading") { if (!entry.started) { entry.detail = detail; queue.push({ key, bevelAt }); } continue; }
       if (entry && !(entry.status === "error" && now > entry.retryAt)) {
-        if (detail < entry.detail && entry.status === "ok" && !entry.refining && !moving) finer.push([entry, detail]);
+        if (entry.status === "ok" && !entry.refining && !entry.painting && !moving) {
+          if (bevelAt && entry.detail === 0) {
+            const prior = entry.bevelAt;
+            // Keep the cached geometry for small pans. Recenter the bevels on a settled, larger move.
+            if (!prior || Math.hypot(((lon - prior.lon + 540) % 360 - 180) * lonScale, lat - prior.lat) > 0.0045) void repaint(entry, { bevelAt });
+          } else if (detail < entry.detail) finer.push({ key, detail, bevelAt });
+        }
         continue;
       }
       if (entry) drop(key);
       tiles.set(key, new Tile({ key, x, y, street, detail, used: now }));
-      queue.push({ key });
+      queue.push({ key, bevelAt });
     }
     // Small buildings come in as a far tile gets close; the tile on screen stays until they are ready.
-    for (const [entry, detail] of finer) queue.push({ key: entry.key, detail });
+    queue.push(...finer);
     const world = 2 ** Z, spare = new Map();
     if (!moving && !air && height <= CLOSE_DETAIL_HEIGHT) for (const { x, y, distance } of wanted) if (distance < 2600) {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
@@ -808,6 +745,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     groundTimer = 0;
     const key = keys.shift();
     if (!key || !visible() || flying()) return;
+    if (movingCamera) { scheduleGroundCheck(); return; }
     groundTimer = setTimeout(() => checkGround(keys), earth.lightDetail ? 125 : 75);
     const entry = tiles.get(key);
     if (entry?.status !== "ok" || !entry.ground || entry.painting || entry.refining) return;
@@ -844,19 +782,15 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   });
 
   document.addEventListener("earth:basemap", () => {
-    const next = earth.streetView && !localArchive;
-    if (next === street) {
-      if (street) for (const entry of tiles.values()) {
-        if (entry.primitive) entry.primitive.appearance = buildingAppearance(earth.basemapId);
-      }
-      return;
+    const appearance = buildingAppearance(earth.streetView ? earth.basemapId : "satellite");
+    for (const entry of tiles.values()) {
+      if (entry.primitive) entry.primitive.appearance = appearance;
+      if (entry.uploading) entry.uploading.primitive.appearance = appearance;
     }
-    street = next;
-    queue.length = 0;
-    for (const key of tiles.keys()) drop(key);
-    plan();
   });
+  viewer.camera.moveStart.addEventListener(() => { movingCamera = true; });
   function planWhenSettled() {
+    movingCamera = false;
     clearTimeout(planTimer);
     planTimer = 0;
     clearTimeout(settledPlan);

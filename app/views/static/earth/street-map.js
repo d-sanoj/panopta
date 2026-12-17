@@ -4,9 +4,8 @@
 // tile below it. So most of a zoom repaints data that is already decoded, with no download to wait for.
 
 import * as Cesium from "../vendor/cesium/index.js";
-import { getJSON } from "./net.js";
 import { withRetry } from "./robust.js";
-import { serveStreetTiles } from "./street-tiles.js";
+import { serveStreetTiles, streetTileSource } from "./street-tiles.js";
 
 const SIZE = 512;
 const MAX_LEVEL = 19;
@@ -38,7 +37,7 @@ function workers() {
       pending.delete(data.id);
       worker.busy--;
       if (data.error) job.reject(new Error(data.error));
-      else job.resolve(data.image);
+      else job.resolve(data.rows ?? data.image);
     };
     worker.port.onerror = () => failAll(worker);
     serveStreetTiles(worker.port);
@@ -88,13 +87,14 @@ export function streetSource(x, y, z, deepest = 14) {
   return { x: Math.floor(x / span), y: Math.floor(y / span), z: level, span, column: x % span, row: y % span };
 }
 
-export async function streetProvider(tileJsonUrl, credit, theme, names, lowMemory = false) {
+export async function streetLabelRows(tileJsonUrl, source, language) {
+  const { urlOf } = await streetTileSource(tileJsonUrl);
+  return paint({ url: urlOf(source), source, language });
+}
+
+export async function streetProvider(tileJsonUrl, credit, theme, lowMemory = false) {
   workers();
-  const source = await withRetry(() => getJSON(tileJsonUrl, { signal: AbortSignal.timeout(5000) }), { attempts: 2 });
-  const template = source?.tiles?.[0];
-  if (!template) throw new Error("The street map returned no tile URL.");
-  const deepest = source.maxzoom ?? 14;
-  const urlOf = ({ x, y, z }) => template.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+  const { template, deepest, urlOf } = await withRetry(() => streetTileSource(tileJsonUrl), { attempts: 2 });
   // Cesium picks levels by this size. Understating it by half a level keeps a tile from being enlarged until
   // its roads look thick and soft; small devices keep the cheaper level.
   const logical = lowMemory ? SIZE / 2 : Math.round(SIZE / 2 / Math.SQRT2);
@@ -108,7 +108,7 @@ export async function streetProvider(tileJsonUrl, credit, theme, names, lowMemor
     // Undefined tells Cesium to ask again, nearest tiles first.
     if (pending.size >= MAX_PENDING) return undefined;
     const { span, column, row, ...tile } = streetSource(x, y, z, deepest);
-    return paint({ url: urlOf(tile), theme, names, z, span, column, row, top: y / 2 ** z, bottom: (y + 1) / 2 ** z });
+    return paint({ url: urlOf(tile), theme, z, span, column, row, top: y / 2 ** z, bottom: (y + 1) / 2 ** z });
   };
   /** Loads the source tiles under these points for an imagery level. */
   provider.warmSource = (points, level) => {

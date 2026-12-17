@@ -8,6 +8,7 @@ import { getJSON, isShortPlusCode, placeSearchUrl } from "./net.js";
 const RECENT_KEY = "panopta.recentPlaces";
 const MAX_RECENT = 5;
 const MAX_ROWS = 8;
+const addressQuery = (text) => /^\d+[a-z]?\s+.*[a-z]/i.test(text);
 
 // Simple line icons, 24 units square.
 const ICONS = {
@@ -185,23 +186,26 @@ export function createSearch({ earth, layers, air, say, api }) {
       { heading: "Go to", rows: views().slice(0, recent.length ? 3 : 6).map(viewRow) }], { ready: false });
   }
 
-  function showFound(q, places = []) {
+  function showFound(q, places = [], submitted = false) {
     const found = ranked([...localRows(q), ...places], q).slice(0, MAX_ROWS);
     const request = readsAsRequest(q, layers.catalog);
     // For a name, Ask waits until the places are in: rows must not move under the pointer.
-    const question = ask && (request || !searching) ? [askRow(q)] : [];
+    const address = addressQuery(q);
+    const question = ask && !address && (request || !searching) ? [askRow(q)] : [];
     const first = question.length && request;
-    const note = searching ? "Searching…" : !found.length && q.length >= 3 ? "No place, layer or flight has that name." : "";
+    const note = searching ? "Searching…" : found.length || q.length < 3 ? ""
+      : address ? (submitted ? "No exact address found." : "Press Enter to look up this address.")
+      : "No place, layer or flight has that name.";
     show([{ rows: first ? [...question, ...found] : [...found, ...question] }], { note });
   }
 
-  async function searchPlaces(q) {
+  async function searchPlaces(q, { submitted = false } = {}) {
     controller?.abort();
     const mine = controller = new AbortController();
     let places = [];
     try {
       const reference = isShortPlusCode(q) ? earth.center() : null;
-      const data = await getJSON(placeSearchUrl(api, q, reference), { signal: mine.signal });
+      const data = await getJSON(placeSearchUrl(api, q, reference, { suggest: !submitted }), { signal: mine.signal });
       places = (Array.isArray(data) ? data : data.features ?? []).filter((feature) => feature?.geometry?.type === "Point").map((feature) => placeRow({
         title: feature.properties.title, sub: feature.properties.subtitle,
         lon: feature.geometry.coordinates[0], lat: feature.geometry.coordinates[1], zoom: Number(feature.properties.Zoom) || 12,
@@ -209,8 +213,9 @@ export function createSearch({ earth, layers, air, say, api }) {
     } catch { /* no place matched, or the search is down: layers and call signs still show */ }
     if (controller !== mine || mine.signal.aborted || input.value.trim() !== q) return;
     searching = false;
-    showFound(q, places);
+    showFound(q, places, submitted);
     if (runWhenReady && rows.length) choose(rows[0]);
+    runWhenReady = false;
   }
 
   input.addEventListener("input", () => {
@@ -227,9 +232,18 @@ export function createSearch({ earth, layers, air, say, api }) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const row = rows[Math.max(0, active)];
-    if (!input.value.trim() && active < 0) return;
-    // Enter came before the places did: wait for them instead of taking whatever is on top so far.
-    if (searching && active <= 0 && !(row?.kind === "ask" && readsAsRequest(input.value, layers.catalog))) { runWhenReady = true; return; }
+    const q = input.value.trim();
+    if (!q && active < 0) return;
+    const request = readsAsRequest(q, layers.catalog);
+    const lookUp = addressQuery(q) || (!request && (searching || !row || row.kind === "ask"));
+    if (q.length >= 3 && !readPoint(q) && lookUp && active <= 0) {
+      clearTimeout(timer);
+      runWhenReady = true;
+      searching = true;
+      showFound(q);
+      searchPlaces(q, { submitted: true });
+      return;
+    }
     if (row) choose(row);
   });
   input.addEventListener("keydown", (event) => {

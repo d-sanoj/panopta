@@ -24,10 +24,44 @@ test("foundations keep level roofs above terrain and connect to the downhill gra
   assert.ok(rounded.includes(113), "uphill foundation stays connected");
   assert.ok(heights.some(height => Math.abs(height - 120.6) < 0.01), "the full five metre height clears the uphill edge");
   assert.ok(Math.abs(Math.max(...heights) - 123.6) < 0.01, "the elevated part shares the parent's foundation datum");
-  const facade = mesh.geometry.attributes.facade.values;
-  const wallVertices = heights.flatMap((height, i) => facade[4 * i + 3] > 0 ? [[height, facade[4 * i + 1]]] : []);
-  assert.ok(wallVertices.some(([height, floor]) => height < 100 && floor < 0), "downhill foundations have no facade floors");
-  assert.ok(wallVertices.every(([height, floor]) => floor < 0 || height > 115), "all facade floors are above the uphill grade");
+});
+
+test("solid roofs keep their mapped colour without a texture attribute", async () => {
+  const ring = [0, 0, 0.0004, 0, 0.0004, 0.0004, 0, 0.0004];
+  const part = { ring, uv: [0.5, 0.5], base: 0, height: 12, tint: 1, style: 1,
+    colour: "#28323c", roofColour: "#783c28" };
+  const { geometry } = await meshOf([part], () => 0, () => false);
+  assert.deepEqual(Object.keys(geometry.attributes), ["position", "buildingColor"]);
+  const colours = geometry.attributes.buildingColor.values;
+  const roof = Array.from(colours.slice(-16));
+  assert.deepEqual(roof, [...roof.slice(0, 4), ...roof.slice(0, 4), ...roof.slice(0, 4), ...roof.slice(0, 4)]);
+  assert.deepEqual(roof.slice(0, 3), [120, 60, 40]);
+  assert.deepEqual(Array.from(colours.slice(0, 3)), [40, 50, 60]);
+});
+
+test("nearby flat roofs bevel with the original footprints and vertex count", async () => {
+  const ring = [0, 0, 0.0004, 0, 0.0004, 0.0004, 0, 0.0004];
+  const reverse = [0, 0, 0, 0.0004, 0.0004, 0.0004, 0.0004, 0];
+  const part = { ring, uv: [0.5, 0.5], base: 0, height: 12, tint: 1,
+    west: 0, south: 0, east: 0.0004, north: 0.0004 };
+  const mesh = (parts, near) => meshOf(parts, () => 0, () => false, null, true, near);
+  const near = { lon: 0, lat: 0 };
+  for (const outline of [ring, reverse]) {
+    const [plain, beveled] = await Promise.all([mesh([{ ...part, ring: outline }]), mesh([{ ...part, ring: outline }], near)]);
+    assert.equal(beveled.geometry.attributes.position.values.length, plain.geometry.attributes.position.values.length);
+    assert.equal(beveled.geometry.indices.length - plain.geometry.indices.length, 4 * 6);
+    assert.deepEqual(beveled.footprints[0].ring, outline);
+    assert.ok(beveled.geometry.indices.every(index => index < beveled.geometry.attributes.position.values.length / 3));
+    const wallTop = beveled.geometry.attributes.position.values.subarray(6, 9);
+    assert.ok(Math.abs(Math.hypot(...wallTop) - 6378137 - 11.55) < 0.01);
+    const cap = beveled.geometry.attributes.position.values.subarray(-12, -9);
+    assert.ok(cap[1] > 0.4 && cap[2] > 0.4, "the solid roof starts just inside the original corner");
+  }
+  const [plain, far, crowded] = await Promise.all([
+    mesh([part]), mesh([part], { lon: 0.03, lat: 0 }), mesh(Array.from({ length: 70 }, () => ({ ...part })), near),
+  ]);
+  assert.equal(far.geometry.indices.length, plain.geometry.indices.length);
+  assert.equal(crowded.geometry.indices.length - 70 * plain.geometry.indices.length, 64 * 4 * 6);
 });
 
 test("an interior terrain bump sets the floor height even when the center and corners are lower", () => {

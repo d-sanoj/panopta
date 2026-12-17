@@ -1,8 +1,7 @@
 // Thousands of tiny 3D vehicles in a handful of draw calls: one instanced draw per kind of vehicle (car,
 // van, lorry, articulated lorry, bus). The mesh of each kind sits on the GPU once; per vehicle the CPU
 // writes only where it is, which way it faces, which way is up and its paint (12 floats), and the GPU
-// places, turns and lights every copy. A vehicle far from the eye grows just enough to stay a few pixels
-// long, so from a few kilometres up the streets still read as moving traffic instead of vanishing.
+// places, turns and lights every copy at its real size.
 //
 // Offsets are relative to a centre near the vehicles (float32 holds them to millimetres there); the draw
 // command's model matrix carries the centre in double precision, so nothing wobbles close up.
@@ -11,8 +10,6 @@ import { Cesium } from "./scene.js";
 import { buildMesh, VEHICLES } from "./boxmodels.js";
 
 export const STRIDE = 12; // floats per vehicle: offset xyz, forward xyz, up xyz, colour rgb
-const MIN_PIXELS = 8; // the shortest a vehicle may look on screen, in pixels
-const MAX_SCALE = 160; // and the most it may grow to get there
 
 const VS = `
 in vec3 position;
@@ -22,15 +19,11 @@ in vec3 iOffset;
 in vec3 iForward;
 in vec3 iUp;
 in vec3 iColor;
-uniform float u_pixelFactor;
-uniform float u_length;
 out vec3 v_normalEC;
 out vec3 v_color;
 void main() {
   vec3 left = cross(iUp, iForward);
-  float distance = length((czm_modelView * vec4(iOffset, 1.0)).xyz);
-  float scale = clamp(${MIN_PIXELS.toFixed(1)} * distance * u_pixelFactor / u_length, 1.0, ${MAX_SCALE.toFixed(1)});
-  vec3 local = iOffset + (iForward * position.x + left * position.y + iUp * position.z) * scale;
+  vec3 local = iOffset + iForward * position.x + left * position.y + iUp * position.z;
   v_normalEC = czm_normal * (iForward * normal.x + left * normal.y + iUp * normal.z);
   v_color = color.a > 0.5 ? color.rgb * iColor : color.rgb;
   gl_Position = czm_modelViewProjection * vec4(local, 1.0);
@@ -54,7 +47,6 @@ export class VehicleInstances {
     this.center = new Cesium.Cartesian3();
     this._matrix = new Cesium.Matrix4();
     this._bounds = new Cesium.BoundingSphere(new Cesium.Cartesian3(), 1);
-    this._pixelFactor = 0.001;
     this._dirty = false;
   }
 
@@ -78,11 +70,6 @@ export class VehicleInstances {
     d[i + 9] = r; d[i + 10] = g; d[i + 11] = b;
   }
 
-  /** How many times its real size the shader draws a vehicle this far away, up to `most`. */
-  grownAt(kind, distance, most) {
-    return Math.min(most, Math.max(1, MIN_PIXELS * distance * this._pixelFactor / this.kinds.get(kind).mesh.length));
-  }
-
   commit() { this._dirty = true; }
 
   /** How many vehicles of each kind are drawn. */
@@ -99,9 +86,6 @@ export class VehicleInstances {
       this._program = Cesium.ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: LOCATIONS });
       this._renderState = Cesium.RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true, face: Cesium.CullFace.BACK } });
     }
-    // Metres per pixel at one metre from the eye: the shader's yardstick for "a few pixels long".
-    const frustum = frameState.camera.frustum;
-    this._pixelFactor = (2 * Math.tan((frustum.fovy ?? 1) / 2)) / Math.max(1, context.drawingBufferHeight);
     const dirty = this._dirty;
     this._dirty = false;
     for (const kind of this.kinds.values()) {
@@ -133,12 +117,10 @@ export class VehicleInstances {
       });
       kind.instances = instances;
       kind.capacity = kind.data.length / STRIDE;
-      const length = mesh.length;
       kind.command = new Cesium.DrawCommand({
         vertexArray: kind.array, shaderProgram: this._program, renderState: this._renderState,
         primitiveType: Cesium.PrimitiveType.TRIANGLES, pass: Cesium.Pass.OPAQUE, owner: this,
         modelMatrix: this._matrix, boundingVolume: this._bounds,
-        uniformMap: { u_pixelFactor: () => this._pixelFactor, u_length: () => length },
       });
       return;
     }

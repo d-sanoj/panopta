@@ -1,6 +1,5 @@
 // Paints street tiles from OpenMapTiles vector data, away from the main thread (see street-map.js).
-// In: {id, url, theme, names, z, span, column, row, top, bottom}, or {warm: url} to fetch and decode ahead.
-// Out: {id, image} or {id, error}.
+// Accepts imagery jobs, named-feature jobs, and source-tile warmups.
 
 import { readLayers } from "../city-mvt.js";
 import { streetBytes } from "./street-tiles-worker.js";
@@ -9,12 +8,14 @@ import { matches, nightPositron, paintLayers, polarAlpha, polarStops, touchesPol
 const SIZE = 512;
 const RATIO = 2; // canvas pixels per style pixel
 const DECODED = 24;
-const NAMES_FROM = 15;
 const BATCH_POINTS = 600; // a path with a whole city in it draws far slower than the same shapes in small paths
 const FIELDS = new Set(["class", "subclass", "brunnel", "admin_level", "maritime", "disputed", "claimed_by", "service", "name", "ref"]);
-// Not ferries, whose names would float on open water, or railways.
-const STREETS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "track", "path"]);
-const TEXT = { light: { color: "#454545", halo: "#f2f3f0" }, dark: { color: "#e5e5e3", halo: "#4e504c" } };
+const PLACE_KIND = { city: "locality", town: "locality", village: "locality", suburb: "borough",
+  quarter: "macrohood", neighbourhood: "neighborhood", hamlet: "microhood" };
+const POI_PRIORITY = { hospital: 20, railway: 20, airport: 20, library: 16, school: 16, college: 16,
+  university: 16, museum: 16, park: 16, police: 15, town_hall: 15, bus: 14, attraction: 12,
+  stadium: 12, zoo: 12, pharmacy: 8, supermarket: 8, grocery: 8, shop: 5, restaurant: 5, cafe: 5 };
+const ROAD_RANK = { motorway: 30, trunk: 29, primary: 28, secondary: 27, tertiary: 26, minor: 24, service: 22, track: 20, path: 18 };
 
 const canvas = new OffscreenCanvas(SIZE, SIZE);
 const context = canvas.getContext("2d");
@@ -66,7 +67,7 @@ function pieces({ properties, rings }, type) {
 async function decode(url) {
   const [{ light: { layers } }, bytes] = await Promise.all([styles(), streetBytes(url)]);
   const wanted = [...new Set(layers.map(({ source }) => source))];
-  const read = [[3, readLayers(bytes, wanted, 3, FIELDS)], [2, readLayers(bytes, [...wanted, "transportation_name"], 2, FIELDS)]]
+  const read = [[3, readLayers(bytes, wanted, 3, FIELDS)], [2, readLayers(bytes, wanted, 2, FIELDS)]]
     .map(([type, found]) => [type, Object.fromEntries(Object.entries(found).map(([name, { extent, features }]) =>
       [name, { extent, features: features.flatMap(feature => pieces(feature, type)) }]))]);
   const byType = Object.fromEntries(read);
@@ -76,8 +77,7 @@ async function decode(url) {
     const features = layer?.features.filter(feature => matches(filter, feature));
     if (features?.length) groups.set(id, { extent: layer.extent, features });
   }
-  const named = byType[2].transportation_name;
-  return { groups, names: named && { ...named, features: named.features.filter(({ properties }) => STREETS.has(properties.class)) } };
+  return { groups };
 }
 
 function tile(url) {
@@ -117,53 +117,105 @@ function draw(features, scale, left, top, closed, limit, finish) {
   if (size) finish();
 }
 
-function drawNames(features, scale, left, top, { color, halo }) {
-  const used = [];
-  const drawn = new Set();
-  context.font = "500 21px 'Noto Sans', system-ui, sans-serif";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.lineJoin = "round";
-  context.fillStyle = color;
-  context.strokeStyle = halo;
-  context.lineWidth = 4;
-  for (const { properties, rings } of features) {
-    const name = properties.name || properties.ref;
-    if (!name || drawn.has(name) || name.length > 38) continue;
-    const width = context.measureText(name).width;
-    const radius = width / 2 + 8;
-    let best = null;
-    for (const ring of rings) for (let i = 2; i < ring.length; i += 2) {
-      const dx = (ring[i] - ring[i - 2]) * scale, dy = (ring[i + 1] - ring[i - 1]) * scale;
-      const length = Math.hypot(dx, dy);
-      if (length < width + 12 || (best && length <= best.length)) continue;
-      const startX = ring[i - 2] * scale - left, startY = ring[i - 1] * scale - top;
-      const inset = Math.min(0.5, radius / length);
-      const middle = ((SIZE / 2 - startX) * dx + (SIZE / 2 - startY) * dy) / (length * length);
-      const t = Math.max(inset, Math.min(1 - inset, middle));
-      const x = startX + dx * t, y = startY + dy * t;
-      // A name crossing the tile's edge would be cut, because the next tile places its own.
-      const reachX = Math.abs(dx / length) * radius + 14, reachY = Math.abs(dy / length) * radius + 14;
-      if (x < reachX || x > SIZE - reachX || y < reachY || y > SIZE - reachY) continue;
-      if (used.some(other => Math.hypot(x - other.x, y - other.y) < radius + other.radius)) continue;
-      best = { x, y, length, radius, angle: Math.atan2(dy, dx) };
+async function namesOf({ url, source: { x, y, z }, language }) {
+  const bytes = await streetBytes(url);
+  const fields = new Set(["class", "subclass", "rank", "name", "ref", "iata", "housenumber",
+    `name:${language}`, `name_${language}`, "name:latin"]);
+  const nameOf = props => props[`name:${language}`] || props[`name_${language}`] || props.name || props["name:latin"] || props.ref;
+  const position = (px, py, extent) => {
+    const scale = 2 ** z;
+    return [(x + px / extent) / scale * 360 - 180,
+      Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + py / extent) / scale))) * 180 / Math.PI];
+  };
+  const within = (x, y, extent) => x >= 0 && y >= 0 && x < extent && y < extent;
+  const pointKinds = ["place", "poi", "park", "water_name", "aerodrome_label"];
+  if (z >= 14) pointKinds.push("housenumber");
+  const points = readLayers(bytes, pointKinds, 1, fields);
+  const lines = readLayers(bytes, ["transportation_name", "water_name", "waterway"], 2, fields);
+  const local = [];
+  const details = new Map();
+  for (const [layer, { features, extent }] of Object.entries(points)) {
+    for (const { properties, rings } of features) {
+      const type = properties.subclass || properties.class;
+      const priority = Math.max(POI_PRIORITY[type] ?? 0, POI_PRIORITY[properties.class] ?? 0);
+      const [px, py] = rings[0] ?? [];
+      const name = layer === "housenumber" ? String(properties.housenumber ?? "") : nameOf(properties) || properties.iata;
+      const kind = layer === "place" ? PLACE_KIND[properties.class]
+        : layer === "poi" ? (priority >= 12 ? "facility" : "poi")
+        : layer === "aerodrome_label" ? "airport" : layer === "water_name" ? "water"
+        : layer === "housenumber" ? "address" : "park";
+      if (!kind || !name || name.length > 64 || !within(px, py, extent)) continue;
+      const prominence = kind === "address" ? 0 : Math.max(0, 22 - (Number(properties.rank) || 10)) + priority;
+      const row = [...position(px, py, extent), name, kind, prominence];
+      if (kind !== "poi" && kind !== "facility" && kind !== "address") {
+        local.push(row);
+        continue;
+      }
+      // Keep some named features in every neighborhood, even when a tile contains thousands of businesses.
+      const grid = kind === "address" ? 52 : 12;
+      const key = `${kind}|${Math.floor(grid * px / extent)}|${Math.floor(grid * py / extent)}`;
+      const cell = details.get(key) ?? [];
+      cell.push(row);
+      if (cell.length > 2) {
+        cell.sort((a, b) => b[4] - a[4] || a[2].length - b[2].length);
+        cell.length = 2;
+      }
+      details.set(key, cell);
     }
-    if (!best) continue;
-    const { x, y, angle } = best;
-    context.save();
-    context.translate(x, y);
-    context.rotate(Math.abs(angle) > Math.PI / 2 ? angle - Math.sign(angle) * Math.PI : angle);
-    context.strokeText(name, 0, 0);
-    context.fillText(name, 0, 0);
-    context.restore();
-    used.push(best);
-    drawn.add(name);
-    if (used.length === 12) break;
   }
+  const roads = lines.transportation_name;
+  const cells = new Map();
+  for (const { properties, rings } of roads?.features ?? []) {
+    const name = nameOf(properties), importance = ROAD_RANK[properties.class];
+    if (!importance || !name || name.length > 55) continue;
+    const extent = roads.extent;
+    for (const ring of rings) for (let i = 2; i < ring.length; i += 2) {
+      const ax = ring[i - 2], ay = ring[i - 1], bx = ring[i], by = ring[i + 1];
+      const length = Math.hypot(bx - ax, by - ay);
+      if (length < 5) continue;
+      const samples = Math.ceil((z >= 14 ? 24 : 8) * length / extent);
+      for (let sample = 0; sample < samples; sample++) {
+        const fraction = (sample + 0.5) / samples;
+        const x = ax + (bx - ax) * fraction, y = ay + (by - ay) * fraction;
+        if (!within(x, y, extent)) continue;
+        const grid = z >= 14 ? 6 : 4;
+        const cell = Math.floor(grid * x / extent) + grid * Math.floor(grid * y / extent);
+        const named = cells.get(cell) ?? new Map();
+        cells.set(cell, named);
+        const previous = named.get(name);
+        if (previous && (length < previous.length || (length === previous.length && previous.rows.length >= 3))) continue;
+        const row = [...position(x, y, extent), name, "street", importance,
+          ...position(ax, ay, extent), ...position(bx, by, extent)];
+        if (previous?.length === length) {
+          previous.rows.push(row);
+        } else {
+          named.set(name, { importance, length, rows: [row] });
+        }
+      }
+    }
+  }
+  const streets = [...cells.values()].flatMap(named => [...named.values()]
+    .sort((a, b) => b.importance - a.importance || b.length - a.length).slice(0, 8).flatMap(({ rows }) => rows));
+  for (const layer of [lines.water_name, lines.waterway]) {
+    const longest = new Map();
+    for (const { properties, rings } of layer?.features ?? []) {
+      const name = nameOf(properties);
+      if (!name || name.length > 64) continue;
+      for (const ring of rings) for (let i = 2; i < ring.length; i += 2) {
+        const ax = ring[i - 2], ay = ring[i - 1], bx = ring[i], by = ring[i + 1];
+        const px = (ax + bx) / 2, py = (ay + by) / 2;
+        const length = Math.hypot(bx - ax, by - ay);
+        if (!within(px, py, layer.extent) || length <= (longest.get(name)?.length ?? 0)) continue;
+        longest.set(name, { length, row: [...position(px, py, layer.extent), name, "water", 15] });
+      }
+    }
+    for (const { row } of longest.values()) local.push(row);
+  }
+  return [...local.sort((a, b) => b[4] - a[4]).slice(0, 64), ...streets, ...[...details.values()].flat()];
 }
 
-function paint({ groups, names: streets }, { layers, land }, job) {
-  const { z, theme, names, span, column, row, top: worldTop, bottom: worldBottom } = job;
+function paint({ groups }, { layers, land }, job) {
+  const { z, theme, span, column, row, top: worldTop, bottom: worldBottom } = job;
   const zoom = z - 1; // the style counts zooms for 512 px tiles, Cesium for 256 px ones
   const left = column * SIZE, top = row * SIZE;
   // Cesium expects ImageBitmap imagery south edge first.
@@ -205,9 +257,6 @@ function paint({ groups, names: streets }, { layers, land }, job) {
   }
   context.globalAlpha = 1;
   context.setLineDash([]);
-  if (names && z >= NAMES_FROM && streets) {
-    drawNames(visible(streets, job, 0), SIZE * span / streets.extent, left, top, TEXT[theme]);
-  }
   if (touchesPole(worldTop, worldBottom)) {
     // Blend into the overview picture, which covers the poles.
     const fade = context.createLinearGradient(0, 0, 0, SIZE);
@@ -227,6 +276,10 @@ self.onmessage = async ({ data }) => {
     return;
   }
   try {
+    if (data.source) {
+      self.postMessage({ id: data.id, rows: await namesOf(data) });
+      return;
+    }
     const [decoded, themed] = await Promise.all([tile(data.url), styles()]);
     const image = paint(decoded, themed[data.theme], data);
     self.postMessage({ id: data.id, image }, [image]);

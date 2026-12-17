@@ -1,18 +1,18 @@
 // How the simulated cars drive, with no drawing and no downloads (traffic.js does both).
 //
-// A car drives along a road, picks the next one shortly before the junction, and keeps its distance from
-// the car ahead. It never waits for anything but that car, and the car ahead always moves, so nothing can
-// lock up. Trips end at a real dead end or where the loaded roads end; a car that comes or goes there grows
-// or shrinks for a moment, so it does not pop.
-
+// Cars follow their lane, brake to keep a clear gap, and yield at shared junctions.
 export const FREE_FLOW = { motorway: 110, trunk: 90, primary: 70, secondary: 55, tertiary: 45, minor: 30, service: 15, busway: 35 };
 export const PER_KM = { motorway: 40, trunk: 30, primary: 24, secondary: 16, tertiary: 12, minor: 5, service: 2, busway: 3 };
 const SENSITIVITY = { motorway: 0.75, trunk: 0.7, primary: 0.6, secondary: 0.5, tertiary: 0.4, minor: 0.25, service: 0.1, busway: 0.3 };
-const LANES = { motorway: 3, trunk: 2, primary: 2 }; // each way
-const LANE = 1.7; // m: about half a real lane, because the map draws its roads that narrow
-const CRAWL = 8; // km/h: the slowest jam. Nothing ever stands still in the road.
+const LANE = 3.2; // metres between lane centres
+const BUMPER_GAP = 0.002; // km between stopped vehicles
+const SHORT_CONNECTOR = 0.030; // km: a truck needs space for both junction approaches
+const JUNCTION_PAD = 0.005; // km clear around crossings
+const CRAWL = 8; // km/h to leave a closed road
 const SPEED_UP = 2.5, SLOW_DOWN = 6; // m/s²
 const TURNING = 22; // km/h round a corner
+const ROUTE_HISTORY = 32; // recent road segments per trip
+const ROUTE_LOOKAHEAD = 8;
 const LOOK = 0.04; // km before a junction at which the next road is chosen
 const GROW = 0.5; // seconds on screen
 
@@ -30,6 +30,15 @@ const LEFT = [[-11, 49.8, 1.9, 61], [128.5, 30, 146, 46], [122.9, 24, 131.5, 30]
   [32.3, 34.5, 34.6, 35.7], [-78.4, 17.7, -76.2, 18.6], [-61.9, 10, -57, 13.4], [14.1, 35.7, 14.6, 36.1], [166, -23, 180, -12]];
 export const drivesOnLeft = (lon, lat) => LEFT.some(([w, s, e, n]) => lon >= w && lon <= e && lat >= s && lat <= n);
 
+const progress = car => car.forward ? car.at : car.line.length - car.at;
+const clearance = (car, other) => (car.length + other.length) / 2000 + BUMPER_GAP;
+const lanesFor = (line, forward) => {
+  const mapped = Math.floor(line.lanes || 0);
+  if (!mapped) return line.cls === "motorway" && line.oneway ? 2 : 1;
+  return Math.min(5, Math.max(1, line.oneway ? mapped : forward ? Math.ceil(mapped / 2) : Math.floor(mapped / 2)));
+};
+const laneFor = (car, line, forward) => Math.min(car.lane, lanesFor(line, forward) - 1);
+const isJunction = node => node.ends.length + (node.twin?.ends.length ?? 0) > 2;
 const endsAt = (car) => (car.forward ? car.line.end : car.line.start);
 const canEnter = ({ line, atStart }) => !line.closed && (atStart ? line.oneway !== -1 : line.oneway !== 1);
 
@@ -58,6 +67,56 @@ export function choices(line, forward) {
   return found;
 }
 
+function soleExit(line, forward) {
+  const node = forward ? line.end : line.start;
+  let next = null;
+  for (const part of [node, node.twin]) for (const end of part?.ends ?? []) {
+    if ((end.line === line && end.atStart === !forward) || !canEnter(end)) continue;
+    if (next) return null;
+    next = end;
+  }
+  return next;
+}
+
+// Catch a return through tile seams and short connectors before choosing it.
+function goesBack(next, recent) {
+  for (let i = 0; i < ROUTE_LOOKAHEAD; i++) {
+    if (recent.includes(next.line)) return true;
+    next = soleExit(next.line, next.atStart);
+    if (!next) return false;
+  }
+  return false;
+}
+
+// A vehicle already in a loop can reach an exit by retracing only as far as
+// the first untouched branch. This search runs only when every immediate choice returns.
+function pathOut(options, recent) {
+  const pending = options.map(next => ({ next, first: next }));
+  const seen = new Map();
+  for (let i = 0; i < pending.length && i < 48; i++) {
+    const { next, first } = pending[i];
+    const direction = next.atStart ? 1 : 2;
+    const prior = seen.get(next.line) ?? 0;
+    if (prior & direction) continue;
+    seen.set(next.line, prior | direction);
+    if (!goesBack(next, recent)) return first;
+    for (const choice of choices(next.line, next.atStart)) pending.push({ next: choice, first });
+  }
+  return null;
+}
+
+// An isolated one-way loop with no fork has nowhere to send a vehicle.
+function isolatedLoop(line, forward) {
+  const initial = line;
+  for (let i = 0; i < ROUTE_LOOKAHEAD; i++) {
+    const next = soleExit(line, forward);
+    if (!next) return false;
+    ({ line, atStart: forward } = next);
+    if (line === initial) return true;
+  }
+  return false;
+}
+
 /** A single local road meets this junction: a real end, where trips begin and finish. */
 export const isDeadEnd = (line, atStart) => {
   const junction = atStart ? line.start : line.end;
@@ -76,30 +135,85 @@ export class TrafficSim {
     this.cars = [];
     this.load = 0.5;
     this.left = false;
+    this.occupancy = new Map();
+    this.junctions = new Map();
+    this.junctionAreas = new Map();
+    this.isolated = new WeakMap();
   }
 
-  /** Put a car on a road, `at` km along it. `looks` is carried for the drawing ({kind, colour, length in m}). */
+  lane(line, forward, index) {
+    let directions = this.occupancy.get(line);
+    if (!directions) this.occupancy.set(line, (directions = [[], []]));
+    const lanes = directions[forward ? 0 : 1];
+    return (lanes[index] ??= new Set());
+  }
+
+  // Camera changes keep a subset of the cars. Reindex that subset before seeding any more.
+  retain(keep) {
+    this.cars = this.cars.filter(keep);
+    this.occupancy.clear();
+    this.junctions.clear();
+    this.junctionAreas.clear();
+    this.isolated = new WeakMap();
+    for (const car of this.cars) {
+      if (!car.leaving) car.next = undefined;
+      this.lane(car.line, car.forward, car.lane).add(car);
+      for (const crossing of car.crossings) {
+        crossing.area = this.areaOf(crossing.node);
+        this.junctions.set(crossing.area, car);
+      }
+    }
+  }
+
+  /** Put a car on a road only if its full size fits. */
   add(line, forward, at, looks, { grown = 0 } = {}) {
-    const lanes = LANES[line.cls] ?? 1;
-    const car = { line, forward, at, seg: 0, next: undefined, jitter: 0.85 + this.random() * 0.3, pick: this.random(), lane: 0,
-      size: grown, leaving: false, heading: null, side: 0, pos: { x: 0, y: 0, z: 0 }, ...looks };
-    car.lane = Math.min(lanes - 1, Math.floor(car.pick * lanes));
-    car.v = roadSpeed(line, this.load) * car.jitter / 3.6;
-    car.side = this.sideOf(car);
-    this.place(car, 0);
-    this.cars.push(car);
-    return car;
+    if (line.closed || !canEnter({ line, atStart: forward })) return null;
+    if (line.length < SHORT_CONNECTOR && isJunction(line.start) && isJunction(line.end)) return null;
+    if (line.oneway) {
+      if (!this.isolated.has(line)) this.isolated.set(line, isolatedLoop(line, forward));
+      if (this.isolated.get(line)) return null;
+    }
+    const lanes = lanesFor(line, forward);
+    const first = Math.floor(this.random() * lanes);
+    const car = { line, forward, at, seg: 0, next: undefined, jitter: 0.85 + this.random() * 0.3,
+      lane: first, size: grown, leaving: false, heading: null, side: 0, crossings: [], waiting: 0, recent: [line], routeBlocked: false, pos: { x: 0, y: 0, z: 0 }, ...looks };
+    const half = car.length / 2000 + BUMPER_GAP;
+    if (at < half + (isJunction(line.start) ? JUNCTION_PAD : 0) ||
+      line.length - at < half + (isJunction(line.end) ? JUNCTION_PAD : 0)) return null;
+    for (let i = 0; i < lanes; i++) {
+      car.lane = (first + i) % lanes;
+      const lane = this.lane(line, forward, car.lane);
+      let fits = true;
+      for (const other of lane) if (Math.abs(other.at - at) < clearance(car, other)) { fits = false; break; }
+      if (!fits) continue;
+      car.v = roadSpeed(line, this.load) * car.jitter / 3.6;
+      car.side = this.sideOf(car);
+      this.place(car, 0);
+      lane.add(car);
+      this.cars.push(car);
+      return car;
+    }
+    return null;
   }
 
-  /** Metres right of the road's line: the middle of the car's lane on its own side of the road. */
+  /** Metres to the right of the direction of travel. */
   sideOf(car) {
-    const lanes = LANES[car.line.cls] ?? 1;
+    const lanes = lanesFor(car.line, car.forward);
     if (car.line.oneway) return (car.lane - (lanes - 1) / 2) * LANE;
     return (car.lane + 0.5) * LANE * (this.left ? -1 : 1);
   }
 
   choose(car) {
-    const found = choices(car.line, car.forward);
+    const options = choices(car.line, car.forward);
+    const unvisited = options.filter(next => !goesBack(next, car.recent));
+    const exits = car.line.roundabout ? unvisited.filter(next => !next.line.roundabout) : [];
+    const found = exits.length ? exits : unvisited;
+    if (!found.length) {
+      const next = pathOut(options, car.recent);
+      car.routeBlocked = options.length > 0 && !next;
+      return next;
+    }
+    car.routeBlocked = false;
     let left = this.random() * found.reduce((sum, { weight }) => sum + weight, 0);
     return found.find(({ weight }) => (left -= weight) <= 0) ?? found.at(-1) ?? null;
   }
@@ -123,66 +237,135 @@ export class TrafficSim {
     car.side += (this.sideOf(car) - car.side) * (1 - Math.exp(-movedM / 15));
   }
 
-  /** Move every car on by `seconds` of simulated time, `real` seconds on screen. */
-  step(seconds, real = seconds) {
-    // Who is ahead of whom: the cars of each road and direction, the furthest along first.
-    const groups = new Map();
-    for (const car of this.cars) {
-      car.along = car.forward ? car.at : car.line.length - car.at;
-      let both = groups.get(car.line);
-      if (!both) groups.set(car.line, (both = [[], []]));
-      both[car.forward ? 0 : 1].push(car);
+  // Distance the centre can travel before it intrudes on the car ahead.
+  clearAhead(car, line, forward, lane, from = 0) {
+    let available = Infinity;
+    for (const other of this.lane(line, forward, lane)) {
+      if (other === car) continue;
+      const ahead = progress(other) - from;
+      if (ahead >= 0) available = Math.min(available, ahead - clearance(car, other));
     }
-    for (const both of groups.values()) for (const list of both) {
-      if (list.length > 1) list.sort((a, b) => b.along - a.along);
-      const ahead = [];
-      for (const car of list) { car.leader = ahead[car.lane] ?? null; ahead[car.lane] = car; }
-    }
+    return available;
+  }
 
+  // Closely spaced intersections share right of way. A truck can span a
+  // connector, so cars cannot claim its two ends independently.
+  areaOf(node) {
+    const cached = this.junctionAreas.get(node);
+    if (cached) return cached;
+    const pending = [node];
+    this.junctionAreas.set(node, node);
+    for (let i = 0; i < pending.length; i++) {
+      const at = pending[i];
+      const add = (neighbour) => {
+        if (!neighbour || this.junctionAreas.has(neighbour)) return;
+        this.junctionAreas.set(neighbour, node);
+        pending.push(neighbour);
+      };
+      add(at.twin);
+      for (const { line, atStart } of at.ends) {
+        if (line.length < SHORT_CONNECTOR) add(atStart ? line.end : line.start);
+      }
+    }
+    return node;
+  }
+
+  release(car, area) {
+    if (this.junctions.get(area) === car) this.junctions.delete(area);
+  }
+
+  advance(car, distance) {
+    let moved = 0;
+    for (let hops = 0; distance > 1e-9 && hops < 30; hops++) {
+      const along = progress(car), remaining = car.line.length - along;
+      if (remaining < LOOK + distance && car.next === undefined) car.next = this.choose(car);
+      if (car.next && !canEnter(car.next)) car.next = this.choose(car);
+      const next = car.next;
+      const node = endsAt(car);
+      const area = next && (isJunction(node) || next.straight < 0.8 || car.crossings.length) ? this.areaOf(node) : null;
+      const crossing = area ? car.crossings.find(item => item.area === area) : null;
+      const junction = Boolean(area && (crossing || isJunction(node) || next.straight < 0.8));
+      const owner = area ? this.junctions.get(area) : null;
+      const nextLane = next ? laneFor(car, next.line, next.atStart) : 0;
+      const exitRoom = next ? this.clearAhead(car, next.line, next.atStart, nextLane) : Infinity;
+      // Stop short of the junction if another car is crossing, or if there is no room to clear the turn.
+      const approach = car.length / 2000 + JUNCTION_PAD;
+      const blocked = junction && owner !== car && (owner || exitRoom < approach);
+      const headway = this.clearAhead(car, car.line, car.forward, car.lane, along);
+      const limit = Math.max(0, Math.min(headway, remaining + exitRoom,
+        blocked || car.routeBlocked ? remaining - approach : Infinity));
+      const travel = Math.min(distance, remaining, limit);
+      if (junction && !blocked && travel > 0 && remaining - travel < approach) {
+        const connector = next.line.length < SHORT_CONNECTOR;
+        if (crossing) {
+          crossing.node = node;
+          crossing.remaining = connector ? Infinity : remaining + approach;
+        } else {
+          this.junctions.set(area, car);
+          car.crossings.push({ node, area, remaining: connector ? Infinity : remaining + approach });
+        }
+      }
+      car.at += car.forward ? travel : -travel;
+      moved += travel;
+      distance -= travel;
+      for (let i = car.crossings.length - 1; i >= 0; i--) {
+        const crossing = car.crossings[i];
+        crossing.remaining -= travel;
+        if (crossing.remaining > 0) continue;
+        this.release(car, crossing.area);
+        car.crossings.splice(i, 1);
+      }
+      if (travel < remaining || limit <= travel) break;
+      if (!next) {
+        car.leaving = true;
+        break;
+      }
+      this.lane(car.line, car.forward, car.lane).delete(car);
+      car.line = next.line;
+      car.forward = next.atStart;
+      car.at = car.forward ? 0 : car.line.length;
+      car.seg = car.forward ? 0 : car.line.cum.length - 2;
+      car.lane = nextLane;
+      car.next = undefined;
+      car.recent.push(car.line);
+      if (car.recent.length > ROUTE_HISTORY) car.recent.shift();
+      this.lane(car.line, car.forward, car.lane).add(car);
+    }
+    return moved;
+  }
+
+  /** Move every car on by simulated seconds and advance fades by screen seconds. */
+  step(seconds, real = seconds) {
+    if (seconds <= 0) return;
     let kept = 0;
     for (const car of this.cars) {
-      const toEnd = car.line.length - car.along;
-      if (toEnd < LOOK && !car.next) car.next = this.choose(car);
-      let limit = roadSpeed(car.line, this.load) * car.jitter / 3.6;
-      if (car.next && toEnd < 0.02 && car.next.straight < 0.6) limit = Math.min(limit, TURNING / 3.6);
-      let { leader } = car, gap = leader ? (leader.along - car.along) * 1000 : Infinity;
-      if (!leader && car.next) {
-        const list = groups.get(car.next.line)?.[car.next.atStart ? 0 : 1];
-        leader = list?.findLast((other) => other !== car && other.lane === car.lane) ?? null;
-        if (leader) gap = (toEnd + leader.along) * 1000;
-      }
-      if (leader) {
-        const free = gap - (car.length + leader.length) / 2 - 2;
-        if (free < car.v * 1.5) limit = Math.min(limit, free > 0 ? leader.v + free / 3 : leader.v * 0.6);
-      }
-      limit = Math.max(CRAWL / 3.6, limit);
-      car.v += Math.max(-SLOW_DOWN * seconds, Math.min(SPEED_UP * seconds, limit - car.v));
-      car.leader = null;
-
-      let left = car.v * seconds / 1000;
-      const moved = left * 1000;
-      for (let hops = 0; left > 0 && !car.leaving; hops++) {
-        const room = car.forward ? car.line.length - car.at : car.at;
-        if (left < room) { car.at += car.forward ? left : -left; break; }
-        left -= room;
-        car.at = car.forward ? car.line.length : 0;
-        const next = car.next ?? this.choose(car);
-        car.next = undefined;
-        if (!next || hops > 30) {
-          // A two-way road that ends at a gap in the map: turn round. Otherwise the trip ends here.
-          if (!next && !car.line.oneway && !car.line.closed && !isDeadEnd(car.line, !car.forward) && !endsAt(car).seam) { car.forward = !car.forward; continue; }
-          car.leaving = true;
-          break;
+      if (!car.leaving) {
+        const along = progress(car), remaining = car.line.length - along;
+        if (remaining < LOOK && car.next === undefined) car.next = this.choose(car);
+        let limit = roadSpeed(car.line, this.load) * car.jitter / 3.6;
+        if (car.next && remaining < 0.02 && car.next.straight < 0.6) limit = Math.min(limit, TURNING / 3.6);
+        const free = Math.max(0, this.clearAhead(car, car.line, car.forward, car.lane, along) * 1000);
+        limit = Math.min(limit, free / 1.5);
+        car.v += Math.max(-SLOW_DOWN * seconds, Math.min(SPEED_UP * seconds, limit - car.v));
+        const moved = this.advance(car, car.v * seconds / 1000) * 1000;
+        car.v = Math.min(car.v, moved / seconds);
+        car.waiting = moved > 0.05 ? 0 : car.waiting + seconds;
+        if (car.waiting >= 8 && remaining < LOOK) {
+          car.waiting = 0;
+          if (car.routeBlocked) car.next = this.choose(car);
+          const alternatives = choices(car.line, car.forward).filter(next => next.line !== car.next?.line &&
+            !goesBack(next, car.recent) &&
+            this.clearAhead(car, next.line, next.atStart, laneFor(car, next.line, next.atStart)) >= car.length / 2000 + JUNCTION_PAD);
+          if (alternatives.length) car.next = alternatives.reduce((best, next) => next.weight > best.weight ? next : best);
         }
-        car.line = next.line;
-        car.forward = next.atStart;
-        car.at = next.atStart ? 0 : next.line.length;
-        car.seg = next.atStart ? 0 : next.line.cum.length - 2;
-        car.lane = Math.min((LANES[car.line.cls] ?? 1) - 1, Math.floor(car.pick * (LANES[car.line.cls] ?? 1)));
+        this.place(car, moved);
       }
-      this.place(car, moved);
       car.size = car.leaving ? car.size - real / GROW : Math.min(1, car.size + real / GROW);
       if (car.size > 0) this.cars[kept++] = car;
+      else {
+        this.lane(car.line, car.forward, car.lane).delete(car);
+        for (const crossing of car.crossings) this.release(car, crossing.area);
+      }
     }
     this.cars.length = kept;
   }

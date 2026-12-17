@@ -59,7 +59,11 @@ export function landmarksInCity(catalog, aim, eye, kept = () => false) {
   return found.sort((a, b) => b.angle - a.angle);
 }
 
-export function createDesignedLandmarks(earth, api, lighting, { footprintsChanged, canShow }) {
+export function createDesignedLandmarks(earth, api, lighting, {
+  footprintsChanged,
+  canShow,
+  canRefine = () => !earth.lightDetail,
+}) {
   const { scene, viewer } = earth;
   const axes = AXES();
   const lowBudget = earth.budget?.tier === "low";
@@ -225,8 +229,11 @@ export function createDesignedLandmarks(earth, api, lighting, { footprintsChange
 
   function pump() {
     if (!active) return;
-    while (busy < (lowBudget ? 1 : MAX_LOADS) && queue.length) {
-      const row = queue.shift();
+    const refining = canRefine();
+    while (busy < (lowBudget || !refining ? 1 : MAX_LOADS) && queue.length) {
+      const next = refining ? 0 : queue.findIndex(row => row.desired === "low");
+      if (next < 0) break;
+      const [row] = queue.splice(next, 1);
       const tier = row.desired;
       if (!isCurrent(row) || row.controller || row.incoming || row.tier === tier) continue;
       const key = `${row.site.id}/${tier}`;
@@ -271,9 +278,9 @@ export function createDesignedLandmarks(earth, api, lighting, { footprintsChange
       const cached = records.get(site.id);
       const ground = cached?.ground ?? camera.height - height;
       const retained = retainedDetail.has(site.id);
-      const canRefine = detail && (retained || (details < (lowBudget ? 2 : 5) && closeEnough(site, ground, 390))) &&
+      const detailFits = detail && (retained || (details < (lowBudget ? 2 : 5) && closeEnough(site, ground, 390))) &&
         bytes + detail.bytes + (cached?.tier === "low" ? low.bytes : 0) <= byteLimit;
-      const tier = canRefine && (failures.get(`${site.id}/detail`) ?? 0) <= Date.now() ? "detail" : "low";
+      const tier = detailFits && (failures.get(`${site.id}/detail`) ?? 0) <= Date.now() ? "detail" : "low";
       if (bytes + site.lods[tier].bytes > byteLimit) continue;
       bytes += site.lods[tier].bytes;
       if (tier === "detail" && !retained) details++;

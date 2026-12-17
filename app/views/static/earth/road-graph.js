@@ -122,7 +122,7 @@ export function splitRoads(lines, extent) {
       let length = 0;
       for (let i = 2; i < piece.length; i += 2) length += Math.hypot(piece[i] - piece[i - 2], piece[i + 1] - piece[i - 1]);
       if (length < 1) { union(start, end); continue; } // two junctions on one spot are one junction
-      roads.push({ cls: line.cls, oneway: line.oneway, hidden: line.hidden, pts: piece, start, end,
+      roads.push({ cls: line.cls, oneway: line.oneway, lanes: line.lanes, roundabout: line.roundabout, hidden: line.hidden, pts: piece, start, end,
         startSeam: from === 0 && startCut ? seam(piece[0], piece[1]) : null,
         endSeam: to === last && endCut ? seam(piece.at(-2), piece.at(-1)) : null });
     }

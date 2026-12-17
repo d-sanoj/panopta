@@ -101,6 +101,8 @@ self.onmessage = async ({ data: { id, x, y, z, roadsUrl, demUrl, flowUrl } }) =>
       const n = 2 ** z, extent = layer.extent;
       const network = splitRoads(layer.features.filter(({ properties }) => DRIVABLE.has(properties.class))
         .flatMap(({ properties, rings }) => rings.map((pts) => ({ cls: properties.class, oneway: Number(properties.oneway) || 0,
+          roundabout: properties.junction === "roundabout",
+          lanes: Number(properties.lanes) || 0,
           hidden: properties.brunnel === "tunnel", level: Number(properties.layer) || 0, pts }))), extent);
       nodes = network.nodes;
       // One array for the whole tile, with a view of it per road: thousands of small ones are slow to send.

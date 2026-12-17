@@ -98,7 +98,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
         const p = feature.properties;
         const km = Number(p["Altitude (km)"]);
         const [lon, lat] = feature.geometry.coordinates;
-        const item = { feature, lon, lat, alt: km * 1000 };
+        const item = { feature, lon, lat, alt: km * 1000, now: [lon, lat, km * 1000] };
         if (Number.isFinite(p._next_lon) && Number.isFinite(p._time)) {
           item.start = unit(lon, lat);
           item.end = unit(p._next_lon, p._next_lat);
@@ -136,6 +136,17 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
 
   const scratch = new Cesium.Cartesian3(), foot = new Cesium.Cartesian3();
   const ground = new Cesium.Cartographic();
+  const groundOccluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84);
+  const footBounds = new Cesium.BoundingSphere(Cesium.Cartesian3.ZERO, 10000);
+
+  function stemInView(planes, tip) {
+    for (const { x, y, z, w } of planes) {
+      // Allow for the change in terrain height at the foot, up to the highest mountaintops.
+      if (x * foot.x + y * foot.y + z * foot.z + w < -footBounds.radius
+          && x * tip.x + y * tip.y + z * tip.z + w < 0) return false;
+    }
+    return true;
+  }
   function at(item, wall, out) {
     let lon = item.lon, lat = item.lat, alt = item.alt;
     if (item.start) {
@@ -202,17 +213,29 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     const stemColor = earth.basemapId === "osm" ? darkStem : lightStem;
     buffer.reset();
     // The terrain height is useful in regional views. From orbit the ellipsoid is below one pixel.
+    const camera = viewer.camera;
+    const view = stems.show ? camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC) : null;
     const sampleTerrain = height < 2e6;
+    if (sampleTerrain) groundOccluder.cameraPosition = camera.positionWC;
     for (const entry of byLayer.values()) {
       for (const item of entry.items) {
         if (item.duplicate) continue;
         const here = at(item, wall, scratch);
         item.billboard.position = here.position;
-        item.now = [here.lon, here.lat, here.alt];
-        if (!stems.show || !(here.alt > 0)) continue;
+        item.now[0] = here.lon;
+        item.now[1] = here.lat;
+        item.now[2] = here.alt;
+        if (!view || !(here.alt > 0)) continue;
         Cesium.Cartographic.fromDegrees(here.lon, here.lat, 0, ground);
-        ground.height = sampleTerrain ? (scene.globe.getHeight(ground) ?? 0) : 0;
-        Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, ground.height, undefined, foot);
+        Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, 0, undefined, foot);
+        if (!stemInView(view.planes, here.position)) continue;
+        if (sampleTerrain && groundOccluder.isPointVisible(foot)) {
+          Cesium.Cartesian3.clone(foot, footBounds.center);
+          if (view.computeVisibility(footBounds) !== Cesium.Intersect.OUTSIDE) {
+            ground.height = scene.globe.getHeight(ground) ?? 0;
+            if (ground.height) Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, ground.height, undefined, foot);
+          }
+        }
         buffer.segment(foot, here.position, stemColor, 115, 115);
       }
     }

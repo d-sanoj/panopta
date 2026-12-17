@@ -1,5 +1,4 @@
-// The new sidebar: search first, then every layer in one list of categories and topics, with a card for
-// each layer that is on where its drawing style and opacity are chosen. It sits where the classic rail and drawer were and can be
+// The new sidebar lists every layer by topic. Drawing style and opacity expand beneath the layer row. It sits where the classic rail and drawer were and can be
 // switched back to them at any time (ui.js loads this module only when it is used). The tools that
 // are not about layers (directions, 3D, time, Director, keys) open the classic drawer beside it.
 
@@ -41,7 +40,7 @@ export function createSidebar({ layers, ui }) {
   const controls = (ui.tools ?? []).map((tool) => ({ ...tool, id: `tool-${tool.id}`, category: CATEGORIES.findIndex(([name]) => name === tool.category) }));
   let query = "";
   let expanded = null; // topic id with its layers listed
-  let focus = null; // layer id whose card is open
+  let focus = null; // layer row whose settings are open
   let infoRow = null;
   let infoTimer = 0;
   let menuOpen = false;
@@ -51,9 +50,8 @@ export function createSidebar({ layers, ui }) {
 
   // --- Skeleton ---------------------------------------------------------------------------------
   const search = el("input", { type: "search", class: "side-a-search", placeholder: `Search ${layers.catalog.filter((l) => l.mode !== "reference").length} layers and topics`,
-    "aria-label": "Search layers and topics", oninput: () => { query = search.value.trim().toLowerCase(); closeInfo(); paintBody(); } });
+    "aria-label": "Search layers and topics", oninput: () => { query = search.value.trim().toLowerCase(); focus = null; closeInfo(); paintOnMap(); paintBody(); } });
   const onMap = el("div", { class: "side-a-on", "aria-label": "On the map" });
-  const card = el("section", { class: "side-a-card", hidden: true, "aria-live": "polite" });
   const jumps = el("nav", { class: "side-a-jumps", "aria-label": "Categories" });
   const body = el("div", { class: "side-a-body" });
   const menu = el("div", { class: "side-a-menu", hidden: true, role: "menu" });
@@ -63,7 +61,7 @@ export function createSidebar({ layers, ui }) {
   const root = el("aside", { class: "side-a", "aria-label": "Layers" },
     el("div", { class: "side-a-head" }, search,
       el("button", { type: "button", class: "icon-button side-a-switch", title: "Switch to the classic sidebar", "aria-label": "Switch to the classic sidebar", onclick: () => ui.setLayout("classic") }, "⇆")),
-    onMap, card, jumps, body, tools, menu);
+    onMap, jumps, body, tools, menu);
   document.body.append(root);
 
   // --- On the map: one chip per layer that is on ----------------------------------------------
@@ -75,13 +73,13 @@ export function createSidebar({ layers, ui }) {
   }
 
   function paintOnMap() {
+    if (focus && !layers.state(focus.id)?.selected) focus = null;
     const active = layers.active();
     onMap.hidden = !active.length;
-    onMap.replaceChildren(...active.map((st) => el("span", { class: `side-a-chip${focus === st.layer.id ? " is-focus" : ""}${st.status === "error" ? " is-error" : ""}` },
-      el("button", { type: "button", class: "side-a-chip-main", title: `${st.layer.name}: choose how it is drawn`, onclick: () => { focus = focus === st.layer.id ? null : st.layer.id; paintOnMap(); paintCard(); } },
+    onMap.replaceChildren(...active.map((st) => el("span", { class: `side-a-chip${focus?.id === st.layer.id ? " is-focus" : ""}${st.status === "error" ? " is-error" : ""}` },
+      el("button", { type: "button", class: "side-a-chip-main", title: `${st.layer.name}: choose how it is drawn`, onclick: () => openFromChip(st.layer.id) },
         icon(layers.glyphOf(st.layer.id), st.layer.color || "#7be5fb", 15), el("span", {}, st.layer.name), el("small", {}, countText(st))),
       el("button", { type: "button", class: "side-a-chip-x", "aria-label": `Turn off ${st.layer.name}`, onclick: () => layers.setLayer(st.layer.id, false) }, "✕"))));
-    if (focus && !layers.state(focus)?.selected) focus = null;
   }
 
   const info = el("div", { id: "side-a-layer-info", class: "side-a-layer-info", role: "region", hidden: true,
@@ -149,11 +147,24 @@ export function createSidebar({ layers, ui }) {
     ];
   }
 
-  // --- The card for one layer that is on ------------------------------------------------------
-  function paintCard() {
-    const st = focus && layers.state(focus);
-    card.hidden = !st;
-    if (!st) { card.replaceChildren(); return; }
+  function toggleSettings(id, row) {
+    focus = focus?.row === row ? null : { id, row };
+    closeInfo();
+    paintOnMap();
+    paintBody(true);
+  }
+
+  function openFromChip(id) {
+    const topic = topics.find(item => item.members.includes(id));
+    if (!topic) return;
+    query = search.value = "";
+    expanded = topic.id;
+    const row = `${topic.id}/${id}`;
+    toggleSettings(id, row);
+    if (focus) body.querySelector(`[data-focus="${CSS.escape(row + "/settings")}"]`)?.scrollIntoView({ block: "center" });
+  }
+
+  function layerSettings(st, row) {
     const { layer } = st;
     const options = layers.styleOptions(layer.id);
     const current = layers.styleOf(layer.id);
@@ -162,10 +173,7 @@ export function createSidebar({ layers, ui }) {
       el("select", { onchange: (event) => layers.setStyle(layer.id, event.target.value) },
         ...options.map((option) => el("option", { value: option.id, selected: option.id === current },
           `${option.id === "icon" && st.renderer ? "Live symbols" : option.name}${option.best ? " (best)" : ""}`)))) : null;
-    card.replaceChildren(
-      el("header", { class: "side-a-card-head" }, icon(layers.glyphOf(layer.id), layer.color || "#7be5fb", 20),
-        el("strong", {}, layer.name),
-        el("button", { type: "button", class: "icon-button", "aria-label": "Close the card", onclick: () => { focus = null; paintOnMap(); paintCard(); } }, "×")),
+    return el("div", { class: "side-a-card side-a-panel", id: `settings-${row}`, "aria-label": `Settings for ${layer.name}` },
       el("p", { class: "side-a-meta" }, [countText(st), st.error || st.note || layer.coverage].filter(Boolean).join(" · ")),
       ...[style, hasArchiveDate(layer) ? el("label", { class: "side-a-field" }, el("span", {}, "Date (UTC)"),
         el("input", { type: "date", value: layers.archiveDay ?? "", max: new Date().toISOString().slice(0, 10), "aria-label": "Archive date (UTC)",
@@ -214,6 +222,8 @@ export function createSidebar({ layers, ui }) {
 
   function showTopic(topic, open) {
     expanded = open ? topic.id : null;
+    focus = null;
+    paintOnMap();
     closeInfo();
     paintBody();
     if (!open) return;
@@ -238,11 +248,15 @@ export function createSidebar({ layers, ui }) {
     const color = layer.color || "#7be5fb";
     const row = `${topicId}/${id}`;
     const infoLabel = `About ${layer.name}`;
+    const settingsOpen = st.selected && focus?.row === row;
     return el("li", { class: `side-a-member${st.selected ? " is-on" : ""}${reference ? " is-reference" : ""}` },
       el("label", { class: "side-a-member-main", title: layer.description ?? "" },
-        el("input", { type: "checkbox", checked: st.selected, disabled: reference, "data-focus": row, onchange: (event) => { layers.setLayer(id, event.target.checked); if (event.target.checked) focus = id; } }),
+        el("input", { type: "checkbox", checked: st.selected, disabled: reference, "data-focus": row, onchange: (event) => layers.setLayer(id, event.target.checked) }),
         icon(layers.glyphOf(id), color, 15), el("span", {}, layer.name)),
       el("small", { title: st.error || layer.access || "" }, reference ? (/add [A-Z0-9_]+ to \.env/.test(layer.access ?? "") ? "needs key" : "info") : st.selected ? countText(st) : ""),
+      st.selected ? el("button", { type: "button", class: "side-a-member-settings", "aria-label": `Settings for ${layer.name}`,
+        "aria-expanded": String(settingsOpen), "aria-controls": settingsOpen ? `settings-${row}` : null, "data-focus": `${row}/settings`,
+        onclick: () => toggleSettings(id, row) }, settingsOpen ? "⌄" : "›") : null,
       el("button", { type: "button", class: "side-a-info", "aria-label": infoLabel,
         "aria-expanded": "false", "aria-controls": info.id, "data-focus": `${row}/info`,
         onpointerenter: (event) => { if (event.pointerType === "mouse") showInfo(event.currentTarget, st); },
@@ -251,7 +265,8 @@ export function createSidebar({ layers, ui }) {
         onclick: (event) => {
           showInfo(event.currentTarget, st);
           if (event.detail === 0) info.querySelector("a")?.focus({ preventScroll: true });
-        } }, "i"));
+        } }, "i"),
+      settingsOpen ? layerSettings(st, row) : null);
   }
 
   // A control that is not a layer: the same row, opening onto its own settings.
@@ -309,13 +324,13 @@ export function createSidebar({ layers, ui }) {
       toolHits.length || topicHits.length || layerHits.length ? null : el("p", { class: "drawer-note" }, "Nothing matches. Try another word."));
   }
 
-  function paintBody() {
+  function paintBody(force = false) {
     if (infoRow) return;
     const scroll = body.scrollTop;
     const active = document.activeElement;
     const inside = body.contains(active);
     // A slider or list being used in a control's panel is left alone; the next change repaints.
-    if (inside && active.closest(".side-a-panel") && (active.tagName === "SELECT" || active.type === "range")) return;
+    if (!force && inside && active.closest(".side-a-panel") && (active.tagName === "SELECT" || active.type === "range" || active.type === "date")) return;
     const focusKey = inside ? active.dataset.focus : null;
     if (query) body.replaceChildren(searchResults());
     else body.replaceChildren(...CATEGORIES.map(([name], index) => {
@@ -354,7 +369,6 @@ export function createSidebar({ layers, ui }) {
 
   function paintAll() {
     paintOnMap();
-    paintCard();
     paintJumps();
     paintBody();
     paintToolIcons();
@@ -369,10 +383,7 @@ export function createSidebar({ layers, ui }) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (pressing) return;
-      const active = document.activeElement;
-      const busy = root.contains(active) && (active.tagName === "SELECT" || active.type === "range" || active.type === "date");
       paintOnMap();
-      if (!busy) paintCard();
       paintBody();
     }, 150);
   }
@@ -388,8 +399,6 @@ export function createSidebar({ layers, ui }) {
   window.addEventListener("blur", releasePress);
   layers.onChange(repaintSoon);
   for (const tool of controls) tool.onChange?.(repaintSoon);
-  // A layer turned on anywhere (search, the assistant, a shared link) gets the card.
-  document.addEventListener("earth:layerdata", (event) => { if (!focus && !expanded && event.detail?.id) { focus = event.detail.id; paintOnMap(); paintCard(); } });
 
   paintAll();
   // The icons come in once their shapes have loaded; until then rows show a coloured dot.
@@ -398,7 +407,7 @@ export function createSidebar({ layers, ui }) {
   return {
     show() { root.hidden = false; paintAll(); },
     hide() { closeInfo(); root.hidden = true; menuOpen = false; paintMenu(); },
-    focus(id) { focus = id; paintOnMap(); paintCard(); },
+    focus: openFromChip,
     get node() { return root; },
   };
 }

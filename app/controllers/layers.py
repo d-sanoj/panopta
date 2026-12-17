@@ -614,7 +614,8 @@ async def reverse_addresses(request: Request, response: Response, lat: Latitude,
 @router.get("/places", summary="Search public place names")
 async def search_places(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)],
                         near: Annotated[str | None, Query(description="lat,lon: rank matches by distance from here "
-                                                          "(many places share a name)")] = None) -> list[Feature]:
+                                                          "(many places share a name)")] = None,
+                        suggest: bool = False) -> list[Feature]:
     q = q.strip()
     if len(q) < 2:
         raise HTTPException(422, "Enter at least two characters.")
@@ -623,12 +624,12 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
         local = await run_in_threadpool(places.local_places, q, near=point_near)
     except CoordinateError as error:
         raise HTTPException(422, str(error)) from error
-    if local:
+    if local and (local[0].properties.get("Kind") == "coordinates" or not normalized_address(q)[0]):
         return local
     client = request.app.state.feed_client
     try:
-        snapshot = await client.snapshot(("place", q.casefold()), 300,
-            lambda: remote_place_results(client, q))
+        snapshot = await client.snapshot(("place-v2", q.casefold(), suggest), 300 if suggest else 3600,
+            lambda: remote_place_results(client, q, suggest=suggest))
     except FeedError as error:
         raise HTTPException(404 if "No place" in str(error) else 502, str(error)) from error
     features = list(snapshot.features)
@@ -654,7 +655,7 @@ async def region_outline(request: Request, q: Annotated[str, Query(min_length=2,
 
     async def load():
         params = {"q": q, "format": "jsonv2", "polygon_geojson": 1, "polygon_threshold": 0.01, "limit": 1, "accept-language": "en"}
-        rows = json.loads(await client.read("https://nominatim.openstreetmap.org/search", params, max_bytes=8_000_000))
+        rows = json.loads(await client.nominatim_search(params, max_bytes=8_000_000))
         if not rows:
             raise FeedError(f"No region called {q}.")
         row = rows[0]
@@ -673,49 +674,84 @@ async def region_outline(request: Request, q: Annotated[str, Query(min_length=2,
         raise HTTPException(502, "The region lookup (OpenStreetMap Nominatim) did not answer.") from error
 
 
-async def remote_place_results(client, q):
-    remote, note = await remote_places(client, q)
+ADDRESS_NUMBER = re.compile(r"^(\d+[a-z]?)\s+(?=[\w])", re.IGNORECASE)
+STREET_SUFFIXES = {
+    "ave": "avenue", "blvd": "boulevard", "ct": "court", "dr": "drive", "ln": "lane",
+    "pkwy": "parkway", "rd": "road", "st": "street", "ter": "terrace",
+}
+STREET_SUFFIX = re.compile(r"\b(" + "|".join(STREET_SUFFIXES) + r")\.?(?=,|\s|$)", re.IGNORECASE)
+
+
+def expand_street_suffixes(text):
+    return STREET_SUFFIX.sub(lambda suffix: STREET_SUFFIXES[suffix[1].casefold()], text)
+
+
+def normalized_address(query):
+    number = ADDRESS_NUMBER.match(query)
+    if not number or not any(ch.isalpha() for ch in query[number.end():]):
+        return None, query
+    return number[1].casefold(), expand_street_suffixes(" ".join(query.split()))
+
+
+async def remote_place_results(client, q, *, suggest=False):
+    remote, note = await remote_places(client, q, suggest=suggest)
     if not remote:
-        raise FeedError(f"No place called {q} was found." if note is None else note)
+        raise FeedError(note or f"No place called {q} was found.")
     return remote, "Photon or OpenStreetMap Nominatim."
 
 
 async def nominatim_places(client, q):
-    params = {"q": q, "format": "jsonv2", "limit": 6, "accept-language": "en"}
-    rows = json.loads(await client.read("https://nominatim.openstreetmap.org/search", params, max_bytes=2_000_000))
+    params = {"q": q, "format": "jsonv2", "limit": 6, "accept-language": "en", "addressdetails": 1}
+    rows = json.loads(await client.nominatim_search(params, max_bytes=2_000_000))
     features = []
     for row in rows:
         try:
             lon, lat = float(row["lon"]), float(row["lat"])
         except (KeyError, TypeError, ValueError):
             continue
-        name = row.get("name") or row.get("display_name", q).split(",")[0]
-        rest = ", ".join(part.strip() for part in row.get("display_name", "").split(",")[1:4])
-        features.append(surface.point(lon, lat, name, rest or row.get("type", "Place"), Kind=row.get("addresstype") or row.get("type") or "place", Zoom=15))
-    return features
+        display = row.get("display_name", q).split(",")
+        name = row.get("name") or display[0]
+        address = row.get("address") or {}
+        number, street = address.get("house_number"), address.get("road")
+        rest = ", ".join(part.strip() for part in display[1:4])
+        if number and street:
+            name = f"{number} {street}"
+            locality = address.get("city") or address.get("town") or address.get("village")
+            rest = ", ".join(filter(None, (locality, address.get("state"), address.get("postcode"))))
+        features.append(surface.point(lon, lat, name, rest or row.get("type", "Place"),
+            Kind=row.get("addresstype") or row.get("type") or "place",
+            Zoom=17 if number and street else 15, **{"House number": number, "Street": street}))
+    return surface.collect(features)
 
 
-async def remote_places(client, q):
-    """Photon and OpenStreetMap Nominatim at once; the first one with results answers. Either can be
-    slow or down, so neither is waited on for more than 7 s, and a failure is never an error by itself:
-    returns (features, note); note says why nothing came back when both failed."""
-    tasks = {asyncio.create_task(asyncio.wait_for(surface.place_search(client, q), 7)): "Photon",
-             asyncio.create_task(asyncio.wait_for(nominatim_places(client, q), 7)): "Nominatim"}
-    failures = []
+async def remote_places(client, q, *, suggest=False):
+    number, query = normalized_address(q)
+    providers = [surface.place_search]
+    if not suggest:
+        providers.append(nominatim_places)
+    tasks = [asyncio.create_task(asyncio.wait_for(provider(client, query), 7)) for provider in providers]
+    failures = 0
     try:
         for finished in asyncio.as_completed(tasks):
             try:
                 features = await finished
-            except (FeedError, TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError) as error:
-                failures.append(type(error).__name__)
+            except (FeedError, TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
+                failures += 1
                 continue
+            if number:
+                search_street = query.partition(" ")[2].casefold()
+                features = [feature for feature in features
+                            if str(feature.properties.get("House number", "")).casefold() == number
+                            and (street := feature.properties.get("Street"))
+                            and re.match(re.escape(expand_street_suffixes(street.casefold())) + r"(?=$|[ ,])",
+                                         search_street)]
             if features:
                 return features, None
     finally:
         for task in tasks:
             task.cancel()
-    if len(failures) == len(tasks):
-        return [], "The place search services (Photon and OpenStreetMap) did not answer. Try again in a moment."
+    if failures == len(tasks):
+        return [], "The place search services did not answer. Try again in a moment."
     return [], None
 
 

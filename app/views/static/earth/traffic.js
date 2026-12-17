@@ -13,12 +13,11 @@
 // become a road network is in road-graph.js.
 //
 // Every vehicle is a tiny 3D model (car, van, box lorry, articulated lorry or bus, in a random colour,
-// from boxmodels.js), all drawn by vehicles3d.js in one instanced draw per kind. From high up the models
-// grow just enough to stay visible, so there are no dots at any height.
+// from boxmodels.js), all drawn life-size by vehicles3d.js in one instanced draw per kind.
 
 import { Cesium } from "./scene.js";
 import { terrariumUrl } from "./terrain.js";
-import { serveStreetTiles } from "./street-tiles.js";
+import { serveStreetTiles, streetTileSource } from "./street-tiles.js";
 import { getJSON } from "./net.js";
 import { joinTiles, leaveTile, linkTile } from "./road-graph.js";
 import { drivesOnLeft, FREE_FLOW, isDeadEnd, isEdge, PER_KM, TrafficSim } from "./traffic-sim.js";
@@ -32,7 +31,7 @@ const MAX_RING = 3; // road tiles each way from the centre (7 × 7 at most, ~17 
 const RAD = Math.PI / 180;
 const SETTLE_PER_STEP = 120; // vehicles set on the drawn ground per step, in turn
 const SPAWN_HEADWAY = 3; // simulated seconds between departures from one road end
-const LENGTH = { car: 4.6, van: 5.5, truck: 8, semi: 16, bus: 12 }; // m, to keep cars apart
+const LENGTH = { car: 4.6, van: 5.5, truck: 8, semi: 17, bus: 12 }; // m, to keep cars apart
 const LIFT = 7; // the road line rides this far above the ground it was built on (traffic-worker LIFT)
 
 /** Share of peak traffic at a local hour: quiet at night, peaks around 08:00 and 17:30. */
@@ -184,8 +183,8 @@ export function createTraffic(earth, { config, say }) {
       const length = Math.hypot(fwd.x, fwd.y, fwd.z);
       if (length < 1e-9) { fwd.x = up.y; fwd.y = -up.x; fwd.z = 0; } else { fwd.x /= length; fwd.y /= length; fwd.z /= length; }
       const sink = car.sink ?? LIFT - 1;
-      // To the car's lane, on its right (forward × up). From afar models are drawn larger, so lanes spread a little.
-      const side = car.side * vehicles.grownAt(car.kind, Cesium.Cartesian3.distance(camera.positionWC, car.pos), 1.5);
+      // Offset the model from the road centre to its lane.
+      const side = car.side;
       at.x = car.pos.x - up.x * sink + (fwd.y * up.z - fwd.z * up.y) * side;
       at.y = car.pos.y - up.y * sink + (fwd.z * up.x - fwd.x * up.z) * side;
       at.z = car.pos.z - up.z * sink + (fwd.x * up.y - fwd.y * up.x) * side;
@@ -198,8 +197,7 @@ export function createTraffic(earth, { config, say }) {
   // --- Roads ------------------------------------------------------------------------------------
   async function tileUrl() {
     if (roadsUrl) return roadsUrl;
-    const tilejson = await getJSON(config.street_tiles_url);
-    roadsUrl = tilejson.tiles[0];
+    ({ template: roadsUrl } = await streetTileSource(config.street_tiles_url));
     return roadsUrl;
   }
 
@@ -311,7 +309,7 @@ export function createTraffic(earth, { config, say }) {
   }
 
   function clear() {
-    sim.cars.length = 0;
+    sim.retain(() => false);
     lines = []; entries = []; targetCount = 0; freshRoads = true;
   }
 
@@ -346,7 +344,7 @@ export function createTraffic(earth, { config, say }) {
       tiles.delete(key);
       if (!tile.roads) continue;
       leaveTile(tile);
-      sim.cars = sim.cars.filter((car) => car.line.tile !== tile);
+      sim.retain((car) => car.line.tile !== tile);
     }
     const missing = want.filter((t) => !tiles.has(`${t.x}/${t.y}`));
     if (!missing.length) { rebuild(); return; }
@@ -400,7 +398,7 @@ export function createTraffic(earth, { config, say }) {
     const kind = vehicleKind(line.cls);
     const color = Cesium.Color.fromCssColorString(vehicleColour(kind));
     const car = sim.add(line, forward, at, { kind, colour: [color.red, color.green, color.blue], length: LENGTH[kind] ?? 5 }, { grown });
-    settle(car);
+    if (car) settle(car);
     return car;
   }
 
@@ -410,8 +408,11 @@ export function createTraffic(earth, { config, say }) {
       const { line, atStart } = entries[entryIndex++ % entries.length];
       const lastDeparture = atStart ? "lastStartDeparture" : "lastEndDeparture";
       if (simulatedSeconds - (line[lastDeparture] ?? -Infinity) < SPAWN_HEADWAY) continue;
+      const inset = 0.011;
+      const car = newCar(line, atStart, atStart ? inset : line.length - inset, 0);
+      if (!car) continue;
       line[lastDeparture] = simulatedSeconds;
-      return newCar(line, atStart, atStart ? 0 : line.length, 0);
+      return car;
     }
     return null;
   }
@@ -463,7 +464,7 @@ export function createTraffic(earth, { config, say }) {
     targetCount = Math.min(max, Math.round(total * 4));
     // Cars left behind by a move of the camera make room for cars here, once they are out of sight.
     look();
-    if (!keepCars) sim.cars = sim.cars.filter((car) => (keys.has(car.line.tile.key) && weightOf(car.line) > 0.08) || seen(car.pos.x, car.pos.y, car.pos.z));
+    if (!keepCars) sim.retain((car) => (keys.has(car.line.tile.key) && weightOf(car.line) > 0.08) || seen(car.pos.x, car.pos.y, car.pos.z));
     if (freshRoads || sim.cars.length < targetCount * 0.3) {
       for (let tries = targetCount * 2; tries > 0 && sim.cars.length < targetCount; tries--) place(true);
       freshRoads = !sim.cars.length;

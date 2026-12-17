@@ -14,14 +14,13 @@ const SLICE_MS = 6; // yield during dense tiles, so a worker can notice that a t
 // a little darker (a cheap contact shadow).
 const LIGHT = (() => { const a = (220 * Math.PI) / 180; return [Math.sin(a), Math.cos(a)]; })();
 
-// Facade styles: floor height (m), bay width (m), window width and height (fractions of a bay and a
-// floor) and sill (fraction of a floor). Index = style id in the mesh.
+// Façade styles provide a building's material category and palette.
 export const FACADES = [
-  { name: "house", floor: 3.0, bay: 3.6 },
-  { name: "apartments", floor: 3.0, bay: 3.2 },
-  { name: "glass tower", floor: 3.8, bay: 1.5 },
-  { name: "industrial", floor: 6.0, bay: 8.0 },
-  { name: "landmark", floor: 4.0, bay: 4.0 }, // plain walls: churches and monuments have no window grid
+  { name: "house" },
+  { name: "apartments" },
+  { name: "glass tower" },
+  { name: "industrial" },
+  { name: "landmark" },
 ];
 
 // Point in polygon (even-odd) for a flat [lon, lat, lon, lat, ...] ring.
@@ -318,7 +317,7 @@ export async function buildingParts(x, y, layers, source, minArea, cancelled = (
           orientation: p.roof_orientation, directionIsRidge: source === "overture" }
           : !street && !p.roof_shape && !p.roof_material && !p["@name"] && !isPart && !base && !holes.length
             ? inferredHouseRoof(ring, area, height, type, tint) : null;
-        parts.push({ ring, holes, west, south, east, north, uv: uvOf(x, y, cx, cy), height, base, floors: levels,
+        parts.push({ ring, holes, west, south, east, north, uv: uvOf(x, y, cx, cy), height, base,
           id: p.id, parentId: p.building_id, tint, mappedPart: isPart,
           osmId: source === "osm" ? footprintRef(feature.id) : null,
           style: styleHint ?? facadeStyle([type, parent?.["@name"]].filter(Boolean).join(" "), height - base, area),
@@ -374,6 +373,36 @@ function frameOf(ring) {
   }
   const toLonLat = (x, y) => [cx + x / (M_LON * cosLat), cy + y / M_LAT];
   return { cx, cy, cosLat, local, axis, toLonLat };
+}
+
+const BEVEL_ROOFS_PER_TILE = 64;
+const BEVEL_REACH = 650;
+const BEVEL_WIDTH = 0.45;
+
+// Inset a simple convex roof. Keep the outer footprint where the walls meet the ground.
+function insetRoof(ring) {
+  const { local, toLonLat } = frameOf(ring);
+  const edges = local.map(([x, y], i) => {
+    const [bx, by] = local[(i + 1) % local.length];
+    const length = Math.hypot(bx - x, by - y);
+    return { dx: (bx - x) / length, dy: (by - y) / length, length };
+  });
+  const turn = (a, b) => a.dx * b.dy - a.dy * b.dx;
+  const winding = Math.sign(turn(edges[0], edges[1]));
+  const inset = [];
+  for (let i = 0; i < local.length; i++) {
+    const a = edges[(i + local.length - 1) % local.length], b = edges[i];
+    const bisector = 1 + a.dx * b.dx + a.dy * b.dy;
+    if (b.length < 4 || winding * turn(a, b) < 0.2 || bisector < 0.3) return null;
+    const [x, y] = local[i], offset = winding * BEVEL_WIDTH / bisector;
+    const px = x - (a.dy + b.dy) * offset, py = y + (a.dx + b.dx) * offset;
+    if (edges.some(({ dx, dy }, j) => {
+      const [ex, ey] = local[j];
+      return winding * (dx * (py - ey) - dy * (px - ex)) < BEVEL_WIDTH - 0.001;
+    })) return null;
+    inset.push(...toLonLat(px, py));
+  }
+  return inset;
 }
 
 // A compass direction in degrees, or a cardinal name ("NE"), as a unit vector (east, north).
@@ -510,11 +539,19 @@ export function footprintGround(part, centre, terrainAt) {
   return Math.max(centre, highest - part.base) + 0.6;
 }
 
-export async function meshOf(parts, groundAt, cancelled, terrainAt = null, street = false) {
+export async function meshOf(parts, groundAt, cancelled, terrainAt = null, street = false, bevelAt = null) {
   let vertexCount = 0, indexCount = 0;
   const plans = [];
   const parents = new Set(parts.map(part => part.parentId).filter(id => id != null));
   const sharedGround = new Map();
+  const lonScale = bevelAt ? M_LON * Math.cos(bevelAt.lat * RADIANS) : 0;
+  const beveled = bevelAt && new Set(parts
+    .filter(part => part.ring.length === 8 && !part.roof && !part.holes?.length && !part.base &&
+      !part.mappedPart && part.parentId == null && !parents.has(part.id) && part.height >= 4)
+    .map(part => ({ part, distance: Math.hypot(
+      (((part.west + part.east) / 2 - bevelAt.lon + 540) % 360 - 180) * lonScale, ((part.south + part.north) / 2 - bevelAt.lat) * M_LAT) }))
+    .filter(({ distance }) => distance < BEVEL_REACH)
+    .sort((a, b) => a.distance - b.distance).slice(0, BEVEL_ROOFS_PER_TILE).map(({ part }) => part));
   let deadline = performance.now() + SLICE_MS;
   for (const part of parts) {
     if (performance.now() >= deadline) {
@@ -532,21 +569,19 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
     const ground = footprintGround(part, groundAt(...part.uv), terrainAt);
     const parent = part.parentId ?? (parents.has(part.id) ? part.id : null);
     if (parent != null) sharedGround.set(parent, Math.max(ground, sharedGround.get(parent) ?? -Infinity));
-    plans.push({ rings, frame, pitched, kind, height: kind === "flat" ? 0 : height, ground, parent });
+    const inset = beveled?.has(part) ? insetRoof(part.ring) : null;
+    plans.push({ rings, frame, pitched, kind, height: kind === "flat" ? 0 : height, ground, parent, inset });
     const need = partBudget(part, rings, kind, pitched);
     vertexCount += need.vertices;
-    indexCount += need.indices;
+    indexCount += need.indices + (inset ? inset.length * 3 : 0);
   }
   const positions = new Float64Array(vertexCount * 3);
   const colours = new Uint8Array(vertexCount * 4);
-  // Per vertex: bays along the wall, floors above the ground, style * 1024 + seed, 1 on walls.
-  const facades = new Float32Array(vertexCount * 4);
   const indices = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
   const footprints = [];
   let v = 0, k = 0;
   // The colour stays unshaded; the baked light goes in alpha (0..1.3 → 0..255) for the shader.
-  let style = 0;
-  const put = (lon, lat, h, rgb, shade, bays = 0, floors = 0, wall = 0) => {
+  const put = (lon, lat, h, rgb, shade) => {
     // WGS84 longitude, latitude and height to Earth-fixed metres.
     const a = lon * RADIANS, b = lat * RADIANS, sin = Math.sin(b), cos = Math.cos(b);
     const normal = 6378137 / Math.sqrt(1 - ECCENTRICITY * sin * sin);
@@ -555,17 +590,16 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
     positions[v * 3 + 2] = (normal * (1 - ECCENTRICITY) + h) * sin;
     colours[v * 4] = Math.min(255, rgb[0]); colours[v * 4 + 1] = Math.min(255, rgb[1]);
     colours[v * 4 + 2] = Math.min(255, rgb[2]); colours[v * 4 + 3] = Math.min(255, (shade / 1.3) * 255);
-    facades[v * 4] = bays; facades[v * 4 + 1] = floors; facades[v * 4 + 2] = style; facades[v * 4 + 3] = wall;
     return v++;
   };
   const tri = (a, b, c) => { indices[k++] = a; indices[k++] = b; indices[k++] = c; };
   // Brightness of a roof face sloping down towards horizontal direction (dx, dy), steepness 0..1.
   const slopeShade = (dx, dy, steep) => 1.0 + 0.22 * steep * (dx * LIGHT[0] + dy * LIGHT[1]) / (Math.hypot(dx, dy) || 1);
 
-  function flatRoof(rings, cosLat, heightAt, rgb, shade, surface = put) {
+  function flatRoof(rings, cosLat, heightAt, rgb, shade) {
     const start = v;
     for (const ring of rings) {
-      for (let i = 0; i < ring.length; i += 2) surface(ring[i], ring[i + 1], heightAt(ring[i], ring[i + 1]), rgb, shade);
+      for (let i = 0; i < ring.length; i += 2) put(ring[i], ring[i + 1], heightAt(ring[i], ring[i + 1]), rgb, shade);
     }
     const triangles = triangulate(rings, cosLat);
     for (let t = 0; t + 2 < triangles.length; t += 3) tri(start + triangles[t], start + triangles[t + 1], start + triangles[t + 2]);
@@ -585,7 +619,7 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
     const ground = sharedGround.get(plan.parent) ?? plan.ground;
     const bottom = ground + part.base - (part.base ? 0 : 2); // sink 2 m so slopes never show a gap
     const roof = part.roof;
-    const { rings, frame, kind, pitched, height: roofHeight } = plan;
+    const { rings, frame, kind, pitched, height: roofHeight, inset } = plan;
     const eave = ground + part.height - roofHeight;
     const styleId = part.style ?? 0;
     const palette = styleId === 0 ? HOUSE_WALLS : street ? (styleId === 2 ? CITY_GLASS : CITY_WALLS) : PALETTE;
@@ -593,16 +627,10 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
     const mapped = cssColour(part.colour);
     const rgb = mapped && street ? mapped.map((value, i) => value + (tint[i] - value) * 0.38) : mapped ?? tint;
     const roofColour = cssColour(part.roofColour) ?? (styleId === 0 ? cssColour(HOUSE_ROOFS[(part.tint >>> 8) % HOUSE_ROOFS.length]) : null);
-    const roofRgb = roofColour ?? rgb;
+    const concrete = [120, 120, 115];
+    const roofRgb = roofColour ?? (styleId >= 1 && styleId <= 3
+      ? rgb.map((value, channel) => value * 0.4 + concrete[channel] * 0.6) : rgb);
     const cosLat = Math.cos((ring[1] * Math.PI) / 180);
-    const putRoof = (lon, lat, h, rgb, shade) =>
-      put(lon, lat, h, rgb, shade, (lon - ring[0]) * M_LON * cosLat, (lat - ring[1]) * M_LAT);
-    style = styleId * 1024 + (part.tint % 512) + (roofColour ? 512 : 0);
-    const spec = FACADES[styleId];
-    // A whole number of floors from the ground to the eave, so the top floor is never cut.
-    const wallHeight = Math.max(1, eave - ground - part.base);
-    const floorHeight = wallHeight / Math.max(1, part.floors || Math.round(wallHeight / spec.floor));
-
     // A skillion roof slopes one way: each wall corner rises to the roof above it.
     let extra = () => 0;
     if (kind === "skillion") {
@@ -619,23 +647,22 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
     // Match the foundation to the terrain along the footprint. Keep the roof level and
     // leave elevated building parts at their mapped height above the building's ground.
     const baseAt = (lon, lat) => terrainAt && part.base === 0 ? Math.min(bottom, terrainAt(lon, lat) - 2) : bottom;
+    const wallTop = inset ? [] : null;
+    const wallHeight = eave - (inset ? BEVEL_WIDTH : 0);
     const drawWall = (ax, ay, bx, by, ah, bh) => {
       const ex = (bx - ax) * cosLat, ey = by - ay, length = Math.hypot(ex, ey) || 1;
       const facing = Math.abs((ey * LIGHT[0] - ex * LIGHT[1]) / length); // |wall normal · light|
       // Directional lighting separates adjacent façades in the street basemap.
       const shade = street ? 0.47 + 0.48 * (0.5 + 0.5 * (ex * 0.866 - ey * 0.5) / length) : 0.62 + 0.3 * facing;
       const footShade = shade * 0.82;
-      // A whole number of window bays on this wall (none on walls narrower than a bay).
-      const metres = Math.hypot(ex * M_LON, ey * M_LAT);
-      const bays = metres < spec.bay * 0.7 ? 0 : Math.max(1, Math.round(metres / spec.bay));
-      const level = (h) => (h - ground - part.base) / floorHeight + (part.base > 0 ? 1 : 0);
       const aBase = baseAt(ax, ay), bBase = baseAt(bx, by);
-      const a0 = put(ax, ay, aBase, rgb, footShade, 0, level(aBase), 1);
-      const b0 = put(bx, by, bBase, rgb, footShade, bays, level(bBase), 1);
-      const b1 = put(bx, by, eave + bh, rgb, shade, bays, level(eave + bh), 1);
-      const a1 = put(ax, ay, eave + ah, rgb, shade, 0, level(eave + ah), 1);
+      const a0 = put(ax, ay, aBase, rgb, footShade);
+      const b0 = put(bx, by, bBase, rgb, footShade);
+      const b1 = put(bx, by, wallHeight + bh, rgb, shade);
+      const a1 = put(ax, ay, wallHeight + ah, rgb, shade);
       tri(a0, b0, b1);
       tri(a0, b1, a1);
+      if (wallTop) wallTop.push(a1, b1);
     };
     if (pitched) {
       for (const wall of pitched.walls) for (let i = 0; i < wall.length; i++) {
@@ -663,7 +690,7 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
         for (let i = 0; i < n; i++) {
           const [x, y] = local[i];
           const [lon, lat] = toLonLat(x * scale, y * scale);
-          row.push(putRoof(lon, lat, eave + lift, roofRgb, slopeShade(x, y, 1 - t) * (0.92 + 0.1 * t)));
+          row.push(put(lon, lat, eave + lift, roofRgb, slopeShade(x, y, 1 - t) * (0.92 + 0.1 * t)));
         }
         levels.push(row);
       }
@@ -674,7 +701,7 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
           tri(levels[l][i], levels[l + 1][j], levels[l + 1][i]);
         }
       }
-      const top = putRoof(frame.cx, frame.cy, eave + roofHeight, roofRgb, 1.06);
+      const top = put(frame.cx, frame.cy, eave + roofHeight, roofRgb, 1.06);
       const last = levels.at(-1);
       for (let i = 0; i < n; i++) tri(last[i], last[(i + 1) % n], top);
     } else if (kind === "pyramid") {
@@ -683,8 +710,8 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
         const j = (i + 1) % n;
         const [x0, y0] = frame.local[i], [x1, y1] = frame.local[j];
         const shade = slopeShade((x0 + x1) / 2, (y0 + y1) / 2, 0.8);
-        tri(putRoof(ring[i * 2], ring[i * 2 + 1], eave, roofRgb, shade), putRoof(ring[j * 2], ring[j * 2 + 1], eave, roofRgb, shade),
-          putRoof(frame.cx, frame.cy, eave + roofHeight, roofRgb, shade));
+        tri(put(ring[i * 2], ring[i * 2 + 1], eave, roofRgb, shade), put(ring[j * 2], ring[j * 2 + 1], eave, roofRgb, shade),
+          put(frame.cx, frame.cy, eave + roofHeight, roofRgb, shade));
       }
     } else if (pitched) {
       for (const { points, normal } of pitched.faces) {
@@ -692,12 +719,20 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
         const shade = slopeShade(normal[0], normal[1], 0.9);
         for (const point of points) {
           const [lon, lat] = pitched.toLonLat(point);
-          putRoof(lon, lat, eave + pitched.height(point) * roofHeight, roofRgb, shade);
+          put(lon, lat, eave + pitched.height(point) * roofHeight, roofRgb, shade);
         }
         for (let i = 1; i + 1 < points.length; i++) tri(start, start + i, start + i + 1);
       }
+    } else if (inset) {
+      const top = v;
+      flatRoof([inset], cosLat, () => eave, roofRgb, 1.04);
+      for (let i = 0; i < n; i++) {
+        const a = wallTop[i * 2], b = wallTop[i * 2 + 1], next = top + (i + 1) % n;
+        tri(a, b, next);
+        tri(a, next, top + i);
+      }
     } else {
-      flatRoof(rings, cosLat, (lon, lat) => eave + extra(lon, lat), roofRgb, kind === "skillion" ? 1.0 : 1.04, putRoof);
+      flatRoof(rings, cosLat, (lon, lat) => eave + extra(lon, lat), roofRgb, kind === "skillion" ? 1.0 : 1.04);
     }
     footprints.push({ ring, holes: part.holes, west: part.west, south: part.south, east: part.east, north: part.north,
       name: part.name, height: part.height, measured: part.measured, heightSource: part.heightSource,
@@ -706,7 +741,7 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
   }
   const used = positions.subarray(0, v * 3);
   const geometry = {
-    attributes: { position: { values: used }, buildingColor: { values: colours.subarray(0, v * 4) }, facade: { values: facades.subarray(0, v * 4) } },
+    attributes: { position: { values: used }, buildingColor: { values: colours.subarray(0, v * 4) } },
     indices: indices.subarray(0, k),
     boundingSphere: sphereAround(used),
   };

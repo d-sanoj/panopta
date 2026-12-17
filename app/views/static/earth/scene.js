@@ -182,9 +182,9 @@ export function imageryProvider(spec) {
 // tile level. Cutting it at a tile level split a tilted view into rectangles of two sources whose colours
 // differ (Lake Michigan is navy in Sentinel-2, teal in Esri), and the rectangles jumped as tiles changed
 // level; a fade by height keeps one look across the whole view and blends the change in.
-function basemapLayers(spec, config, names) {
+function basemapLayers(spec, config) {
   if (spec.street) {
-    const layer = Cesium.ImageryLayer.fromProviderAsync(streetProvider(config.street_tiles_url, spec.credit, spec.theme, names, BUDGET.tier === "low"));
+    const layer = Cesium.ImageryLayer.fromProviderAsync(streetProvider(config.street_tiles_url, spec.credit, spec.theme, BUDGET.tier === "low"));
     layer.errorEvent.addEventListener((error) => console.warn("Street tiles unavailable", error));
     return [layer];
   }
@@ -210,6 +210,7 @@ export async function createScene(container, config) {
 
   const viewer = new Cesium.Viewer(container, {
     baseLayer: false,
+    skyBox: false,
     animation: false,
     timeline: false,
     baseLayerPicker: false,
@@ -250,12 +251,12 @@ export async function createScene(container, config) {
     return [id, layer];
   }));
   let streetView = isStreetBasemap(activeBasemap);
-  let baseLayers = basemapLayers(BASEMAPS[activeBasemap], config, placeNames);
+  let baseLayers = basemapLayers(BASEMAPS[activeBasemap], config);
   const overviewCount = 1 + Object.keys(streetOverviews).length;
   baseLayers.forEach((layer, i) => viewer.imageryLayers.add(layer, i + overviewCount));
   function replaceBaseLayers(spec) {
     const layers = viewer.imageryLayers;
-    const next = basemapLayers(spec, config, placeNames);
+    const next = basemapLayers(spec, config);
     next.forEach((layer, i) => layers.add(layer, i + overviewCount));
     for (const layer of baseLayers) layers.remove(layer, true);
     baseLayers = next;
@@ -490,7 +491,6 @@ export async function createScene(container, config) {
     setPlaceNames(on) {
       if (placeNames === Boolean(on)) return;
       placeNames = Boolean(on);
-      if (streetView) replaceBaseLayers(BASEMAPS[activeBasemap]);
       scene.requestRender();
     },
     setBloom(on) { bloom.enabled = on; },

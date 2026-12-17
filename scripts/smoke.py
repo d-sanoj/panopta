@@ -1172,6 +1172,59 @@ def transit_vehicle_trail(base, page, ctx):
 
 
 @check
+def city_buildings_upload_in_batches(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=0&c=40.7505,-73.9880,15.0,320,54", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("""() => {
+      const { earth, buildings, ui, Cesium } = window.earth;
+      const buffers = new WeakSet();
+      const buffer = Cesium.Buffer;
+      for (const method of ["createVertexBuffer", "createIndexBuffer"]) {
+        const create = buffer[method];
+        buffer[method] = options => {
+          const result = create(options);
+          if (options.sizeInBytes && options.usage === Cesium.BufferUsage.STATIC_DRAW) buffers.add(result);
+          return result;
+        };
+      }
+      const copy = buffer.prototype.copyFromArrayView;
+      window.buildingUploads = { batches: 0, max: 0 };
+      let bytes = 0;
+      buffer.prototype.copyFromArrayView = function (data, offset) {
+        if (buffers.has(this)) bytes += data.byteLength;
+        return copy.call(this, data, offset);
+      };
+      earth.scene.postRender.addEventListener(() => {
+        if (!bytes) return;
+        window.buildingUploads.batches++;
+        window.buildingUploads.max = Math.max(window.buildingUploads.max, bytes);
+        bytes = 0;
+      });
+      ui.setBasemap("dark", false);
+      buildings.setEnabled(true);
+    }""")
+    page.wait_for_function("""() =>
+      window.buildingUploads.batches > 2 && [...window.earth.buildings.tiles.values()]
+        .filter(tile => tile.primitive?.ready && tile.primitive.show).length >= 3""", timeout=45000)
+    measured = page.evaluate("window.buildingUploads")
+    assert 0 < measured["max"] <= 2 * 1024 ** 2, measured
+    page.screenshot(path=str(OUT / "city-building-upload-batches.png"))
+    assert not page.locator(".cesium-widget-errorPanel").count()
+    return f"dense city geometry uploaded across {measured['batches']} frames, capped at {measured['max']:,} bytes per frame"
+
+
+@check
+def nearby_building_bevels(base, page, ctx):
+    page.goto(base + "/?welcome=0&buildings=1&c=51.505,-0.103,16.7,35,42", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("""() => [...window.earth.buildings.tiles.values()].some(
+      tile => tile.bevelAt && tile.primitive?.ready && tile.primitive.show && !tile.painting)""", timeout=45000)
+    assert not page.locator(".cesium-widget-errorPanel").count()
+    page.screenshot(path=str(OUT / "nearby-building-bevels.jpg"), type="jpeg", quality=86)
+    return "nearby buildings upload their beveled roof edges while the city remains visible"
+
+
+@check
 def street_buildings_on_uneven_terrain(base, page, ctx):
     page.goto(f"{base}/?welcome=0&buildings=1&c=17.3728,78.4845,16.8,0,55")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
@@ -1232,7 +1285,7 @@ def procedural_residential_roofs(base, page, ctx):
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("window.earth.ui.setBasemap('esri', false)")
     page.wait_for_function("""() => [...window.earth.buildings.tiles.values()].some((tile) =>
-      tile.primitive?.ready && tile.primitive.show && tile.footprints?.some((part) => part.roofInferred))""", timeout=45000)
+      tile.primitive?.ready && tile.primitive.show && tile.sourceName?.includes("OpenStreetMap"))""", timeout=45000)
     heights = page.evaluate("""async () => {
       const { Cesium } = window.earth;
       const { meshOf } = await import("/static/earth/buildings.js");
@@ -1252,7 +1305,7 @@ def procedural_residential_roofs(base, page, ctx):
       earth.scene.requestRender();
     }""")
     page.screenshot(path=str(OUT / "procedural-residential-roofs.jpg"), type="jpeg", quality=88)
-    return "a residential view draws pitched roofs and wall bases reach the ground on a slope"
+    return "the imagery view draws OpenStreetMap buildings and synthetic wall bases reach the ground on a slope"
 
 
 @check
@@ -1455,8 +1508,9 @@ def procedural_city_detail(base, page, ctx):
     page.goto(base + "/?buildings=1&c=40.712,-74.009,15,35,55")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("""() => {
-      const tile = window.earth?.buildings.tiles.get('4823/6160');
-      return tile?.footprints?.some(f => f.mappedPart) && tile.footprints.some(f => f.holes?.length);
+      return [...window.earth.buildings.tiles.values()].some(tile =>
+        tile.source === "osm" && tile.primitive?.ready && tile.primitive.show && tile.footprints?.length);
+
     }""", timeout=60000)
     geometry = page.evaluate("""async () => {
       const { Cesium } = window.earth;
@@ -1466,26 +1520,31 @@ def procedural_city_detail(base, page, ctx):
       const reports = [];
       for (const kind of ['flat', 'gabled', 'hipped']) {
         const mesh = await meshOf([{ ring, holes: [hole], height: 24, tint: 1, base: 0, uv: [.5, .5],
+          colour: '#28323c', roofColour: '#783c28',
           roof: kind === 'flat' ? null : { kind, height: 6, orientation: 'across' } }], () => 0, () => false);
-        const positions = mesh.geometry.attributes.position.values, faces = mesh.geometry.attributes.facade.values;
+        const { position, buildingColor } = mesh.geometry.attributes;
+        const positions = position.values, colours = buildingColor.values;
         const indices = mesh.geometry.indices;
         let tops = 0, invalid = 0;
         for (let i = 0; i < indices.length; i += 3) {
           const tri = [indices[i], indices[i+1], indices[i+2]];
-          if (tri.some(j => faces[j*4+3] !== 0)) continue;
+          if (tri.some(j => colours[j*4] !== 120 || colours[j*4+1] !== 60 || colours[j*4+2] !== 40)) continue;
           const point = new Cesium.Cartesian3(...[0,1,2].map(axis => tri.reduce((sum, j) => sum + positions[j*3+axis], 0)/3));
           const location = Cesium.Cartographic.fromCartesian(point);
           const lon = Cesium.Math.toDegrees(location.longitude), lat = Cesium.Math.toDegrees(location.latitude);
           tops++;
           if (lon > .000301 && lon < .000699 && lat > .000301 && lat < .000699) invalid++;
         }
-        reports.push({ kind, tops, invalid, valid: indices.every(j => j < positions.length / 3) });
+        reports.push({ kind, tops, invalid, valid: indices.every(j => j < positions.length / 3),
+          attributes: Object.keys(mesh.geometry.attributes) });
       }
       return reports;
     }""")
-    assert all(row["tops"] and row["valid"] and not row["invalid"] for row in geometry), geometry
+    assert all(row["tops"] and row["valid"] and not row["invalid"]
+               and row["attributes"] == ["position", "buildingColor"] for row in geometry), geometry
+    assert not page.locator(".cesium-widget-errorPanel").count()
     page.screenshot(path=str(OUT / "procedural-city-detail.jpg"), type="jpeg", quality=78)
-    return "live Manhattan parts and courtyards; flat, gabled and hipped roofs preserve courtyard openings"
+    return "Manhattan draws OpenStreetMap buildings; solid roof meshes preserve courtyard openings"
 
 
 @check
@@ -1588,6 +1647,33 @@ def designed_buildings_and_night_lighting(base, page, ctx):
 
 
 @check
+def landmark_loading_accepts_a_cached_buildings_module(base, page, ctx):
+    source = "**/static/earth/buildings.js"
+
+    def cached_buildings(route):
+        response = route.fetch()
+        current = response.text()
+        previous = current.replace("    canRefine: () => !movingCamera && !earth.lightDetail,\n", "")
+        assert previous != current
+        route.fulfill(response=response, body=previous)
+
+    page.route(source, cached_buildings)
+    try:
+        page.goto(f"{base}/?welcome=0&buildings=1&c=48.8582685,2.2945138,15.4,270,50", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.wait_for_function("""() => {
+          const { earth, buildings } = window.earth;
+          const p = earth.scene.primitives;
+          return buildings.count > 0 && Array.from({length: p.length}, (_, i) => p.get(i)).some(model =>
+            model.id?.landmarkId === "eiffel-tower" && model.ready && model.show);
+        }""", timeout=45000)
+        assert not page.locator(".cesium-widget-errorPanel").count()
+    finally:
+        page.unroute(source)
+    return "buildings and landmarks still render when the calling module lacks the optional refinement callback"
+
+
+@check
 def eiffel_replaces_generated_tower(base, page, ctx):
     page.goto(f"{base}/?welcome=0&buildings=0&c=48.8582685,2.2945138,15.4,270,50")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
@@ -1627,6 +1713,7 @@ def eiffel_replaces_generated_tower(base, page, ctx):
       return parts.length > 15 && !parts.some(part => part.height > 45 &&
         part.west > 2.2933 && part.east < 2.2957 && part.south > 48.8574 && part.north < 48.8591);
     }""", timeout=30000)
+    page.wait_for_function("window.eiffelReveal.city && window.eiffelReveal.landmark")
     timing = page.evaluate("window.eiffelReveal")
     assert timing["landmark"] >= timing["city"], timing
     if timing["ready"] < timing["city"]:
@@ -2711,28 +2798,43 @@ def orbit_ring(base, page, ctx):
 
 @check
 def traffic_keeps_moving(base, page, ctx):
-    # Beside a Dallas expressway: cars on it, and none stopped in the road at a tile edge or a one-way street's end.
+    # Dallas expressway and nearby streets. Queuing is allowed, overlapping is not.
     page.goto(f"{base}/?welcome=0&c=32.8135,-96.7905,17,0,55", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("() => window.earth.traffic.set(true)")
-    page.wait_for_function("() => window.earth.traffic.cars.filter((car) => car.line.cls === 'motorway').length > 20", timeout=40000)
-    page.wait_for_timeout(2000)
-    moved = page.evaluate("""async () => {
-      const { traffic } = window.earth, last = new Map(), driven = new Map();
-      for (let i = 0; i < 40; i++) {
-        for (const car of traffic.cars) {
-          const { x, y, z } = car.pos, was = last.get(car);
-          if (was) driven.set(car, (driven.get(car) ?? 0) + Math.hypot(x - was[0], y - was[1], z - was[2]));
-          last.set(car, [x, y, z]);
+    page.wait_for_function("() => window.earth.traffic.cars.filter(car => car.line.cls === 'motorway').length > 20", timeout=40000)
+    measured = page.evaluate("""async () => {
+      const { traffic } = window.earth;
+      let worst = Infinity, compared = 0;
+      for (const speed of [1, 60]) {
+        traffic.setSpeed(speed);
+        for (let tick = 0; tick < 30; tick++) {
+          const roads = new Map();
+          for (const car of traffic.cars) {
+            const lanes = roads.get(car.line) ?? new Map();
+            roads.set(car.line, lanes);
+            const key = `${car.forward}/${car.lane}`;
+            const queue = lanes.get(key) ?? [];
+            lanes.set(key, queue);
+            queue.push(car);
+          }
+          for (const lanes of roads.values()) for (const cars of lanes.values()) {
+            cars.sort((a, b) => a.at - b.at);
+            for (let i = 1; i < cars.length; i++) {
+              const a = cars[i - 1], b = cars[i];
+              worst = Math.min(worst, (b.at - a.at) * 1000 - (a.length + b.length) / 2);
+              compared++;
+            }
+          }
+          await new Promise(resolve => setTimeout(resolve, 55));
         }
-        await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      const followed = traffic.cars.filter((car) => driven.has(car) && !car.leaving && car.size === 1);
-      return { followed: followed.length, stopped: followed.filter((car) => driven.get(car) < 2).length };
+      traffic.setSpeed(1);
+      return { compared, worst, drawn: Object.values(traffic.drawn).reduce((n, count) => n + count, 0) };
     }""")
     page.screenshot(path=str(OUT / "traffic-expressway.jpg"), type="jpeg", quality=80)
-    assert moved["followed"] > 100 and not moved["stopped"], moved
-    return f"{moved['followed']} cars followed for 4 s, none stopped"
+    assert measured["drawn"] > 100 and measured["compared"] > 100 and measured["worst"] >= 1.99, measured
+    return f"{measured['compared']} adjacent vehicle checks at 1× and 60×, minimum bumper gap {measured['worst']:.2f} m"
 
 
 @check
@@ -3485,7 +3587,8 @@ def new_sidebar_and_styles(base, page, ctx):
         page.wait_for_function("window.earth.layers.state('earthquakes')?.features?.length === 400", timeout=20000)
         options = page.evaluate("window.earth.layers.styleOptions('earthquakes').map((o) => o.id)")
         assert {"icon", "cluster", "hexcount", "heat"} <= set(options), options
-        select = sidebar.locator(".side-a-card select")
+        sidebar.get_by_role("button", name="Settings for Earthquakes", exact=True).click()
+        select = sidebar.locator(".side-a-member > .side-a-card select")
         for style in ("cluster", "hexcount", "heat", "size"):
             if style in options:
                 select.select_option(style)
@@ -3511,6 +3614,35 @@ def new_sidebar_and_styles(base, page, ctx):
     finally:
         page.unroute(feed)
     return "new sidebar turns layers on, switches styles and opacity, zooms into a cluster, and swaps with the classic rail"
+
+
+@check
+def sidebar_layer_settings_expand_in_place(base, page, ctx):
+    feed = "**/api/v1/layers/internet-outages/features*"
+    page.route(feed, lambda route: route.fulfill(json={"type": "FeatureCollection", "features": []}))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        sidebar = page.locator("aside.side-a")
+        sidebar.get_by_label("Search layers and topics").fill("internet outages")
+        layer = sidebar.locator(".side-a-body > div > .side-a-members > li").filter(
+            has=page.get_by_role("checkbox", name="Internet outages", exact=True))
+        layer.get_by_role("checkbox").check()
+        assert sidebar.locator(".side-a-card").count() == 0
+        button = layer.get_by_role("button", name="Settings for Internet outages", exact=True)
+        button.click()
+        settings = layer.locator(".side-a-card")
+        assert settings.get_by_label("Opacity of Internet outages").is_visible()
+        assert settings.bounding_box()["y"] > button.bounding_box()["y"]
+        assert sidebar.locator(":scope > .side-a-card").count() == 0
+        page.screenshot(path=str(OUT / "sidebar-outage-settings.png"))
+        button.click()
+        assert settings.is_hidden() and layer.get_by_role("checkbox").is_checked()
+        sidebar.locator(".side-a-chip-main").filter(has_text="Internet outages").click()
+        assert sidebar.locator("[data-topic] .side-a-member .side-a-card").is_visible()
+        return "outage settings open directly below their layer, including from the active-layer chip"
+    finally:
+        page.unroute(feed)
 
 
 @check

@@ -295,6 +295,36 @@ def test_place_search_uses_nominatim_when_photon_finds_nothing(app_with, monkeyp
     assert found[0]["properties"]["title"] == "Zed" and found[0]["properties"]["subtitle"] == "Region, Land"
 
 
+
+def test_exact_street_address_uses_expanded_osm_match(app_with, monkeypatch):
+    monkeypatch.setattr(places, "local_places", lambda q, near=None: [])
+    photon = {"features": [
+        {"geometry": {"type": "Point", "coordinates": [-96.7, 33.15]},
+         "properties": {"name": "McKinney Ranch Parkway Pumping Station"}},
+        {"geometry": {"type": "Point", "coordinates": [-96.9, 33.1]},
+         "properties": {"housenumber": "6600", "street": "Other Road"}},
+    ]}
+    requests = []
+
+    def nominatim(request):
+        requests.append(request.url.params["q"])
+        return answer([{"lat": "33.157212", "lon": "-96.699584",
+                        "display_name": "6600, McKinney Ranch Parkway, McKinney, Texas",
+                        "address": {"house_number": "6600", "road": "McKinney Ranch Parkway",
+                                    "city": "McKinney", "state": "Texas"}}])
+
+    client = app_with(("GET", r"photon\.komoot\.io", answer(photon)), ("GET", r"nominatim", nominatim))
+    url = "/api/v1/places"
+    params = {"q": "6600 McKinney Ranch Pkwy"}
+    assert client.get(url, params={**params, "suggest": True}).status_code == 404
+    assert not requests
+    response = client.get(url, params=params)
+    assert response.status_code == 200
+    found, = response.json()
+    assert found["properties"]["title"] == "6600 McKinney Ranch Parkway"
+    assert found["geometry"]["coordinates"] == [-96.699584, 33.157212]
+    assert requests == ["6600 McKinney Ranch parkway"]
+
 def test_place_search_nothing_found(app_with, monkeypatch):
     monkeypatch.setattr(places, "local_places", lambda q, near=None: [])
     client = app_with(("GET", r"photon\.komoot\.io", answer({"features": []})), ("GET", r"nominatim", answer([])))

@@ -56,8 +56,9 @@ export function isShortPlusCode(text) {
   return /^(?:[23456789CFGHJMPQRVWX]{2}){0,3}\+[23456789CFGHJMPQRVWX]{2,7}(?:\s|$)/i.test(String(text ?? "").trim());
 }
 
-export function placeSearchUrl(api, text, near) {
+export function placeSearchUrl(api, text, near, { suggest = false } = {}) {
   const params = new URLSearchParams({ q: text.slice(0, 100) });
+  if (suggest) params.set("suggest", "true");
   if (near) params.set("near", `${Number(near.lat).toFixed(4)},${Number(near.lon).toFixed(4)}`);
   return `${api}/places?${params}`;
 }
