@@ -296,6 +296,7 @@ async def add_routes(client, features):
                 "To": f"{destination['code']} · {destination['place']}".strip(" ·"),
                 "_from_lon": origin["lon"], "_from_lat": origin["lat"], "_from_code": origin["code"],
                 "_to_lon": destination["lon"], "_to_lat": destination["lat"], "_to_code": destination["code"],
+                "_from_country": origin.get("country"), "_to_country": destination.get("country"),
             })
             added += 1
     return added

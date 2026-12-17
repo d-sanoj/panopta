@@ -62,9 +62,9 @@ test("tools, stories and analyst questions", () => {
 test("a whole line becomes an ordered plan with places in their typed capitals", () => {
   const plan = parseCommand("Thermal and earthquakes near Tokyo, north up, hide flights", CATALOG);
   assert.equal(plan.complete, true);
-  assert.deepEqual(plan.steps.map((step) => step.name), ["fly_to_place", "camera", "set_optics", "set_layers"]);
-  assert.equal(plan.steps[0].args.place, "Tokyo");
-  assert.deepEqual(plan.steps[3].args, { on: ["earthquakes"], off: ["flights"] });
+  assert.deepEqual(plan.steps.map((step) => step.name), ["camera", "set_optics", "set_layers", "show_on_map"]);
+  assert.deepEqual(plan.steps[2].args, { off: ["flights"] });
+  assert.deepEqual(plan.steps[3].args, { what: "earthquakes", near: "Tokyo" });
 });
 
 test("a place with 'and' in its name is kept whole", () => {
@@ -89,7 +89,7 @@ test("show and fly verbs with places", () => {
   assert.deepEqual(parseClause("ships on", CATALOG), [{ name: "set_layers", args: { on: ["ais"] } }]);
 });
 
-test("naming or asking about a place marks it; only fly, go or take me travels there", () => {
+test("naming or asking about a place marks it", () => {
   const steps = (text) => parseCommand(text, CATALOG).steps;
   assert.deepEqual(steps("where is the Taj Mahal?"), [{ name: "mark_place", args: { place: "Taj Mahal" } }]);
   assert.deepEqual(steps("Where's Petra"), [{ name: "mark_place", args: { place: "Petra" } }]);
@@ -134,12 +134,53 @@ test("current weather has a keyless action, while other questions do not become 
 });
 
 
-test("watching a named channel preserves the exact channel and broadcast country", () => {
-  for (const prompt of ["Watch BBC News from the United Kingdom", "Show me live BBC News in the United Kingdom",
-    "BBC News live from the United Kingdom"]) {
-    assert.deepEqual(parseCommand(prompt, CATALOG).steps, [
-      { name: "show_live_channel", args: { name: "BBC News", country: "United Kingdom" } },
-    ]);
+const exact = (line) => {
+  const plan = parseCommand(line, CATALOG);
+  assert.equal(plan.complete, true, line);
+  assert.deepEqual(plan.steps.map((step) => step.name), ["show_on_map"], line);
+  return plan.steps[0].args;
+};
+
+test("a channel, or the live TV of a place, is never taken for a place name", () => {
+  assert.deepEqual(exact("show me live tvs in telangana"), { what: "live_tv", region: "telangana" });
+  for (const line of ["show me TV99", "TV99", "open TV99", "watch TV99 live"]) assert.deepEqual(exact(line), { what: "live_tv", name: "TV99" }, line);
+  for (const line of ["Watch BBC News from the United Kingdom", "Show me live BBC News in the United Kingdom",
+    "BBC News live from the United Kingdom", "Show me BBC News in the United Kingdom"]) {
+    assert.deepEqual(exact(line), { what: "live_tv", name: "BBC News", region: "United Kingdom" }, line);
   }
-  assert.equal(parseCommand("Show me BBC News in the United Kingdom", CATALOG).complete, false);
+  assert.deepEqual(exact("news channels in Telangana"), { what: "live_tv", match: "news", region: "Telangana" });
+  assert.deepEqual(exact("telugu channels"), { what: "live_tv", match: "telugu" });
+  assert.deepEqual(exact("show me Sony TV"), { what: "live_tv", name: "Sony TV" });
+  assert.equal(parseCommand("latest news in India", CATALOG).complete, false);
+});
+
+test("flights by where they come from and go to, by airline and by number", () => {
+  for (const line of ["show me flights from USA to India", "show me all the flights to India from the USA right now", "what flights are going from USA to India"]) {
+    assert.deepEqual(exact(line), { what: "flights", from: "USA", to: "India" }, line);
+  }
+  assert.deepEqual(exact("Air India flights to Delhi"), { what: "flights", airline: "Air India", to: "Delhi" });
+  assert.deepEqual(exact("flights from Trinidad and Tobago to Miami"), { what: "flights", from: "Trinidad and Tobago", to: "Miami" });
+  assert.deepEqual(exact("military flights over Germany"), { what: "military-flights", region: "Germany" });
+  assert.deepEqual(exact("show me flight AI 126"), { what: "flights", name: "AI126" });
+  assert.deepEqual(parseCommand("show me flights", CATALOG).steps, [{ name: "set_layers", args: { on: ["flights"] } }]);
+});
+
+test("any layer in a place or above a strength shows only those", () => {
+  assert.deepEqual(exact("show me earthquakes in Chile"), { what: "earthquakes", region: "Chile" });
+  assert.deepEqual(exact("earthquakes above 5 in Japan"), { what: "earthquakes", minimum: 5, region: "Japan" });
+  assert.deepEqual(exact("earthquakes and fires near Tokyo"), { what: "earthquakes,active-fires", near: "Tokyo" });
+  assert.deepEqual(exact("live cameras in London"), { what: "cameras", region: "London" });
+  // A picture layer cannot be searched: it is turned on over the place instead.
+  const radar = parseCommand("radar over Florida", [{ id: "radar", name: "Radar", mode: "tiles" }]);
+  assert.deepEqual(radar.steps.map((step) => step.name), ["fly_to_place", "set_layers"]);
+  assert.equal(parseCommand("earthquakes in Chile last week", CATALOG).complete, false);
+});
+
+test("a follow-up narrows what is already shown", () => {
+  assert.deepEqual(exact("only the Air India ones"), { refine: true, match: "Air India" });
+  assert.deepEqual(exact("narrow it to just the British Airways ones"), { refine: true, match: "British Airways" });
+  assert.deepEqual(exact("open the Telugu one"), { refine: true, match: "Telugu" });
+  assert.equal(parseCommand("follow the other one", CATALOG).complete, false);
+  assert.deepEqual(exact("just those to Delhi"), { refine: true, to: "Delhi" });
+  assert.deepEqual(exact("only flights from Delhi to Dubai"), { what: "flights", from: "Delhi", to: "Dubai" });
 });

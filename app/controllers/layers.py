@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import ais_replay, rasters
-from app.services import aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, place_labels, places, street_tiles
+from app.services import aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, place_labels, places, regions, street_tiles
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
@@ -684,27 +684,9 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
 
 @router.get("/regions", summary="Outline of a named region (country, state, county, city, park, airport)")
 async def region_outline(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)]) -> dict:
-    """Used to scope a request to one place ("wildfires in California"): the region's boundary from
-    OpenStreetMap Nominatim, simplified to about 1 km and cached for a week (Nominatim asks for caching
-    and at most one request a second)."""
-    q = q.strip()
-    client = request.app.state.feed_client
-
-    async def load():
-        params = {"q": q, "format": "jsonv2", "polygon_geojson": 1, "polygon_threshold": 0.01, "limit": 1, "accept-language": "en"}
-        rows = json.loads(await client.nominatim_search(params, max_bytes=8_000_000))
-        if not rows:
-            raise FeedError(f"No region called {q}.")
-        row = rows[0]
-        south, north, west, east = (float(value) for value in row["boundingbox"])
-        geometry = row.get("geojson")
-        if not geometry or geometry.get("type") not in ("Polygon", "MultiPolygon"):
-            geometry = None  # a point or a line: the bounding box is the region
-        return {"name": row.get("display_name", q).split(",")[0], "label": row.get("display_name", q),
-                "kind": row.get("addresstype") or row.get("type"), "bbox": [west, south, east, north], "geometry": geometry}
-
+    """Used to scope a request to one place ("wildfires in California")."""
     try:
-        return await client.cached(("region", q.casefold()), 7 * 24 * 3600, load)
+        return await regions.outline(request.app.state.feed_client, q)
     except FeedError as error:
         raise HTTPException(404, str(error)) from error
     except (httpx.HTTPError, ValueError, KeyError) as error:

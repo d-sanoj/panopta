@@ -24,4 +24,4 @@ def test_bad_setting_falls_back(monkeypatch):
 
 def test_voice_gets_every_assistant_tool():
     names = {tool[0] for tool in realtime.TOOLS}
-    assert {"analyst_query", "find_features", "fly_to_place"} <= names
+    assert {"analyst_query", "show_on_map", "fly_to_place"} <= names

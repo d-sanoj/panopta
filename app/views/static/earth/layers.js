@@ -627,7 +627,7 @@ export function createLayers(earth, { api, say }) {
 
   async function refresh(st) {
     clearTimeout(st.timer);
-    if (!st.selected || pendingLayers.has(st)) return;
+    if (!st.selected || st.pinned || pendingLayers.has(st)) return;
     const { layer } = st;
     if (layer.mode === "tiles") {
       showRaster(st);
@@ -701,12 +701,35 @@ export function createLayers(earth, { api, say }) {
       st.features = null;
       st.count = null;
       st.filter = null;
+      st.filterSpec = null;
+      st.pinned = false;
       st.shown = null;
       st.status = "off";
-      document.dispatchEvent(new CustomEvent("earth:layeroff", { detail: { id } }));
+      document.dispatchEvent(new CustomEvent("earth:layeroff", { detail: { id, batch: batching } }));
       if (!batching) scene.requestRender();
     }
     notify();
+    return true;
+  }
+
+  // Show exactly these features of a layer, without loading the rest of it: what a request such as "show me TV99"
+  // found. They stay as they are until the layer is turned off, except with `keep`, where the layer goes on
+  // refreshing and shows only the features `keep` accepts (aircraft move).
+  function pin(id, features, { keep = null, spec = null, fetchedAt = null, stale = false, note = "" } = {}) {
+    const st = states.get(id);
+    if (!st || st.layer.mode !== "data") return false;
+    pendingLayers.delete(st);
+    clearTimeout(st.timer);
+    st.controller?.abort();
+    st.controller = null;
+    Object.assign(st, { selected: true, pinned: !keep, filter: keep, filterSpec: spec, features, count: features.length,
+      status: stale ? "stale" : "ok", error: null, note, fetchedAt, fetchedFrom: st.layer.local ? position() : null });
+    drawFeatures(st, features);
+    document.dispatchEvent(new CustomEvent("earth:layerdata", { detail: { id, layer: st.layer, features } }));
+    document.dispatchEvent(new CustomEvent("earth:layerfilter", { detail: { id, filtered: true } }));
+    if (keep) st.timer = setTimeout(() => refresh(st), Math.max(15, st.layer.refresh) * 1000);
+    notify();
+    scene.requestRender();
     return true;
   }
 
@@ -784,6 +807,7 @@ export function createLayers(earth, { api, say }) {
     load,
     setLayer,
     setLayers,
+    pin,
     state,
     refresh: (id) => { const st = states.get(id); if (st) refresh(st); },
     get catalog() { return catalog; },
@@ -804,7 +828,7 @@ export function createLayers(earth, { api, say }) {
       document.dispatchEvent(new CustomEvent("earth:layerfilter", { detail: { id, filtered: Boolean(keep) } }));
       scene.requestRender();
     },
-    filtered: () => [...states.values()].filter((st) => st.selected && st.filter),
+    filtered: () => [...states.values()].filter((st) => st.selected && (st.filter || st.pinned)),
     // The icon drawn for a feature (and its collection), so a marker can share its exact placement.
     iconsOf,
     iconOf(layerId, feature) {

@@ -51,13 +51,13 @@ const SYNONYMS = {
   "ski-pistes": ["ski runs", "pistes", "ski slopes"],
 };
 
-const FILLER = /^(please |can you |could you |would you |i want to |i'd like to |let's |lets )+|( please| for me| now)+$/g;
+const FILLER = /^(please |can you |could you |would you |i want to |i'd like to |let's |lets )+|( please| for me| right now| now)+$/g;
 const SHOW = /^(show( me)?|turn on|switch on|enable|add|display|bring up|put on|load)\s+(the\s+|all\s+)?(.+?)(\s+layers?)?$/;
 const HIDE = /^(hide|turn off|switch off|disable|remove|drop|take off|clear)\s+(the\s+|all\s+)?(.+?)(\s+layers?)?$/;
 const CLEAR_ALL = /^((clear|hide|remove|turn off|switch off)( all)?( the)? (everything|layers|all layers|map)|clear( all)?|no layers)$/;
 const FLY = /^(fly|go|take me|jump|head|move|travel|zoom)( (to|over|into|towards?))?\s+(.+)$/;
 const NEAR = /^(.+?)\s+(near|around|over|in|at)\s+(.+)$/;
-// Asking where a place is marks it without moving the camera; only "fly/go/take me" travels.
+// Asking where a place is marks it (and goes there).
 const WHERE = /^(where is|where's|wheres|where are|locate|mark|pin|show me where)( the)?\s+(.+?)( is| are)?( on the map)?$/;
 const CLEAR_MARKS = /^(clear|remove|hide|delete|drop)( all)?( the| my)? (marks|pins|markers|marked places|place ?marks)$/;
 const CALLSIGN = /^[a-z]{2,3}\d{1,4}[a-z]{0,2}$/;
@@ -117,6 +117,112 @@ export function matchLayers(phrase, catalog = []) {
   return [];
 }
 
+// --- Exact requests: "live tvs in Telangana", "show me TV99", "flights from the USA to India" ------
+// These become one show_on_map step: a small search plan for the server (services/finder.py), which looks through
+// the map's own data and answers only the matches.
+const LEAD = /^(?:(?:can i see|i want to (?:see|watch)|show|find|get|give|list|display|see|open|watch|play|mark|pull up|bring up|tune (?:in )?to|locate|where are|where is|where's)(?: me)?(?: |$))?(?:(?:only|just|all|the|every|any|some|of|currently|current)(?: |$))*/;
+const ENDING = /(?: (?:right now|at the moment|currently|on the (?:map|globe)|on tv|live right now))+$/;
+const TV_NOUN = /^(?:(.+?) )?(?:live )?(tvs|televisions?|tv|(?:tv |television )?(?:channels?|stations?|broadcasts?))(?: live)?(?: (?:in|from|of|at|for|across|near|around) (.+))?$/;
+const LIVE_NAME = /^(?:(live) )?(.+?)(?: (live))?(?: (?:from|in|of) (.+))?$/;
+// What a channel can be about or speak: words to match, where other words are its name ("Telugu TV", but "Zee TV").
+const TV_TOPIC = /^(?:news|sports?|music|movies?|films?|kids|children|cartoons?|religious|devotional|business|weather|comedy|cooking|documentary|education(?:al)?|entertainment|general|family|lifestyle|culture|travel|shopping|legislative|government|animation|classic|science|auto|outdoor|series|english|hindi|telugu|tamil|kannada|malayalam|marathi|bengali|bangla|gujarati|punjabi|urdu|odia|oriya|assamese|bhojpuri|nepali|sinhala|spanish|french|german|italian|portuguese|arabic|persian|farsi|turkish|russian|ukrainian|polish|greek|dutch|chinese|mandarin|cantonese|japanese|korean|vietnamese|thai|indonesian|malay|hebrew|swahili)$/;
+const CHANNEL_LIKE = /(?:^|\s)[a-z0-9]*tv[0-9]*(?:\s|$)|\S+ news(?:\s|$)|^(?:cnn|bbc|cnbc|msnbc|ndtv|espn|al jazeera|france 24|bloomberg|euronews|dw|nhk|rt|cgtn|aaj tak|republic bharat)(?:\s|$)/;
+const PLAIN_NEWS = /^(?:(?:world|local|breaking|latest|sports|today's|top|more|good|bad|live|tv|national|international) )?news(?:\s|$)/;
+const CAMERA_NOUN = /^(?:live |traffic |road |street |highway |public )*(?:cameras?|webcams?|cams?|cctvs?)$/;
+const FLIGHT_NOUN = "(?:flights?|planes?|aircrafts?|airplanes?|aeroplanes?|jets?)";
+const MOVING = "(?: (?:that are |which are )?(?:coming|going|flying|travell?ing|headed|heading|bound|inbound|outbound|departing|arriving|landing|leaving))?";
+const FLIGHTS = new RegExp(`^(?:(.+?) )?${FLIGHT_NOUN}${MOVING}(?: (?:from|out of) (.+?))?${MOVING}(?: (?:to|into|for|towards?) (.+))?$`);
+const FLIGHTS_TO = new RegExp(`^(?:(.+?) )?${FLIGHT_NOUN}${MOVING} (?:to|into|for|towards?) (.+?) from (.+)$`);
+const FROM_TO_FLIGHTS = new RegExp(`^from (.+?) to (.+?) ${FLIGHT_NOUN}$`);
+const FLIGHT_NUMBER = /^(flight )?((?:[a-z]{2,3}|[a-z]\d|\d[a-z])( ?)\d{1,4}[a-z]{0,2})$/;
+const IN_PLACE = /^(.+?) (near|around|close to|in|over|at|across|within|inside) (.+)$/;
+const STRENGTH = /(?: (?:above|over|of at least|at least|stronger than|bigger than|greater than|of)(?: magnitude)? (\d+(?:\.\d+)?)(?: (?:or|and) (?:more|higher|above|stronger|up)|\+)?)(?= |$)|(?:^| )(?:magnitude|m) ?(\d+(?:\.\d+)?)\+?(?= |$)/;
+
+const named = (place) => placeOrNull(String(place ?? "").replace(/^the /, "").trim());
+const step = (args) => ({ name: "show_on_map", args: Object.fromEntries(Object.entries(args).filter(([, value]) => value != null && value !== "")) });
+
+/** The kind of thing a phrase names, as the server's `what`: a layer that can be searched, cameras, or an airline's flights. */
+function kindIn(phrase, catalog) {
+  if (CAMERA_NOUN.test(phrase)) return { what: "cameras" };
+  const [id] = matchLayers(phrase, catalog);
+  if (id) {
+    const layer = catalog.find((entry) => entry.id === id);
+    const mode = layer?.mode ?? "data";
+    // A picture layer cannot be searched, satellites are only placed on the globe itself, and some layers only answer around the view: those are turned on instead.
+    if (mode === "tiles" || /^sat/.test(id) || (layer?.local && !/flights|squawks/.test(id))) return null;
+    return { what: mode === "data" ? id : phrase };
+  }
+  const air = new RegExp(`^(.+) ${FLIGHT_NOUN}$`).exec(phrase);
+  return air && !NOT_A_PLACE.test(air[1]) ? { what: "flights", airline: air[1] } : null;
+}
+
+function findStep(clause, catalog) {
+  const typed = clause.replace(ENDING, "");
+  let m;
+  // "Only the Air India ones", "just those to Delhi": narrow what is already shown.
+  if ((m = /^(?:narrow (?:it|that|this|them|those)(?: down)? to |(?:now )?show(?: me)? )?(?:only|just)(?: show(?: me)?)?(?: the)? (.+)$/.exec(typed)) && !/\b(?:show me)\b/.test(typed)) {
+    const fresh = findStep(m[1], catalog);
+    if (fresh?.args.region || fresh?.args.near || fresh?.args.from || fresh?.args.to) return fresh;
+    const rest = m[1].replace(/^(?:those|ones|them)(?: that are| which are)? /, "");
+    const place = /^(?:(?:going|flying|heading|landing|coming|leaving) )?(to|from|in|near) (.+)$/.exec(rest);
+    if (place && named(place[2])) return step({ refine: true, [place[1] === "in" ? "region" : place[1]]: named(place[2]) });
+    const words = rest.replace(/ (?:ones?|flights?|planes?|channels?|cameras?|tvs?)$/, "");
+    if (!matchLayers(rest, catalog).length && !place && words.split(" ").length <= 4) return step({ refine: true, match: words });
+    return null;
+  }
+  // "The Telugu one", "open the Telugu one": picks from what is already shown.
+  if ((m = /^(?:(?:show|open|play|watch|pick)(?: me)? )?the (.+) one$/.exec(typed)) && !NOT_A_PLACE.test(m[1]) && !/\b(?:other|next|previous|first|second|third|last|same)\b/.test(m[1])) return step({ refine: true, match: m[1] });
+  const said = typed.slice(LEAD.exec(typed)[0].length).trim();
+  const verb = said !== typed;
+  if (!said || /^(?:hide|turn|switch|remove|clear|stop|disable|follow|track|highlight|spotlight|fly|go|zoom|take)\b/.test(said)) return null;
+
+  // Flights by where they come from and go to, and by airline.
+  const asked = said.replace(/^(?:what|which|are there|is there)(?: any)? /, "").replace(/^(.*?)(flights?|planes?|aircraft) (?:are|is) /, "$1$2 ");
+  const trip = (m = FROM_TO_FLIGHTS.exec(asked)) ? { from: m[1], to: m[2] } : (m = FLIGHTS_TO.exec(asked)) ? { who: m[1], to: m[2], from: m[3] }
+    : (m = FLIGHTS.exec(asked)) ? { who: m[1], from: m[2], to: m[3] } : null;
+  if (trip && (trip.from || trip.to)) {
+    const [from, to] = [named(trip.from), named(trip.to)];
+    if ((trip.from && !from) || (trip.to && !to) || (trip.who && NOT_A_PLACE.test(trip.who))) return null;
+    const own = trip.who ? matchLayers(`${trip.who} flights`, catalog)[0] ?? matchLayers(`${trip.who} aircraft`, catalog)[0] : null;
+    return step({ what: own ?? "flights", airline: own ? null : trip.who?.replace(/^live$/, ""), from, to });
+  }
+  if ((m = FLIGHT_NUMBER.exec(said)) && !CHANNEL_LIKE.test(said) && (m[1] || (verb && !m[3]))) return step({ what: "flights", name: m[2].replace(/ /g, "").toUpperCase() });
+
+  // Live TV: the channels of a place or a subject, or one channel by name.
+  if ((m = TV_NOUN.exec(said)) && !NOT_A_PLACE.test(m[1] ?? "")) {
+    const about = (m[1] ?? "").replace(/(?:^| )(?:live|the)(?= |$)/g, "").trim();
+    const place = m[3] ? named(m[3]) : null;
+    if (m[3] && !place) return null;
+    const many = /s$/.test(m[2]);
+    if (!about) return place ? step({ what: "live_tv", region: place }) : { name: "set_layers", args: { on: ["news-tv"] } };
+    if (about.split(" ").every((word) => TV_TOPIC.test(word)) || (many && !/\d/.test(about))) return step({ what: "live_tv", match: about, region: place });
+    return step({ what: "live_tv", name: /^(?:tv|television)$/.test(m[2]) ? `${about} ${m[2]}` : about, region: place });
+  }
+  if (/^live (?:tv )?news$/.test(said)) return { name: "set_layers", args: { on: ["news-tv"] } };
+  const player = /^(?:watch|play|tune (?:in )?to)\b/.test(typed);
+  if ((m = LIVE_NAME.exec(said)) && (player || m[1] || m[3] || CHANNEL_LIKE.test(m[2]))) {
+    const name = m[2].replace(/^(?:tv )?channel /, "");
+    const place = m[4] ? named(m[4]) : null;
+    const thing = matchLayers(name, catalog).length || CAMERA_NOUN.test(name);
+    if (!thing && !PLAIN_NEWS.test(name) && !NOT_A_PLACE.test(name) && !/\b(?:places?|countries|story|about)\b/.test(name) && name.split(" ").length <= 6 && (!m[4] || place)) {
+      return step({ what: "live_tv", name, region: place });
+    }
+  }
+
+  // Anything else on the map, in or near a place, or above a strength.
+  const strength = STRENGTH.exec(said);
+  const bare = strength ? said.replace(STRENGTH, " ").replace(/\s+/g, " ").trim() : said;
+  const minimum = strength ? Number(strength[1] ?? strength[2]) : null;
+  if ((m = IN_PLACE.exec(bare))) {
+    const kind = kindIn(m[1], catalog);
+    const place = named(m[3]);
+    if (kind && place && !/^(?:view|sight)$/.test(place)) return step({ ...kind, minimum, [/near|around|close/.test(m[2]) || /^(?:here|me|this area)$/.test(place) ? "near" : "region"]: place });
+    return null;
+  }
+  const kind = kindIn(bare, catalog);
+  return kind && (minimum != null || kind.airline) && kind.what !== "cameras" ? step({ ...kind, minimum }) : null;
+}
+
 /** A single clause as steps, or null when it is not a command (it may still be a place). */
 export function parseClause(clause, catalog, stories = []) {
   for (const [pattern, action] of CAMERA) if (pattern.test(clause)) return [{ name: "camera", args: { action } }];
@@ -168,17 +274,8 @@ export function parseClause(clause, catalog, stories = []) {
     const story = stories.find((entry) => entry.id === wanted.replace(/ /g, "-") || entry.title.toLowerCase().includes(wanted));
     if (story) return [{ name: "play_story", args: { id: story.id } }];
   }
-  const channel = /^(?:watch|play|tune to|(?:show|open)(?: me)? (?:the )?(?:live(?: tv)?(?: channel)?|tv channel|channel)) (.+?)(?: (?:from|in) (.+))?$/
-    .exec(clause);
-  const namedLive = /^(.+?) live(?: (?:from|in) (.+))?$/.exec(clause);
-  const tv = channel ?? namedLive;
-  if (tv) {
-    const name = tv[1].replace(/^(?:the )?(?:live )?(?:tv channel |channel )/, "").replace(/ live$/, "");
-    const country = tv[2]?.replace(/^the /, "");
-    if (name && !/(?:places?|countries|show me|what|which)/i.test(name)) {
-      return [{ name: "show_live_channel", args: { name, ...(country ? { country } : {}) } }];
-    }
-  }
+  const find = findStep(clause, catalog);
+  if (find) return [find];
   if ((m = /^(ride( along)?( with)?|follow|track) (the )?(iss|international space station|space station|tiangong|hubble|hst)$/.exec(clause))) {
     return [{ name: "follow_satellite", args: { name: m[5] === "hst" ? "hubble" : m[5] } }];
   }
@@ -196,13 +293,14 @@ export function parseClause(clause, catalog, stories = []) {
   }
   if ((m = SHOW.exec(clause))) {
     const near = NEAR.exec(m[4]);
+    if (near && !placeOrNull(near[3])) return null;
     const ids = matchLayers(near ? near[1] : m[4], catalog);
     if (ids.length) return [...(near ? [{ name: "fly_to_place", args: { place: near[3], view: "city" } }] : []), { name: "set_layers", args: { on: ids } }];
     if (!near && m[1].startsWith("show") && placeOrNull(m[4])) return [{ name: "mark_place", args: { place: m[4] } }];
   }
   const near = NEAR.exec(clause);
   if (near) {
-    const ids = matchLayers(near[1], catalog);
+    const ids = placeOrNull(near[3]) ? matchLayers(near[1], catalog) : [];
     if (ids.length) return [{ name: "fly_to_place", args: { place: near[3], view: "city" } }, { name: "set_layers", args: { on: ids } }];
   }
   if ((m = WHERE.exec(clause)) && !matchLayers(m[3], catalog).length && placeOrNull(m[3])) return [{ name: "mark_place", args: { place: m[3] } }];
@@ -232,8 +330,21 @@ function superlative(word, layerId) {
   return size ? { aggregate: "max", field: size } : null;
 }
 
-const ORDER = { navigate: 1, weather_here: 0, clear_marks: 0, mark_place: 0, fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, weather_motion: 6,
+const ORDER = { navigate: 1, weather_here: 0, clear_marks: 0, mark_place: 0, fly_to_place: 0, camera: 1, world_clock: 2, set_optics: 3, clear_layers: 4, set_layers: 5, show_on_map: 5.5, weather_motion: 6,
   clear_spotlight: 7, show_nearest_camera: 8, military_context: 9, analyst_query: 9, drone_check: 10, radio_tuner: 10, sonar: 10, play_story: 11, follow_satellite: 12, follow_flight: 13 };
+
+// Lines are matched lower-cased; give names back the capitals they were typed with ("Tokyo", "TV99").
+const TYPED = { fly_to_place: ["place"], mark_place: ["place"], weather_here: ["place"], satellite_pass: ["place"], navigate: ["from", "to"],
+  analyst_query: ["region", "near"], show_on_map: ["name", "match", "region", "near", "from", "to", "airline"] };
+function restoreCase(steps, text) {
+  for (const { name, args } of steps) {
+    for (const key of TYPED[name] ?? []) {
+      if (!args[key]) continue;
+      const at = String(text).toLowerCase().indexOf(args[key]);
+      if (at >= 0) args[key] = String(text).slice(at, at + args[key].length);
+    }
+  }
+}
 
 /**
  * A whole line as a plan: `{ steps, complete, unparsed }`. `complete` is true when every clause was a
@@ -252,28 +363,19 @@ export function parseCommand(text, catalog = [], stories = []) {
   if (unparsed.length && parts.length > 1) {
     const whole = parseClause(normalise(text), catalog, stories);
     if (whole) {
-      const typed = (value) => {
-        const at = String(text).toLowerCase().indexOf(value);
-        return at >= 0 ? String(text).slice(at, at + value.length) : value;
-      };
-      for (const step of whole) {
-        if (step.args.place && ["fly_to_place", "mark_place", "weather_here", "satellite_pass"].includes(step.name)) step.args.place = typed(step.args.place);
-        if (step.name === "navigate") for (const key of ["from", "to"]) if (step.args[key]) step.args[key] = typed(step.args[key]);
-        if (step.name === "show_live_channel") for (const key of ["name", "country"]) if (step.args[key]) step.args[key] = typed(step.args[key]);
-      }
+      restoreCase(whole, text);
       return { steps: whole, complete: true, unparsed: [] };
     }
   }
-  // Places were matched lower-cased; give them back the capitals they were typed with ("Tokyo", "BAW").
-  const restore = (place) => {
-    const at = String(text).toLowerCase().indexOf(place);
-    return at >= 0 ? String(text).slice(at, at + place.length) : place;
-  };
-  for (const step of steps) {
-    if (step.args.place && ["fly_to_place", "mark_place", "weather_here", "satellite_pass"].includes(step.name)) step.args.place = restore(step.args.place);
-    if (step.name === "navigate") for (const key of ["from", "to"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
-    if (step.name === "show_live_channel") for (const key of ["name", "country"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
-    if (step.name === "analyst_query") for (const key of ["region", "near"]) if (step.args[key]) step.args[key] = restore(step.args[key]);
+  restoreCase(steps, text);
+  // "Earthquakes and fires near Tokyo" is one request about two layers: only those, only there.
+  const exact = steps.find((entry) => entry.name === "show_on_map" && (entry.args.region || entry.args.near) && !entry.args.name && !entry.args.refine
+    && !["live_tv", "cameras"].includes(entry.args.what));
+  const shown = steps.find((entry) => entry.name === "set_layers" && entry.args.on?.length && !entry.args.off);
+  const searchable = shown?.args.on.every((id) => kindIn(id.replace(/-/g, " "), catalog));
+  if (exact && shown && searchable && parts.length > 1) {
+    exact.args.what = [...new Set([...shown.args.on, exact.args.what])].join(",");
+    steps.splice(steps.indexOf(shown), 1);
   }
   // Two set_layers steps become one, so layers load together.
   const merged = [];

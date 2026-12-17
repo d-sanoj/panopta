@@ -252,6 +252,13 @@ model's map tools and returns their bounded results, including failed actions, f
 final answer. The assistant can discover the layer catalog and sample snapshots through the existing
 feed cache, including layers that are off. Neither discovery nor sampling changes the map.
 
+**Exact requests** ("show me TV99", "live TV in Telangana", "flights from the USA to India", "earthquakes in Chile")
+are one action, `show_on_map`. `commands.js` (`findStep`) or the model fills in a small search plan; `POST /assistant/find`
+(`services/finder.py`) runs it on the cached feeds without turning layers on, and keeps the matches on a scratchpad for
+30 minutes so "only the Air India ones" narrows the same list. `assistant.js` (`showOnMap`) pins just the matches
+(`layers.pin`), hides the other data layers until the results close, and always flies there: one channel plays, one
+flight is followed, several are listed. Plans are data; nothing a model writes is executed.
+
 Local browsers default to Ollama. The app starts or reuses the local service, provisions the model in
 the background and keeps Gemini and OpenAI available through the provider menu.
 `ASSISTANT_PROVIDER` picks the preferred configured cloud provider for callers that leave the choice open. After tool execution, the server keeps the same provider and preserves its native

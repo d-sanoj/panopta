@@ -70,3 +70,36 @@ def test_ollama_executes_native_tools_and_cloud_choice_still_works(app_with, mon
     assert final["reply"] == "Hyderabad is 22 °C." and final["usage"]["cost_usd"] == 0
     cloud = client.post("/api/v1/assistant", json={"text": "Use the cloud", "agent": True, "provider": "openai"}).json()
     assert cloud["reply"] == "Cloud option works." and len(messages) == 2
+
+
+async def test_a_claimed_action_without_a_tool_call_is_asked_again_and_never_repeated():
+    """A small model may say "Playing it now" and call nothing: the user must not be told it happened."""
+    call = {"function": {"name": "show_on_map", "arguments": {"what": "live_tv", "name": "TV9 Telugu"}}}
+
+    class Model:
+        model = "test"
+
+        def __init__(self, *turns):
+            self.turns, self.bodies = list(turns), []
+
+        async def chat(self, body):
+            self.bodies.append(body)
+            return {"message": {"role": "assistant", **self.turns.pop(0)}, "prompt_eval_count": 10, "eval_count": 2}
+
+    async def ask(model):
+        return await premium.assistant(None, "play the telugu one", {}, [], agent=True, preferred="local", local=model)
+
+    fixed = Model({"content": "TV9 Telugu. Playing it now."}, {"content": "", "tool_calls": [call]})
+    result = await ask(fixed)
+    assert result["actions"] == [{"name": "show_on_map", "args": {"what": "live_tv", "name": "TV9 Telugu"}}]
+    assert "No tool was called" in fixed.bodies[1]["messages"][-1]["content"] and result["usage"]["input_tokens"] == 20
+    stuck = await ask(Model({"content": "Finding flights."}, {"content": "Finding flights now."}))
+    assert stuck["actions"] == [] and stuck["reply"].startswith("I did not manage to do that")
+    # Earlier turns reach a local model as notes, not as replies whose wording it would copy.
+    later = Model({"content": "", "tool_calls": [call]})
+    past = [{"role": "user", "text": "show me tv9"}, {"role": "assistant", "text": "Which one? [did: show_on_map{}]"}]
+    await premium.assistant(None, "the telugu one", {}, [], past, agent=True, preferred="local", local=later)
+    assert [turn["role"] for turn in later.bodies[0]["messages"]] == ["system", "user"]
+    assert "You said: Which one?" in later.bodies[0]["messages"][1]["content"] and "[did:" not in later.bodies[0]["messages"][1]["content"]
+    answer = Model({"content": "Radar colours show how hard it rains."})
+    assert (await ask(answer))["reply"] == "Radar colours show how hard it rains." and len(answer.bodies) == 1

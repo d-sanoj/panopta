@@ -1,7 +1,8 @@
 // The results box: what a search found ("wildfires in California", "flights from JFK to London"), as a
 // scrollable list on the right. While it is open, the globe shows only those results; closing it (×)
-// turns off the layers the search turned on, and shows the rest in full again. Clicking a row flies there and opens its details; aircraft rows can also
-// be followed.
+// turns off the layers the search turned on, and shows the rest in full again. An exact request ("show me TV99")
+// also hides the other data layers meanwhile and brings them back on closing. Clicking a row flies there and opens
+// its details; aircraft rows can also be followed.
 
 import { Cesium } from "./scene.js";
 
@@ -89,10 +90,20 @@ export function createResults(earth, { layers, air, select }) {
 
   // Show results and filter the globe to them. `keep` per layer id decides what stays drawn.
   // `owned`: layers this search turned on itself; they go off again with its results.
-  function show({ kicker = "Results", title, summary, items, filters = {}, specs = {}, region = null, empty, owned = [] }) {
+  // `pins`: { layer id: [features, options for layers.pin] }, the only data on the globe until this closes.
+  function show({ kicker = "Results", title, summary, items, filters = {}, specs = {}, region = null, empty, owned = [], pins = null }) {
     const keep = new Set(owned.filter((id) => current?.owned.includes(id)));
-    close({ keepPanel: true, keep });
-    current = { title, summary, items, layerIds: Object.keys(filters), region, empty, owned };
+    // A new exact request after another one: the layers hidden then are still the ones to bring back.
+    const hidden = pins ? new Set(current?.hidden ?? []) : null;
+    const pinned = new Set(Object.keys(current?.pins ?? {}));
+    if (pins) for (const st of layers.active()) if (st.layer.mode === "data" && !pinned.has(st.layer.id) && !current?.owned.includes(st.layer.id)) hidden.add(st.layer.id);
+    close({ keepPanel: true, keep, restore: !pins });
+    if (pins) {
+      layers.setLayers([...hidden].filter((id) => !pins[id]), false);
+      for (const [id, [features, options]] of Object.entries(pins)) layers.pin(id, features, options);
+    }
+    current = { title, summary, items, layerIds: Object.keys(pins ?? filters), region, empty, owned, pins, hidden: hidden && [...hidden] };
+    document.dispatchEvent(new CustomEvent("earth:results", { detail: { exact: Boolean(pins) } }));
     for (const [id, keep] of Object.entries(filters)) layers.setFilter(id, keep, specs[id] ?? null);
     const search = el("input", { type: "search", class: "results-filter", placeholder: `Filter ${items.length.toLocaleString()} results…`, "aria-label": "Filter the results",
       oninput: (event) => paint(event.target.value) });
@@ -109,10 +120,15 @@ export function createResults(earth, { layers, air, select }) {
     drawOutline(region);
   }
 
-  function close({ keepPanel = false, keep = new Set() } = {}) {
-    for (const id of current?.layerIds ?? []) layers.setFilter(id, null);
-    for (const id of current?.owned ?? []) if (!keep.has(id)) layers.setLayer(id, false);
+  // `restore: false` leaves the layers an exact request hid off ("clear everything").
+  function close({ keepPanel = false, keep = new Set(), restore = true } = {}) {
+    const was = current;
     current = null;
+    if (was?.pins) layers.setLayers(Object.keys(was.pins), false);
+    else for (const id of was?.layerIds ?? []) layers.setFilter(id, null);
+    for (const id of was?.owned ?? []) if (!keep.has(id)) layers.setLayer(id, false);
+    if (restore && was?.hidden?.length) layers.setLayers(was.hidden, true);
+    if (was?.pins) document.dispatchEvent(new CustomEvent("earth:results", { detail: { exact: false } }));
     clearOutline();
     if (!keepPanel) { panel.hidden = true; panel.replaceChildren(); }
   }
@@ -121,7 +137,8 @@ export function createResults(earth, { layers, air, select }) {
   document.addEventListener("earth:layeroff", (event) => {
     if (!current?.layerIds.includes(event.detail.id)) return;
     current.layerIds = current.layerIds.filter((id) => id !== event.detail.id);
-    if (!current.layerIds.length) close();
+    // "Turn all off" means all of it, so nothing comes back then.
+    if (!current.layerIds.length) close({ restore: !event.detail.batch });
   });
 
   return { show, close, get open() { return Boolean(current); }, get current() { return current; } };

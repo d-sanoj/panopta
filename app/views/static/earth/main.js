@@ -579,7 +579,7 @@ async function boot() {
   });
   // Actions the keyless command bar adds to the assistant's own.
   assistant.extend({
-    clear_layers: () => { for (const st of layers.active()) layers.setLayer(st.layer.id, false); },
+    clear_layers: () => { results.close({ restore: false }); for (const st of layers.active()) layers.setLayer(st.layer.id, false); },
     military_context: () => { issTelemetry.close(); awareness.open(awarenessCentre(selected)); },
     drone_check: () => droneCheck.checkAt(),
     radio_tuner: () => radioTuner.open(),

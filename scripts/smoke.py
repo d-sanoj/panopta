@@ -761,13 +761,9 @@ def place_names_and_marks(base, page, ctx):
         bounds = labels.bounding_box()
         assert bounds and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 390, bounds
         page.set_viewport_size({"width": 1440, "height": 900})
-        before = page.evaluate("() => window.earth.earth.viewer.camera.positionCartographic.height")
         reply = page.evaluate("() => window.earth.assistant.actions.mark_place({ place: 'Taj Mahal' })")
         assert reply.startswith("Marked Taj Mahal (Tomb, IN)"), reply
         assert page.evaluate("() => window.earth.assistant.placemarks.count") == 1
-        page.wait_for_timeout(500)
-        assert abs(page.evaluate("() => window.earth.earth.viewer.camera.positionCartographic.height") - before) < 1, "marking moved the camera"
-        page.evaluate("() => window.earth.assistant.actions.fly_to_place({ place: 'there', view: 'city' })")
         page.wait_for_timeout(4500)
         spot = page.evaluate("""() => { const c = window.earth.earth.viewer.camera.positionCartographic, C = window.earth.Cesium;
           return [C.Math.toDegrees(c.latitude), C.Math.toDegrees(c.longitude), c.height]; }""")
@@ -3894,57 +3890,86 @@ def assistant_grounded_workflow(base, page, ctx):
 
 
 @check
-def assistant_live_channel(base, page, ctx):
-    lookup = "**/api/v1/media/channels/lookup?*"
-    relay = "**/api/v1/media/hls?*"
-    providers = "**/api/v1/assistant/providers"
-    calls = []
-    playback = []
-    source = "https://tv.example/uk/bbc-news.m3u8"
+def assistant_exact_requests(base, page, ctx):
+    """"Show me X" shows only X: the search is answered here, so the check does not depend on what is live."""
+    find, relay, providers, quakes = "**/api/v1/assistant/find", "**/api/v1/media/hls?*", "**/api/v1/assistant/providers", "**/api/v1/layers/earthquakes/features*"
+    plans, playback = [], []
+    source = "https://tv.example/99tv.m3u8"
 
-    def channel(route):
-        query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)
-        calls.append(query)
-        if query["country"] != ["United Kingdom"]:
-            return route.fulfill(json={"status": "not_found", "country": query["country"][0], "matches": []})
-        return route.fulfill(json={"status": "match", "layer": "news-tv", "feature": {
-            "type": "Feature", "geometry": {"type": "Point", "coordinates": [-0.126, 51.5]},
-            "properties": {"title": "BBC News", "Country": "United Kingdom", "Live HLS": source,
-                           "_channel_id": "BBCNews.uk", "_country_code": "GB"},
-        }})
+    def channel(name, lon):
+        return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, 17.9]}, "properties": {
+            "title": name, "Country": "India", "Live HLS": source, "_channel_id": f"{name}.in", "_country_code": "IN"}}
+
+    def plane(sign, lon):
+        return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, 52.0]}, "properties": {
+            "title": sign, "ICAO address": sign.lower(), "From": "JFK · New York", "To": "DEL · Delhi", "Barometric altitude (ft)": 36000, "Ground speed (kt)": 480, "Track (°)": 90,
+            "_from_code": "JFK", "_from_lon": -73.8, "_from_lat": 40.6, "_to_code": "DEL", "_to_lon": 77.1, "_to_lat": 28.6}}
+
+    def answer(kind, layer, title, features):
+        return {"status": "ok", "count": len(features), "title": title, "note": f"Found {len(features)}: {title}.", "caveat": "", "result_id": title, "kind": kind,
+                "region": None, "layers": [{"id": layer, "name": layer, "features": features}]}
+
+    def search(route):
+        plan = {key: value for key, value in route.request.post_data_json.items() if key not in ("lat", "lon")}
+        plans.append(plan)
+        if plan.get("name") == "tv99":
+            return route.fulfill(json=answer("tv", "news-tv", "99TV", [channel("99TV", 78.5)]))
+        if plan.get("region") == "telangana":
+            return route.fulfill(json=answer("tv", "news-tv", "Live TV channels in Telangana", [channel("99TV", 78.5), channel("V6 News", 79.2), channel("T News", 78.9)]))
+        if plan.get("within"):
+            return route.fulfill(json=answer("aircraft", "flights", "Flights by Air India", [plane("AIC102", 10.0), plane("AIC126", 20.0)]))
+        if plan.get("to") == "india":
+            return route.fulfill(json=answer("aircraft", "flights", "Flights from usa to india", [plane("AIC102", 10.0), plane("AIC126", 20.0), plane("UAL48", 30.0)]))
+        return route.fulfill(json={"status": "none", "count": 0, "note": "I found no live TV channel called “tv98” right now."})
 
     def hls(route):
         playback.append(urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)["url"][0])
         route.fulfill(content_type="application/vnd.apple.mpegurl", body="#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n")
 
-    page.route(lookup, channel)
+    page.route(find, search)
     page.route(relay, hls)
     page.route(providers, lambda route: route.fulfill(json={"local": {"state": "disabled"}, "cloud": {}, "preferred_cloud": None}))
+    page.route(quakes, lambda route: route.fulfill(json={"features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [79.0, 18.0]},
+                                                                      "properties": {"title": "Test quake", "Magnitude": 5}}], "fetched_at": "2026-12-17T00:00:00Z"}))
+    state = """() => Object.fromEntries(window.earth.layers.active().map((st) => [st.layer.id, (st.filter ? st.features.filter(st.filter) : st.features ?? []).map((f) => f.properties.title).sort()]))"""
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?welcome=0&buildings=0&layers=earthquakes", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.locator("#ask-button").click()
-        ask = page.get_by_role("textbox", name="Ask the globe")
-        card = page.locator(".info-panel")
-        with page.expect_request(relay):
-            ask.fill("Watch BBC News from the United Kingdom")
+        ask, reply, card = page.get_by_role("textbox", name="Ask the globe"), page.locator(".ask-reply"), page.locator(".info-panel")
+
+        def say(line, expected):
+            ask.fill(line)
             ask.press("Enter")
-        card.get_by_role("heading", name="BBC News", exact=True).wait_for()
-        assert calls[0] == {"name": ["BBC News"], "country": ["United Kingdom"]}
-        assert playback and set(playback) == {source}
-        assert page.evaluate("!window.earth.layers.state('news-tv').selected")
-        page.wait_for_function("Math.abs(window.earth.earth.center().lat - 51.5) < 0.08", timeout=15000)
-        page.screenshot(path=str(OUT / "assistant-live-channel.jpg"), type="jpeg", quality=85)
-        card.get_by_role("button", name="Close").click()
-        count = len(playback)
-        ask.fill("Watch BBC News from India")
-        ask.press("Enter")
-        page.locator(".ask-reply").get_by_text("I couldn’t find an exact public stream for “BBC News” in India.").wait_for()
-        assert card.is_hidden() and len(playback) == count
+            reply.get_by_text(expected).first.wait_for(timeout=20000)
+
+        say("show me live tvs in telangana", "Found 3: Live TV channels in Telangana.")
+        assert plans[-1] == {"what": "live_tv", "region": "telangana"}
+        assert page.evaluate(state) == {"news-tv": ["99TV", "T News", "V6 News"]}, "only the channels asked for are on the globe"
+        page.wait_for_function("Math.abs(window.earth.earth.center().lon - 78.85) < 1.5", timeout=15000)
+        with page.expect_request(relay):
+            say("show me tv99", "Opening 99TV, live from India.")
+        card.get_by_role("heading", name="99TV", exact=True).wait_for()
+        assert set(playback) == {source} and page.evaluate(state) == {"news-tv": ["99TV"]}
+        page.wait_for_function("Math.abs(window.earth.earth.center().lon - 78.5) < 0.2", timeout=15000)
+        page.screenshot(path=str(OUT / "exact-channel.jpg"), type="jpeg", quality=85)
+        say("show me tv98", "no live TV channel called")
+        assert page.evaluate(state) == {"earthquakes": ["Test quake"]}, "with nothing found, the earlier layers are back"
+        say("show me flights from usa to india", "Found 3: Flights from usa to india.")
+        assert plans[-1] == {"what": "flights", "from": "usa", "to": "india"}
+        assert page.evaluate(state) == {"flights": ["AIC102", "AIC126", "UAL48"]}
+        page.wait_for_timeout(3500)
+        page.screenshot(path=str(OUT / "exact-flights.jpg"), type="jpeg", quality=85)
+        say("only the air india ones", "Found 2: Flights by Air India.")
+        assert plans[-1] == {"match": "air india", "within": "Flights from usa to india"}
+        assert page.evaluate(state) == {"flights": ["AIC102", "AIC126"]}
+        page.get_by_role("button", name="Close results and show everything").click()
+        page.wait_for_function("window.earth.layers.state('earthquakes').status === 'ok'", timeout=10000)
+        assert page.evaluate(state) == {"earthquakes": ["Test quake"]}
     finally:
-        for pattern in [lookup, relay, providers]:
+        for pattern in [find, relay, providers, quakes]:
             page.unroute(pattern)
-    return "exact TV channel and country open one player without loading the TV layer, and the wrong country never substitutes a stream"
+    return "a place's live TV, one channel, flights between two countries and a follow-up each show only their matches; closing brings the earlier layers back"
 
 
 @check

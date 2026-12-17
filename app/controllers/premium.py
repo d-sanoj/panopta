@@ -9,11 +9,12 @@ from secrets import token_urlsafe
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.controllers.layers import read_layer
 from app.core.clock import monotonic
 from app.core.config import API_PREFIX
-from app.services import realtime
+from app.services import finder, realtime
 from app.services.feeds import premium
 from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
@@ -104,6 +105,28 @@ class AssistantRequest(BaseModel):
     history: list[dict] = Field(default_factory=list, max_length=20)
     agent: bool = False
     provider: Literal["local", "gemini", "openai"] | None = None
+
+
+class FindPlan(BaseModel):
+    """What to look for, as the assistant or the command parser filled it in. Data only: nothing in it is run."""
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    what: str | None = Field(default=None, max_length=80)
+    name: str | None = Field(default=None, max_length=160)
+    match: str | None = Field(default=None, max_length=100)
+    region: str | None = Field(default=None, max_length=100)
+    region_box: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    near: str | None = Field(default=None, max_length=100)
+    near_lat: float | None = Field(default=None, ge=-90, le=90)
+    near_lon: float | None = Field(default=None, ge=-180, le=180)
+    radius_km: float | None = Field(default=None, gt=0, le=5000)
+    origin: str | None = Field(default=None, alias="from", max_length=100)
+    to: str | None = Field(default=None, max_length=100)
+    airline: str | None = Field(default=None, max_length=60)
+    minimum: float | None = None
+    within: str | None = Field(default=None, max_length=40)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
 
 
 class AssistantContinuation(BaseModel):
@@ -238,6 +261,23 @@ async def assistant(request: Request, body: AssistantRequest) -> dict:
         if status in (401, 403):
             raise HTTPException(502, "The model provider rejected the configured credentials. Check the assistant API keys in .env.") from error
         raise HTTPException(502, f"The assistant could not answer ({type(error).__name__}{f' {status}' if status else ''}).") from error
+
+
+@router.post("/assistant/find", summary="Find exactly what a request names in the map's data, and keep the matches for follow-ups")
+async def assistant_find(request: Request, plan: FindPlan) -> dict:
+    async def read(layer_id, lat, lon):
+        try:
+            return await read_layer(request, layer_id, lat, lon)
+        except HTTPException as error:
+            raise FeedError(str(error.detail)) from error
+
+    wanted = {key: value.strip() if isinstance(value, str) else value for key, value in plan.model_dump(by_alias=True).items()}
+    try:
+        return await finder.find(request.app.state.feed_client, {key: value for key, value in wanted.items() if value not in (None, "")}, read)
+    except finder.NotFound as error:
+        return {"status": error.status, "count": 0, "note": str(error)}
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error
 
 
 @router.post("/assistant/continue", summary="Continue an assistant turn after the browser runs its map tools")

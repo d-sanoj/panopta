@@ -480,9 +480,15 @@ body.has-drawer .nav-controls { left: calc(50% + (var(--rail) + var(--drawer)) /
 body.has-ask .nav-controls { left: calc(50% + (var(--rail) + var(--ask)) / 2); }
 body.has-ask.has-drawer .nav-controls { left: calc(50% + (var(--rail) + var(--drawer) + var(--ask)) / 2); }
 @media (min-width: 1180px) {
-  body.has-ask:not(.has-drawer):has(.info-panel:not([hidden])) .nav-controls {
+  body.has-ask:not(.has-drawer):has(.panels > :not([hidden])) .nav-controls {
     left: calc(50% + (var(--rail) + var(--ask) - 384px) / 2);
   }
+}
+/* With the sidebar, the assistant and a results or details card all open, the gap between them is narrower than
+   the bar on most laptops: it moves to the bottom of the gap instead of covering the card's title. */
+@media (min-width: 1180px) and (max-width: 1580px) {
+  body.layout-new.has-ask:has(.panels > :not([hidden])) .nav-controls { top: auto; bottom: calc(var(--status) + 46px); }
+  body.layout-new.has-ask:has(.panels > :not([hidden])) .nav-controls .nav-tilt-panel { top: auto; bottom: calc(100% + 8px); }
 }
 .nav-button { width: 34px; height: 34px; border-radius: 50%; border: 0; background: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--text); display: grid; place-items: center; transition: background 0.15s, color 0.15s; }
 .nav-button:hover, .nav-button:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); outline: none; }

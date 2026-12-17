@@ -69,7 +69,7 @@ export function createSidebar({ layers, ui }) {
     if (st.status === "loading") return "loading…";
     if (st.status === "zoom") return "zoom in";
     if (st.status === "error") return "error";
-    return st.count == null ? "on" : st.count.toLocaleString();
+    return st.count == null ? "on" : (st.shown ?? st.count).toLocaleString();
   }
 
   function paintOnMap() {

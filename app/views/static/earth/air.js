@@ -225,20 +225,54 @@ export function createAir(earth, layers, { api, say }) {
     scene.requestRender();
   }
 
+  // The airport-to-airport great circle as [lon, lat, height, ...], lifted into an arc whose top is `lift` of its
+  // full height; null when the route is unknown.
+  function routeArc(feature, lift = 1) {
+    const { route } = planeFrom(feature);
+    if (!route || route.w >= Math.PI - 1e-6) return null;
+    const { from, to, w, km } = route;
+    const steps = Math.max(12, Math.min(80, Math.ceil(km / 150)));
+    const peak = 1000 * lift * Math.min(1600, 40 + 0.16 * km);
+    const coordinates = [];
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const a = Math.sin((1 - f) * w), b = Math.sin(f * w);
+      coordinates.push(...lonLatOf(from.map((v, axis) => v * a + to[axis] * b)), peak * Math.sin(Math.PI * f));
+    }
+    return coordinates;
+  }
+
+  // Thin routes for the flights a request found ("flights from the USA to India"), until its results close.
+  const MAX_ROUTES = 120;
+  const foundRoutes = new Cesium.CustomDataSource("found-flight-routes");
+  void viewer.dataSources.add(foundRoutes);
+  function clearRoutes() {
+    if (!foundRoutes.entities.values.length) return;
+    foundRoutes.entities.removeAll();
+    scene.requestRender();
+  }
+  function showRoutes(features) {
+    clearRoutes();
+    const color = Cesium.Color.fromCssColorString("#f2c14e").withAlpha(features.length > 25 ? 0.28 : 0.6);
+    const drawn = new Set();
+    for (const feature of features) {
+      const pair = `${feature.properties._from_code}-${feature.properties._to_code}`;
+      if (drawn.has(pair) || drawn.size >= MAX_ROUTES) continue;
+      const coordinates = routeArc(feature, 0.02); // close to the ground, so the aircraft sit on their line
+      if (!coordinates) continue;
+      drawn.add(pair);
+      foundRoutes.entities.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArrayHeights(coordinates), width: 1.5, material: color, arcType: Cesium.ArcType.NONE } });
+    }
+    updateSelectedPathVisibility();
+    scene.requestRender();
+  }
+  document.addEventListener("earth:results", clearRoutes);
+
   async function showSelectedPath(feature) {
     clearSelectedPath();
-    const { route } = planeFrom(feature);
-    if (route && route.w < Math.PI - 1e-6) {
-      // Lift the airport-to-airport great circle into an arc. The live icon keeps its reported position.
-      const { from, to, w, km } = route;
-      const steps = Math.max(12, Math.min(80, Math.ceil(km / 150)));
-      const peak = 1000 * Math.min(1600, 40 + 0.16 * km);
-      const coordinates = [];
-      for (let i = 0; i <= steps; i++) {
-        const f = i / steps;
-        const a = Math.sin((1 - f) * w), b = Math.sin(f * w);
-        coordinates.push(...lonLatOf(from.map((v, axis) => v * a + to[axis] * b)), peak * Math.sin(Math.PI * f));
-      }
+    // The live icon keeps its reported position.
+    const coordinates = routeArc(feature);
+    if (coordinates) {
       addSelectedPath("Estimated flight route", coordinates);
       return;
     }
@@ -259,6 +293,7 @@ export function createAir(earth, layers, { api, say }) {
 
   function updateSelectedPathVisibility() {
     for (const line of selectedPath) line.show = !replaying && !follow;
+    foundRoutes.show = !replaying && !follow;
   }
 
   // While the world clock replays recorded traffic (history.js), the live aircraft step aside.
@@ -891,6 +926,7 @@ export function createAir(earth, layers, { api, say }) {
     follow: startFollow,
     showSelectedPath,
     clearSelectedPath,
+    showRoutes,
     stop: stopFollow,
     get following() { return follow ? { key: follow.key, layerId: follow.layerId, mode: follow.mode } : null; },
     setMode,

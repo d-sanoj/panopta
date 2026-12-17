@@ -246,7 +246,7 @@ async def _tv_directory(client):
     return await client.cached(("iptv-directory",), 6 * 3600, load)
 
 
-async def _placed_channels(client, *, check_streams=True):
+async def placed_channels(client, *, check_streams=True):
     """Return playable map features by category, shared with the channel search."""
     (chosen, best, feeds, subdivisions, cities), places = await asyncio.gather(_tv_directory(client), capitals(client))
     # A single lookup can use cached health without triggering a probe of every channel.
@@ -307,7 +307,7 @@ _COUNTRY_ALIASES = {
 
 
 async def find_live_channel(client, name, country=None):
-    groups = await _placed_channels(client, check_streams=False)
+    groups = await placed_channels(client, check_streams=False)
     places = await capitals(client)
     country_code = None
     if country:
@@ -432,7 +432,7 @@ TV_NOTE = ("Public TV streams listed by the iptv-org project. Regional channels 
 
 def live_tv(group):
     async def loader(client, *_):
-        return collect((await _placed_channels(client))[group]), TV_NOTE
+        return collect((await placed_channels(client))[group]), TV_NOTE
     loader.__name__ = f"live_tv_{group}"
     return loader
 
