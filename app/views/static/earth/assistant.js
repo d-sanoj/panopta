@@ -9,19 +9,17 @@ import { AIR_LAYERS } from "./air.js";
 import { boundsOf, framed, padded } from "./bounds.js";
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { createRealtimeVoice } from "./realtime.js";
-import { parseSpotlight } from "./spotlight.js";
-import { needsModel, parseCommand } from "./commands.js";
 import { createPlacemarks, meansLastMark } from "./placemark.js";
-import { createAnalyst, describe as describeAnswer, numberOf, resolveField } from "./analyst.js";
-import { SHIPPED as STORIES } from "./storyplayer.js";
+import { codeName, createAnalyst, describe as describeAnswer, numberOf, resolveField } from "./analyst.js";
 import { currentLocale, t, tf } from "./i18n.js";
 import { lineIcon } from "./searchbox.js";
 import { satellitePasses } from "./workflows.js";
 import { control } from "./controls.js";
-import { createDirector, fixedStep } from "./agent-director.js";
+import { createDirector } from "./agent-director.js";
 import { createOperator } from "./agent-operator.js";
+import { createRunner } from "./agent-runner.js";
 import { createStateReader } from "./agent-state.js";
-import { hintsFor, keylessStep, rank } from "./agent-finder.js";
+import { BY_ID, CONTROLS } from "./control-catalog.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -748,21 +746,13 @@ export function createAssistant(app, { api, say }) {
     })) };
   }
 
+  // The voice mode in use, filled in by the listening code further down. The AI reads it in the map state and
+  // ends a conversation with stop_listening when the person says they are done, in whatever words they use.
+  const voiceMode = { current: () => null, end: () => false };
+
   const ACTIONS = {
     read_map_state: () => context(),
-    // The model's way to every on-screen control: find one by what it does, then use it by id. The Operator
-    // opens the panel the control lives in and refuses what the catalog leaves to the person.
-    find_controls: ({ query }) => {
-      const found = hintsFor(rank(String(query ?? ""), { limit: 16 }), { controls: 8, actions: 0 }).controls;
-      const now = reader.read().controls;
-      return { controls: found.map((entry) => ({ ...entry, ...(now[entry.id] ? { now: now[entry.id] } : {}) })),
-        note: found.length ? `Found ${found.length} controls.` : "No control matches those words." };
-    },
-    use_control: async ({ control: id, value }) => {
-      const result = await operator.operate({ control: String(id ?? ""), value: value === "" ? undefined : value });
-      if (result.needsConfirm) return { ok: false, note: `${result.note} Ask the person before using it.` };
-      return { ok: result.ok !== false, note: result.note, now: result.after, place: result.revealed ?? null };
-    },
+    stop_listening: () => (voiceMode.end() ? "Stopped listening." : "Nothing was listening."),
     find_map_layers: findMapLayers,
     weather_here: weatherHere,
     satellite_pass: async ({ satellite, norad, place, lat, lon, visible = false, show = true }) => {
@@ -982,43 +972,6 @@ export function createAssistant(app, { api, say }) {
     },
   };
 
-  // What to say when the model acted without words, in the interface language.
-  function describe({ name, args = {} }) {
-    const layerName = (id) => layers.state(id)?.layer.name ?? id;
-    const list = (ids) => ids.map(layerName).join(", ");
-    switch (name) {
-      case "fly_to_place": return tf("Flying to {place}.", { place: args.place });
-      case "mark_place": return tf("Marked {place}.", { place: args.place });
-      case "clear_marks": return t("Marks cleared.");
-      case "fly_to_coordinates": return t("Flying there.");
-      case "camera": return t(({ zoom_in: "Zooming in.", zoom_out: "Zooming out.", whole_earth: "Here is the whole Earth.",
-        all_satellites: "Zooming out past geostationary orbit so you can see every satellite.", north_up: "North is up.",
-        top_down: "Looking straight down.", tilt_3d: "Tilting to a 3D view.", orbit: "Orbiting the view.", stop: "Stopped." })[args.action] ?? "Moving the camera.");
-      case "set_layers": return [args.on?.length ? tf("Showing {layers}.", { layers: list(args.on) }) : "",
-        args.off?.length ? tf("Hid {layers}.", { layers: list(args.off) }) : ""].join(" ").trim();
-      case "follow_flight": return args.view === "cockpit" ? tf("Following {flight} from the cockpit.", { flight: args.call_sign }) : tf("Following {flight}.", { flight: args.call_sign });
-      case "flight_view": return args.mode === "leave" ? t("Left the flight view.") : tf("{mode} view.", { mode: args.mode });
-      case "follow_satellite": return tf("Riding along with {name}.", { name: args.name });
-      case "select_feature": return tf("Opening {name}.", { name: args.query });
-      case "show_nearest_camera": return t("Opening the nearest live camera.");
-      case "set_basemap": return t("Changed the base imagery.");
-      case "weather_motion": return [typeof args.wind === "boolean" ? t(args.wind ? "Animated wind on." : "Animated wind off.") : "",
-        t(args.loop === "play" ? "Looping the last three hours." : args.loop === "pause" ? "Paused the loop." : args.loop === "live" ? "Back to live weather." : "")].join(" ").trim();
-      case "traffic_simulation": return t(args.on ? "Traffic simulation on." : "Traffic simulation off.");
-      case "set_optics": return args.mode === "off" ? t("Normal view.") : tf("{mode} mode.", { mode: args.mode.toUpperCase() });
-      case "compare_imagery": return tf("Comparing {before} with {after}. Drag the divider.", { before: args.before_year, after: args.after_year });
-      case "navigate": return "";
-      case "clear_layers": return t("All layers off.");
-      case "military_context": return t("Military context around here.");
-      case "drone_check": return t("Checking drone rules here.");
-      case "analyst_query": return t("Here is the answer.");
-      case "sonar": return args?.on === false ? t("Sonar off.") : t("Sonar sweep on.");
-      case "radio_tuner": return t("Radio tuner open: drag the dial or press [ and ].");
-      case "play_story": return t("Playing the story.");
-      case "world_clock": return args.live ? t("Back to live time.") : tf("Moved the clock {minutes} minutes.", { minutes: args.shift_minutes });
-      default: return `${name.replace(/_/g, " ")}.`;
-    }
-  }
 
   // Where the user is pointing, for "what's this?" and "fly there": the ground under the mouse and the
   // feature there, kept from the last time the pointer rested on the globe.
@@ -1065,6 +1018,7 @@ export function createAssistant(app, { api, say }) {
       selected: current ? String(current.feature?.properties?.title ?? "") : null,
       utc: new Date().toISOString().slice(0, 16),
       locale: currentLocale(),
+      voice: voiceMode.current(),
       // Only a recent pointer means "here": after a minute it is just where the mouse was left.
       pointer: pointer && Date.now() - pointer.at < 60000 ? { lat: pointer.lat, lon: pointer.lon, feature: pointer.feature, layer: pointer.layer } : null,
     };
@@ -1135,14 +1089,6 @@ export function createAssistant(app, { api, say }) {
 
   // --- Asking ----------------------------------------------------------------------------------
   let busy = false;
-  // "highlight Delta flights", "spotlight tankers", "clear spotlight": answered here, no model needed.
-  function spotlightFrom(text) {
-    const parsed = parseSpotlight(text);
-    if (!parsed) return null;
-    if (parsed.clear) { layers.setSpotlight(null); return "Spotlight cleared."; }
-    return spotlight(parsed);
-  }
-
   function spotlight({ match = "", field = null, op = null, value = null, layer = null }) {
     let words = String(match ?? "");
     const active = layers.active().filter((st) => st.layer.mode === "data");
@@ -1161,37 +1107,11 @@ export function createAssistant(app, { api, say }) {
     return count ? `${count.toLocaleString()} highlighted; the rest are dimmed.` : "Nothing on the globe matches; everything is dimmed. Say “clear spotlight” to undo.";
   }
 
-  // The keyless command bar (commands.js): a line made only of plain commands runs here, instantly and at
-  // no cost, with or without a model. Without one, a line that is not a command is tried as a place.
-  async function command(text, withEvidence = false) {
-    const plan = parseCommand(text, layers.catalog ?? [], STORIES);
-    if (!plan.complete) await providerReady;
-    if (!plan.complete && provider) return null;
-    if (!plan.complete) {
-      if (plan.unparsed.some(needsModel) || plan.unparsed.length !== 1 || /[?？]/.test(text) || plan.unparsed[0].split(/\s+/).length > 5) {
-        return t("Without an AI key I understand plain commands: places, layers (“show earthquakes”, “hide flights”), styles (“thermal”), camera (“north up”, “orbit”), “follow BAW123”, “rewind 3 hours”, “military context”, “can I fly a drone here”. Add OPENAI_API_KEY or GEMINI_API_KEY for questions.");
-      }
-      // A bare place name marks it and goes there.
-      if (!plan.steps.some((step) => ["fly_to_place", "mark_place", "show_on_map"].includes(step.name))) plan.steps.unshift({ name: "mark_place", args: { place: plan.unparsed[0] } });
-    }
-    const notes = [], problems = [], evidence = [];
-    for (const step of plan.steps) {
-      try {
-        const note = await ACTIONS[step.name]?.(step.args, text);
-        notes.push(typeof note === "string" ? note : note?.note ?? describe(step));
-        if (note && typeof note === "object") evidence.push(note);
-      } catch (error) { problems.push(error.message); }
-    }
-    const reply = [...notes, ...problems].filter(Boolean).join(" ") || t("Done.");
-    history.push({ role: "user", text }, { role: "assistant", text: `${reply} [did: ${plan.steps.map((a) => `${a.name}${JSON.stringify(a.args)}`).join("; ")}]` });
-    if (history.length > 16) history.splice(0, history.length - 16);
-    return withEvidence ? { reply, evidence } : reply;
-  }
-
   // --- The agents --------------------------------------------------------------------------------
-  // Each request goes to the Director (agent-director.js), which plans it as steps and has each one done by
-  // the Operator (a named control), an action below, or the model agent, checking every step against the
-  // screen (agent-state.js, agent-checker.js). The scratchpad of the last request is `lastRun`.
+  // Every request goes to the Director (agent-director.js): the AI writes JavaScript, the sandbox
+  // (agent-sandbox.js) runs it, and its calls to `app` are carried out here by the Operator (any named control),
+  // the State Reader, the actions below, the place search and the layers' data. Nothing decides before the AI.
+  // The scratchpad of the last request is `lastRun`.
   let clockParts = {};
   const reader = createStateReader({ earth, layers, air, info, results, nav, get clock() { return clockParts.clock; } });
   const openPanel = () => document.querySelector('.rail-button[aria-expanded="true"]')?.dataset.id ?? null;
@@ -1220,70 +1140,132 @@ export function createAssistant(app, { api, say }) {
       }] : []),
     ],
   });
-  const asSteps = (steps) => steps.map((step) => ({ kind: "action", name: step.name, args: step.args, label: describe(step) }));
-  // Fixed phrases, the spotlight and the keyless commands: everything that needs no model, for one clause.
-  function resolve(clause) {
-    const fixed = fixedStep(clause);
-    if (fixed) return [fixed];
-    if (parseSpotlight(clause)) return [{ kind: "local", label: clause, run: () => spotlightFrom(clause) }];
-    const plan = parseCommand(clause, layers.catalog ?? [], STORIES);
-    if (plan.complete && plan.steps.length) return asSteps(plan.steps);
-    // The Control Finder: a plain press or switch whose control clearly matches the words.
-    const found = keylessStep(clause);
-    return found ? [found] : null;
+  // The control catalog as the AI reads it. The same every request, so a model server keeps it read.
+  const catalog = CONTROLS.filter((entry) => !entry.self).map((entry) => ({ id: entry.id, does: entry.does, input: entry.input, ...(entry.user ? { user: true } : {}) }));
+  // A control marked confirm waits for the person's yes. The AI asks in its answer; the yes comes in the next
+  // request, so a control held back now can be used from the next request on, never in the one that raised it.
+  let held = new Set(), cleared = new Set();
+  // What the actions returned this request, for the answer's sources.
+  let evidence = [];
+  const flat = (feature) => {
+    const where = feature.geometry?.type === "Point" ? feature.geometry.coordinates : null;
+    // Field names as code writes them ("Depth (km)" → depth_km); fields starting with "_" are the app's own
+    // bookkeeping, not data.
+    const fields = Object.fromEntries(Object.entries(feature.properties ?? {}).filter(([key]) => !key.startsWith("_"))
+      .map(([key, value]) => [codeName(key), value]));
+    return { title: fields.title ?? null, lat: where?.[1] ?? null, lon: where?.[0] ?? null, ...fields };
+  };
+  // Each action's arguments (order, required, choices), from the server's action list.
+  let actionArgs = {};
+  providerReady.then(() => getJSON(`${api}/assistant/actions`)).then((data) => { actionArgs = data ?? {}; }).catch(() => {});
+  const runner = createRunner({
+    url: `${api}/assistant/sandbox.js`,
+    onCall: () => { if (lastRun) paintSteps(lastRun); },
+    handlers: {
+      state: () => ({ ...reader.read(), context: context() }),
+      use: async (id, value) => {
+        const result = await operator.operate({ control: String(id ?? ""), value: value ?? undefined, confirmed: cleared.has(id) });
+        if (result.needsConfirm) {
+          held.add(id);
+          return { ok: false, note: `${result.note} Ask the person; it can be used once they say yes.` };
+        }
+        return { ok: result.ok !== false, note: result.note, now: result.after ?? null };
+      },
+      do: async (name, args) => {
+        name = String(name);
+        // app.time.speed(60): a control, written as a call.
+        if (!Object.hasOwn(ACTIONS, name) && BY_ID.has(name)) {
+          const value = args && typeof args === "object" && !Array.isArray(args) ? args.value : Array.isArray(args) ? args[0] : args;
+          return runner.handlers.use(name, value === undefined || (typeof value === "object" && value !== null) ? undefined : value);
+        }
+        if (!Object.hasOwn(ACTIONS, name)) throw new Error(`app.${name} does not exist. Actions: ${Object.keys(ACTIONS).join(", ")}. Controls: app.use(id, value) with an id from the list.`);
+        // Plain arguments, as a model often writes them: app.fly_to_place("Paris") fills the first argument.
+        const spec = actionArgs[name] ?? { order: [], required: [], choices: {} };
+        const order = spec.order ?? [];
+        if (Array.isArray(args)) args = Object.fromEntries(args.slice(0, order.length).map((value, at) => [order[at], value]));
+        else if (args == null || typeof args !== "object") args = args == null || !order.length ? {} : { [order[0]]: args };
+        // The same checks the action list states: a missing argument or a value outside its choices goes back
+        // to the AI with what is allowed, instead of doing something else.
+        const missing = (spec.required ?? []).filter((key) => args[key] == null || args[key] === "");
+        if (missing.length) throw new Error(`app.${name} needs ${missing.join(", ")}. Its arguments: ${order.join(", ")}.`);
+        for (const [key, allowed] of Object.entries(spec.choices ?? {})) {
+          const values = Array.isArray(args[key]) ? args[key] : args[key] == null ? [] : [args[key]];
+          const wrong = values.find((value) => !allowed.includes(value));
+          if (wrong !== undefined) throw new Error(`app.${name}: ${key} ${JSON.stringify(wrong)} is not allowed; use one of ${allowed.map((v) => JSON.stringify(v)).join(", ")}.`);
+        }
+        const value = await ACTIONS[name](args, lastRun?.request ?? "");
+        if (value && typeof value === "object") evidence.push(value);
+        return value ?? { ok: true };
+      },
+      features: (id, limit = 300) => {
+        const st = layers.state(String(id));
+        if (!st) throw new Error(`There is no layer called ${id}.`);
+        return (st.features ?? []).slice(0, Math.max(1, Math.min(5000, Number(limit) || 300))).map(flat);
+      },
+      place: async (name) => {
+        const found = await resolvePlace(String(name ?? ""));
+        return found ? { name: found.name, lat: found.lat, lon: found.lon, kind: found.kind ?? null } : null;
+      },
+    },
+  });
+  async function think({ request, steps: done, final = false }) {
+    const data = await getJSON(`${api}/assistant/code`, {
+      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(90000),
+      body: JSON.stringify({ request, steps: done, final, controls: catalog, locale: currentLocale(), context: context(),
+        history: history.slice(-8).map((turn) => ({ role: turn.role, content: String(turn.text).slice(0, 1500) })), ...(provider ? { provider } : {}) }),
+    });
+    return data;
   }
-  // With no model to ask: a bare place name is marked and visited; anything else gets a hint.
-  function fallback(text) {
-    if (provider === "local" && local.state !== "ready") {
-      if (local.state === "idle") void prepareLocal();
-      return { say: local.state === "error" ? modelStatus.textContent : "Local AI is getting ready. You can still ask for weather, routes or satellite passes." };
-    }
-    const plan = parseCommand(text, layers.catalog ?? [], STORIES);
-    if (plan.unparsed.some(needsModel) || plan.unparsed.length !== 1 || /[?？]/.test(text) || plan.unparsed[0].split(/\s+/).length > 5) {
-      return { say: t("Without an AI key I understand plain commands: places, layers (“show earthquakes”, “hide flights”), styles (“thermal”), camera (“north up”, “orbit”), “follow BAW123”, “rewind 3 hours”, “military context”, “can I fly a drone here”. Add OPENAI_API_KEY or GEMINI_API_KEY for questions.") };
-    }
-    if (!plan.steps.some((step) => ["fly_to_place", "mark_place", "show_on_map"].includes(step.name))) plan.steps.unshift({ name: "mark_place", args: { place: plan.unparsed[0] } });
-    return asSteps(plan.steps);
-  }
-  async function act(step, text) {
-    if (step.kind === "local") return step.run();
-    if (!Object.hasOwn(ACTIONS, step.name)) throw new Error("This map tool is unavailable.");
-    const value = await ACTIONS[step.name](step.args ?? {}, text);
-    if (typeof value === "string") return { note: value };
-    return { ...(value ?? {}), note: value?.note ?? describe(step) };
-  }
-  const split = async (text) => (await getJSON(`${api}/assistant/plan`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(15000),
-  })).tasks;
   const steps = document.createElement("ol");
   steps.className = "ask-steps";
   steps.dataset.noI18n = "";
-  const MARK = { pending: "·", running: "…", done: "✓", unchanged: "–", failed: "✗", waiting: "?" };
-  // The steps as they run: shown for a request of two or more steps, or when one did not simply work.
+  const MARK = { running: "…", done: "✓", failed: "✗" };
+  const label = (call) => call.name === "use" ? `${call.args?.[0]}${call.args?.length > 1 ? ` → ${JSON.stringify(call.args[1])}` : ""}`
+    : call.name === "do" ? `${call.args?.[0]}` : call.name === "features" ? `read ${call.args?.[0]}` : call.name === "place" ? `find ${call.args?.[0]}` : "read the map";
+  // What the AI's code did, as it runs: each call it made, and the code itself behind a disclosure.
   function paintSteps(pad) {
-    const show = pad.steps.length > 1 || pad.steps.some((step) => !["pending", "running", "done"].includes(step.status));
-    steps.replaceChildren(...(show ? pad.steps.map((step) => {
-      const row = document.createElement("li");
-      row.dataset.status = step.status;
-      row.title = step.why ?? "";
-      row.textContent = `${MARK[step.status] ?? ""} ${step.label ?? step.name ?? step.control}`;
-      return row;
-    }) : []));
-    if (show && steps.parentElement !== thread) output.after(steps);
-    if (!show) steps.remove();
+    const rows = [];
+    for (const round of pad.rounds) {
+      for (const call of round.calls) {
+        const row = document.createElement("li");
+        row.dataset.status = call.status;
+        row.title = call.note ?? "";
+        row.textContent = `${MARK[call.status] ?? ""} ${label(call)}`;
+        rows.push(row);
+      }
+      if (round.status === "failed") {
+        const row = document.createElement("li");
+        row.dataset.status = "failed";
+        row.textContent = `✗ ${round.error}`;
+        rows.push(row);
+      }
+    }
+    if (pad.rounds.length) {
+      const code = document.createElement("li");
+      code.className = "ask-code";
+      const box = document.createElement("details"), head = control("assistant.code", document.createElement("summary")), pre = document.createElement("pre");
+      head.textContent = `Code (${pad.rounds.length} run${pad.rounds.length > 1 ? "s" : ""})`;
+      pre.textContent = pad.rounds.map((round) => round.code).join("\n\n// next run\n");
+      box.append(head, pre);
+      code.append(box);
+      rows.push(code);
+    }
+    steps.replaceChildren(...rows);
+    if (rows.length && steps.parentElement !== thread) output.after(steps);
+    if (!rows.length) steps.remove();
     follow();
   }
-  const crew = createDirector({ reader, operate: operator.operate, resolve, split, act, ask: modelTurn, fallback, onChange: paintSteps });
+  const crew = createDirector({ think, runner, onChange: paintSteps });
   let lastRun = null;
 
-  // Warm the local model when the assistant opens, so the first request does not wait ten seconds for it to
-  // load and read its instructions. It stays loaded five minutes after use; warming again after four.
+  // Warm the local model when the assistant opens, so the first request does not wait for it to load and read
+  // its instructions. It stays loaded five minutes after use; warming again after four.
   let warmedAt = 0;
   function warm() {
     if (provider !== "local" || local.state !== "ready" || Date.now() - warmedAt < 240000) return;
     warmedAt = Date.now();
     getJSON(`${api}/assistant/local/warm`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ locale: currentLocale() }), signal: AbortSignal.timeout(30000) }).catch(() => { warmedAt = 0; });
+      body: JSON.stringify({ locale: currentLocale(), controls: catalog }), signal: AbortSignal.timeout(60000) }).catch(() => { warmedAt = 0; });
   }
 
   async function ask(text) {
@@ -1294,20 +1276,29 @@ export function createAssistant(app, { api, say }) {
     picker.disabled = true;
     try {
       await providerReady;
-      const model = Boolean(provider) && (provider !== "local" || local.state === "ready");
+      if (!provider || (provider === "local" && local.state !== "ready")) {
+        if (provider === "local" && local.state === "idle") void prepareLocal();
+        throw new Error(provider === "local" ? (local.state === "error" ? modelStatus.textContent : "Local AI is getting ready. Ask again in a moment.")
+          : "The assistant needs an AI: start the local AI, or add OPENAI_API_KEY or GEMINI_API_KEY to .env.");
+      }
       showOrb(`“${text}”`, true);
       bar.classList.add("is-busy");
-      const pad = lastRun = await crew.run(text, { model, local: provider === "local" });
+      output.textContent = "Thinking…";
+      cleared = held;
+      held = new Set();
+      lastRun = { request: text, rounds: [] };
+      evidence = [];
+      const pad = lastRun = await crew.run(text);
+      cleared = new Set();
       warmedAt = Date.now();
-      const reply = pad.reply;
-      output.textContent = reply;
+      meter(pad.usage);
+      output.textContent = pad.answer;
       if (steps.isConnected) output.after(steps);
-      showEvidence(pad.evidence);
-      const did = pad.steps.filter((step) => step.status === "done").map((step) => step.kind === "action" ? `${step.name}${JSON.stringify(step.args ?? {})}` : step.control ?? step.kind);
-      history.push({ role: "user", text }, { role: "assistant", text: `${reply}${did.length ? ` [did: ${did.join("; ")}]` : ""}` });
+      showEvidence(evidence);
+      history.push({ role: "user", text }, { role: "assistant", text: pad.answer });
       if (history.length > 16) history.splice(0, history.length - 16);
-      showOrb(reply, false);
-      if (voiceUsed) await speak(reply);
+      showOrb(pad.answer, false);
+      if (voiceUsed) await speak(pad.answer);
       setTimeout(() => { if (!listening) orb.hidden = true; }, 4500);
     } catch (error) {
       output.textContent = error.message;
@@ -1318,73 +1309,6 @@ export function createAssistant(app, { api, say }) {
       picker.disabled = false;
       busy = false;
     }
-  }
-
-  // The model agent, for one task nothing else understands: the server's model calls this app's actions,
-  // as many as the task needs and in order, and answers from what they returned.
-  async function modelTurn(text) {
-    output.textContent = "Thinking…";
-    const request = (path, body) => getJSON(`${api}${path}`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(50000),
-    });
-    // The Control Finder's best matches go with the task, so the model picks among a few controls and tools.
-    const hints = hintsFor(rank(text, { limit: 16 }));
-    let data = await request("/assistant", { text, context: { ...context(), hints }, history: history.slice(-8), agent: true, ...(provider ? { provider } : {}) });
-    const notes = [], problems = [];
-    const prior = new Map();
-    const deadline = performance.now() + 90000;
-    const usage = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
-    function accumulate(pass) {
-      if (!pass.usage) return;
-      for (const key of Object.keys(usage)) usage[key] += pass.usage[key] || 0;
-    }
-    accumulate(data);
-    for (let round = 0; data.actions?.length && round < 4 && !data.limit_reached; round++) {
-      const receipts = [];
-      for (const action of data.actions.slice(0, 8)) {
-        let receipt;
-        const key = JSON.stringify(action);
-        if (prior.has(key)) {
-          receipt = { ...prior.get(key), already_executed: true };
-        } else {
-          try {
-            if (!Object.hasOwn(ACTIONS, action.name) || !action.args || typeof action.args !== "object" || Array.isArray(action.args)) {
-              throw new Error("This map tool or its arguments are unavailable.");
-            }
-            const value = await ACTIONS[action.name](action.args, text);
-            const note = typeof value === "string" ? value : value?.note;
-            const result = typeof value === "object" && value !== null ? value : {};
-            receipt = { ...result, ok: result.ok ?? true, note: note ?? describe(action) };
-            if (JSON.stringify(receipt).length > 8200) receipt = { ok: true, note: receipt.note?.slice(0, 1000), truncated: true };
-            if (receipt.note) notes.push(receipt.note);
-            if (action.name !== "read_map_state") prior.set(key, receipt);
-          } catch (error) {
-            receipt = { ok: false, error: String(error.message).slice(0, 500) };
-            problems.push(receipt.error);
-          }
-        }
-        receipts.push(receipt);
-      }
-      if (!data.continuation || performance.now() >= deadline || receipts.every((item) => item.already_executed)) {
-        data = { reply: "", limit_reached: Boolean(data.continuation) };
-        break;
-      }
-      try {
-        data = await request("/assistant/continue", { token: data.continuation, results: receipts });
-        accumulate(data);
-      } catch (error) {
-        problems.push(error.message);
-        data = { reply: "" };
-      }
-    }
-    meter(usage);
-    // Model preambles cannot confirm an action. Prefer the final, grounded answer and fall back to receipts.
-    const said = String(data.reply ?? "").replace(/\s*\[did:[\s\S]*$/, "").trim();
-    const note = (said && !data.actions?.length && !data.limit_reached ? said :
-      [...notes, ...problems, data.limit_reached ? "I reached the action limit for this request." : ""].filter(Boolean).join(" "))
-      || "I could not complete that request.";
-    return { note, evidence: [...prior.values()], ok: !problems.length || notes.length > 0 };
   }
 
   form.addEventListener("submit", (event) => {
@@ -1454,7 +1378,7 @@ export function createAssistant(app, { api, say }) {
         const result = event.results[i];
         if (result.isFinal) {
           finalText += ` ${result[0].transcript}`;
-          if (conversation) { const said = finalText.trim(); finalText = ""; voiceUsed = true; input.value = said; askOrStop(said); }
+          if (conversation) { const said = finalText.trim(); finalText = ""; voiceUsed = true; input.value = said; ask(said); }
         } else interim += result[0].transcript;
       }
       const live = `${finalText} ${interim}`.trim();
@@ -1478,7 +1402,7 @@ export function createAssistant(app, { api, say }) {
     recognition.start();
     listening = true;
     mic.classList.add("is-on");
-    showOrb(conversation ? "Listening… (say “stop listening” to end)" : "Listening… release Space to send", false);
+    showOrb(conversation ? "Listening… (tap the mic or say you are done to end)" : "Listening… release Space to send", false);
   }
   function stop() { try { recognition?.stop(); } catch { /* already stopped */ } }
   function pauseRecognition() { if (conversation && listening) { paused = true; try { recognition.abort(); } catch { /* ignore */ } } }
@@ -1495,9 +1419,20 @@ export function createAssistant(app, { api, say }) {
   }, tools: ACTIONS });
 
 
+  function endConversation() {
+    if (!conversation) return false;
+    conversation = false;
+    stop();
+    mic.classList.remove("is-on");
+    orb.hidden = true;
+    return true;
+  }
+  voiceMode.current = () => (realtime.active ? "realtime conversation" : conversation ? "hands-free conversation" : null);
+  voiceMode.end = () => { const live = realtime.active; realtime.stop(); return endConversation() || live; };
+
   mic.addEventListener("click", () => {
     realtime.stop();
-    if (conversation) { conversation = false; stop(); mic.classList.remove("is-on"); orb.hidden = true; return; }
+    if (endConversation()) return;
     conversation = true;
     voiceUsed = true;
     start({ continuous: true });
@@ -1519,12 +1454,6 @@ export function createAssistant(app, { api, say }) {
     if (event.code === "Space" && pushing) { pushing = false; event.preventDefault(); stop(); }
   });
 
-  // Saying "stop listening" ends a hands-free conversation without a round trip.
-  function askOrStop(text) {
-    if (conversation && /^(stop|stop listening|that's all|thanks,? that's all)\.?$/i.test(text.trim())) { mic.click(); return; }
-    return ask(text);
-  }
-
   /** Re-run a saved search (from a shared link) without moving the camera the link already placed. */
   async function restoreFilter({ id, match, minimum, region, region_lat, region_lon }) {
     const camera = earth.viewer.camera;
@@ -1534,10 +1463,10 @@ export function createAssistant(app, { api, say }) {
     camera.setView(view);
   }
 
-  /** Add actions the command bar and the model can call (military context, drone check, stories, clock). */
+  /** Add actions the AI's code can call (military context, drone check, stories, clock). */
   const extend = (more) => Object.assign(ACTIONS, more);
   /** The clock and its timeline are made after the assistant; main.js hands them over for the agents. */
   const attach = (parts) => { clockParts = { ...clockParts, ...parts }; };
-  return { ask: askOrStop, open: openBar, actions: ACTIONS, restoreFilter, extend, command, placemarks, attach,
-    operate: (step) => operator.operate(step), read: () => reader.read(), get lastRun() { return lastRun; } };
+  return { ask, open: openBar, actions: ACTIONS, restoreFilter, extend, placemarks, attach,
+    operate: (step) => operator.operate(step), read: () => reader.read(), run: (code, options) => runner.run(code, options), get lastRun() { return lastRun; } };
 }

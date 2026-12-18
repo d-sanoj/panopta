@@ -1,7 +1,7 @@
 """Find exactly what a request names in Panopta's own data: "TV99", "live TV in Telangana", "flights from the USA
 to India", "earthquakes near Tokyo above 5".
 
-The assistant's model (or the keyless command parser) fills in a small search plan. Nothing it writes is run: the plan
+The assistant's code fills in a small search plan. Nothing it writes is run: the plan
 is data, checked here and carried out by this module. Matches are kept on a scratchpad for a while, so a follow-up
 ("only the Air India ones") narrows the same list instead of starting again.
 """

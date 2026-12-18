@@ -1,10 +1,7 @@
-// The search box's own rules: what comes first, and when the words are meant for the assistant.
+// The search box: what comes first. It never reads the words as a request; the assistant does that.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ranked, readPoint, readsAsRequest } from "../../app/views/static/earth/searchbox.js";
-
-const CATALOG = [["earthquakes", "Earthquakes"], ["london-cameras", "London road cameras"], ["airports", "Airports"]]
-  .map(([id, name]) => ({ id, name, mode: "data", category: "x" }));
+import { named, ranked, readPoint } from "../../app/views/static/earth/searchbox.js";
 
 test("an exact name wins, and a place comes before a layer that matches as well", () => {
   const rows = [{ kind: "layer", title: "London road cameras" }, { kind: "place", title: "New London" }, { kind: "view", title: "London" },
@@ -17,13 +14,14 @@ test("the same place is listed once", () => {
   assert.equal(ranked([{ kind: "view", title: "Paris" }, { kind: "place", title: "Paris" }, { kind: "place", title: "Paris", sub: "US" }], "paris").length, 2);
 });
 
-test("requests go to the assistant first, names are searched", () => {
-  for (const text of ["show earthquakes near Tokyo", "what is the deepest lake", "follow BAW123", "north up", "is it raining?", "fly to Mount Everest"]) {
-    assert.equal(readsAsRequest(text, CATALOG), true, text);
-  }
-  for (const text of ["Tokyo", "Crater Lake", "North Korea", "Can Tho", "London road cameras", "earthquakes", "27.98, 86.92", "Golden Gate Bridge", "Isle of Man"]) {
-    assert.equal(readsAsRequest(text, CATALOG), false, text);
-  }
+test("a row comes before the assistant only when it is named by what was typed", () => {
+  assert.equal(named({ kind: "place", title: "Paris" }, "paris"), true);
+  assert.equal(named({ kind: "layer", title: "London road cameras" }, "london road"), true);
+  assert.equal(named({ kind: "point", title: "27.98, 86.92" }, "27.98, 86.92"), true);
+  // A result that only contains a word of the request, or a misspelling, leaves it to the assistant.
+  assert.equal(named({ kind: "place", title: "Chile" }, "show earthquakes in chile"), false);
+  assert.equal(named({ kind: "place", title: "Eiffel Tower" }, "efiel tower"), false);
+  assert.equal(named({ kind: "place", title: "Paris" }, ""), false);
 });
 
 test("coordinates are read only when they are on Earth", () => {

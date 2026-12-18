@@ -577,7 +577,7 @@ async function boot() {
   openingView.then(() => {
     setTimeout(() => { if (!storyPlayer.story) firstRun.maybeOpen(); }, 900);
   });
-  // Actions the keyless command bar adds to the assistant's own.
+  // More actions for the assistant's code, from parts made after it.
   assistant.extend({
     clear_layers: () => { results.close({ restore: false }); for (const st of layers.active()) layers.setLayer(st.layer.id, false); },
     military_context: () => { issTelemetry.close(); awareness.open(awarenessCentre(selected)); },

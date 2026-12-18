@@ -269,6 +269,25 @@ def ask(page, text, wait=6000):
     return page.evaluate("() => document.querySelector('.ask-reply')?.textContent ?? ''")
 
 
+def script_ai(page, replies, bodies=None):
+    """Answer /assistant/code like the AI would, from a script: {request: [reply for round 1, round 2, ...]}. The
+    browser then runs the code for real in the sandbox. Returns the route pattern, to unroute."""
+    pattern = "**/api/v1/assistant/code"
+
+    def answer(route):
+        body = route.request.post_data_json
+        if bodies is not None:
+            bodies.append(body)
+        script = replies.get(body["request"], ["Not in the script."])
+        route.fulfill(json={"reply": script[min(len(body["steps"]), len(script) - 1)], "provider": "Scripted test",
+                            "usage": {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0}})
+    page.route(pattern, answer)
+    return pattern
+
+
+CLOUD_TEST = {"local": {"state": "disabled"}, "cloud": {"openai": "test"}, "preferred_cloud": "openai"}
+
+
 def assistant_place(text, lat, lon, km, flies):
     # "Show me X" marks X and leaves the camera where it is; "take me to X" flies there (and marks it too).
     def run(base, page, ctx):
@@ -1484,14 +1503,14 @@ def spotlight(base, page, ctx):
     }""")
     assert parsed["clear"] == {"clear": True} and parsed["quake"]["field"] == "magnitude" and parsed["quake"]["op"] == ">", parsed
     assert parsed["dal"] and not parsed["ual"], parsed
-    page.evaluate("window.earth.assistant.ask('highlight Delta flights')")
+    page.evaluate("window.earth.assistant.actions.spotlight({ match: 'delta flights' })")
     page.wait_for_function("window.earth.layers.spotlight?.count > 0", timeout=10000)
     page.locator(".spotlight-pill").wait_for()
     page.screenshot(path=str(OUT / "spotlight.jpg"), type="jpeg", quality=80)
     count = page.evaluate("window.earth.layers.spotlight.count")
     page.locator(".spotlight-pill button").click()
     assert page.evaluate("window.earth.layers.spotlight") is None and page.locator(".spotlight-pill").is_hidden()
-    return f"{count} Delta flights lit by a typed command, no model needed; the pill clears it"
+    return f"{count} Delta flights lit by the spotlight action; the pill clears it"
 
 
 @check
@@ -1915,98 +1934,6 @@ def every_control_is_named(base, page, ctx):
 
 
 @check
-def finder_uses_controls_by_their_words(base, page, ctx):
-    """The Control Finder turns plain wording into controls no keyword command knows ("sea floor", "fps counter"),
-    with no model; the Operator opens the Globe panel for them and the Checker confirms each on screen."""
-    page.goto(f"{base}/?welcome=0&c=35.6762,139.6503,9,0,0", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=30000)
-    page.wait_for_function("() => window.earth.assistant && window.earth.clock")
-    result = page.evaluate("""async () => {
-      const { assistant } = window.earth;
-      assistant.open();
-      await assistant.ask('turn on the sea floor and show the fps counter');
-      const run = assistant.lastRun;
-      const on = (id) => document.querySelector(`[data-control="${id}"]`)?.checked;
-      const after = { sea: on('globe.seafloor'), fps: on('globe.frame-rate') };
-      await assistant.ask('turn the sea floor off, then hide the fps counter');
-      return { plan: run.plan, steps: run.steps.map((step) => [step.control, step.status]), model: run.timings.model + run.timings.split,
-        total: run.timings.total, after, restored: { sea: on('globe.seafloor'), fps: on('globe.frame-rate') },
-        second: assistant.lastRun.steps.map((step) => [step.control, step.status]) };
-    }""")
-    assert result["model"] == 0 and result["steps"] == [["globe.seafloor", "done"], ["globe.frame-rate", "done"]], result
-    assert result["after"] == {"sea": True, "fps": True} and result["restored"] == {"sea": False, "fps": False}, result
-    return f"“sea floor” and “fps counter” found and switched on, then off, with no model ({result['total']} ms)"
-
-
-@check
-def agents_run_steps(base, page, ctx):
-    """The Director splits a line into steps, the Operator uses named controls (opening the panel or timeline they
-    live in), and the Checker confirms each step on screen. Plain words need no model, so this uses none."""
-    page.goto(f"{base}/?welcome=0&c=48.8566,2.3522,11,0,0", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=30000)
-    page.wait_for_function("() => window.earth.assistant && window.earth.clock")
-    result = page.evaluate("""async () => {
-      const { assistant, clock, earth, layers } = window.earth;
-      assistant.open();
-      await assistant.ask('play at 60x, labels off and show earthquakes');
-      const run = assistant.lastRun;
-      const steps = run.steps.map(step => [step.control ?? step.name, step.status]);
-      const shown = document.querySelectorAll('.ask-steps li').length;
-      // A control inside a closed panel: the Operator opens the panel, sets it, and says where it was.
-      earth.viewer.scene.requestRender();
-      window.earth.ui.close();
-      const frameRate = await assistant.operate({ control: 'globe.frame-rate', value: true });
-      const on = document.querySelector('[data-control="globe.frame-rate"]')?.checked;
-      await assistant.operate({ control: 'globe.frame-rate', value: false });
-      let refused = null;
-      try { await assistant.operate({ control: 'keys.value', value: 'x' }); } catch (error) { refused = error.message; }
-      return { plan: run.plan, steps, shown, model: run.timings.model + run.timings.split, total: run.timings.total,
-        rate: clock.rate, labels: earth.placeNames, quakes: layers.active().some(st => st.layer.id === 'earthquakes'),
-        revealed: frameRate.revealed, on, refused };
-    }""")
-    page.screenshot(path=str(OUT / "agents-steps.jpg"), type="jpeg", quality=80)
-    assert result["plan"] == "split by words" and result["model"] == 0, result
-    assert [status for _, status in result["steps"]] == ["done"] * 3 and result["shown"] == 3, result
-    assert result["rate"] == 60 and result["labels"] is False and result["quakes"], result
-    assert result["revealed"] == "panel:globe" and result["on"] is True, result
-    assert result["refused"] and "yours to do" in result["refused"], result
-    page.evaluate("() => window.earth.assistant.ask('labels on')")
-    return f"3 steps checked on screen in {result['total']} ms with no model; a control in a closed panel found in {result['revealed']}"
-@check
-def world_clock(base, page, ctx):
-    # One clock: Cesium's time, the radar frame and satellite positions (server SGP4) all follow it.
-    page.goto(f"{base}/?c=20,0,2,0,0&layers=sat-stations", wait_until="domcontentloaded")
-    page.wait_for_function("window.earth?.clock && window.earth.layers.features('sat-stations').length > 3", timeout=90000)
-    result = page.evaluate("""async () => {
-      const w = window.earth, C = w.Cesium, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      const m = await import('/static/earth/clock.js');
-      let fake = 1e12, perf = 0;
-      const c = m.createWorldClock({ wall: () => fake, perf: () => perf });
-      c.seek(fake - 3600e3); const seeked = c.offset;
-      c.play(60); perf += 1000; const played = c.offset;
-      c.pause(); c.seek(fake + 2000); const nearNow = c.live;
-      const texts = [m.offsetText(-7500e3), m.offsetText(90000e3), m.solarTime(Date.UTC(2026, 0, 1, 12), 90)];
-      const iss = () => { const f = w.layers.features('sat-stations').find((x) => x.properties['NORAD ID'] === 25544);
-        const p = w.space.positionOf(f); const g = C.Cartographic.fromCartesian(p); return [C.Math.toDegrees(g.longitude), C.Math.toDegrees(g.latitude)]; };
-      w.clock.seek(Date.now() - 6 * 3600e3); await wait(3000);
-      const shifted = iss();
-      const t = (w.clock.now() / 1000).toFixed(1);
-      const d = await fetch('/api/v1/satellites/positions?layer=sat-stations&t=' + t).then((r) => r.json());
-      const i = d.ids.indexOf(25544);
-      const cesiumHours = (C.JulianDate.toDate(w.earth.viewer.clock.currentTime) - Date.now()) / 3600e3;
-      const status = document.querySelector('#status-clock').textContent;
-      const radar = w.weather.offset;
-      w.clock.goLive();
-      return { seeked, played, nearNow, texts, shifted, server: [d.now[i * 3], d.now[i * 3 + 1]], cesiumHours, status, radar };
-    }""")
-    assert result["seeked"] == -3600e3 and result["played"] == -3600e3 + 60e3 and result["nearNow"], result
-    assert result["texts"] == ["−2 h 05 min", "+1 day 1 h", "18:00"], result
-    assert abs(result["shifted"][0] - result["server"][0]) < 0.6 and abs(result["shifted"][1] - result["server"][1]) < 0.6, result
-    assert round(result["cesiumHours"]) == -6 and "−6 h" in result["status"] and result["radar"] == -180, result
-    return f"clock seeks, plays and goes live; ISS 6 h ago at {result['server'][0]:.1f}, {result['server'][1]:.1f}; sky and radar follow"
-
-
-@check
 def story_player(base, page, ctx):
     page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
     page.wait_for_function("window.earth?.storyPlayer", timeout=60000)
@@ -2219,39 +2146,6 @@ def first_run_missions(base, page, ctx):
 
 
 @check
-def command_bar(base, page, ctx):
-    # No AI key: the assistant status route says so, as on a keyless install.
-    page.route("**/api/v1/assistant/providers", lambda route: route.fulfill(json={"local": {"state": "disabled"}, "cloud": {}, "preferred_cloud": None}))
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
-    page.wait_for_function("window.earth?.assistant?.command && window.earth.layers.states.length > 0", timeout=60000)
-    result = page.evaluate("""async () => {
-      const { parseCommand } = await import('/static/earth/commands.js');
-      const w = window.earth, posts = [];
-      const real = window.fetch;
-      window.fetch = (u, o) => { if (String(u).includes('/assistant') && o?.method === 'POST') posts.push(u); return real(u, o); };
-      const plan = parseCommand('thermal and earthquakes near Tokyo, north up', w.layers.catalog);
-      await w.assistant.ask('night vision and earthquakes, rewind 2 hours');
-      await new Promise((r) => setTimeout(r, 2500));
-      const after = { optics: w.optics.mode ?? w.optics.current, on: w.layers.active().map((s) => s.layer.id),
-        shifted: Math.round((w.clock.now() - Date.now()) / 60000) };
-      await w.assistant.ask('what is the busiest airport in the world');
-      const question = document.querySelector('.ask-reply')?.textContent ?? '';
-      await w.assistant.ask('back to live, normal view, earthquakes off');
-      await new Promise((r) => setTimeout(r, 800));
-      window.fetch = real;
-      return { plan: plan.steps.map((s) => s.name), complete: plan.complete, after, question, posts: posts.length,
-        live: w.clock.live, optics: w.optics.mode ?? w.optics.current, on: w.layers.active().map((s) => s.layer.id) };
-    }""")
-    page.unroute("**/api/v1/assistant/providers")
-    # "Earthquakes near Tokyo" is an exact request: show_on_map finds them there and frames them, no separate flight.
-    assert result["complete"] and result["plan"] == ["camera", "set_optics", "show_on_map"], result
-    assert result["after"]["optics"] == "nvg" and "earthquakes" in result["after"]["on"] and -125 < result["after"]["shifted"] < -115, result
-    assert "Without an AI key" in result["question"] and result["posts"] == 0, result
-    assert result["live"] and result["optics"] == "off" and "earthquakes" not in result["on"], result
-    return "keyless commands ran with no model call: style, layers, clock; a question gets the help text"
-
-
-@check
 def radio_tuner(base, page, ctx):
     page.goto(f"{base}/?welcome=0&layers=live-radio", wait_until="domcontentloaded")
     page.wait_for_function("window.earth?.radioTuner && window.earth.layers.states.length > 0", timeout=60000)
@@ -2423,7 +2317,7 @@ def cyber_sonar(base, page, ctx):
     }""")
     assert maths["period"] == 5200 and abs(maths["quarter"] - 90) < 0.01, maths
     assert maths["fresh"] > 0.95 and maths["later"] < maths["fresh"] and maths["outside"] == 0, maths
-    page.evaluate("window.earth.assistant.command('sonar on')")
+    page.evaluate("window.earth.assistant.actions.sonar({ on: true })")
     page.wait_for_timeout(1500)
     first = page.evaluate("document.querySelector('.sonar-overlay').dataset.angle")
     page.wait_for_timeout(1300)
@@ -3922,97 +3816,146 @@ def sidebar_layer_info(base, page, ctx):
 
 @check
 def assistant_grounded_workflow(base, page, ctx):
-    calls = []
+    """The whole Director loop with a scripted AI: its code runs in the sandbox, what an action returned goes back
+    to it, and it answers from that. Routes, satellite passes and the provider picker go the same way."""
+    bodies = []
     expected = [78.4867, 17.3850]
     weather = {"type": "FeatureCollection", "fetched_at": "2026-12-17T12:00:00Z", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": expected}, "properties":
          {"title": "Current modeled weather", "subtitle": "2026-12-17T12:00 UTC", "Temperature 2M (°C)": 23}}]}
-    patterns = ["**/api/v1/assistant", "**/api/v1/assistant/continue", "**/api/v1/layers/weather/features*", "**/api/v1/places?*",
-                "**/api/v1/routes/foot?*", "**/api/v1/satellites/25544/passes?*",
-                "**/api/v1/assistant/providers", "**/api/v1/assistant/local"]
-
-    def start(route):
-        if route.request.method == "GET":
-            return route.fulfill(json={"provider": "gemini", "model": "test"})
-        body = route.request.post_data_json
-        calls.append(body)
-        assert body["agent"] is True
-        if body["provider"] == "gemini":
-            return route.fulfill(json={"actions": [], "reply": "Gemini provider selected."})
-        assert body["provider"] == "local"
-        return route.fulfill(json={"continuation": "sample-1", "actions": [{"name": "read_map_state", "args": {}}]})
-
-    def next_step(route):
-        body = route.request.post_data_json
-        calls.append(body)
-        receipt = body["results"][0]
-        if body["token"] == "sample-1":
-            assert receipt["ok"] and receipt["camera"] and receipt["selected_feature"]["title"] == "Weather for Hyderabad"
-            return route.fulfill(json={"continuation": "sample-2", "actions": [{"name": "weather_here", "args": {"place": "Hyderabad"}}]})
-        assert receipt["ok"] and receipt["fields"]["Temperature 2M (°C)"] == 23
-        assert receipt["sources"][0]["name"] == "Open-Meteo"
-        return route.fulfill(json={"actions": [], "reply": "The Open-Meteo model reports 23 °C in Hyderabad."})
+    patterns = ["**/api/v1/layers/weather/features*", "**/api/v1/places?*", "**/api/v1/routes/foot?*", "**/api/v1/satellites/25544/passes?*",
+                "**/api/v1/assistant/providers", "**/api/v1/assistant/local", "**/api/v1/assistant/local/warm"]
 
     def geocode(route):
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)["q"][0].lower()
-        places = {"hyderabad": expected, "charminar": [78.4747, 17.3616]}
-        point = places.get(query, expected)
-        route.fulfill(json=[{"type": "Feature", "geometry": {"type": "Point", "coordinates": point},
-                             "properties": {"title": query.title(), "Kind": "city"}}])
+        point = {"hyderabad": expected, "charminar": [78.4747, 17.3616]}.get(query, expected)
+        route.fulfill(json=[{"type": "Feature", "geometry": {"type": "Point", "coordinates": point}, "properties": {"title": query.title(), "Kind": "city"}}])
 
     local = {"state": "ready", "model": "qwen3:4b-instruct"}
-    page.route(patterns[6], lambda route: route.fulfill(json={"local": local, "cloud": {"gemini": "test", "openai": "test"}, "preferred_cloud": "gemini"}))
-    page.route(patterns[7], lambda route: route.fulfill(json=local))
-    page.route(patterns[0], start)
-    page.route(patterns[1], next_step)
-    page.route(patterns[2], lambda route: route.fulfill(json=weather))
-    page.route(patterns[3], geocode)
-    page.route(patterns[5], lambda route: route.fulfill(json={
-        "name": "ISS", "passes": [{"visible": True, "peak": "2026-12-18T04:20:00Z", "peak_elevation": 54, "peak_direction": "NE"}],
-    }))
-    page.route(patterns[4], lambda route: route.fulfill(json={
+    page.route(patterns[4], lambda route: route.fulfill(json={"local": local, "cloud": {"gemini": "test", "openai": "test"}, "preferred_cloud": "gemini"}))
+    page.route(patterns[5], lambda route: route.fulfill(json=local))
+    page.route(patterns[6], lambda route: route.fulfill(json={"warm": True, "ms": 1}))
+    page.route(patterns[0], lambda route: route.fulfill(json=weather))
+    page.route(patterns[1], geocode)
+    page.route(patterns[3], lambda route: route.fulfill(json={
+        "name": "ISS", "passes": [{"visible": True, "peak": "2026-12-18T04:20:00Z", "peak_elevation": 54, "peak_direction": "NE"}]}))
+    page.route(patterns[2], lambda route: route.fulfill(json={
         "geometry": {"type": "LineString", "coordinates": [expected, [78.4747, 17.3616]]},
-        "distance_km": 4, "duration_min": 48, "steps": [], "source": "OpenStreetMap test route",
-    }))
+        "distance_km": 4, "duration_min": 48, "steps": [], "source": "OpenStreetMap test route"}))
+    code = script_ai(page, {
+        "whats the wether in hyderbad": ['```js\nreturn await app.weather_here({place: "Hyderabad"});\n```', "The Open-Meteo model reports 23 °C in Hyderabad."],
+        "walking directions from hyderabad to charminar": ['```js\nconst route = await app.navigate({from: "Hyderabad", to: "Charminar", mode: "foot"});\nreturn route.note;\n```'],
+        "when is the next visible iss pass over hyderabad": ['```js\nconst pass = await app.satellite_pass({place: "Hyderabad", visible: true});\nreturn pass.note;\n```'],
+        "which provider is answering": ["Gemini is answering."],
+    }, bodies)
     try:
         page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.locator("#ask-button").click()
         ask = page.get_by_role("textbox", name="Ask the globe")
         reply = page.locator(".ask-reply")
-        ask.fill("What’s the weather in Hyderabad?")
-        ask.press("Enter")
-        reply.get_by_text("23 °C", exact=False).wait_for()
-        page.wait_for_function("Math.abs(window.earth.earth.center().lat - 17.385) < 0.08", timeout=15000)
-        assert page.locator(".ask-evidence a", has_text="Open-Meteo").count() == 1
-        assert not calls
-        ask.fill("What data did you use, and what is it measuring?")
+        ask.fill("whats the wether in hyderbad")
         ask.press("Enter")
         reply.get_by_text("The Open-Meteo model reports 23 °C in Hyderabad.").wait_for()
-        assert len(calls) == 3
+        # The answer came from what the action returned: its 23 °C went back to the AI in the second round.
+        assert len(bodies) == 2 and bodies[0]["provider"] == "local" and "23" in bodies[1]["steps"][0]["result"], bodies[1]["steps"]
+        assert any(item["id"] == "globe.seafloor" for item in bodies[0]["controls"]) and bodies[0]["context"]["camera"]
+        page.wait_for_function("Math.abs(window.earth.earth.center().lat - 17.385) < 0.08", timeout=15000)
+        assert page.locator(".ask-evidence a", has_text="Open-Meteo").count() == 1
+        page.locator(".ask-code summary").click()
+        assert "app.weather_here" in page.locator(".ask-code pre").inner_text()
         page.screenshot(path=str(OUT / "assistant-grounded-weather.jpg"), type="jpeg", quality=85)
-        ask.fill("Walking directions from Hyderabad to Charminar")
+        ask.fill("walking directions from hyderabad to charminar")
         ask.press("Enter")
         reply.get_by_text("Route 4 km, about 48 minutes.", exact=True).wait_for()
-        assert len(calls) == 3
         assert page.evaluate("window.earth.nav.routeSummary.mode") == "foot"
-        ask.fill("When is the next visible ISS pass over Hyderabad?")
+        ask.fill("when is the next visible iss pass over hyderabad")
         ask.press("Enter")
         reply.get_by_text("54° above the horizon", exact=False).wait_for()
-        assert len(calls) == 3
         picker = page.get_by_role("combobox", name="Assistant model provider")
         assert picker.input_value() == "local"
         picker.select_option("gemini")
-        ask.fill("Explain which provider is answering.")
+        ask.fill("which provider is answering")
         ask.press("Enter")
-        reply.get_by_text("Gemini provider selected.", exact=True).wait_for()
-        assert calls[-1]["provider"] == "gemini"
+        reply.get_by_text("Gemini is answering.", exact=True).wait_for()
+        assert bodies[-1]["provider"] == "gemini" and len(bodies) == 5
         picker.select_option("local")
         page.evaluate("localStorage.removeItem('panopta.assistant.provider')")
     finally:
-        for pattern in patterns:
+        for pattern in [*patterns, code]:
             page.unroute(pattern)
-    return "keyless weather frames the right city, a question runs a two-step grounded model turn, and both walking directions and an ISS pass work without a model"
+    return "a scripted AI's code ran in the sandbox: weather answered from the returned data, a walking route and an ISS pass, and the provider picker"
+
+
+@check
+def agent_sandbox_is_sealed(base, page, ctx):
+    """The AI's code runs in a Web Worker that cannot reach the network or the page, is stopped when it runs too
+    long, and reaches the app only through app: controls by id (the person's own refused), actions by name, with
+    plain arguments or as control calls."""
+    page.goto(f"{base}/?welcome=0&c=35.6762,139.6503,9,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("() => window.earth.assistant && window.earth.clock")
+    page.evaluate("() => window.earth.ui.close?.()")
+    result = page.evaluate("""async () => {
+      const { assistant, clock, optics } = window.earth;
+      const walls = await assistant.run(`
+        const seen = {};
+        for (const [name, probe] of Object.entries({
+          fetch: () => fetch('/api/v1/assistant/providers'), import: () => import('/static/earth/net.js'),
+          xhr: () => new XMLHttpRequest(), socket: () => new WebSocket('ws://127.0.0.1:4174'), page: () => document.title,
+          storage: () => localStorage.length })) {
+          try { await probe(); seen[name] = 'reached'; } catch (error) { seen[name] = 'blocked'; }
+        }
+        let key;
+        try { await app.use('keys.value', 'x'); key = 'typed'; } catch (error) { key = error.message; }
+        const sea = await app.use('globe.seafloor', true);
+        await app.time.speed(60);
+        await app.set_optics('flir');
+        let missing, choice;
+        try { await app.make_coffee(); } catch (error) { missing = error.message; }
+        try { await app.set_optics('thermal'); } catch (error) { choice = error.message; }
+        return { seen, key, sea: sea.ok, missing, choice };
+      `);
+      const after = { rate: clock.rate, optics: optics.mode, sea: document.querySelector('[data-control="globe.seafloor"]')?.checked };
+      const loop = await assistant.run('while (true) {}', { limit: 1500 });
+      await assistant.run('await app.use("globe.seafloor", false); await app.time.speed(1); await app.set_optics("off"); return "ok";');
+      return { walls, after, loop };
+    }""")
+    seen = result["walls"]["value"]["seen"]
+    assert result["walls"]["ok"] and set(seen.values()) == {"blocked"}, result
+    assert "yours to do" in result["walls"]["value"]["key"] and result["walls"]["value"]["sea"], result
+    assert "make_coffee does not exist" in result["walls"]["value"]["missing"], result
+    assert '"flir"' in result["walls"]["value"]["choice"], result
+    assert result["after"] == {"rate": 60, "optics": "flir", "sea": True}, result
+    assert not result["loop"]["ok"] and "stopped" in result["loop"]["error"] and result["loop"]["ms"] < 3000, result
+    return f"network, imports, page and storage all blocked ({', '.join(seen)}); keys refused; an endless loop stopped in {result['loop']['ms']} ms"
+
+
+@check
+def agent_understands_misspellings(base, page, ctx):
+    """The real local AI, no script: misspelled requests become code that changes the right things."""
+    state = page.request.post(f"{base}/api/v1/assistant/local").json().get("state")
+    if state != "ready":
+        return f"SKIP (local AI is {state})"
+    page.goto(f"{base}/?welcome=0&c=48.8566,2.3522,11,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("() => window.earth.assistant && window.earth.clock")
+    result = page.evaluate("""async () => {
+      const { assistant, clock, earth } = window.earth;
+      assistant.open();
+      const on = (id) => document.querySelector(`[data-control="${id}"]`)?.checked;
+      const runs = [];
+      for (const said of ['turn on the see flor and show fps countr', 'hide the labls', 'play time 60 times fastr']) {
+        await assistant.ask(said);
+        runs.push({ said, answer: assistant.lastRun.answer, ms: assistant.lastRun.timings.total });
+      }
+      const after = { sea: on('globe.seafloor'), fps: on('globe.frame-rate'), labels: earth.placeNames, rate: clock.rate };
+      await assistant.run('await app.use("globe.seafloor", false); await app.use("globe.frame-rate", false); await app.use("view.labels", true); await app.time.speed(1); return "ok";');
+      return { runs, after };
+    }""")
+    page.screenshot(path=str(OUT / "agent-misspellings.jpg"), type="jpeg", quality=80)
+    assert result["after"] == {"sea": True, "fps": True, "labels": False, "rate": 60}, result
+    return "; ".join(f"“{run['said']}” {run['ms'] / 1000:.1f} s" for run in result["runs"])
 
 
 @check
@@ -4054,7 +3997,12 @@ def assistant_exact_requests(base, page, ctx):
 
     page.route(find, search)
     page.route(relay, hls)
-    page.route(providers, lambda route: route.fulfill(json={"local": {"state": "disabled"}, "cloud": {}, "preferred_cloud": None}))
+    page.route(providers, lambda route: route.fulfill(json=CLOUD_TEST))
+    show = lambda args: [f"```js\nconst found = await app.show_on_map({args});\nreturn found.note;\n```"]
+    code = script_ai(page, {"show me live tvs in telangana": show('{what: "live_tv", region: "telangana"}'),
+                            "show me tv99": show('{what: "live_tv", name: "tv99"}'), "show me tv98": show('{what: "live_tv", name: "tv98"}'),
+                            "show me flights from usa to india": show('{what: "flights", from: "usa", to: "india"}'),
+                            "only the air india ones": show('{match: "air india", refine: true}')})
     page.route(quakes, lambda route: route.fulfill(json={"features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [79.0, 18.0]},
                                                                       "properties": {"title": "Test quake", "Magnitude": 5}}], "fetched_at": "2026-12-17T00:00:00Z"}))
     state = """() => Object.fromEntries(window.earth.layers.active().map((st) => [st.layer.id, (st.filter ? st.features.filter(st.filter) : st.features ?? []).map((f) => f.properties.title).sort()]))"""
@@ -4093,7 +4041,7 @@ def assistant_exact_requests(base, page, ctx):
         page.wait_for_function("window.earth.layers.state('earthquakes').status === 'ok'", timeout=10000)
         assert page.evaluate(state) == {"earthquakes": ["Test quake"]}
     finally:
-        for pattern in [find, relay, providers, quakes]:
+        for pattern in [find, relay, providers, quakes, code]:
             page.unroute(pattern)
     return "a place's live TV, one channel, flights between two countries and a follow-up each show only their matches; closing brings the earlier layers back"
 
@@ -4108,9 +4056,9 @@ def search_and_assistant_panel(base, page, ctx):
         route.fulfill(json={"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.107, 42.942]},
             "properties": {"title": "Crater Lake", "subtitle": "Volcanogenic lake · US", "Zoom": 12}}]})
     page.route(places, answer)
-    page.route("**/api/v1/assistant/providers", lambda route: route.fulfill(json={"local": {"state": "disabled"},
-               "cloud": {"openai": "test"}, "preferred_cloud": "openai"}))
-    page.route("**/api/v1/assistant", lambda route: route.fulfill(json={"reply": "It is 594 m deep.", "actions": []}))
+    page.route("**/api/v1/assistant/providers", lambda route: route.fulfill(json=CLOUD_TEST))
+    code = script_ai(page, {"how deep is that lake?": ["It is 594 m deep."],
+                            "earthquakes near crater lake": ['```js\nawait app.set_layers({on: ["earthquakes"]});\nreturn "Showing earthquakes.";\n```']})
     try:
         page.goto(base + "/?welcome=0&buildings=0&sidebar=new", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
@@ -4133,7 +4081,13 @@ def search_and_assistant_panel(base, page, ctx):
         box.press("ArrowDown")
         box.press("ArrowUp")
         assert rows.first.get_attribute("aria-selected") == "true"
+        # Nothing reads the words: a result that is not named by them ("Crater Lake" for a misspelt landmark)
+        # leaves the first row to the assistant, which reads anything.
+        box.fill("efiel twr")
+        page.wait_for_function("document.querySelector('#search-results .is-ask')")
+        assert rows.first.locator(".search-hint").inner_text() == "Ask" and "Crater Lake" in rows.nth(1).inner_text()
         box.fill("how deep is that lake?")
+        page.wait_for_function("document.querySelector('#search-results .is-ask')")
         assert rows.first.locator(".search-hint").inner_text() == "Ask"
         box.press("Enter")
         panel = page.get_by_role("region", name="Assistant")
@@ -4157,12 +4111,14 @@ def search_and_assistant_panel(base, page, ctx):
         page.keyboard.press("Escape")
         assert page.locator("#ask").is_hidden()
         page.evaluate("window.earth.layers.setLayer('earthquakes', false)")
+        # Ending a voice conversation is the AI's call too: an action, not a list of phrases.
+        assert page.evaluate("window.earth.assistant.actions.stop_listening()") == "Nothing was listening."
     finally:
         page.set_viewport_size({"width": 1440, "height": 900})
         page.unroute(places)
-        page.unroute("**/api/v1/assistant")
+        page.unroute(code)
         page.unroute("**/api/v1/assistant/providers")
-    return "search waits for places, remembers them and lies over the sidebar; requests open a conversation that keeps every reply and fits a phone"
+    return "search waits for places, puts the assistant first unless a row is named by the words, and lies over the sidebar; requests open a conversation that fits a phone"
 
 
 @check

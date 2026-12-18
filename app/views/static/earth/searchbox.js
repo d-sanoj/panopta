@@ -1,8 +1,9 @@
 // The one search box in the top bar. It finds places, views, layers, aircraft and coordinates as you type,
 // offers the places you went to lately when it is empty, and can hand what you typed to the assistant.
-// ranked(), readsAsRequest() and readPoint() are pure, so they are tested without a page.
+// It never guesses from the words whether they are a request: a row whose name is what you typed (a place,
+// layer, view, flight or coordinates) comes first, and otherwise the assistant does, which reads anything,
+// misspellings included. ranked(), named() and readPoint() are pure, so they are tested without a page.
 
-import { needsModel, parseCommand } from "./commands.js";
 import { getJSON, isShortPlusCode, placeSearchUrl } from "./net.js";
 import { control } from "./controls.js";
 
@@ -45,18 +46,12 @@ export function readPoint(text) {
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 }
 
-/** Whether the words ask for something to be done or answered, rather than name a thing to find. */
-export function readsAsRequest(text, catalog = []) {
-  const said = text.trim();
-  if (/[?？]\s*$/.test(said)) return true;
-  const words = said.split(/\s+/);
-  if (words.length < 2 || readPoint(said)) return false;
-  // "airports", "london cameras": naming layers is a search, and the layer's own row does it.
-  const plan = parseCommand(said, catalog, []);
-  if (plan.complete && plan.steps.some((step) => step.name !== "set_layers")) return true;
-  if (words.length < 3) return /^(show|hide|follow|zoom|fly|compare|rewind)$/i.test(words[0]) || plan.unparsed.some(needsModel);
-  return /^(show|hide|follow|find|compare|play|turn|fly|go|take|zoom|rewind|what|what's|how|where|where's|why|who|which|is|are|can|list|count)$/i.test(words[0])
-    || plan.unparsed.some(needsModel);
+/** Whether a row is named by what was typed: coordinates, a flight's call sign, or a name that is the text or
+ * starts with it. A search result that only contains the words somewhere ("Chile" for "quakes in chile") is not. */
+export function named(row, query) {
+  if (row.kind === "point" || row.kind === "aircraft") return true;
+  const q = query.trim().toLowerCase(), name = String(row.title ?? "").toLowerCase();
+  return Boolean(q) && (name === q || name.startsWith(q));
 }
 
 /** Best matches first: an exact name, then one starting with the words, then a later word that does. */
@@ -189,11 +184,11 @@ export function createSearch({ earth, layers, air, say, api }) {
 
   function showFound(q, places = [], submitted = false) {
     const found = ranked([...localRows(q), ...places], q).slice(0, MAX_ROWS);
-    const request = readsAsRequest(q, layers.catalog);
-    // For a name, Ask waits until the places are in: rows must not move under the pointer.
     const address = addressQuery(q);
-    const question = ask && !address && (request || !searching) ? [askRow(q)] : [];
-    const first = question.length && request;
+    // Ask waits until the places are in, so rows do not move under the pointer. Then it comes first unless a
+    // row is named by what was typed: "Paris" flies, "quakes in chile" and "efiel tower" go to the assistant.
+    const question = ask && !searching ? [askRow(q)] : [];
+    const first = question.length && !found.some((row) => named(row, q));
     const note = searching ? "Searching…" : found.length || q.length < 3 ? ""
       : address ? (submitted ? "No exact address found." : "Press Enter to look up this address.")
       : "No place, layer or flight has that name.";
@@ -235,8 +230,9 @@ export function createSearch({ earth, layers, air, say, api }) {
     const row = rows[Math.max(0, active)];
     const q = input.value.trim();
     if (!q && active < 0) return;
-    const request = readsAsRequest(q, layers.catalog);
-    const lookUp = addressQuery(q) || (!request && (searching || !row || row.kind === "ask"));
+    // Enter with nothing picked waits for the full place search (it finds addresses the suggestions do not),
+    // then takes the first row: a named match, or the assistant.
+    const lookUp = searching || !row || (row.kind !== "ask" && !named(row, q));
     if (q.length >= 3 && !readPoint(q) && lookUp && active <= 0) {
       clearTimeout(timer);
       runWhenReady = true;

@@ -23,7 +23,7 @@ running. The model loads when a question needs it and unloads after a short idle
 
 If Gemini or OpenAI keys are configured, the Assistant's provider menu also offers those models.
 Local questions stay with Ollama, and live map feeds still use the network. Set `PANOPTA_LOCAL_AI=0`
-to disable local setup or `PANOPTA_LOCAL_MODEL` to choose another local tool-capable model.
+to disable local setup or `PANOPTA_LOCAL_MODEL` to choose another local model (`qwen3:8b` is the tested alternative).
 
 ## The globe
 

@@ -118,14 +118,6 @@ def test_providers_follow_the_preference(monkeypatch):
     assert premium._providers() == ["gemini", "openai"] and premium.assistant_provider() == "gemini"
 
 
-def test_instructions_language_and_catalog():
-    english = premium._instructions(LAYERS, {"locale": "en", "camera": {"lat": 1}})
-    assert "earthquakes=Earthquakes; aircraft=Aircraft" in english and not english.startswith("The interface")
-    hindi = premium._instructions(LAYERS, {"locale": "hi"})
-    assert hindi.startswith("The interface is in Hindi")
-    assert len(premium._instructions(LAYERS, {"big": "x" * 5000})) < 6000  # the state is capped
-
-
 @pytest.mark.parametrize(("model", "price"), [("gemini-flash-lite-latest", (0.10, 0.40)), ("gemini-2.5-flash", (0.30, 2.50)),
                                               ("gemini-2.5-flash-lite", (0.10, 0.40)), ("gemini-3-pro-preview", (1.25, 10.0)),
                                               ("gpt-5-mini", (0.25, 2.0)), ("gpt-5", (1.25, 10.0)), ("mystery-model", None)])
@@ -141,88 +133,22 @@ def test_price_override_and_usage(monkeypatch):
     assert premium._usage("x", "mystery", None, None) == {"input_tokens": 0, "output_tokens": 0, "cost_usd": None}
 
 
-def test_turns_keep_the_last_eight():
-    history = [{"role": "user", "text": f"q{index}"} for index in range(10)] + [{"role": "assistant", "text": ""}, {"role": "system", "text": "y" * 900}]
-    turns = premium._turns(history)
-    assert len(turns) == 7 and turns[-1] == ("user", "y" * 600)  # empty turns dropped, unknown roles are the user's
-
-
-async def test_openai_answer(feed, monkeypatch):
-    monkeypatch.setattr(premium, "OPENAI_KEY", "sk-test")
-    reply = {"choices": [{"message": {"content": "Flying to Tokyo.", "tool_calls": [
-        {"function": {"name": "fly_to_place", "arguments": json.dumps({"place": "Tokyo", "lat": 35.7, "lon": 139.7})}},
-        {"function": {"name": "set_layers", "arguments": ""}}]}}], "usage": {"prompt_tokens": 1000, "completion_tokens": 20}}
-    result, calls = await run(premium.assistant, feed, "show me tokyo", {"locale": "en"}, LAYERS, [{"role": "assistant", "text": "Hi"}],
-                              routes=[("POST", r"api\.openai\.com", answer(reply))])
-    assert result["actions"] == [{"name": "fly_to_place", "args": {"place": "Tokyo", "lat": 35.7, "lon": 139.7}}, {"name": "set_layers", "args": {}}]
-    assert result["usage"]["cost_usd"] == round((1000 * 0.25 + 20 * 2.0) / 1e6, 6)
-    body = json.loads(calls.calls[0].request.content)
-    assert [m["role"] for m in body["messages"]] == ["system", "assistant", "user"]
-    assert {tool["function"]["name"] for tool in body["tools"]} == {name for name, *_ in premium.TOOLS}
-
-
-async def test_gemini_answer(feed, monkeypatch):
-    monkeypatch.setattr(premium, "GEMINI_KEY", "g-test")
-    reply = {"candidates": [{"content": {"parts": [{"text": "Here"}, {"text": "you go."}, {"functionCall": {"name": "set_layers", "args": {"on": ["earthquakes"]}}}]}}],
-             "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5}}
-    result, calls = await run(premium.assistant, feed, "quakes", {}, LAYERS, routes=[("POST", r"generativelanguage", answer(reply))])
-    assert result["reply"] == "Here you go." and result["actions"] == [{"name": "set_layers", "args": {"on": ["earthquakes"]}}]
-    body = json.loads(calls.calls[0].request.content)
-    declarations = {d["name"]: d for d in body["tools"][0]["functionDeclarations"]}
-    assert set(declarations) == {name for name, *_ in premium.TOOLS}
-    for declaration in declarations.values():
-        for prop in (declaration.get("parameters") or {}).get("properties", {}).values():
-            assert prop["type"].isupper()
-    filters = declarations["analyst_query"]["parameters"]["properties"]["filters"]
-    assert filters["items"]["type"] == "OBJECT" and filters["items"]["properties"]["field"]["type"] == "STRING"
-    assert calls.calls[0].request.headers["x-goog-api-key"] == "g-test"
-
-
-async def test_assistant_retries_then_falls_back(feed, monkeypatch):
-    monkeypatch.setattr(premium, "OPENAI_KEY", "sk-test")
-    monkeypatch.setattr(premium, "GEMINI_KEY", "g-test")
-    naps = []
-    real_sleep = premium.asyncio.sleep
-
-    async def no_wait(seconds):
-        # premium.asyncio is the asyncio module itself: anything else that sleeps must still sleep.
-        if seconds == 1.2:
-            naps.append(seconds)
-            seconds = 0
-        await real_sleep(seconds)
-
-    monkeypatch.setattr(premium.asyncio, "sleep", no_wait)
-    gemini = {"candidates": [{"content": {"parts": [{"text": "Gemini here."}]}}]}
-    result, calls = await run(premium.assistant, feed, "hi", {}, LAYERS, routes=[
-        ("POST", r"api\.openai\.com", answer({"error": "busy"}, 429)), ("POST", r"generativelanguage", answer(gemini))])
-    assert result["reply"] == "Gemini here." and naps == [1.2] and len(calls.calls) == 3
-
-
-async def test_assistant_raises_the_preferred_providers_error(feed, monkeypatch):
-    monkeypatch.setattr(premium, "OPENAI_KEY", "sk-test")
-    monkeypatch.setattr(premium, "GEMINI_KEY", "g-test")
-    with pytest.raises(httpx.HTTPStatusError) as caught:
-        await run(premium.assistant, feed, "hi", {}, LAYERS, routes=[
-            ("POST", r"api\.openai\.com", answer({}, 401)), ("POST", r"generativelanguage", answer({}, 400))])
-    assert caught.value.response.status_code == 401
-
-
-async def test_assistant_without_keys(feed):
-    with pytest.raises(LookupError, match="OPENAI_API_KEY or GEMINI_API_KEY"):
-        await premium.assistant(feed, "hi", {}, LAYERS)
-
-
-# --- routes ------------------------------------------------------------------------------------
-
 def test_routes_say_what_is_not_configured(app_with):
     client = app_with()
     for path in ("/api/v1/tiles/gfw/1/0/0.png", "/api/v1/tiles/planet/global_monthly/1/0/0.png", "/api/v1/tiles/sentinelhub/ndvi/2026-12-01/8/1/1.png"):
         response = client.get(path)
         assert response.status_code == 404 and "not configured" in response.json()["detail"]
     assert client.get("/api/v1/assistant").json() == {"provider": None, "model": None}
-    response = client.post("/api/v1/assistant", json={"text": "hi"})
-    assert response.status_code == 404 and "OPENAI_API_KEY" in response.json()["detail"]
     assert client.get("/api/v1/imagery/providers").json()["sentinelhub"] is False
+
+
+def test_assistant_reports_the_configured_model_and_the_old_tool_route_is_gone(app_with, monkeypatch):
+    monkeypatch.setattr(premium, "OPENAI_KEY", "sk-test")
+    client = app_with()
+    assert client.get("/api/v1/assistant").json() == {"provider": "openai", "model": premium.OPENAI_MODEL}
+    # Every request goes through the code agent (/assistant/code); the tool-calling routes no longer exist.
+    assert client.post("/api/v1/assistant", json={"text": "hello"}).status_code == 405
+    assert client.post("/api/v1/assistant/continue", json={"token": "x" * 32, "results": []}).status_code == 404
 
 
 def test_tile_routes(app_with, monkeypatch):
@@ -259,25 +185,6 @@ def test_tile_cache_is_bounded():
 
     asyncio.run(fill())
     assert len(routes._tiles) == 600 and ("t", 0) not in routes._tiles and ("t", 649) in routes._tiles
-
-
-def test_assistant_route(app_with, monkeypatch):
-    monkeypatch.setattr(premium, "OPENAI_KEY", "sk-test")
-    reply = {"choices": [{"message": {"content": "Done.", "tool_calls": []}}]}
-    client = app_with(("POST", r"api\.openai\.com", answer(reply)))
-    assert client.get("/api/v1/assistant").json() == {"provider": "openai", "model": premium.OPENAI_MODEL}
-    result = client.post("/api/v1/assistant", json={"text": "hello", "context": {"locale": "fr"}}).json()
-    assert result["reply"] == "Done." and result["provider"].startswith("OpenAI")
-    assert client.post("/api/v1/assistant", json={"text": ""}).status_code == 422
-    assert client.post("/api/v1/assistant", json={"text": "x" * 601}).status_code == 422
-
-
-def test_assistant_route_reports_upstream_failure(app_with, monkeypatch):
-    monkeypatch.setattr(premium, "OPENAI_KEY", "sk-test")
-    client = app_with(("POST", r"api\.openai\.com", answer({}, 503)))
-    response = client.post("/api/v1/assistant", json={"text": "hi"})
-    assert response.status_code == 502 and response.json()["detail"] == "The assistant could not answer (HTTPStatusError 503)."
-    assert "sk-test" not in response.text
 
 
 def test_realtime_routes_only_for_the_local_page(app_with, monkeypatch):
@@ -333,46 +240,6 @@ def test_gemini_live_route(app_with, monkeypatch):
     assert body["token"] == "auth_tokens/test" and "Spanish" in json.dumps(body["setup"])
     assert client.post("/api/v1/assistant/realtime", headers=origin).status_code == 503
     assert client.post("/api/v1/assistant/realtime/gemini", json={}).status_code == 403
-
-
-@pytest.mark.parametrize("provider", ["openai", "gemini"])
-def test_agent_sees_browser_tool_results_and_keeps_provider_state(app_with, monkeypatch, provider):
-    monkeypatch.setattr(premium, f"{provider.upper()}_KEY", "test-key")
-    calls = []
-    if provider == "openai":
-        part = {"id": "call_weather", "type": "function", "function": {"name": "weather_here", "arguments": '{"place":"Hyderabad"}'}}
-        first = {"choices": [{"message": {"role": "assistant", "tool_calls": [part]}}]}
-        last = {"choices": [{"message": {"content": "Hyderabad is 23 °C."}}]}
-        pattern = r"api\.openai\.com"
-    else:
-        part = {"functionCall": {"name": "weather_here", "args": {"place": "Hyderabad"}}, "thoughtSignature": "signed-part"}
-        first = {"candidates": [{"content": {"role": "model", "parts": [part]}}]}
-        last = {"candidates": [{"content": {"parts": [{"text": "Hyderabad is 23 °C."}]}}]}
-        pattern = r"generativelanguage"
-
-    def model(request):
-        calls.append(json.loads(request.content))
-        return answer(first if len(calls) == 1 else last)
-
-    client = app_with(("POST", pattern, model))
-    initial = client.post("/api/v1/assistant", json={"text": "Check conditions in Hyderabad", "agent": True}).json()
-    assert initial["actions"] == [{"name": "weather_here", "args": {"place": "Hyderabad"}}]
-    assert "_native" not in initial
-    result = {"ok": True, "temperature_c": 23, "source": "Open-Meteo"}
-    continuation = {"token": initial["continuation"], "results": [result]}
-    completed = client.post("/api/v1/assistant/continue", json=continuation)
-    assert completed.status_code == 200 and completed.json()["reply"] == "Hyderabad is 23 °C."
-    assert "continuation" not in completed.json()
-    assert client.post("/api/v1/assistant/continue", json=continuation).status_code == 409
-    if provider == "openai":
-        assert calls[1]["messages"][-2]["tool_calls"] == [part]
-        assert calls[1]["messages"][-1]["tool_call_id"] == "call_weather"
-        assert json.loads(calls[1]["messages"][-1]["content"]) == result
-    else:
-        assert calls[1]["contents"][-2]["parts"] == [part]
-        assert calls[1]["contents"][-1]["parts"] == [
-            {"functionResponse": {"name": "weather_here", "response": {"result": result}}}]
-    assert len(calls) == 2
 
 
 def test_agent_sample_uses_cached_layer_and_projects_records(app_with):

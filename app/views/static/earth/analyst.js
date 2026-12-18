@@ -64,11 +64,16 @@ export function fieldsOf(features, sample = 400, derived = {}) {
 }
 
 /** The property a spoken field name means, or null: "altitude" → "Altitude (ft)", "name" → "title". */
+/** A field's name as code writes it: "Depth (km)" → depth_km. The assistant's code reads items by these names. */
+export function codeName(key) {
+  return String(key).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") || String(key);
+}
+
 export function resolveField(name, fields) {
   const wanted = norm(name);
   if (!wanted) return null;
   if (["name", "title", "call sign", "callsign"].includes(wanted) && fields.some((f) => f.key === "title")) return "title";
-  const exact = fields.find((f) => norm(f.key) === wanted);
+  const exact = fields.find((f) => norm(f.key) === wanted) ?? fields.find((f) => codeName(f.key) === codeName(name));
   if (exact) return exact.key;
   for (const [canon, words] of Object.entries(FIELD_WORDS)) {
     if (!words.includes(wanted) && canon !== wanted) continue;

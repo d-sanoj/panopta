@@ -13,6 +13,10 @@ from pathlib import Path
 import httpx
 
 
+# The assistant's code-writing model (PANOPTA_LOCAL_MODEL overrides). On 20 misspelled requests scored against
+# the globe and the live data, qwen3:4b-instruct (2.5 GB) and qwen3:8b (5.2 GB) were right about equally often
+# (16 to 18), and the 4B answered in half the time (median 2.3 s against 4.4 s on an Apple M5), so the 4B is the
+# default. The 8B kept closer to the data it read; PANOPTA_LOCAL_MODEL=qwen3:8b selects it.
 MODEL = "qwen3:4b-instruct"
 URL = "http://127.0.0.1:11434"
 _VERSION = "0.40.21"
