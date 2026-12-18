@@ -44,13 +44,13 @@ export function createFirstRun({ earth, layers, storyPlayer, Cesium }, { say = (
   box.hidden = true;
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", "Where to start");
-  box.innerHTML = `<header><strong>Where to start</strong><button type="button" class="icon-button" aria-label="Close">×</button></header>
+  box.innerHTML = `<header><strong>Where to start</strong><button data-control="welcome.close" type="button" class="icon-button" aria-label="Close">×</button></header>
     <p class="first-run-lead">Panopta is a live globe of public data. Pick a starting point, or explore on your own.</p>
-    <div class="first-run-missions">${MISSIONS.map((mission) => `<button type="button" data-mission="${mission.id}">
+    <div class="first-run-missions">${MISSIONS.map((mission) => `<button data-control="welcome.mission" type="button" data-mission="${mission.id}">
       <span class="first-run-icon" aria-hidden="true">${mission.icon}</span><strong>${mission.title}</strong><span>${mission.text}</span></button>`).join("")}
     </div>
-    <footer><label><input type="checkbox" class="first-run-hide"> Don't show this again</label>
-    <button type="button" class="first-run-explore">Explore on my own</button></footer>`;
+    <footer><label><input data-control="welcome.hide" type="checkbox" class="first-run-hide"> Don't show this again</label>
+    <button data-control="welcome.explore" type="button" class="first-run-explore">Explore on my own</button></footer>`;
   document.body.append(box);
   const hide = box.querySelector(".first-run-hide");
 

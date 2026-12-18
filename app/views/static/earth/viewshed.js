@@ -262,12 +262,12 @@ export function createViewshed(earth) {
     sliders = [];
     const slider = (label, key, min, max, step, unit) => {
       const out = output(`${Math.round(aim[key])}${unit}`);
-      const input = el("input", { type: "range", min, max, step, value: aim[key], "aria-label": label,
+      const input = el("input", { "data-control": "camera-aim.adjust", type: "range", min, max, step, value: aim[key], "aria-label": label,
         oninput: (event) => { const value = Number(event.target.value); out.textContent = `${Math.round(value)}${unit}`; setAim({ [key]: value }); } });
       sliders.push({ key, input, out, unit });
       return el("label", { class: "range" }, el("span", {}, label), out, input);
     };
-    const adjust = el("button", { type: "button", class: "button", "aria-pressed": "false", onclick: () => {
+    const adjust = el("button", { "data-control": "camera-aim.handles", type: "button", class: "button", "aria-pressed": "false", onclick: () => {
       const on = api.gizmo?.setActive(!api.gizmo.active);
       adjust.setAttribute("aria-pressed", String(Boolean(on)));
       adjust.classList.toggle("is-on", Boolean(on));
@@ -276,15 +276,15 @@ export function createViewshed(earth) {
         earth.flyTo({ lon, lat, range: Math.max(120, current.aim.range * 0.9), heading: current.aim.heading - 140, pitch: -32 });
       }
     } }, "✥ Adjust in 3D");
-    const toggle = (label, key, refresh) => el("label", { class: "camera-toggle" },
+    const toggle = (id, label, key, refresh) => el("label", { class: "camera-toggle" },
       el("span", {}, label),
-      el("input", { type: "checkbox", checked: current[key],
+      el("input", { "data-control": id, type: "checkbox", checked: current[key],
         onchange: (event) => { current[key] = event.target.checked; refresh(); earth.governor.kick(); } }));
     return el("div", { class: "viewshed-controls" },
       el("p", { class: "drawer-note" }, known ? "Viewshed from the direction this source reports. Adjust it if the picture disagrees."
         : "Estimated coverage. Adjust the heading to match the camera’s view."),
-      toggle("Project feed in 3D", "project", drawProjection),
-      toggle("Coverage outline", "coverage", drawFootprint),
+      toggle("camera-aim.project", "Project feed in 3D", "project", drawProjection),
+      toggle("camera-aim.outline", "Coverage outline", "coverage", drawFootprint),
       current.mediaStatus,
       slider("Heading", "heading", 0, 359, 1, "°"),
       slider("Projection pitch", "pitch", -40, 25, 1, "°"),
@@ -292,7 +292,7 @@ export function createViewshed(earth) {
       slider("Range", "range", 40, current.layer.id === "alertca-cameras" ? 30000 : 2000, 10, " m"),
       el("div", { class: "actions" },
         adjust,
-        el("button", { type: "button", class: "button", onclick: () => {
+        el("button", { "data-control": "camera-aim.reset", type: "button", class: "button", onclick: () => {
           setAim(geometryOf(current.feature, current.layer));
           const aims = loadAims();
           delete aims[current.key];
@@ -300,8 +300,8 @@ export function createViewshed(earth) {
         } }, "Reset")),
       el("p", { class: "drawer-note gizmo-note" }, "In 3D: drag the cyan ring to turn, the pink ring to tilt, the arrows to move the camera or raise the mast, the yellow knob for range and the white knobs for the field of view."),
       el("div", { class: "actions" },
-        el("button", { type: "button", class: "button is-primary", onclick: lookThrough }, "👁 Look through"),
-        el("button", { type: "button", class: "button", onclick: () => {
+        el("button", { "data-control": "camera-aim.look-through", type: "button", class: "button is-primary", onclick: lookThrough }, "👁 Look through"),
+        el("button", { "data-control": "camera-aim.view", type: "button", class: "button", onclick: () => {
           const [lon, lat] = current.feature.geometry.coordinates;
           earth.flyTo({ lon, lat, range: Math.max(300, current.aim.range * 1.6), heading: current.aim.heading - 150, pitch: -38 });
         } }, "🗺 Coverage in 3D")));

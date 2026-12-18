@@ -130,27 +130,27 @@ export function createClockUI(earth, clock, { weather, space, history } = {}) {
   }
 
   // --- Timeline bar -----------------------------------------------------------------------------
-  const make = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node; };
-  const liveButton = make("button", { type: "button", className: "clock-live", title: "Back to now" }, "LIVE");
-  const back = make("button", { type: "button", className: "clock-step", title: "One hour back", ariaLabel: "One hour back" }, "−1 h");
-  const playButton = make("button", { type: "button", className: "clock-play", title: "Play", ariaLabel: "Play" }, "▶");
-  const fwd = make("button", { type: "button", className: "clock-step", title: "One hour forward", ariaLabel: "One hour forward" }, "+1 h");
-  const speed = make("select", { className: "clock-speed", title: "Playback speed", ariaLabel: "Playback speed" },
+  const make = (tag, { "data-control": id, ...props } = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); if (id) node.dataset.control = id; node.append(...kids); return node; };
+  const liveButton = make("button", { "data-control": "time.live", type: "button", className: "clock-live", title: "Back to now" }, "LIVE");
+  const back = make("button", { "data-control": "time.hour-back", type: "button", className: "clock-step", title: "One hour back", ariaLabel: "One hour back" }, "−1 h");
+  const playButton = make("button", { "data-control": "time.play", type: "button", className: "clock-play", title: "Play", ariaLabel: "Play" }, "▶");
+  const fwd = make("button", { "data-control": "time.hour-forward", type: "button", className: "clock-step", title: "One hour forward", ariaLabel: "One hour forward" }, "+1 h");
+  const speed = make("select", { "data-control": "time.speed", className: "clock-speed", title: "Playback speed", ariaLabel: "Playback speed" },
     ...SPEEDS.map((s) => new Option(s.label, String(s.rate))));
-  const slider = make("input", { type: "range", min: String(-RANGE_MS / 60000), max: String(RANGE_MS / 60000), step: "5", value: "0",
+  const slider = make("input", { "data-control": "time.scrub", type: "range", min: String(-RANGE_MS / 60000), max: String(RANGE_MS / 60000), step: "5", value: "0",
     className: "clock-slider", ariaLabel: "World time, minutes from now" });
   const readout = make("output", { className: "clock-readout" });
   const note = make("p", { className: "clock-note" }, "Daylight, Sun, Moon, planets, satellites, clouds and the rain radar follow this time. In the past, aircraft replay from this server's recordings (48 h); ships and cameras stay live.");
   // Aircraft replay controls (history.js): trail length, one place's traffic only, and recording a place.
   const replayInfo = make("span", { className: "clock-note" });
-  const trail = make("select", { className: "clock-speed", title: "Trail length", ariaLabel: "Trail length" },
+  const trail = make("select", { "data-control": "time.trail", className: "clock-speed", title: "Trail length", ariaLabel: "Trail length" },
     ...(history?.trailChoices ?? []).map((minutes) => new Option(`${minutes} min trails`, String(minutes))));
-  const nearButton = make("button", { type: "button", title: "Only aircraft that passed within 15 km of the map centre (an airport or a base)" }, "Only through here");
-  const recordButton = make("button", { type: "button", title: "Record the traffic around the map centre every 30 s for 6 hours, even when nobody is looking" }, "Record traffic here");
+  const nearButton = make("button", { "data-control": "time.through-here", type: "button", title: "Only aircraft that passed within 15 km of the map centre (an airport or a base)" }, "Only through here");
+  const recordButton = make("button", { "data-control": "time.record", type: "button", title: "Record the traffic around the map centre every 30 s for 6 hours, even when nobody is looking" }, "Record traffic here");
   const watchList = make("span", { className: "clock-note" });
   const replayRow = make("div", { className: "clock-row", hidden: !history }, replayInfo, trail, nearButton, recordButton, watchList);
   replayRow.style.flexWrap = "wrap";
-  const close = make("button", { type: "button", className: "icon-button", title: "Hide the timeline", ariaLabel: "Hide the timeline" }, "×");
+  const close = make("button", { "data-control": "time.hide", type: "button", className: "icon-button", title: "Hide the timeline", ariaLabel: "Hide the timeline" }, "×");
   const bar = make("div", { className: "clock-bar", hidden: true },
     make("div", { className: "clock-row" }, liveButton, back, playButton, fwd, speed, slider, readout, close), replayRow, note);
   bar.setAttribute("role", "group");
@@ -204,7 +204,7 @@ export function createClockUI(earth, clock, { weather, space, history } = {}) {
     try {
       const { watches } = await history.watches();
       watchList.replaceChildren(...watches.map((item) => {
-        const stop = make("button", { type: "button", title: `Stop recording ${item.name}` }, "×");
+        const stop = make("button", { "data-control": "time.record-stop", type: "button", title: `Stop recording ${item.name}` }, "×");
         stop.addEventListener("click", async () => { await history.unwatch(item.id); paintWatches(); });
         const hours = Math.max(0, item.remaining_s / 3600);
         return make("span", {}, `● ${item.name} · ${item.fixes.toLocaleString()} fixes · ${hours.toFixed(1)} h left${item.error ? " · retrying" : ""} `, stop);

@@ -17,6 +17,7 @@ import { SHIPPED as STORIES } from "./storyplayer.js";
 import { currentLocale, t, tf } from "./i18n.js";
 import { lineIcon } from "./searchbox.js";
 import { satellitePasses } from "./workflows.js";
+import { control } from "./controls.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -43,7 +44,7 @@ export function createAssistant(app, { api, say }) {
   fresh.append(lineIcon("fresh"));
   const hint = Object.assign(document.createElement("p"), { className: "ask-hint", textContent: "Hold Space to talk" });
   foot.append(hint);
-  const clearPins = Object.assign(document.createElement("button"), {
+  const clearPins = Object.assign(control("assistant.clear-pins", document.createElement("button")), {
     type: "button", className: "button is-quiet clear-place-marks", textContent: t("Clear all pins"), hidden: true,
   });
   clearPins.addEventListener("click", placemarks.clear);
@@ -59,12 +60,12 @@ export function createAssistant(app, { api, say }) {
   const preferenceKey = "panopta.assistant.provider";
   let preferred = null;
   try { preferred = localStorage.getItem(preferenceKey); } catch { /* private mode */ }
-  const picker = document.createElement("select");
+  const picker = control("assistant.model", document.createElement("select"));
   picker.className = "filter";
   picker.setAttribute("aria-label", "Assistant model provider");
   const modelStatus = document.createElement("span");
   modelStatus.setAttribute("aria-live", "polite");
-  const retry = Object.assign(document.createElement("button"), { type: "button", textContent: "Retry", className: "button", hidden: true });
+  const retry = Object.assign(control("assistant.retry", document.createElement("button")), { type: "button", textContent: "Retry", className: "button", hidden: true });
   const modelRow = document.createElement("div");
   modelRow.className = "ask-provider";
   modelRow.hidden = true;
@@ -143,7 +144,7 @@ export function createAssistant(app, { api, say }) {
     const examples = document.createElement("div");
     examples.className = "ask-examples";
     for (const text of [...EXAMPLES, ...(provider ? [QUESTION] : [])]) {
-      const chip = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+      const chip = Object.assign(control("assistant.suggestion", document.createElement("button")), { type: "button", textContent: text });
       chip.addEventListener("click", () => { voiceUsed = false; ask(text); });
       examples.append(chip);
     }
@@ -1092,7 +1093,7 @@ export function createAssistant(app, { api, say }) {
     if (!entries.size) return;
     const details = document.createElement("details");
     details.className = "ask-evidence";
-    const summary = document.createElement("summary");
+    const summary = control("assistant.sources", document.createElement("summary"));
     summary.textContent = "Sources";
     const list = document.createElement("ul");
     for (const [name, { url, at, stale }] of entries) {

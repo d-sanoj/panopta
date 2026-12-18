@@ -7,6 +7,7 @@
 
 import { Cesium } from "./scene.js";
 import { LinePrimitive } from "./sky.js";
+import { control } from "./controls.js";
 
 export const SHIP_FILES = /\.(csv|parquet|geoparquet|zip)$/i;
 const MAX_GAP_S = 20 * 60; // a longer silence is not bridged (the ship was out of receiver range)
@@ -138,18 +139,18 @@ export function createAisReplay(earth, { api = "/api/v1", say = () => {} } = {})
 
   function showBar() {
     if (bar) { paint(); return; }
-    const button = (text, onclick, label) => Object.assign(document.createElement("button"), { type: "button", textContent: text, onclick, ariaLabel: label ?? text });
-    playButton = button("Pause", () => { playing = !playing; lastFrame = performance.now(); paint(); scene.requestRender(); }, "Play or pause the ship replay");
-    const pace = document.createElement("select");
+    const button = (id, text, onclick, label) => Object.assign(control(id, document.createElement("button")), { type: "button", textContent: text, onclick, ariaLabel: label ?? text });
+    playButton = button("ships.replay-play", "Pause", () => { playing = !playing; lastFrame = performance.now(); paint(); scene.requestRender(); }, "Play or pause the ship replay");
+    const pace = control("ships.replay-speed", document.createElement("select"));
     pace.ariaLabel = "Replay speed";
     for (const value of SPEEDS) pace.append(new Option(`${value / 60} min/s`, String(value), value === speed, value === speed));
     pace.onchange = () => { speed = Number(pace.value); };
-    slider = Object.assign(document.createElement("input"), { type: "range", min: "0", step: "1", ariaLabel: "Replay time" });
+    slider = Object.assign(control("ships.replay-time", document.createElement("input")), { type: "range", min: "0", step: "1", ariaLabel: "Replay time" });
     slider.oninput = () => { t = Number(slider.value); lastDrawn = -1; scene.requestRender(); };
     clockText = Object.assign(document.createElement("output"), { className: "ais-clock" });
     const title = Object.assign(document.createElement("strong"), { textContent: "Ship replay" });
     bar = Object.assign(document.createElement("div"), { className: "ais-player", role: "group", ariaLabel: "NOAA AIS ship replay" });
-    bar.append(title, playButton, pace, slider, clockText, button("×", () => api_.close(), "Close the ship replay"));
+    bar.append(title, playButton, pace, slider, clockText, button("ships.replay-close", "×", () => api_.close(), "Close the ship replay"));
     document.body.append(bar);
     paint();
   }

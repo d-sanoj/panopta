@@ -12,8 +12,9 @@ const GAINS = [["auto", "Automatic gain"], ["20", "20 dB"], ["30", "30 dB"], ["4
 // Reference messages from "The 1090 MHz Riddle" (Junzi Sun): one ident, an even/odd position pair, one velocity.
 const TEST_FRAMES = ["8D4840D6202CC371C32CE0576098", "8D40621D58C382D690C8AC2863A7", "8D40621D58C386435CC412692AD6", "8D485020994409940838175B284F"];
 
-const el = (tag, props = {}, ...children) => {
+const el = (tag, { "data-control": id, ...props } = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
+  if (id) node.dataset.control = id;
   for (const child of children) if (child != null) node.append(child);
   return node;
 };
@@ -141,16 +142,16 @@ export function createSdr(earth, { say = () => {} } = {}) {
   const note = el("p", { className: "drawer-note" });
   const counts = el("p", { className: "drawer-note" });
   const list = el("ul", { className: "drawer-note sdr-tracks" });
-  const gainSelect = el("select", { "aria-label": "Receiver gain" }, ...GAINS.map(([value, label]) => el("option", { value, textContent: label })));
+  const gainSelect = el("select", { "data-control": "receiver.gain", "aria-label": "Receiver gain" }, ...GAINS.map(([value, label]) => el("option", { value, textContent: label })));
   gainSelect.addEventListener("change", async () => {
     gain = gainSelect.value;
     if (radio) await radio.setGain(gain === "auto" ? null : Number(gain)).catch((error) => { status = explainUsbError(error); paint(); });
   });
-  const connectButton = el("button", { type: "button", className: "button is-quiet" });
+  const connectButton = el("button", { "data-control": "receiver.connect", type: "button", className: "button is-quiet" });
   connectButton.addEventListener("click", () => (running ? disconnect() : connect()));
-  const testButton = el("button", { type: "button", className: "button is-quiet", textContent: "Test the decoder" });
+  const testButton = el("button", { "data-control": "receiver.test", type: "button", className: "button is-quiet", textContent: "Test the decoder" });
   testButton.addEventListener("click", selfTest);
-  const hereButton = el("button", { type: "button", className: "button is-quiet", textContent: "I'm at the map center" });
+  const hereButton = el("button", { "data-control": "receiver.here", type: "button", className: "button is-quiet", textContent: "I'm at the map center" });
   hereButton.addEventListener("click", setReceiverHere);
   const panel = el("div", { className: "motion-box sdr-box" },
     el("h3", { className: "drawer-sub", textContent: "Your radio (USB)" }),

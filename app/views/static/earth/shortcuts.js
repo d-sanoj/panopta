@@ -7,6 +7,7 @@
 
 import { Cesium } from "./scene.js";
 import { membersAt } from "./smart.js";
+import { control } from "./controls.js";
 
 const STYLE_KEYS = { 1: "off", 2: "flir", 3: "nvg", 4: "crt", 5: "mono" };
 
@@ -101,7 +102,7 @@ export function createShortcuts(app, { say = () => {} } = {}) {
   const head = document.createElement("header");
   const title = document.createElement("h2");
   title.textContent = "Keyboard shortcuts";
-  const closeButton = document.createElement("button");
+  const closeButton = control("shortcuts.close", document.createElement("button"));
   closeButton.type = "button";
   closeButton.className = "icon-button";
   closeButton.setAttribute("aria-label", "Close shortcuts");
@@ -141,7 +142,7 @@ export function createShortcuts(app, { say = () => {} } = {}) {
   document.body.append(sheet);
 
   // A visible way in for people who do not know to press "?".
-  const opener = document.createElement("button");
+  const opener = control("shortcuts.open", document.createElement("button"));
   opener.type = "button";
   opener.className = "status-link";
   opener.title = "Keyboard shortcuts (?)";

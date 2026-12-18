@@ -269,7 +269,7 @@ export function createDirector(earth, { say, getScene, setScene }) {
   }
 
   function upload() {
-    const input = el("input", { type: "file", accept: "application/json,.json" });
+    const input = el("input", { "data-control": "director.file", type: "file", accept: "application/json,.json" });
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
       if (!file) return;
@@ -328,24 +328,24 @@ export function createDirector(earth, { say, getScene, setScene }) {
   const panel = el("div", { class: "director" });
 
   function render() {
-    const toolButton = (id, label, icon) => el("button", { type: "button", class: `tool${tool === id ? " is-on" : ""}`, "aria-pressed": String(tool === id), onclick: () => setTool(id) },
+    const toolButton = (id, label, icon) => el("button", { "data-control": "draw.tool", type: "button", class: `tool${tool === id ? " is-on" : ""}`, "aria-pressed": String(tool === id), onclick: () => setTool(id) },
       el("span", { class: "tool-icon", "aria-hidden": "true" }, icon), label);
     panel.replaceChildren(...[
       el("h3", { class: "drawer-sub" }, "Draw"),
       el("div", { class: "tools" }, toolButton("pin", "Pin", "⌖"), toolButton("path", "Path", "〰"), toolButton("area", "Area", "▱"), toolButton("measure", "Measure", "↔")),
       el("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" },
-        ...COLORS.map((c) => el("button", { type: "button", class: `swatch${c === colour ? " is-on" : ""}`, style: `--c:${c}`, "aria-label": c, "aria-checked": String(c === colour), role: "radio", onclick: () => { colour = c; render(); } }))),
+        ...COLORS.map((c) => el("button", { "data-control": "draw.colour", type: "button", class: `swatch${c === colour ? " is-on" : ""}`, style: `--c:${c}`, "aria-label": c, "aria-checked": String(c === colour), role: "radio", onclick: () => { colour = c; render(); } }))),
       drawings.length ? el("ul", { class: "drawn" }, ...drawings.map((item) => el("li", {},
         el("span", { class: "dot", style: `--c:${item.color}` }),
-        el("input", { type: "text", class: "label-input", value: item.label, maxlength: 80,
+        el("input", { "data-control": "draw.label", type: "text", class: "label-input", value: item.label, maxlength: 80,
           placeholder: item.type === "measure" ? distanceText(geodesicLength(item.points)) : `${{ pin: "Pin", path: "Path", area: "Area" }[item.type]} label`,
           "aria-label": "Label", onchange: (event) => { item.label = event.target.value.trim(); redraw(); } }),
-        el("button", { type: "button", class: "icon-button", "aria-label": "Fly to", title: "Fly to", onclick: () => {
+        el("button", { "data-control": "draw.fly", type: "button", class: "icon-button", "aria-label": "Fly to", title: "Fly to", onclick: () => {
           const lons = item.points.map((p) => p[0]); const lats = item.points.map((p) => p[1]);
           viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(Math.min(...lons) - 0.01, Math.min(...lats) - 0.01, Math.max(...lons) + 0.01, Math.max(...lats) + 0.01), duration: 1.6 });
         } }, "⌖"),
-        el("button", { type: "button", class: "icon-button", "aria-label": "Delete", onclick: () => { drawings = drawings.filter((other) => other !== item); redraw(); } }, "×")))) : null,
-      drawings.length ? el("button", { type: "button", class: "button is-quiet", onclick: (event) => {
+        el("button", { "data-control": "draw.delete", type: "button", class: "icon-button", "aria-label": "Delete", onclick: () => { drawings = drawings.filter((other) => other !== item); redraw(); } }, "×")))) : null,
+      drawings.length ? el("button", { "data-control": "draw.clear", type: "button", class: "button is-quiet", onclick: (event) => {
         if (event.currentTarget.dataset.armed) { drawings = []; redraw(); return; }
         event.currentTarget.dataset.armed = "1"; event.currentTarget.textContent = "Click again to remove every drawing";
       } }, "Clear drawings") : null,
@@ -353,33 +353,33 @@ export function createDirector(earth, { say, getScene, setScene }) {
       el("h3", { class: "drawer-sub" }, "Camera tour"),
       el("p", { class: "drawer-note" }, "Frame a view, add it as a shot, repeat. Play flies through the shots in order."),
       el("div", { class: "actions" },
-        el("button", { type: "button", class: "button", onclick: () => { shots.push(shot()); save(); render(); } }, "+ Add shot"),
-        playing ? el("button", { type: "button", class: "button is-primary", onclick: stop }, "■ Stop")
-          : el("button", { type: "button", class: "button is-primary", onclick: () => play(false) }, "▶ Play"),
-        el("button", { type: "button", class: "button", onclick: () => (playing ? stop() : orbit()) }, "⟳ Orbit here")),
+        el("button", { "data-control": "tour.add-shot", type: "button", class: "button", onclick: () => { shots.push(shot()); save(); render(); } }, "+ Add shot"),
+        playing ? el("button", { "data-control": "tour.stop", type: "button", class: "button is-primary", onclick: stop }, "■ Stop")
+          : el("button", { "data-control": "tour.play", type: "button", class: "button is-primary", onclick: () => play(false) }, "▶ Play"),
+        el("button", { "data-control": "tour.orbit", type: "button", class: "button", onclick: () => (playing ? stop() : orbit()) }, "⟳ Orbit here")),
       shots.length ? el("ol", { class: "shots" }, ...shots.map((item, index) => el("li", {},
-        el("button", { type: "button", class: "link", onclick: () => goTo(item, 1.5) }, `Shot ${index + 1}`),
-        el("label", {}, "fly ", el("input", { type: "number", min: 1, max: 30, step: 0.5, value: item.duration, onchange: (e) => { item.duration = Number(e.target.value) || 4; save(); } }), " s"),
-        el("label", {}, "hold ", el("input", { type: "number", min: 0, max: 30, step: 0.5, value: item.hold, onchange: (e) => { item.hold = Number(e.target.value) || 0; save(); } }), " s"),
-        el("button", { type: "button", class: "icon-button", "aria-label": `Delete shot ${index + 1}`, onclick: () => { shots.splice(index, 1); save(); render(); } }, "×")))) : null,
+        el("button", { "data-control": "tour.go-to-shot", type: "button", class: "link", onclick: () => goTo(item, 1.5) }, `Shot ${index + 1}`),
+        el("label", {}, "fly ", el("input", { "data-control": "tour.shot-fly", type: "number", min: 1, max: 30, step: 0.5, value: item.duration, onchange: (e) => { item.duration = Number(e.target.value) || 4; save(); } }), " s"),
+        el("label", {}, "hold ", el("input", { "data-control": "tour.shot-hold", type: "number", min: 0, max: 30, step: 0.5, value: item.hold, onchange: (e) => { item.hold = Number(e.target.value) || 0; save(); } }), " s"),
+        el("button", { "data-control": "tour.shot-delete", type: "button", class: "icon-button", "aria-label": `Delete shot ${index + 1}`, onclick: () => { shots.splice(index, 1); save(); render(); } }, "×")))) : null,
 
       el("h3", { class: "drawer-sub" }, "Data packs"),
       el("p", { class: "drawer-note" }, "Ready-made data for a tour: points, an image laid on the ground, or a clip. Each shot shows the packs that were on when it was added."),
       packList ? (packList.packs.length ? el("ul", { class: "packs" }, ...packList.packs.map((manifest) => el("li", {},
-        el("button", { type: "button", class: "link", onclick: () => openPack(manifest.id).catch((error) => say?.(error.message)) }, manifest.title),
+        el("button", { "data-control": "packs.open", type: "button", class: "link", onclick: () => openPack(manifest.id).catch((error) => say?.(error.message)) }, manifest.title),
         el("span", { class: "drawer-note" }, ` ${manifest.packs.length} pack${manifest.packs.length === 1 ? "" : "s"}${manifest.origin === "local" ? " · yours" : ""}`)))) : el("p", { class: "drawer-note" }, "No packs on this server."))
         : el("p", { class: "drawer-note" }, "Loading packs…"),
       packs.declared.length ? el("div", { class: "actions" },
-        ...packs.declared.map((pack) => el("label", { class: "check" }, el("input", { type: "checkbox", checked: packs.active.includes(pack.id),
+        ...packs.declared.map((pack) => el("label", { class: "check" }, el("input", { "data-control": "packs.toggle", type: "checkbox", checked: packs.active.includes(pack.id),
           onchange: (event) => { const next = event.target.checked ? [...packs.active, pack.id] : packs.active.filter((id) => id !== pack.id); packs.show(next).then(render); } }), ` ${pack.title ?? pack.id}`)),
-        el("button", { type: "button", class: "button is-quiet", onclick: () => { packs.clear(); shots.forEach((item) => delete item.packIds); save(); render(); } }, "Remove packs")) : null,
+        el("button", { "data-control": "packs.clear", type: "button", class: "button is-quiet", onclick: () => { packs.clear(); shots.forEach((item) => delete item.packIds); save(); render(); } }, "Remove packs")) : null,
 
       el("h3", { class: "drawer-sub" }, "Scene"),
       el("p", { class: "drawer-note" }, "Camera, layers, basemap, imagery dates, drawings and the tour, in one file or link."),
       el("div", { class: "actions" },
-        el("button", { type: "button", class: "button", onclick: download }, "Save file"),
-        el("button", { type: "button", class: "button", onclick: upload }, "Open file"),
-        el("button", { type: "button", class: "button", onclick: copyLink }, "Copy link")),
+        el("button", { "data-control": "director.save", type: "button", class: "button", onclick: download }, "Save file"),
+        el("button", { "data-control": "director.open", type: "button", class: "button", onclick: upload }, "Open file"),
+        el("button", { "data-control": "director.copy-link", type: "button", class: "button", onclick: copyLink }, "Copy link")),
     ].filter(Boolean));
     if (focusLast) { focusLast = false; panel.querySelector(".drawn li:last-child .label-input")?.focus(); }
   }

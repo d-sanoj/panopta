@@ -1,4 +1,5 @@
 import { distanceKm } from "./net.js";
+import { control } from "./controls.js";
 
 const HIDDEN = new Set(["title", "subtitle", "photo", "Live HLS", "YouTube", "Live embed", "Live audio", "url", "Capture time"]);
 const REGISTRATION = /^(?:icao address|mmsi|imo(?: number)?|norad id|registration|registered owner(?: country name)?|manufacturer|type|callsign|operator|country of registration|flag)$/i;
@@ -68,7 +69,7 @@ export function detailRows(entries) {
 export function detailSection(label, ...content) {
   const section = document.createElement("details");
   section.className = "feature-disclosure";
-  const title = document.createElement("summary");
+  const title = control("card.section", document.createElement("summary"));
   title.textContent = label;
   section.append(title, ...content);
   return section;

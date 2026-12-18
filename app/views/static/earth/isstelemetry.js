@@ -21,7 +21,7 @@ export function createIssTelemetry({ api = "/api/v1" } = {}, { say } = {}) {
   box.hidden = true;
   box.setAttribute("aria-label", "ISS telemetry");
   box.innerHTML = `<header><strong>ISS telemetry</strong><span class="iss-status" role="status"></span>
-    <button type="button" class="icon-button" aria-label="Close ISS telemetry">×</button></header>
+    <button data-control="iss.close" type="button" class="icon-button" aria-label="Close ISS telemetry">×</button></header>
     <div class="iss-body"></div><p class="iss-note">NASA ISSLive, relayed by this server. Joint angles in degrees.</p>`;
   // In the right-hand column, under the details card (panels.css).
   (document.querySelector("#panels") ?? document.body).append(box);

@@ -65,11 +65,11 @@ export function createResults(earth, { layers, air, select }) {
       select({ kind, layer, feature, key });
     };
     const follow = item.kind === "aircraft"
-      ? el("button", { type: "button", class: "results-follow", text: "Follow", title: "Follow this flight",
+      ? el("button", { "data-control": "results.follow", type: "button", class: "results-follow", text: "Follow", title: "Follow this flight",
         onclick: (event) => { event.stopPropagation(); air.follow(item.layer.id, item.feature, "chase"); } })
       : null;
     return el("li", {},
-      el("button", { type: "button", class: "results-row", onclick: go },
+      el("button", { "data-control": "results.open", type: "button", class: "results-row", onclick: go },
         el("span", { class: "results-title", text: item.title }),
         item.detail ? el("span", { class: "results-detail", text: item.detail }) : null,
         item.subtitle ? el("span", { class: "results-sub", text: item.subtitle }) : null),
@@ -105,13 +105,13 @@ export function createResults(earth, { layers, air, select }) {
     current = { title, summary, items, layerIds: Object.keys(pins ?? filters), region, empty, owned, pins, hidden: hidden && [...hidden] };
     document.dispatchEvent(new CustomEvent("earth:results", { detail: { exact: Boolean(pins) } }));
     for (const [id, keep] of Object.entries(filters)) layers.setFilter(id, keep, specs[id] ?? null);
-    const search = el("input", { type: "search", class: "results-filter", placeholder: `Filter ${items.length.toLocaleString()} results…`, "aria-label": "Filter the results",
+    const search = el("input", { "data-control": "results.filter", type: "search", class: "results-filter", placeholder: `Filter ${items.length.toLocaleString()} results…`, "aria-label": "Filter the results",
       oninput: (event) => paint(event.target.value) });
     panel.replaceChildren(...[
       el("header", { class: "results-head" },
         el("p", { class: "kicker", text: kicker }),
         el("h2", { text: title }),
-        el("button", { type: "button", class: "icon-button", "aria-label": "Close results and show everything", title: "Close and show everything again", text: "×", onclick: () => close() }),
+        el("button", { "data-control": "results.close", type: "button", class: "icon-button", "aria-label": "Close results and show everything", title: "Close and show everything again", text: "×", onclick: () => close() }),
         summary ? el("p", { class: "results-summary", text: summary }) : null),
       items.length > 8 ? search : null,
       el("ul", { class: "results-list" })].filter(Boolean));

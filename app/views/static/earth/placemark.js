@@ -2,6 +2,7 @@
 // beside it, visible through terrain and buildings. Asking about a place marks it where it is without moving
 // the camera; flying to a place marks it too. "Fly there" afterwards goes to the latest mark.
 import { Cesium } from "./scene.js";
+import { control } from "./controls.js";
 
 const MAX_MARKS = 8;
 
@@ -63,7 +64,7 @@ export function createPlacemarks(earth) {
       detail.textContent = about;
       text.append(detail);
     }
-    const close = document.createElement("button");
+    const close = control("pins.remove", document.createElement("button"));
     close.type = "button";
     close.className = "place-mark-remove";
     close.setAttribute("aria-label", `Remove pin for ${name}`);

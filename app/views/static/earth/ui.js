@@ -65,7 +65,7 @@ export function createUI(app) {
   for (const section of sections) {
     if (section.id === "sep") { rail.append(el("hr")); continue; }
     const badge = el("span", { class: "rail-badge", hidden: true });
-    const button = el("button", { type: "button", class: "rail-button", "data-id": section.id, "aria-label": section.name, title: section.name, "aria-expanded": "false",
+    const button = el("button", { "data-control": "panel.open", type: "button", class: "rail-button", "data-id": section.id, "aria-label": section.name, title: section.name, "aria-expanded": "false",
       onclick: () => toggle(section.id) }, el("span", { class: "rail-icon", "aria-hidden": "true" }, section.icon), badge);
     section.button = button;
     section.badge = badge;
@@ -105,12 +105,12 @@ export function createUI(app) {
     const { layer } = st;
     if (layer.mode === "reference") {
       const needsKey = /add ([A-Z0-9_]+) to \.env/.exec(layer.access ?? "");
-      if (needsKey) return el("button", { type: "button", class: "chip is-key", title: `Add ${needsKey[1]} to .env`, onclick: () => toggle("keys") }, "needs key");
+      if (needsKey) return el("button", { "data-control": "layers.needs-key", type: "button", class: "chip is-key", title: `Add ${needsKey[1]} to .env`, onclick: () => toggle("keys") }, "needs key");
       return el("span", { class: "chip is-muted", title: layer.access }, /not built/.test(layer.access) ? "planned" : "info");
     }
     if (!st.selected) return null;
     // A layer Smart layers turned on says so; clicking the chip keeps it on for the session.
-    const auto = smart?.owns(layer.id) ? el("button", { type: "button", class: "chip is-auto", title: "Turned on by Smart layers for this view. Click to keep it on.",
+    const auto = smart?.owns(layer.id) ? el("button", { "data-control": "smart.keep", type: "button", class: "chip is-auto", title: "Turned on by Smart layers for this view. Click to keep it on.",
       onclick: () => smart.pin(layer.id) }, "auto") : null;
     const label = {
       loading: "loading…", updating: st.count?.toLocaleString() ?? "…", zoom: "zoom in", error: "error", stale: `${st.count?.toLocaleString() ?? 0} · old`,
@@ -123,19 +123,19 @@ export function createUI(app) {
   // Your own files: an Import button, a row per file (show or hide, fly to, remove), and a drop hint.
   function importBox() {
     if (!imports) return null;
-    const picker = el("input", { type: "file", accept: ".geojson,.json,.kml,.kmz,.gpx,.csv,.parquet,.zip", multiple: true, hidden: true,
+    const picker = el("input", { "data-control": "import.file", type: "file", accept: ".geojson,.json,.kml,.kmz,.gpx,.csv,.parquet,.zip", multiple: true, hidden: true,
       onchange: () => { const chosen = [...picker.files]; picker.value = ""; if (chosen.length) imports.add(chosen); } });
     const rows = imports.files.map((file) => el("li", { class: `layer${file.shown ? " is-on" : ""}`, style: `--tint:${file.color}` },
       el("label", { class: "layer-main" },
-        el("input", { type: "checkbox", checked: file.shown, onchange: () => imports.toggle(file.id), "aria-label": `Show ${file.name}` }),
+        el("input", { "data-control": "import.show", type: "checkbox", checked: file.shown, onchange: () => imports.toggle(file.id), "aria-label": `Show ${file.name}` }),
         el("span", { class: "layer-swatch", "aria-hidden": "true" }), el("span", { class: "layer-name", title: file.name }, file.name)),
       el("span", { class: "chips" },
-        el("button", { type: "button", class: "chip", title: "Fly to this file", onclick: () => imports.fly(file.id) }, `${file.count.toLocaleString()} · go`),
-        el("button", { type: "button", class: "chip", title: "Remove from the globe", "aria-label": `Remove ${file.name}`, onclick: () => imports.remove(file.id) }, "×"))));
+        el("button", { "data-control": "import.fly", type: "button", class: "chip", title: "Fly to this file", onclick: () => imports.fly(file.id) }, `${file.count.toLocaleString()} · go`),
+        el("button", { "data-control": "import.remove", type: "button", class: "chip", title: "Remove from the globe", "aria-label": `Remove ${file.name}`, onclick: () => imports.remove(file.id) }, "×"))));
     return el("div", { class: "import-box" },
       el("div", { class: "drawer-tools" },
         el("span", {}, "Your files"),
-        el("button", { type: "button", class: "button is-quiet", onclick: () => picker.click() }, "Import…")),
+        el("button", { "data-control": "import.open", type: "button", class: "button is-quiet", onclick: () => picker.click() }, "Import…")),
       picker,
       rows.length ? el("ul", { class: "layers" }, ...rows)
         : el("p", { class: "drawer-note" }, "GeoJSON, GPX, KML or KMZ. Pick a file or drop it on the globe; it stays in this browser. A NOAA AccessAIS extract (CSV, Parquet or its zip) plays as a ship replay, read by this server."));
@@ -143,7 +143,7 @@ export function createUI(app) {
 
   function smartSwitch() {
     if (!smart) return null;
-    const input = el("input", { type: "checkbox", checked: smart.enabled, onchange: (event) => smart.setEnabled(event.target.checked) });
+    const input = el("input", { "data-control": "smart.toggle", type: "checkbox", checked: smart.enabled, onchange: (event) => smart.setEnabled(event.target.checked) });
     const owned = smart.owned.length;
     return el("div", { class: "smart-switch" },
       el("label", { class: "layer-main" }, input, el("span", { class: "layer-name" }, "Smart layers")),
@@ -155,12 +155,12 @@ export function createUI(app) {
   function row(st) {
     const { layer } = st;
     const reference = layer.mode === "reference";
-    const input = el("input", { type: "checkbox", checked: st.selected, disabled: reference, "aria-describedby": `d-${layer.id}`,
+    const input = el("input", { "data-control": "layers.toggle", type: "checkbox", checked: st.selected, disabled: reference, "aria-describedby": `d-${layer.id}`,
       onchange: (event) => { layers.setLayer(layer.id, event.target.checked); } });
     return el("li", { class: `layer${st.selected ? " is-on" : ""}${reference ? " is-reference" : ""}`, style: `--tint:${layer.color || "#7be5fb"}` },
       el("label", { class: "layer-main" }, input, el("span", { class: "layer-swatch", "aria-hidden": "true" }), el("span", { class: "layer-name" }, layer.name)),
       chip(st),
-      el("details", { class: "layer-more" }, el("summary", { "aria-label": `About ${layer.name}` }, "i"),
+      el("details", { class: "layer-more" }, el("summary", { "data-control": "layers.about", "aria-label": `About ${layer.name}` }, "i"),
         el("div", { class: "layer-about", id: `d-${layer.id}` },
           el("p", {}, layer.description),
           el("p", { class: "layer-meta" }, `${layer.coverage ?? ""}${layer.access ? ` · ${layer.access}` : ""}`),
@@ -168,14 +168,14 @@ export function createUI(app) {
           st.error ? el("p", { class: "layer-error" }, st.error) : null)));
   }
 
-  const watchSource = el("select", { "aria-label": "Space watch source" },
+  const watchSource = el("select", { "data-control": "space.watchlist-source", "aria-label": "Space watch source" },
     ...[["scout", "NASA Scout · unconfirmed objects"], ["sentry", "NASA Sentry · impact monitoring"],
       ["esa", "ESA NEOCC · impact monitoring"], ["decays", "CelesTrak · orbital decays"]]
       .map(([value, name]) => el("option", { value }, name)));
   const watchContent = el("div", { "aria-live": "polite" });
   let watchRequest;
   let watchLoaded;
-  const watchPanel = el("details", { class: "reference" }, el("summary", {}, "Near-Earth watchlists"),
+  const watchPanel = el("details", { class: "reference" }, el("summary", { "data-control": "space.watchlists" }, "Near-Earth watchlists"),
     watchSource, watchContent);
   async function loadSpaceWatch() {
     const source = watchSource.value;
@@ -218,16 +218,16 @@ export function createUI(app) {
       group.id === "air" ? watchPanel : null,
       usable.some((st) => st.selected && hasArchiveDate(st.layer)) ? el("label", { class: "drawer-tools" },
         el("span", {}, "Archive date (UTC)"),
-        el("input", { type: "date", value: layers.archiveDay ?? "", max: new Date().toISOString().slice(0, 10),
+        el("input", { "data-control": "layers.archive-date", type: "date", value: layers.archiveDay ?? "", max: new Date().toISOString().slice(0, 10),
           "aria-label": "Archive date (UTC)", onchange: (event) => layers.setArchiveDay(event.target.value || null) })) : null,
       el("div", { class: "drawer-tools" },
         el("span", { class: "drawer-count" }, `${onCount} of ${usable.length} on`),
-        onCount < usable.length ? el("button", { type: "button", class: "link",
+        onCount < usable.length ? el("button", { "data-control": "panel.all-on", type: "button", class: "link",
           onclick: () => { layers.setLayers(usable.map((st) => st.layer.id), true); paint(); } }, "Turn all on") : null,
-        onCount ? el("button", { type: "button", class: "link",
+        onCount ? el("button", { "data-control": "panel.all-off", type: "button", class: "link",
           onclick: () => { layers.setLayers(usable.map((st) => st.layer.id), false); paint(); } }, "Turn all off") : null),
       el("ul", { class: "layers" }, ...usable.map(row)),
-      reference.length ? el("details", { class: "reference" }, el("summary", {}, `More sources (${reference.length}): keys, licences and plans`),
+      reference.length ? el("details", { class: "reference" }, el("summary", { "data-control": "panel.more-sources" }, `More sources (${reference.length}): keys, licences and plans`),
         el("ul", { class: "layers" }, ...reference.map(row))) : null);
   }
 
@@ -270,8 +270,8 @@ export function createUI(app) {
       if (!note.textContent.endsWith("instead.")) note.textContent = "";
     }
     const consentRow = el("div", { class: "drawer-tools street-view-actions", hidden: true },
-      el("button", { type: "button", class: "button", onclick: () => { localStorage.setItem(GOOGLE_CONSENT, "1"); consentRow.hidden = true; open(); } }, "Allow Google and open"),
-      el("button", { type: "button", class: "link", onclick: () => { consentRow.hidden = true; note.textContent = ""; } }, "Not now"));
+      el("button", { "data-control": "streetview.consent", type: "button", class: "button", onclick: () => { localStorage.setItem(GOOGLE_CONSENT, "1"); consentRow.hidden = true; open(); } }, "Allow Google and open"),
+      el("button", { "data-control": "streetview.not-now", type: "button", class: "link", onclick: () => { consentRow.hidden = true; note.textContent = ""; } }, "Not now"));
     const start = () => {
       if (localStorage.getItem(GOOGLE_CONSENT) === "1") return open();
       note.textContent = "Street View loads from Google, which sees your IP address and may set cookies.";
@@ -279,16 +279,16 @@ export function createUI(app) {
     };
     return el("div", {},
       el("div", { class: "drawer-tools street-view-actions" },
-        key ? el("button", { type: "button", class: "button", onclick: start }, "Open Street View here")
+        key ? el("button", { "data-control": "streetview.open", type: "button", class: "button", onclick: start }, "Open Street View here")
           : el("a", { class: "button", href: "#", onclick: (event) => { event.currentTarget.href = mapsLink(here()); },
             target: "_blank", rel: "noopener noreferrer" }, "Street View here (Google Maps) ↗"),
-        key ? null : el("button", { type: "button", class: "link", onclick: () => toggle("keys") }, "Show it inside Panopta")),
+        key ? null : el("button", { "data-control": "streetview.add-key", type: "button", class: "link", onclick: () => toggle("keys") }, "Show it inside Panopta")),
       consentRow, note);
   }
 
   function renderActive() {
     const active = layers.active();
-    const filter = el("input", { type: "search", class: "filter", placeholder: `Find a layer (${layers.catalog.filter((l) => l.mode !== "reference").length})`, "aria-label": "Find a layer",
+    const filter = el("input", { "data-control": "layers.search", type: "search", class: "filter", placeholder: `Find a layer (${layers.catalog.filter((l) => l.mode !== "reference").length})`, "aria-label": "Find a layer",
       oninput: () => {
         const q = filter.value.trim().toLowerCase();
         list.replaceChildren(...(q ? layers.states.filter((st) => st.layer.mode !== "reference" && `${st.layer.name} ${st.layer.description} ${st.layer.category}`.toLowerCase().includes(q)).slice(0, 40) : active).map(row));
@@ -300,7 +300,7 @@ export function createUI(app) {
       filter,
       active.length ? null : el("p", { class: "drawer-note" }, "Nothing is on. Pick a group on the left, or search above."),
       list,
-      active.length ? el("button", { type: "button", class: "button is-quiet", onclick: () => { layers.setLayers(active.map((st) => st.layer.id), false); paint(); } }, "Turn everything off") : null);
+      active.length ? el("button", { "data-control": "layers.all-off", type: "button", class: "button is-quiet", onclick: () => { layers.setLayers(active.map((st) => st.layer.id), false); paint(); } }, "Turn everything off") : null);
   }
 
   let libraryQuery = "";
@@ -308,9 +308,9 @@ export function createUI(app) {
   function renderLibrary() {
     const entries = layers.states.filter(({ layer }) => layer.library_family);
     const families = [...new Set(entries.map(({ layer }) => layer.library_family))].sort();
-    const search = el("input", { type: "search", class: "filter", placeholder: "Find a map or data source", "aria-label": "Search the data library" });
+    const search = el("input", { "data-control": "library.search", type: "search", class: "filter", placeholder: "Find a map or data source", "aria-label": "Search the data library" });
     search.value = libraryQuery;
-    const family = el("select", { "aria-label": "Data library category", class: "filter" },
+    const family = el("select", { "data-control": "library.category", "aria-label": "Data library category", class: "filter" },
       el("option", { value: "" }, "All categories"), ...families.map((name) =>
         el("option", { value: name }, name[0].toUpperCase() + name.slice(1))));
     family.value = libraryFamily;
@@ -327,7 +327,7 @@ export function createUI(app) {
         const item = row(state);
         if (layer.bbox) {
           const fly = () => earth.viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(...layer.bbox), duration: 1.8 });
-          item.querySelector(".layer-about").append(el("button", { type: "button", class: "button", onclick: fly }, "Fly to coverage"));
+          item.querySelector(".layer-about").append(el("button", { "data-control": "library.fly-coverage", type: "button", class: "button", onclick: fly }, "Fly to coverage"));
         }
         if (layer.access === "Operator opt-in required") {
           item.querySelector(".layer-about").append(el("p", { class: "layer-meta" },
@@ -380,7 +380,7 @@ export function createUI(app) {
       nearby.length ? el("section", {},
         el("h3", {}, "Nearest in view"),
         el("ul", {}, ...nearby.sort((a, b) => a.distance - b.distance).slice(0, 8).map(({ distance, layer, feature }) =>
-          el("li", {}, el("button", { class: "link", type: "button", onclick: () => inspect(layer, feature) }, feature.properties.title),
+          el("li", {}, el("button", { "data-control": "context.open", class: "link", type: "button", onclick: () => inspect(layer, feature) }, feature.properties.title),
             el("small", {}, `${layer.name} · ${distance < 10 ? distance.toFixed(1) : Math.round(distance)} km from center`))))) : null,
       prior.length ? el("section", {}, el("h3", {}, "Last loaded"),
         el("ul", {}, ...prior.map(([id, count]) =>
@@ -391,9 +391,9 @@ export function createUI(app) {
   const prefs = JSON.parse(localStorage.getItem("panopta.earth.prefs") || "{}");
   const savePrefs = () => localStorage.setItem("panopta.earth.prefs", JSON.stringify(prefs));
 
-  function switchRow(label, checked, onchange, { disabled = false, hint } = {}) {
+  function switchRow(id, label, checked, onchange, { disabled = false, hint } = {}) {
     return el("label", { class: `switch${disabled ? " is-disabled" : ""}` },
-      el("input", { type: "checkbox", checked, disabled, onchange: (event) => onchange(event.target.checked) }),
+      el("input", { "data-control": id, type: "checkbox", checked, disabled, onchange: (event) => onchange(event.target.checked) }),
       el("span", {}, label), hint ? el("small", {}, hint) : null);
   }
 
@@ -407,11 +407,11 @@ export function createUI(app) {
   function renderGlobe() {
     const ion = Boolean(earth.config.cesium_ion_token);
     // Daylight follows the world clock; this moves it by up to half a day (the timeline goes further).
-    const sunOffset = el("input", { type: "range", min: -12, max: 12, step: 0.25, value: Math.max(-12, Math.min(12, Math.round((worldClock?.offset ?? 0) / 900000) / 4)),
+    const sunOffset = el("input", { "data-control": "globe.sun-time", type: "range", min: -12, max: 12, step: 0.25, value: Math.max(-12, Math.min(12, Math.round((worldClock?.offset ?? 0) / 900000) / 4)),
       "aria-label": "Time offset in hours",
       oninput: (event) => { worldClock?.seek(Date.now() + Number(event.target.value) * 3600000); sunLabel.textContent = sunText(); } });
     const sunLabel = el("output", {}, sunText());
-    const cityMesh = el("select", { class: "filter", "aria-label": "Public 3D city",
+    const cityMesh = el("select", { "data-control": "globe.city-mesh", class: "filter", "aria-label": "Public 3D city",
       onchange: async (event) => {
         const select = event.target;
         const id = select.value;
@@ -434,26 +434,26 @@ export function createUI(app) {
     cityMesh.value = earth.cityMeshId;
     return el("div", { class: "globe-settings" },
       el("h3", { class: "drawer-sub" }, "Basemap"),
-      el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(BASEMAPS).map(([id, spec]) => el("button", {
+      el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(BASEMAPS).map(([id, spec]) => el("button", { "data-control": "globe.basemap", 
         type: "button", role: "radio", "aria-checked": String(earth.basemapId === id), class: earth.basemapId === id ? "is-on" : "",
         onclick: () => setBasemap(id) }, spec.name))),
-      switchRow("Map labels", earth.placeNames, (on) => setMapLabels(on, false),
+      switchRow("globe.labels", "Map labels", earth.placeNames, (on) => setMapLabels(on, false),
         { hint: "Place names, map features and planets" }),
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
       cityMesh,
-      switchRow("Sea floor in 3D", earth.seafloor, async (on) => { await earth.setSeafloor(on); prefs.seafloor = on; savePrefs(); paint(); },
+      switchRow("globe.seafloor", "Sea floor in 3D", earth.seafloor, async (on) => { await earth.setSeafloor(on); prefs.seafloor = on; savePrefs(); paint(); },
         { hint: "Keyless · ocean depths as relief (Terrain Tiles bathymetry, from ETOPO1). Pair with the Ocean floor (GEBCO) layer" }),
-      switchRow("Official national buildings", earth.nationalBuildings, (on) => {
+      switchRow("globe.national-buildings", "Official national buildings", earth.nationalBuildings, (on) => {
         earth.nationalBuildings = on; prefs.nationalBuildings = on; savePrefs();
         if (!on && earth.cityMeshAuto) earth.setCityMesh("").then(() => buildings.sync());
         else earth.followNationalBuildings();
       }, { hint: "Keyless · surveyed models load by themselves in Japan (PLATEAU), the Netherlands (3DBAG) and Switzerland (swisstopo)" }),
-      switchRow("3D buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); },
+      switchRow("globe.buildings", "3D buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); },
         { hint: "Keyless · mapped roofs, courtyards and building parts with generated facades" }),
-      switchRow("Cesium OSM Buildings", Boolean(earth.osmBuildings?.show), async (on) => { await earth.setOsmBuildings(on); if (on) buildings.setEnabled(false); paint(); },
+      switchRow("globe.osm-buildings", "Cesium OSM Buildings", Boolean(earth.osmBuildings?.show), async (on) => { await earth.setOsmBuildings(on); if (on) buildings.setEnabled(false); paint(); },
         { disabled: !ion, hint: ion ? "Cesium ion" : "Needs CESIUM_ION_TOKEN" }),
-      switchRow("Photorealistic 3D cities", Boolean(earth.photoreal?.show), async (on) => {
+      switchRow("globe.photoreal", "Photorealistic 3D cities", Boolean(earth.photoreal?.show), async (on) => {
         try { const ok = await earth.setPhotoreal(on); buildings.sync(); if (on && !ok) say("Photoreal 3D needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN."); }
         catch (error) { say(`Photoreal 3D failed: ${error.message}`); }
         prefs.photoreal = Boolean(earth.photoreal?.show); savePrefs();
@@ -465,29 +465,29 @@ export function createUI(app) {
         paint();
       }, { disabled: !earth.photorealSource, hint: earth.photorealSource === "google" ? "Google Map Tiles API" : earth.photorealSource === "ion" ? "Google via Cesium ion" : "Needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN" }),
       el("h3", { class: "drawer-sub" }, "Light"),
-      switchRow("Sunlight and night side", earth.lighting, (on) => { earth.setLighting(on); prefs.lighting = on; savePrefs(); }, { hint: "From orbit; imagery stays bright below 300 km" }),
-      switchRow("Night shading close up", earth.nightClose, (on) => { earth.setNightClose(on); prefs.nightClose = on; savePrefs(); }),
+      switchRow("globe.sunlight", "Sunlight and night side", earth.lighting, (on) => { earth.setLighting(on); prefs.lighting = on; savePrefs(); }, { hint: "From orbit; imagery stays bright below 300 km" }),
+      switchRow("globe.night-close", "Night shading close up", earth.nightClose, (on) => { earth.setNightClose(on); prefs.nightClose = on; savePrefs(); }),
       el("label", { class: "range" }, el("span", {}, "Time "), sunLabel, sunOffset),
-      switchRow("Bloom on bright lights", earth.scene.postProcessStages.bloom.enabled, (on) => { earth.setBloom(on); prefs.bloom = on; savePrefs(); }),
+      switchRow("globe.bloom", "Bloom on bright lights", earth.scene.postProcessStages.bloom.enabled, (on) => { earth.setBloom(on); prefs.bloom = on; savePrefs(); }),
       el("h3", { class: "drawer-sub" }, "Optics"),
-      el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(OPTICS).map(([id, name]) => el("button", {
+      el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(OPTICS).map(([id, name]) => el("button", { "data-control": "globe.optics", 
         type: "button", role: "radio", "aria-checked": String(optics.mode === id), class: optics.mode === id ? "is-on" : "",
         onclick: () => { optics.set(id); paint(); } }, name))),
       el("h3", { class: "drawer-sub" }, "Map overlays"),
-      switchRow("Camera telemetry", tactical.settings.hud, (on) => tactical.change({ hud: on }), { hint: "H shortcut" }),
-      switchRow("Feature brackets", tactical.settings.detection, (on) => tactical.change({ detection: on }),
+      switchRow("globe.telemetry", "Camera telemetry", tactical.settings.hud, (on) => tactical.change({ hud: on }), { hint: "H shortcut" }),
+      switchRow("globe.brackets", "Feature brackets", tactical.settings.detection, (on) => tactical.change({ detection: on }),
         { hint: "Labels from enabled map feeds · D shortcut" }),
       el("p", { class: "drawer-note" }, "Bracket density"),
-      el("div", { class: "segmented", role: "radiogroup", "aria-label": "Bracket density" }, ...DENSITY_STOPS.map((stop, index) => el("button", {
+      el("div", { class: "segmented", role: "radiogroup", "aria-label": "Bracket density" }, ...DENSITY_STOPS.map((stop, index) => el("button", { "data-control": "globe.bracket-density", 
         type: "button", role: "radio", "aria-checked": String(tactical.settings.density === stop), class: tactical.settings.density === stop ? "is-on" : "",
         title: `${stop}%`, onclick: () => { tactical.change({ density: stop }); paint(); } }, DENSITY_NAMES[index]))),
-      switchRow("Frame rate", tactical.settings.fps, (on) => tactical.change({ fps: on }), { hint: "` shortcut" }),
+      switchRow("globe.frame-rate", "Frame rate", tactical.settings.fps, (on) => tactical.change({ fps: on }), { hint: "` shortcut" }),
       el("h3", { class: "drawer-sub" }, "Aircraft"),
       el("label", { class: "range" }, el("span", {}, "Altitude exaggeration "), el("output", {}, `${prefs.exaggeration ?? 1}×`),
-        el("input", { type: "range", min: 1, max: 10, step: 1, value: prefs.exaggeration ?? 1, "aria-label": "Aircraft altitude exaggeration",
+        el("input", { "data-control": "globe.altitude-exaggeration", type: "range", min: 1, max: 10, step: 1, value: prefs.exaggeration ?? 1, "aria-label": "Aircraft altitude exaggeration",
           oninput: (event) => { prefs.exaggeration = Number(event.target.value); air.setExaggeration(prefs.exaggeration); event.target.previousElementSibling.textContent = `${prefs.exaggeration}×`; savePrefs(); } })),
       el("h3", { class: "drawer-sub" }, "Quality"),
-      el("div", { class: "segmented", role: "radiogroup" }, ...[["Fast", 0.75], ["Balanced", 1], ["Sharp", Math.min(2, devicePixelRatio || 1)]].map(([name, value]) => el("button", {
+      el("div", { class: "segmented", role: "radiogroup" }, ...[["Fast", 0.75], ["Balanced", 1], ["Sharp", Math.min(2, devicePixelRatio || 1)]].map(([name, value]) => el("button", { "data-control": "globe.quality", 
         type: "button", role: "radio", "aria-checked": String(earth.viewer.resolutionScale === value), class: earth.viewer.resolutionScale === value ? "is-on" : "",
         onclick: () => { earth.viewer.resolutionScale = value; earth.frames?.rebase(); prefs.resolution = value; savePrefs(); paint(); } }, name))));
   }
@@ -525,7 +525,7 @@ export function createUI(app) {
     };
     // Paste, test with the provider, save to .env. Only offered when the server says this is its own machine.
     const keyEditor = (key) => {
-      const input = el("input", { type: "password", class: "key-input", placeholder: key.configured ? "Saved. Paste a new value to replace it" : "Paste the key",
+      const input = el("input", { "data-control": "keys.value", type: "password", class: "key-input", placeholder: key.configured ? "Saved. Paste a new value to replace it" : "Paste the key",
         autocomplete: "off", spellcheck: "false", "aria-label": `Value for ${key.env}` });
       const status = el("span", { class: "key-status", role: "status" });
       const send = async (method, path, value) => getJSON(`${api}/keys/${key.env}${path}`, {
@@ -537,13 +537,13 @@ export function createUI(app) {
         try { await work(); } catch (error) { status.textContent = error.message || "That did not work."; status.className = "key-status is-bad"; }
         finally { button.disabled = false; }
       };
-      const test = el("button", { type: "button", class: "button" }, "Test");
+      const test = el("button", { "data-control": "keys.test", type: "button", class: "button" }, "Test");
       test.onclick = run(test, async () => {
         const result = await send("POST", "/test", input.value.trim());
         status.textContent = result.message;
         status.className = `key-status ${result.ok === true ? "is-good" : result.ok === false ? "is-bad" : ""}`;
       });
-      const save = el("button", { type: "button", class: "button is-primary" }, "Save");
+      const save = el("button", { "data-control": "keys.save", type: "button", class: "button is-primary" }, "Save");
       save.onclick = run(save, async () => {
         if (!input.value.trim()) throw new Error("Paste the key first.");
         const result = await send("PUT", "", input.value.trim());
@@ -552,7 +552,7 @@ export function createUI(app) {
         status.textContent = result.message;
         status.className = "key-status is-good";
       });
-      const remove = key.configured ? el("button", { type: "button", class: "button is-quiet" }, "Remove") : null;
+      const remove = key.configured ? el("button", { "data-control": "keys.remove", type: "button", class: "button is-quiet" }, "Remove") : null;
       if (remove) remove.onclick = run(remove, async () => {
         const result = await send("PUT", "", "");
         key.configured = result.configured;
@@ -607,7 +607,7 @@ export function createUI(app) {
     spotShown = text;
     spot.hidden = !current;
     spot.replaceChildren(...(current ? [el("span", {}, text),
-      el("button", { type: "button", class: "icon-button", "aria-label": "Clear spotlight", onclick: () => layers.setSpotlight(null) }, "×")] : []));
+      el("button", { "data-control": "spotlight.clear", type: "button", class: "icon-button", "aria-label": "Clear spotlight", onclick: () => layers.setSpotlight(null) }, "×")] : []));
   }
   document.addEventListener("earth:spotlight", paintSpot);
 

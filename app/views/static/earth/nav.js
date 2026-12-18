@@ -244,15 +244,15 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap, onLabels,
   }
 
   // Zoom control on the map.
-  const compass = el("button", { type: "button", class: "nav-button nav-compass", title: "North up", "aria-label": "Turn north up", onclick: northUp },
+  const compass = el("button", { "data-control": "view.north-up", type: "button", class: "nav-button nav-compass", title: "North up", "aria-label": "Turn north up", onclick: northUp },
     el("span", { "aria-hidden": "true" }, "➤"));
-  const topDown = el("button", { type: "button", class: "nav-button nav-view", title: "Look straight down (2D)",
+  const topDown = el("button", { "data-control": "view.top-down", type: "button", class: "nav-button nav-view", title: "Look straight down (2D)",
     onclick: () => setViewMode("2D") }, "2D");
-  const tilted = el("button", { type: "button", class: "nav-button nav-view nav-3d", title: "Tilt to 3D (around the selected camera, if any)",
+  const tilted = el("button", { "data-control": "view.tilt-3d", type: "button", class: "nav-button nav-view nav-3d", title: "Tilt to 3D (around the selected camera, if any)",
     onclick: () => setViewMode("3D") }, "3D");
-  const tiltButton = el("button", { type: "button", class: "nav-button nav-view nav-tilt",
+  const tiltButton = el("button", { "data-control": "view.tilt-panel", type: "button", class: "nav-button nav-view nav-tilt",
     "aria-controls": "nav-tilt-panel", "aria-expanded": "false" }, "Tilt");
-  const slider = el("input", { type: "range", min: 0, max: ORBIT_TILT_MAX, step: 1, id: "nav-tilt-angle" });
+  const slider = el("input", { "data-control": "view.tilt-angle", type: "range", min: 0, max: ORBIT_TILT_MAX, step: 1, id: "nav-tilt-angle" });
   const tiltLabel = el("label", { for: slider.id }, "Camera tilt");
   const angle = el("output", { for: slider.id, "aria-hidden": "true" });
   const minLabel = el("span"), maxLabel = el("span");
@@ -262,12 +262,12 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap, onLabels,
   for (const [direction, label, symbol] of [
     ["left", "Move left", "←"], ["forward", "Move forward", "↑"], ["back", "Move backward", "↓"], ["right", "Move right", "→"],
   ]) {
-    const button = el("button", { type: "button", class: "button", "aria-label": label }, symbol);
+    const button = el("button", { "data-control": "street.move", type: "button", class: "button", "aria-label": label }, symbol);
     street.bindButton(button, direction);
     walk.append(button);
   }
   const movement = el("div", { hidden: true }, el("p", {}, "Drag the map to look around. Move with WASD or the arrows."), walk);
-  const streetButton = el("button", { type: "button", class: "button nav-street-button", "aria-pressed": "false", onclick: () => {
+  const streetButton = el("button", { "data-control": "street.toggle", type: "button", class: "button nav-street-button", "aria-pressed": "false", onclick: () => {
     if (street.active) { street.stop(true); return; }
     const view = orbitAnchor();
     if (!view || !street.start(view.target)) {
@@ -331,7 +331,7 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap, onLabels,
     if (focusInside) tiltButton.focus();
     event.stopPropagation();
   }, true);
-  const orbit = el("button", { type: "button", class: "nav-button nav-orbit", title: "Drag to rotate and tilt the view",
+  const orbit = el("button", { "data-control": "view.orbit", type: "button", class: "nav-button nav-orbit", title: "Drag to rotate and tilt the view",
     "aria-label": "Orbit view" }, "⤾");
   let orbitDrag = null, orbitMoved = false;
   orbit.addEventListener("pointerdown", (event) => {
@@ -367,19 +367,19 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap, onLabels,
   });
   let imageryBasemap = "esri";
   let streetBasemap = "dark";
-  const map = el("button", { type: "button", class: "nav-button nav-view nav-map", title: "Switch between the street map and imagery",
+  const map = el("button", { "data-control": "view.street-map", type: "button", class: "nav-button nav-view nav-map", title: "Switch between the street map and imagery",
     "aria-label": "Standard map", onclick: () => {
       onBasemap(isStreetBasemap(earth.basemapId) ? imageryBasemap : streetBasemap);
     } }, "Map");
-  const labels = el("button", { type: "button", class: "nav-button nav-view nav-labels", title: "Show or hide globe labels",
+  const labels = el("button", { "data-control": "view.labels", type: "button", class: "nav-button nav-view nav-labels", title: "Show or hide globe labels",
     "aria-label": "Map labels", "aria-pressed": String(earth.placeNames), onclick: () => onLabels(!earth.placeNames) }, "Labels");
   document.addEventListener("earth:labels", () => labels.setAttribute("aria-pressed", String(earth.placeNames)));
   const controls = el("div", { class: "nav-controls", role: "group", "aria-label": "Map controls" },
     compass, topDown, tilted, tiltButton, map, labels, orbit,
-    el("button", { type: "button", class: "nav-button", title: "Zoom in", "aria-label": "Zoom in", onclick: zoomIn }, "+"),
-    el("button", { type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
-    el("button", { type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),
-    el("button", { type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, "✦"), tiltPanel);
+    el("button", { "data-control": "view.zoom-in", type: "button", class: "nav-button", title: "Zoom in", "aria-label": "Zoom in", onclick: zoomIn }, "+"),
+    el("button", { "data-control": "view.zoom-out", type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
+    el("button", { "data-control": "view.whole-earth", type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),
+    el("button", { "data-control": "view.all-satellites", type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, "✦"), tiltPanel);
   document.body.append(controls);
   function updateControls() {
     compass.firstChild.style.transform = `rotate(${-90 - camera.heading / RAD}deg)`;
@@ -551,32 +551,32 @@ export function createNavigation(earth, { api, say, onTilt, onBasemap, onLabels,
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && drive) stopDrive(); });
 
   // --- Panel -----------------------------------------------------------------------------------
-  const fromInput = el("input", { type: "search", placeholder: "From: a place, lat,lon, or blank for the view centre", maxlength: 120, "aria-label": "From" });
-  const toInput = el("input", { type: "search", placeholder: "To: a place or lat,lon", maxlength: 120, "aria-label": "To", required: true });
+  const fromInput = el("input", { "data-control": "route.from", type: "search", placeholder: "From: a place, lat,lon, or blank for the view centre", maxlength: 120, "aria-label": "From" });
+  const toInput = el("input", { "data-control": "route.to", type: "search", placeholder: "To: a place or lat,lon", maxlength: 120, "aria-label": "To", required: true });
   const modes = [["car", "Drive"], ["bike", "Cycle"], ["foot", "Walk"], ["flight", "Fly"]];
   let mode = "car";
   const modeGroup = el("div", { class: "segmented", role: "radiogroup", "aria-label": "Travel mode" },
-    ...modes.map(([id, name]) => el("button", { type: "button", role: "radio", "aria-checked": String(id === mode), class: id === mode ? "is-on" : "", "data-mode": id,
+    ...modes.map(([id, name]) => el("button", { "data-control": "route.mode", type: "button", role: "radio", "aria-checked": String(id === mode), class: id === mode ? "is-on" : "", "data-mode": id,
       onclick: () => { mode = id; for (const node of modeGroup.children) { const on = node.dataset.mode === id; node.classList.toggle("is-on", on); node.setAttribute("aria-checked", String(on)); } } }, name)));
   const status = el("p", { class: "nav-status", "aria-live": "polite" });
   const steps = el("ol", { class: "nav-steps" });
   const actions = el("div", { class: "nav-actions" });
   const form = el("form", { class: "nav-form", onsubmit: (event) => { event.preventDefault(); navigate(fromInput.value, toInput.value, mode); } },
     el("label", { class: "nav-field" }, el("span", { class: "nav-pin is-a" }, "A"), fromInput),
-    el("button", { type: "button", class: "nav-swap icon-button", title: "Swap", "aria-label": "Swap from and to", onclick: () => { [fromInput.value, toInput.value] = [toInput.value, fromInput.value]; } }, "⇅"),
+    el("button", { "data-control": "route.swap", type: "button", class: "nav-swap icon-button", title: "Swap", "aria-label": "Swap from and to", onclick: () => { [fromInput.value, toInput.value] = [toInput.value, fromInput.value]; } }, "⇅"),
     el("label", { class: "nav-field" }, el("span", { class: "nav-pin is-b" }, "B"), toInput),
     modeGroup,
-    el("button", { type: "submit", class: "button is-primary" }, "Show the route"));
+    el("button", { "data-control": "route.show", type: "submit", class: "button is-primary" }, "Show the route"));
   const panel = el("div", { class: "nav-panel" }, form, status, actions, steps);
 
   function paintSteps() {
     actions.replaceChildren(...(route ? [
-      el("button", { type: "button", class: "button is-primary", onclick: () => (drive ? stopDrive() : startDrive()) }, drive ? "■ Stop" : route.mode === "flight" ? "✈ Fly the route" : "▶ Drive the route"),
-      el("button", { type: "button", class: "button", onclick: () => { clearRoute(); status.textContent = ""; } }, "Clear"),
+      el("button", { "data-control": "route.drive", type: "button", class: "button is-primary", onclick: () => (drive ? stopDrive() : startDrive()) }, drive ? "■ Stop" : route.mode === "flight" ? "✈ Fly the route" : "▶ Drive the route"),
+      el("button", { "data-control": "route.clear", type: "button", class: "button", onclick: () => { clearRoute(); status.textContent = ""; } }, "Clear"),
     ] : []));
     const list = route?.data.steps ?? [];
     steps.replaceChildren(...list.slice(0, 80).map((item) => el("li", {},
-      el("button", { type: "button", onclick: () => item.location && earth.flyTo({ lon: item.location[0], lat: item.location[1], range: 600, pitch: -45, heading: camera.heading / RAD }) },
+      el("button", { "data-control": "route.step", type: "button", onclick: () => item.location && earth.flyTo({ lon: item.location[0], lat: item.location[1], range: 600, pitch: -45, heading: camera.heading / RAD }) },
         el("span", {}, item.text), el("small", {}, item.distance_m >= 1000 ? `${(item.distance_m / 1000).toFixed(1)} km` : `${item.distance_m} m`)))));
   }
 

@@ -409,14 +409,14 @@ export function createAir(earth, layers, { api, say }) {
   hud.innerHTML = `
     <header><span class="kicker">Flight view</span>
       <div class="flight-hud-modes" role="group" aria-label="Camera">
-        <button type="button" data-mode="chase" aria-pressed="true">Chase</button>
-        <button type="button" data-mode="cockpit" aria-pressed="false">Cockpit</button>
-        <button type="button" data-mode="free" aria-pressed="false">Free</button>
+        <button data-control="flight.view" type="button" data-mode="chase" aria-pressed="true">Chase</button>
+        <button data-control="flight.view" type="button" data-mode="cockpit" aria-pressed="false">Cockpit</button>
+        <button data-control="flight.view" type="button" data-mode="free" aria-pressed="false">Free</button>
       </div>
-      <button type="button" class="icon-button flight-hud-close" aria-label="Leave flight view">×</button></header>
+      <button data-control="flight.leave" type="button" class="icon-button flight-hud-close" aria-label="Leave flight view">×</button></header>
     <h2 class="flight-hud-title"></h2>
     <dl class="props flight-summary"></dl>
-    <details class="feature-disclosure flight-tracking"><summary>Tracking details</summary>
+    <details class="feature-disclosure flight-tracking"><summary data-control="flight.details">Tracking details</summary>
     <dl class="flight-hud-stats">
       <div><dt>Altitude</dt><dd data-k="alt"></dd></div>
       <div><dt>Ground speed</dt><dd data-k="gs"></dd></div>
@@ -426,8 +426,8 @@ export function createAir(earth, layers, { api, say }) {
     <figure class="flight-hud-chart"><figcaption>Altitude · reported fixes</figcaption>
       <svg viewBox="0 0 320 110" preserveAspectRatio="none" aria-hidden="true"></svg>
       <div class="flight-hud-axis"></div></figure></details>
-    <details class="feature-disclosure flight-extra"><summary>More details</summary><div></div></details>
-    <details class="feature-disclosure flight-registration"><summary>Registration details</summary><div></div></details>`;
+    <details class="feature-disclosure flight-extra"><summary data-control="flight.details">More details</summary><div></div></details>
+    <details class="feature-disclosure flight-registration"><summary data-control="flight.details">Registration details</summary><div></div></details>`;
   document.querySelector("#panels").append(hud);
   hud.querySelector(".flight-hud-close").addEventListener("click", () => stopFollow());
   for (const button of hud.querySelectorAll("[data-mode]")) button.addEventListener("click", () => setMode(button.dataset.mode));

@@ -7,6 +7,7 @@ import { aircraftSpec, loadFleetSet } from "./fleetset.js";
 import { aircraftKind } from "./models.js";
 import { hideModel, showCockpit, showModel } from "./modelview.js";
 import { photoFor } from "./planespotters.js";
+import { control } from "./controls.js";
 
 // The aircraft card's styles live in their own sheet, loaded with this module.
 const sheet = document.createElement("link");
@@ -313,7 +314,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     const kicker = el("p", layer.name, "kicker");
     kicker.style.setProperty("--tint", layer.color || "#7be5fb");
     const title = el("h2", String(p.title ?? layer.name).trim());
-    const close_ = el("button", "×", "icon-button");
+    const close_ = control("card.close", el("button", "×", "icon-button"));
     close_.type = "button";
     close_.setAttribute("aria-label", "Close");
     close_.addEventListener("click", close);
@@ -346,7 +347,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     if (actions.length) {
       const row = el("div", null, "actions");
       for (const action of actions) {
-        const button = el("button", action.label, action.primary ? "button is-primary" : "button");
+        const button = control("card.action", el("button", action.label, action.primary ? "button is-primary" : "button"));
         button.type = "button";
         button.addEventListener("click", action.run);
         row.append(button);
@@ -409,7 +410,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     const credit = el("p", null, "aircraft-hero-credit");
     const tabs = el("div", null, "aircraft-hero-tabs");
     tabs.setAttribute("role", "tablist");
-    const photoTab = el("button", "Photo"), modelTab = el("button", "3D model"), cockpitTab = el("button", "Cockpit");
+    const photoTab = control("card.aircraft-view", el("button", "Photo")), modelTab = control("card.aircraft-view", el("button", "3D model")), cockpitTab = control("card.aircraft-view", el("button", "Cockpit"));
     for (const tab of [photoTab, modelTab, cockpitTab]) { tab.type = "button"; tab.setAttribute("role", "tab"); tabs.append(tab); }
     const hex = String(p["ICAO address"] ?? "").toLowerCase();
     const live = () => flightOf(hex);

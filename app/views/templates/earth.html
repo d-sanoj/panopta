@@ -62,28 +62,28 @@
     <a class="brand" href="/" aria-label="Panopta home"><img class="brand-mark" src="{{ url_for('static', path='earth/panopta-pin.webp') }}" width="39" height="39" alt=""></a>
     <form id="search" class="search" role="search" autocomplete="off">
       <label for="search-input" class="sr-only">Search places, flights, layers or coordinates</label>
-      <input id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="200"
+      <input data-control="search.input" id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="200"
         role="combobox" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
       <kbd class="search-key" aria-hidden="true">/</kbd>
-      <button id="ask-button" class="ask-button" type="button" aria-label="Ask the globe (Ctrl+K)" aria-expanded="false"><span aria-hidden="true">✦</span> Ask</button>
+      <button data-control="assistant.open" id="ask-button" class="ask-button" type="button" aria-label="Ask the globe (Ctrl+K)" aria-expanded="false"><span aria-hidden="true">✦</span> Ask</button>
       <ul id="search-results" class="search-results" role="listbox" aria-label="Search results" hidden></ul>
     </form>
-    <button id="share-view" class="button" type="button" aria-label="Share current view">Share</button>
-    <button id="layout-toggle" class="button" type="button" title="Switch between the new and the classic sidebar">Classic sidebar</button>
+    <button data-control="app.share" id="share-view" class="button" type="button" aria-label="Share current view">Share</button>
+    <button data-control="app.layout" id="layout-toggle" class="button" type="button" title="Switch between the new and the classic sidebar">Classic sidebar</button>
     <a class="top-link" href="/docs" target="_blank" rel="noopener">API ↗</a>
   </header>
 
   <nav id="rail" class="rail" aria-label="Panels"></nav>
   <aside id="drawer" class="drawer" hidden aria-label="Panel">
-    <header class="drawer-head"><h2 class="drawer-title"></h2><button type="button" class="icon-button drawer-close" aria-label="Close panel">×</button></header>
+    <header class="drawer-head"><h2 class="drawer-title"></h2><button data-control="panel.close" type="button" class="icon-button drawer-close" aria-label="Close panel">×</button></header>
     <div class="drawer-body"></div>
   </aside>
 
   <section id="ask" class="ask" aria-label="Assistant" hidden>
     <header class="ask-head">
       <h2><span aria-hidden="true">✦</span> Assistant</h2>
-      <button type="button" class="icon-button ask-new" aria-label="New conversation" title="New conversation" hidden></button>
-      <button type="button" class="icon-button ask-close" aria-label="Close">×</button>
+      <button data-control="assistant.new" type="button" class="icon-button ask-new" aria-label="New conversation" title="New conversation" hidden></button>
+      <button data-control="assistant.close" type="button" class="icon-button ask-close" aria-label="Close">×</button>
     </header>
     <div class="ask-thread">
       <div class="ask-start"></div>
@@ -91,9 +91,9 @@
     </div>
     <form autocomplete="off">
       <label for="ask-input" class="sr-only">Ask the globe</label>
-      <input id="ask-input" type="text" maxlength="600" placeholder="Ask, or say what to show">
-      <button type="button" class="ask-mic" aria-label="Speak" title="Speak"></button>
-      <button type="submit" class="ask-send" aria-label="Go"></button>
+      <input data-control="assistant.input" id="ask-input" type="text" maxlength="600" placeholder="Ask, or say what to show">
+      <button data-control="assistant.mic" type="button" class="ask-mic" aria-label="Speak" title="Speak"></button>
+      <button data-control="assistant.send" type="submit" class="ask-send" aria-label="Go"></button>
     </form>
     <div class="ask-foot"></div>
   </section>
@@ -110,7 +110,7 @@
     <span id="status-camera"></span>
     <span id="status-layers"></span>
     <span id="status-clock"></span>
-    <details class="credits-box"><summary>Data credits</summary><div id="credits"></div></details>
+    <details class="credits-box"><summary data-control="app.credits">Data credits</summary><div id="credits"></div></details>
   </footer>
 
   <script type="module" src="{{ url_for('static', path='earth/main.js') }}?v={{ asset_revision }}"></script>

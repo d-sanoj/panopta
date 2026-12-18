@@ -5,6 +5,7 @@
 // data (names, readings) is never in the tables, so it is left as the source wrote it.
 
 import { getJSON } from "./net.js";
+import { control } from "./controls.js";
 
 export const LOCALES = [
   { id: "en", name: "English" },
@@ -168,7 +169,7 @@ export function startI18n() {
 
 /** A compact language picker for the top bar. */
 export function localePicker() {
-  const select = document.createElement("select");
+  const select = control("app.language", document.createElement("select"));
   select.className = "locale-picker";
   select.setAttribute("aria-label", "Interface language");
   select.dataset.noI18n = "";

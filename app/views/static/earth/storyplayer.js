@@ -149,7 +149,7 @@ export function createStoryPlayer(app, { say = () => {} } = {}) {
   const { earth, layers, clock, optics, director } = app;
   const { viewer, scene } = earth;
   const camera = viewer.camera;
-  const make = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids.filter(Boolean)); return node; };
+  const make = (tag, { "data-control": id, ...props } = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); if (id) node.dataset.control = id; node.append(...kids.filter(Boolean)); return node; };
 
   let story = null;
   let time = 0;          // seconds into the story
@@ -163,15 +163,15 @@ export function createStoryPlayer(app, { say = () => {} } = {}) {
   // --- Player UI (placeholder look in Panopta's current style; the owner decides the design) ------
   const title = make("strong", { className: "player-title" });
   const chapterLabel = make("span", { className: "player-chapter" });
-  const prev = make("button", { type: "button", className: "player-button", title: "Previous chapter (←)", ariaLabel: "Previous chapter" }, "⏮");
-  const playButton = make("button", { type: "button", className: "player-button is-main", title: "Play (Space)", ariaLabel: "Play" }, "▶");
-  const next = make("button", { type: "button", className: "player-button", title: "Next chapter (→)", ariaLabel: "Next chapter" }, "⏭");
-  const scrub = make("input", { type: "range", min: "0", max: "100", step: "0.1", value: "0", className: "player-scrub", ariaLabel: "Story time" });
+  const prev = make("button", { "data-control": "story.previous", type: "button", className: "player-button", title: "Previous chapter (←)", ariaLabel: "Previous chapter" }, "⏮");
+  const playButton = make("button", { "data-control": "story.play", type: "button", className: "player-button is-main", title: "Play (Space)", ariaLabel: "Play" }, "▶");
+  const next = make("button", { "data-control": "story.next", type: "button", className: "player-button", title: "Next chapter (→)", ariaLabel: "Next chapter" }, "⏭");
+  const scrub = make("input", { "data-control": "story.time", type: "range", min: "0", max: "100", step: "0.1", value: "0", className: "player-scrub", ariaLabel: "Story time" });
   const ticks = make("div", { className: "player-ticks", ariaHidden: "true" });
   const track = make("div", { className: "player-track" }, scrub, ticks);
   const timeLabel = make("output", { className: "player-time" });
-  const shareButton = make("button", { type: "button", className: "player-button", title: "Copy a link to this moment" }, "Share");
-  const closeButton = make("button", { type: "button", className: "icon-button", title: "Leave the story (Esc)", ariaLabel: "Leave the story" }, "×");
+  const shareButton = make("button", { "data-control": "story.share", type: "button", className: "player-button", title: "Copy a link to this moment" }, "Share");
+  const closeButton = make("button", { "data-control": "story.close", type: "button", className: "icon-button", title: "Leave the story (Esc)", ariaLabel: "Leave the story" }, "×");
   const bar = make("div", { className: "player-bar", hidden: true },
     make("div", { className: "player-head" }, title, chapterLabel, shareButton, closeButton),
     make("div", { className: "player-row" }, prev, playButton, next, track, timeLabel));
@@ -488,7 +488,7 @@ export function createStoryPlayer(app, { say = () => {} } = {}) {
   /** The list of stories for the Stories panel. `own` is the person's story, if it has chapters. */
   function browser(own) {
     const row = (item, action) => make("li", { className: "story-row" },
-      make("button", { type: "button", className: "story-play", ariaLabel: `Play ${item.title}`, onclick: action }, "▶"),
+      make("button", { "data-control": "story.start", type: "button", className: "story-play", ariaLabel: `Play ${item.title}`, onclick: action }, "▶"),
       make("div", {}, make("strong", {}, item.title),
         make("p", {}, `${item.summary ?? ""}${item.summary ? " · " : ""}${clockText(durationOf(item))}, ${item.chapters.length} chapters`)));
     const list = make("ul", { className: "story-list" }, ...SHIPPED.map((item) => row(item, () => open(item.id))));

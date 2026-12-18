@@ -538,17 +538,18 @@ export function createTraffic(earth, { config, say }) {
   }
 
   // --- Drawer panel ------------------------------------------------------------------------------
-  const el = (tag, props = {}, ...children) => {
+  const el = (tag, { "data-control": id, ...props } = {}, ...children) => {
     const node = Object.assign(document.createElement(tag), props);
+    if (id) node.dataset.control = id;
     for (const child of children) if (child != null) node.append(child);
     return node;
   };
-  const input = el("input", { type: "checkbox" });
+  const input = el("input", { "data-control": "traffic.on", type: "checkbox" });
   input.addEventListener("change", () => set(input.checked));
-  const density = el("input", { type: "range", min: "200", max: "6000", step: "100", value: String(max) });
+  const density = el("input", { "data-control": "traffic.density", type: "range", min: "200", max: "6000", step: "100", value: String(max) });
   density.setAttribute("aria-label", "Most vehicles to draw");
   density.addEventListener("change", () => api.setMax(Number(density.value)));
-  const pace = el("select", {});
+  const pace = el("select", { "data-control": "traffic.speed" });
   pace.setAttribute("aria-label", "Simulation speed");
   for (const [value, text] of [["1", "Real time"], ["5", "5× faster"], ["15", "15× faster"], ["60", "60× faster"]]) pace.append(el("option", { value, textContent: text }));
   pace.value = String(speedUp);

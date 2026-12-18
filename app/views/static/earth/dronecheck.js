@@ -20,7 +20,7 @@ export function createDroneCheck({ earth }, { api = "/api/v1" } = {}) {
   box.hidden = true;
   box.setAttribute("aria-label", "Drone check");
   box.innerHTML = `<header><strong>Can I fly a drone here?</strong>
-    <button type="button" class="icon-button" aria-label="Close drone check">×</button></header>
+    <button data-control="drone.close" type="button" class="icon-button" aria-label="Close drone check">×</button></header>
     <p class="drone-verdict" role="status"></p><ul class="drone-rules"></ul><p class="drone-note"></p>`;
   // In the right-hand column, under the details card (panels.css).
   (document.querySelector("#panels") ?? document.body).append(box);

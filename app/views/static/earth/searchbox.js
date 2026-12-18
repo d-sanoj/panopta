@@ -4,6 +4,7 @@
 
 import { needsModel, parseCommand } from "./commands.js";
 import { getJSON, isShortPlusCode, placeSearchUrl } from "./net.js";
+import { control } from "./controls.js";
 
 const RECENT_KEY = "panopta.recentPlaces";
 const MAX_RECENT = 5;
@@ -165,9 +166,9 @@ export function createSearch({ earth, layers, air, say, api }) {
     list.replaceChildren(...groups.filter((group) => group.rows.length).flatMap((group) => [
       group.heading ? make("li", "search-heading", group.heading) : null,
       ...group.rows.map((row) => {
-        const button = make("button", `is-${row.kind}`, make("span", "search-icon", lineIcon(row.icon ?? row.kind)),
+        const button = control("search.result", make("button", `is-${row.kind}`, make("span", "search-icon", lineIcon(row.icon ?? row.kind)),
           make("span", "search-text", make("span", "search-title", row.title), row.sub ? make("small", "", row.sub) : null),
-          row.hint ? make("span", "search-hint", row.hint) : null);
+          row.hint ? make("span", "search-hint", row.hint) : null));
         Object.assign(button, { type: "button", id: `search-option-${index++}`, tabIndex: -1, onclick: () => choose(row) });
         button.setAttribute("role", "option");
         const item = make("li", "", button);

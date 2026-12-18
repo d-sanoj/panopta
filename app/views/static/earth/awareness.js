@@ -32,7 +32,7 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
   box.hidden = true;
   box.setAttribute("aria-label", "Military context");
   box.innerHTML = `<header><strong>Military context</strong><span class="awareness-where"></span>
-    <button type="button" class="icon-button" aria-label="Close military context">×</button></header>
+    <button data-control="military.close" type="button" class="icon-button" aria-label="Close military context">×</button></header>
     <div class="awareness-top"><svg class="awareness-compass" viewBox="0 0 120 120" aria-hidden="true"></svg>
     <p class="awareness-summary" role="status"></p></div><div class="awareness-body"></div>
     <p class="awareness-note">Only what public feeds show: transponders that broadcast, AIS that is switched on, and
@@ -91,7 +91,7 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
       parts.push(`${cohort.count}${cohort.truncated ? "+" : ""} ${cohort.label.replace("Military ", "").toLowerCase()}`);
       const rows = cohort.items.slice(0, SHOWN_PER_COHORT).map((item) => {
         const index = contacts.push({ ...item, color }) - 1;
-        return `<li><button type="button" data-index="${index}"><span class="awareness-arrow" style="transform:rotate(${item.bearing}deg)">▲</span>
+        return `<li><button data-control="military.item" type="button" data-index="${index}"><span class="awareness-arrow" style="transform:rotate(${item.bearing}deg)">▲</span>
           <span class="awareness-name">${escape(item.title || "Unnamed")}</span>
           <span class="awareness-range">${item.km < 10 ? item.km.toFixed(1) : Math.round(item.km)} km ${compassPoint(item.bearing)}</span></button></li>`;
       }).join("");

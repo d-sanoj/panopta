@@ -1,3 +1,4 @@
+import { control } from "./controls.js";
 const STORE = "panopta.story.v1";
 const MAX_CHAPTERS = 16;
 const MAX_FILE_BYTES = 1_000_000;
@@ -8,17 +9,17 @@ function element(tag, text) {
   return node;
 }
 
-function button(text, action) {
-  const node = element("button", text);
+function button(id, text, action) {
+  const node = control(id, element("button", text));
   node.type = "button";
   node.className = "button";
   node.addEventListener("click", action);
   return node;
 }
 
-function field(label, value, maxlength, update) {
+function field(id, label, value, maxlength, update) {
   const row = element("label", label);
-  const input = element("input");
+  const input = control(id, element("input"));
   input.className = "filter";
   input.maxLength = maxlength;
   input.value = value;
@@ -89,7 +90,7 @@ export function createStories({ director, say, player = null }) {
       await director.restore(structuredClone(chapter.scene));
       caption.replaceChildren(element("strong", chapter.title || `Chapter ${index + 1}`),
         ...(chapter.caption ? [element("p", chapter.caption)] : []),
-        button("Hide caption", () => { caption.hidden = true; }));
+        button("stories.hide-caption", "Hide caption", () => { caption.hidden = true; }));
       caption.hidden = false;
       if (autoplay && index < story.chapters.length - 1) {
         timer = setTimeout(() => openChapter(index + 1), 5500);
@@ -131,7 +132,7 @@ export function createStories({ director, say, player = null }) {
   }
 
   function browseFile() {
-    const input = element("input");
+    const input = control("stories.file", element("input"));
     input.type = "file";
     input.accept = ".json,application/json";
     input.addEventListener("change", async () => {
@@ -181,39 +182,39 @@ export function createStories({ director, say, player = null }) {
     const chapter = story.chapters[selected];
     const actions = element("div");
     actions.className = "actions";
-    const add = button("Capture chapter", addChapter);
+    const add = button("stories.capture", "Capture chapter", addChapter);
     add.disabled = loading || story.chapters.length >= MAX_CHAPTERS;
-    const open = button("Open story file", browseFile);
+    const open = button("stories.open-file", "Open story file", browseFile);
     open.disabled = loading;
     actions.append(add, open);
-    if (chapter) actions.append(button("Save story file", download), button("Copy chapter link", share));
+    if (chapter) actions.append(button("stories.save", "Save story file", download), button("stories.copy-link", "Copy chapter link", share));
     const nodes = [...(player ? [player.browser(story), element("h3", "Make your own")] : []),
-      field("Story title", story.title, 100, (text) => { story.title = text || "Untitled story"; store(); }), actions];
+      field("stories.title", "Story title", story.title, 100, (text) => { story.title = text || "Untitled story"; store(); }), actions];
     if (pendingImport) {
       nodes.push(element("p", `${pendingImport.title} · ${pendingImport.chapters.length} chapters`),
-        button("Use imported story", () => {
+        button("stories.use-import", "Use imported story", () => {
           stop();
           story = pendingImport;
           pendingImport = null;
           selected = 0;
           store();
           render();
-        }), button("Cancel import", () => { pendingImport = null; render(); }));
+        }), button("stories.cancel-import", "Cancel import", () => { pendingImport = null; render(); }));
     }
     if (chapter) {
       nodes.push(element("h3", `Chapter ${selected + 1} of ${story.chapters.length}`),
-        field("Chapter title", chapter.title, 100, (text) => { chapter.title = text; store(); }),
-        field("Caption", chapter.caption, 240, (text) => { chapter.caption = text; store(); }));
+        field("stories.chapter-title", "Chapter title", chapter.title, 100, (text) => { chapter.title = text; store(); }),
+        field("stories.caption", "Caption", chapter.caption, 240, (text) => { chapter.caption = text; store(); }));
       const playback = element("div");
       playback.className = "actions";
-      const previous = button("Previous", () => openChapter(selected - 1));
+      const previous = button("stories.previous", "Previous", () => openChapter(selected - 1));
       previous.disabled = loading || selected === 0;
       const play = button(autoplay ? "Pause" : "Play story", () => {
         if (autoplay) stop();
         else { autoplay = true; openChapter(selected); }
       });
       play.disabled = loading && !autoplay;
-      const next = button("Next", () => openChapter(selected + 1));
+      const next = button("stories.next", "Next", () => openChapter(selected + 1));
       next.disabled = loading || selected + 1 >= story.chapters.length;
       playback.append(previous, play, next);
       nodes.push(playback);

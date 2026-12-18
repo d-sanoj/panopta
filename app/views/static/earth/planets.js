@@ -9,6 +9,7 @@
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
 import { onLocaleChange, t } from "./i18n.js";
+import { control } from "./controls.js";
 
 // Body names drawn on the globe (canvas labels are outside the page's text, so they are translated here).
 const NAMES = { sun: "Sun", moon: "Moon", mercury: "Mercury", venus: "Venus", mars: "Mars",
@@ -168,7 +169,7 @@ export function createSky(earth, { api, say }) {
   }
 
   // Panel switch (Air & space).
-  const input = Object.assign(document.createElement("input"), { type: "checkbox", checked: on });
+  const input = Object.assign(control("sky.planets", document.createElement("input")), { type: "checkbox", checked: on });
   input.addEventListener("change", () => set(input.checked));
   const hint = Object.assign(document.createElement("small"), { className: "switch-hint" });
   const label = document.createElement("label");

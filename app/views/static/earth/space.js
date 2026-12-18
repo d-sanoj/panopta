@@ -42,10 +42,10 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   orbitalPanel.className = "flight-hud";
   orbitalPanel.hidden = true;
   orbitalPanel.innerHTML = `<header><p class="kicker">Orbital view</p>
-    <button type="button" class="icon-button" aria-label="Leave orbital view">×</button></header>
+    <button data-control="orbit.leave" type="button" class="icon-button" aria-label="Leave orbital view">×</button></header>
     <h2 class="flight-hud-title"></h2>
-    <div class="actions"><button type="button" class="button" data-view="orbit">Orbit</button>
-    <button type="button" class="button" data-view="ground">Look down</button></div>`;
+    <div class="actions"><button data-control="orbit.view" type="button" class="button" data-view="orbit">Orbit</button>
+    <button data-control="orbit.view" type="button" class="button" data-view="ground">Look down</button></div>`;
   document.querySelector("#panels").append(orbitalPanel);
   const orbitalReadout = document.createElement("p");
   orbitalReadout.className = "flight-hud-route";

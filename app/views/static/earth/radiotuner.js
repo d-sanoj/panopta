@@ -56,14 +56,14 @@ export function createRadioTuner({ earth, layers }, { open: openStation }) {
   box.hidden = true;
   box.setAttribute("aria-label", "Radio tuner");
   box.innerHTML = `<header><strong>Radio tuner</strong><span class="radio-count"></span>
-      <button type="button" class="icon-button radio-close" aria-label="Close radio tuner">×</button></header>
+      <button data-control="radio.close" type="button" class="icon-button radio-close" aria-label="Close radio tuner">×</button></header>
     <div class="radio-readout" aria-live="polite"><b class="radio-name"></b><small class="radio-meta"></small></div>
     <div class="radio-dial" role="slider" tabindex="0" aria-label="Station dial" aria-valuemin="1">
       <canvas></canvas></div>
     <div class="radio-buttons">
-      <button type="button" class="radio-prev" aria-label="Previous station ([)">◀</button>
-      <button type="button" class="radio-play">Listen</button>
-      <button type="button" class="radio-next" aria-label="Next station (])">▶</button>
+      <button data-control="radio.previous" type="button" class="radio-prev" aria-label="Previous station ([)">◀</button>
+      <button data-control="radio.listen" type="button" class="radio-play">Listen</button>
+      <button data-control="radio.next" type="button" class="radio-next" aria-label="Next station (])">▶</button>
     </div>`;
   document.body.append(box);
   const dial = box.querySelector(".radio-dial");

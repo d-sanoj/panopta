@@ -259,6 +259,8 @@ are one action, `show_on_map`. `commands.js` (`findStep`) or the model fills in 
 (`layers.pin`), hides the other data layers until the results close, and always flies there: one channel plays, one
 flight is followed, several are listed. Plans are data; nothing a model writes is executed.
 
+**Control catalog.** Every button, switch, slider, list and field carries `data-control="<id>"`, its name in `app/views/static/earth/control-catalog.js` (tagged with `control(id, node)` from `controls.js`, or a `"data-control"` attribute). Each entry says what the control does, what using it takes, and which assistant actions already do the same. `tests/js/controls.test.mjs` fails when a control has no name, a name has no entry, or an entry names an action that does not exist; the smoke check `every_control_is_named` does the same on screen. `node scripts/controls_report.mjs` writes `docs/CONTROLS.md`, the list of what the assistant cannot operate yet. This is phase 1 of the hands-free assistant: later phases let a director agent and its task agents operate any control by name.
+
 Local browsers default to Ollama. The app starts or reuses the local service, provisions the model in
 the background and keeps Gemini and OpenAI available through the provider menu.
 `ASSISTANT_PROVIDER` picks the preferred configured cloud provider for callers that leave the choice open. After tool execution, the server keeps the same provider and preserves its native

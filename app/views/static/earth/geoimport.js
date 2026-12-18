@@ -11,6 +11,7 @@
 import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 import { SHIP_FILES } from "./aisreplay.js";
+import { control } from "./controls.js";
 
 export const ACCEPT = ".geojson,.json,.kml,.kmz,.gpx";
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -443,7 +444,7 @@ export function createGeoImport(earth, { say = () => {}, ships = null } = {}) {
   });
 
   // A file picker that is not tied to any panel, for the I shortcut and the assistant.
-  const picker = Object.assign(document.createElement("input"), { type: "file", accept: ACCEPT, multiple: true, hidden: true });
+  const picker = Object.assign(control("import.file", document.createElement("input")), { type: "file", accept: ACCEPT, multiple: true, hidden: true });
   picker.addEventListener("change", () => { const chosen = [...picker.files]; picker.value = ""; if (chosen.length) add(chosen); });
   document.body.append(picker);
 

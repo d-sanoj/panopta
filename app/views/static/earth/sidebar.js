@@ -49,18 +49,18 @@ export function createSidebar({ layers, ui }) {
   const onIn = (topic) => topic.available.filter((id) => layers.state(id).selected);
 
   // --- Skeleton ---------------------------------------------------------------------------------
-  const search = el("input", { type: "search", class: "side-a-search", placeholder: `Search ${layers.catalog.filter((l) => l.mode !== "reference").length} layers and topics`,
+  const search = el("input", { "data-control": "layers.search", type: "search", class: "side-a-search", placeholder: `Search ${layers.catalog.filter((l) => l.mode !== "reference").length} layers and topics`,
     "aria-label": "Search layers and topics", oninput: () => { query = search.value.trim().toLowerCase(); focus = null; closeInfo(); paintOnMap(); paintBody(); } });
   const onMap = el("div", { class: "side-a-on", "aria-label": "On the map" });
   const jumps = el("nav", { class: "side-a-jumps", "aria-label": "Categories" });
   const body = el("div", { class: "side-a-body" });
   const menu = el("div", { class: "side-a-menu", hidden: true, role: "menu" });
   const tools = el("nav", { class: "side-a-tools", "aria-label": "Tools" },
-    ...TOOLS.map((tool) => el("button", { type: "button", class: "side-a-tool", "data-glyph": tool.glyph, onclick: () => ui.toggle(tool.id) }, el("span", { class: "side-a-tool-icon" }), tool.name)),
-    el("button", { type: "button", class: "side-a-tool", "data-glyph": "nodes", "aria-haspopup": "menu", onclick: () => { menuOpen = !menuOpen; paintMenu(); } }, el("span", { class: "side-a-tool-icon" }), "More"));
+    ...TOOLS.map((tool) => el("button", { "data-control": "panel.tool", type: "button", class: "side-a-tool", "data-glyph": tool.glyph, onclick: () => ui.toggle(tool.id) }, el("span", { class: "side-a-tool-icon" }), tool.name)),
+    el("button", { "data-control": "sidebar.more", type: "button", class: "side-a-tool", "data-glyph": "nodes", "aria-haspopup": "menu", onclick: () => { menuOpen = !menuOpen; paintMenu(); } }, el("span", { class: "side-a-tool-icon" }), "More"));
   const root = el("aside", { class: "side-a", "aria-label": "Layers" },
     el("div", { class: "side-a-head" }, search,
-      el("button", { type: "button", class: "icon-button side-a-switch", title: "Switch to the classic sidebar", "aria-label": "Switch to the classic sidebar", onclick: () => ui.setLayout("classic") }, "⇆")),
+      el("button", { "data-control": "app.layout", type: "button", class: "icon-button side-a-switch", title: "Switch to the classic sidebar", "aria-label": "Switch to the classic sidebar", onclick: () => ui.setLayout("classic") }, "⇆")),
     onMap, jumps, body, tools, menu);
   document.body.append(root);
 
@@ -77,9 +77,9 @@ export function createSidebar({ layers, ui }) {
     const active = layers.active();
     onMap.hidden = !active.length;
     onMap.replaceChildren(...active.map((st) => el("span", { class: `side-a-chip${focus?.id === st.layer.id ? " is-focus" : ""}${st.status === "error" ? " is-error" : ""}` },
-      el("button", { type: "button", class: "side-a-chip-main", title: `${st.layer.name}: choose how it is drawn`, onclick: () => openFromChip(st.layer.id) },
+      el("button", { "data-control": "layers.chip-settings", type: "button", class: "side-a-chip-main", title: `${st.layer.name}: choose how it is drawn`, onclick: () => openFromChip(st.layer.id) },
         icon(layers.glyphOf(st.layer.id), st.layer.color || "#7be5fb", 15), el("span", {}, st.layer.name), el("small", {}, countText(st))),
-      el("button", { type: "button", class: "side-a-chip-x", "aria-label": `Turn off ${st.layer.name}`, onclick: () => layers.setLayer(st.layer.id, false) }, "✕"))));
+      el("button", { "data-control": "layers.chip-off", type: "button", class: "side-a-chip-x", "aria-label": `Turn off ${st.layer.name}`, onclick: () => layers.setLayer(st.layer.id, false) }, "✕"))));
   }
 
   const info = el("div", { id: "side-a-layer-info", class: "side-a-layer-info", role: "region", hidden: true,
@@ -170,21 +170,21 @@ export function createSidebar({ layers, ui }) {
     const current = layers.styleOf(layer.id);
     const opacity = Math.round(layers.opacityOf(layer.id) * 100);
     const style = options.length ? el("label", { class: "side-a-field" }, el("span", {}, "Draw as"),
-      el("select", { onchange: (event) => layers.setStyle(layer.id, event.target.value) },
+      el("select", { "data-control": "layers.style", onchange: (event) => layers.setStyle(layer.id, event.target.value) },
         ...options.map((option) => el("option", { value: option.id, selected: option.id === current },
           `${option.id === "icon" && st.renderer ? "Live symbols" : option.name}${option.best ? " (best)" : ""}`)))) : null;
     return el("div", { class: "side-a-card side-a-panel", id: `settings-${row}`, "aria-label": `Settings for ${layer.name}` },
       el("p", { class: "side-a-meta" }, [countText(st), st.error || st.note || layer.coverage].filter(Boolean).join(" · ")),
       ...[style, hasArchiveDate(layer) ? el("label", { class: "side-a-field" }, el("span", {}, "Date (UTC)"),
-        el("input", { type: "date", value: layers.archiveDay ?? "", max: new Date().toISOString().slice(0, 10), "aria-label": "Archive date (UTC)",
+        el("input", { "data-control": "layers.archive-date", type: "date", value: layers.archiveDay ?? "", max: new Date().toISOString().slice(0, 10), "aria-label": "Archive date (UTC)",
           onchange: (event) => layers.setArchiveDay(event.target.value || null) })) : null, legend(layer.id)].filter(Boolean),
       el("label", { class: "side-a-field" }, el("span", {}, "Opacity"),
-        el("input", { type: "range", min: 10, max: 100, step: 5, value: opacity, "aria-label": `Opacity of ${layer.name}`,
+        el("input", { "data-control": "layers.opacity", type: "range", min: 10, max: 100, step: 5, value: opacity, "aria-label": `Opacity of ${layer.name}`,
           onchange: (event) => layers.setOpacity(layer.id, Number(event.target.value) / 100) })),
-      el("details", { class: "side-a-about" }, el("summary", {}, "About this layer"),
+      el("details", { class: "side-a-about" }, el("summary", { "data-control": "layers.about" }, "About this layer"),
         ...layerInfo(st)),
       el("div", { class: "side-a-actions" },
-        el("button", { type: "button", class: "button is-quiet", onclick: () => layers.setLayer(layer.id, false) }, "Remove from the map")));
+        el("button", { "data-control": "layers.remove", type: "button", class: "button is-quiet", onclick: () => layers.setLayer(layer.id, false) }, "Remove from the map")));
   }
 
   // A layer that mixes kinds (fuel, hazard, crime, ...) shows which colour and icon is which.
@@ -199,7 +199,7 @@ export function createSidebar({ layers, ui }) {
   // --- Categories and topics --------------------------------------------------------------------
   // One icon per category, all in view at once, to jump down the list.
   function paintJumps() {
-    jumps.replaceChildren(...CATEGORIES.map(([name, glyph], index) => el("button", { type: "button", class: "side-a-jump", title: name, "aria-label": name,
+    jumps.replaceChildren(...CATEGORIES.map(([name, glyph], index) => el("button", { "data-control": "sidebar.jump", type: "button", class: "side-a-jump", title: name, "aria-label": name,
       onclick: () => { const part = sectionAt(index); if (part) body.scrollTop = part.offsetTop; } }, icon(glyph, "currentColor", 16))));
     markJump();
   }
@@ -251,13 +251,13 @@ export function createSidebar({ layers, ui }) {
     const settingsOpen = st.selected && focus?.row === row;
     return el("li", { class: `side-a-member${st.selected ? " is-on" : ""}${reference ? " is-reference" : ""}` },
       el("label", { class: "side-a-member-main", title: layer.description ?? "" },
-        el("input", { type: "checkbox", checked: st.selected, disabled: reference, "data-focus": row, onchange: (event) => layers.setLayer(id, event.target.checked) }),
+        el("input", { "data-control": "layers.toggle", type: "checkbox", checked: st.selected, disabled: reference, "data-focus": row, onchange: (event) => layers.setLayer(id, event.target.checked) }),
         icon(layers.glyphOf(id), color, 15), el("span", {}, layer.name)),
       el("small", { title: st.error || layer.access || "" }, reference ? (/add [A-Z0-9_]+ to \.env/.test(layer.access ?? "") ? "needs key" : "info") : st.selected ? countText(st) : ""),
-      st.selected ? el("button", { type: "button", class: "side-a-member-settings", "aria-label": `Settings for ${layer.name}`,
+      st.selected ? el("button", { "data-control": "layers.settings", type: "button", class: "side-a-member-settings", "aria-label": `Settings for ${layer.name}`,
         "aria-expanded": String(settingsOpen), "aria-controls": settingsOpen ? `settings-${row}` : null, "data-focus": `${row}/settings`,
         onclick: () => toggleSettings(id, row) }, settingsOpen ? "⌄" : "›") : null,
-      el("button", { type: "button", class: "side-a-info", "aria-label": infoLabel,
+      el("button", { "data-control": "layers.info", type: "button", class: "side-a-info", "aria-label": infoLabel,
         "aria-expanded": "false", "aria-controls": info.id, "data-focus": `${row}/info`,
         onpointerenter: (event) => { if (event.pointerType === "mouse") showInfo(event.currentTarget, st); },
         onpointerleave: hideInfoSoon,
@@ -274,11 +274,11 @@ export function createSidebar({ layers, ui }) {
     const open = expanded === tool.id;
     const on = tool.on?.() ?? false;
     return el("li", { class: `side-a-topic${on ? " is-on" : ""}`, "data-topic": tool.id },
-      el("button", { type: "button", class: "side-a-topic-main", "aria-expanded": String(open), "data-focus": `${tool.id}/open`,
+      el("button", { "data-control": "sidebar.tool-open", type: "button", class: "side-a-topic-main", "aria-expanded": String(open), "data-focus": `${tool.id}/open`,
         onclick: () => { if (!open) tool.opened?.(); showTopic(tool, !open); } },
         icon(tool.glyph, "#ebe8e1", 20), el("span", { class: "side-a-topic-text" }, el("span", {}, tool.name)),
         el("span", { class: "side-a-chevron", "aria-hidden": "true" }, open ? "⌄" : "›")),
-      tool.set ? el("label", { class: "switch side-a-topic-switch", title: tool.name }, el("input", { type: "checkbox", checked: on,
+      tool.set ? el("label", { class: "switch side-a-topic-switch", title: tool.name }, el("input", { "data-control": "sidebar.tool-switch", type: "checkbox", checked: on,
         "data-focus": `${tool.id}/toggle`, "aria-label": tool.name, onchange: (event) => tool.set(event.target.checked) })) : null,
       open ? el("div", { class: "side-a-topic-menu side-a-panel" }, tool.node) : null);
   }
@@ -289,20 +289,20 @@ export function createSidebar({ layers, ui }) {
     const total = topic.available.length;
     const detail = on.length ? `${on.length} of ${total} on` : total || "info";
     const pickFrom = PICK_FROM.has(topic.id);
-    const toggle = el("input", { type: "checkbox", checked: on.length > 0,
+    const toggle = el("input", { "data-control": "sidebar.topic-switch", type: "checkbox", checked: on.length > 0,
       disabled: !total, "data-focus": `${topic.id}/toggle`, "aria-label": `Show ${topic.name}`, onchange: (event) => setTopic(topic, event.target.checked) });
     toggle.indeterminate = on.length > 0 && on.length < total;
     const open = expanded === topic.id;
     return el("li", { class: `side-a-topic${on.length ? " is-on" : ""}`, "data-topic": topic.id },
-      el("button", { type: "button", class: "side-a-topic-main", "aria-expanded": String(open), "data-focus": `${topic.id}/open`, onclick: () => showTopic(topic, !open) },
+      el("button", { "data-control": "sidebar.topic-open", type: "button", class: "side-a-topic-main", "aria-expanded": String(open), "data-focus": `${topic.id}/open`, onclick: () => showTopic(topic, !open) },
         icon(topic.glyph, color, 20), el("span", { class: "side-a-topic-text" }, el("span", {}, topic.name), el("small", { title: `${total} to turn on` }, detail)),
         el("span", { class: "side-a-chevron", "aria-hidden": "true" }, open ? "⌄" : "›")),
       pickFrom ? null : el("label", { class: "switch side-a-topic-switch", title: toggle.checked ? `Turn off all ${topic.name}` : `Show all ${topic.name}` }, toggle),
       open ? el("div", { class: "side-a-topic-menu" },
         el("div", { class: "side-a-topic-actions" },
-          on.length < total && !pickFrom ? el("button", { type: "button", class: "link", "data-focus": `${topic.id}/on`,
+          on.length < total && !pickFrom ? el("button", { "data-control": "sidebar.topic-all-on", type: "button", class: "link", "data-focus": `${topic.id}/on`,
             onclick: () => setTopic(topic, true) }, "Turn all on") : null,
-          on.length ? el("button", { type: "button", class: "link", "data-focus": `${topic.id}/off`,
+          on.length ? el("button", { "data-control": "sidebar.topic-all-off", type: "button", class: "link", "data-focus": `${topic.id}/off`,
             onclick: () => setTopic(topic, false) }, "Turn all off") : null),
         ...topic.groups.flatMap(({ heading, ids }) => [heading ? el("h4", { class: "side-a-group" }, heading) : "",
           el("ul", { class: "side-a-members", "aria-label": `${heading || topic.name} layers` }, ...ids.map((id) => memberRow(id, topic.id)))])) : null);
@@ -352,9 +352,9 @@ export function createSidebar({ layers, ui }) {
   function paintMenu() {
     menu.hidden = !menuOpen;
     if (!menuOpen) return;
-    menu.replaceChildren(...MORE.map(([id, name]) => el("button", { type: "button", role: "menuitem", class: "side-a-menu-item", onclick: () => { menuOpen = false; paintMenu(); ui.toggle(id); } }, name)),
+    menu.replaceChildren(...MORE.map(([id, name]) => el("button", { "data-control": "sidebar.menu-item", type: "button", role: "menuitem", class: "side-a-menu-item", onclick: () => { menuOpen = false; paintMenu(); ui.toggle(id); } }, name)),
       el("hr"),
-      el("button", { type: "button", role: "menuitem", class: "side-a-menu-item", onclick: () => ui.setLayout("classic") }, "Switch to the classic sidebar"));
+      el("button", { "data-control": "app.layout", type: "button", role: "menuitem", class: "side-a-menu-item", onclick: () => ui.setLayout("classic") }, "Switch to the classic sidebar"));
   }
   document.addEventListener("pointerdown", (event) => {
     if (menuOpen && !menu.contains(event.target) && !event.target.closest?.(".side-a-tool")) { menuOpen = false; paintMenu(); }

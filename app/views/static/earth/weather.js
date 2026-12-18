@@ -19,8 +19,9 @@ const MAX_AGE = 110; // frames before a streak respawns
 const RAD = Math.PI / 180;
 const R = 6371000;
 
-const el = (tag, props = {}, ...children) => {
+const el = (tag, { "data-control": id, ...props } = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
+  if (id) node.dataset.control = id;
   for (const child of children) if (child != null) node.append(child);
   return node;
 };
@@ -43,8 +44,8 @@ export function createWeather(earth, { api, layers, say }) {
   // --- Timeline ----------------------------------------------------------------------------------
   let offset = 0;
   let playTimer = null;
-  const play = el("button", { type: "button", className: "weather-play", textContent: "▶", title: "Play the last three hours" });
-  const slider = el("input", { type: "range", min: String(-HISTORY_MIN), max: "0", step: String(STEP_MIN), value: "0" });
+  const play = el("button", { "data-control": "weather.radar-play", type: "button", className: "weather-play", textContent: "▶", title: "Play the last three hours" });
+  const slider = el("input", { "data-control": "weather.radar-time", type: "range", min: String(-HISTORY_MIN), max: "0", step: String(STEP_MIN), value: "0" });
   slider.setAttribute("aria-label", "Weather time");
   const label = el("output", { className: "weather-time", textContent: "LIVE" });
   const bar = el("div", { className: "weather-timeline", hidden: true }, play, slider, label);
@@ -388,13 +389,13 @@ export function createWeather(earth, { api, layers, say }) {
   }
 
   // --- Drawer panel ------------------------------------------------------------------------------
-  const windInput = el("input", { type: "checkbox" });
+  const windInput = el("input", { "data-control": "weather.wind", type: "checkbox" });
   windInput.addEventListener("change", () => setWind(windInput.checked));
   const windHint = el("small", {});
-  const modelSelect = el("select", { className: "filter" });
+  const modelSelect = el("select", { "data-control": "weather.wind-model", className: "filter" });
   modelSelect.setAttribute("aria-label", "Wind forecast model");
   for (const [id, name] of Object.entries(models)) modelSelect.add(new Option(name, id));
-  const fieldSelect = el("select", { className: "filter" });
+  const fieldSelect = el("select", { "data-control": "weather.wind-colour", className: "filter" });
   fieldSelect.setAttribute("aria-label", "Wind colour field");
   for (const [id, name] of [["none", "No colour field"], ["speed", "Wind speed"], ["temperature", "Temperature"], ["pressure", "Pressure"]]) {
     fieldSelect.add(new Option(name, id));
@@ -411,7 +412,7 @@ export function createWeather(earth, { api, layers, say }) {
   modelSelect.addEventListener("change", windSettings);
   fieldSelect.addEventListener("change", windSettings);
   const reading = el("p", { className: "drawer-note" });
-  const loopButton = el("button", { type: "button", className: "button is-quiet" });
+  const loopButton = el("button", { "data-control": "weather.loop", type: "button", className: "button is-quiet" });
   loopButton.addEventListener("click", () => (playTimer ? pause() : start()));
   const panel = el("div", { className: "motion-box" },
     el("h3", { className: "drawer-sub", textContent: "Motion" }),

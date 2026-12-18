@@ -1,5 +1,6 @@
 import { getJSON } from "./net.js";
 import { currentLocale } from "./i18n.js";
+import { control } from "./controls.js";
 
 const CALLS = "https://api.openai.com/v1/realtime/calls";
 const GEMINI_LIVE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
@@ -34,7 +35,7 @@ const SESSION_MS = 5 * 60_000;
 const IDLE_MS = Number(globalThis.__panoptaVoiceIdleMs) > 0 ? Number(globalThis.__panoptaVoiceIdleMs) : 90_000;
 
 export function createRealtimeVoice({ api, bar, output, tools, context, beforeStart }) {
-  const button = document.createElement("button");
+  const button = control("assistant.realtime", document.createElement("button"));
   button.className = "button";
   button.type = "button";
   button.textContent = "Start realtime voice";

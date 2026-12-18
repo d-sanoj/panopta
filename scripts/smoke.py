@@ -1881,6 +1881,38 @@ def shortcuts(base, page, ctx):
 
 
 @check
+def every_control_is_named(base, page, ctx):
+    """Every control on screen carries its control-catalog name, in both sidebars and the panels people open."""
+    find_unnamed = """async () => {
+      const { BY_ID } = await import('/static/earth/control-catalog.js');
+      const seen = new Set(), unnamed = [], unknown = [];
+      for (const node of document.querySelectorAll('button, input, select, textarea, summary')) {
+        if (node.closest('.cesium-widget, .cesium-viewer-bottom, [hidden]') || !node.getClientRects().length) continue;
+        const id = node.dataset.control;
+        if (!id) unnamed.push((node.getAttribute('aria-label') || node.title || node.textContent || node.className).trim().slice(0, 40));
+        else if (!BY_ID.has(id)) unknown.push(id);
+        else seen.add(id);
+      }
+      return { seen: [...seen], unnamed, unknown };
+    }"""
+    panels = ["active", "air", "navigate", "globe", "imagery", "library", "director", "stories", "keys"]
+    seen = set()
+    for layout in ("classic", "new"):
+        page.goto(f"{base}/?c=51.5,-0.12,11,0,0&sidebar={layout}", wait_until="domcontentloaded")
+        page.wait_for_function("window.earth?.clockUI && window.earth.ui", timeout=60000)
+        page.evaluate(f"async () => await window.earth.ui.setLayout({layout!r})")
+        page.evaluate("() => window.earth.clockUI.open?.()")
+        for panel in panels:
+            page.evaluate(f"() => {{ window.earth.ui.close(); window.earth.ui.toggle({panel!r}); }}")
+            page.wait_for_timeout(300)
+            found = page.evaluate(find_unnamed)
+            assert not found["unnamed"] and not found["unknown"], (layout, panel, found["unnamed"][:8], found["unknown"][:8])
+            seen.update(found["seen"])
+    assert len(seen) >= 60, sorted(seen)
+    return f"{len(seen)} kinds of control on screen across both sidebars, {len(panels)} panels and the timeline; all named in the catalog"
+
+
+@check
 def world_clock(base, page, ctx):
     # One clock: Cesium's time, the radar frame and satellite positions (server SGP4) all follow it.
     page.goto(f"{base}/?c=20,0,2,0,0&layers=sat-stations", wait_until="domcontentloaded")
