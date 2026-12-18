@@ -1,5 +1,5 @@
 # Panopta: FastAPI app served by uvicorn. Build: docker build -t panopta .
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # rasterio's bundled GDAL links against the system expat, which the slim image leaves out.
 RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 && rm -rf /var/lib/apt/lists/*
