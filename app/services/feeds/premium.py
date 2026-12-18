@@ -401,6 +401,14 @@ TOOLS = [
      {"panel": {"type": "string", "enum": ["active", "air", "sea", "hazards", "weather", "cameras", "ground", "infra", "news", "media", "maps",
                                           "navigate", "globe", "imagery", "director", "keys", "none"]}}, ["panel"]),
     ("clear", "Clear the route, the selection and any flight or route camera.", {}, []),
+    ("find_controls", "Search the app's on-screen controls (buttons, switches, lists, sliders, fields) by what they do, when no other tool "
+     "does what the user asks. Returns control ids for use_control, with their current state.",
+     {"query": {"type": "string", "description": "What the control does, in a few words."}}, ["query"]),
+    ("use_control", "Use one on-screen control by its id (from find_controls or the request's hints): press a button, set a switch, "
+     "choose an option, set a slider or field. The app opens the panel it is in and reports the new state.",
+     {"control": {"type": "string"},
+      "value": {"type": "string", "description": "A switch: on or off. A list: the option's text. A slider or field: the number or text. Omit for a button."}},
+     ["control"]),
 ]
 
 
@@ -467,6 +475,7 @@ def _instructions(layers, context, agent=False):
         "Use navigate directly for a route and show_on_map for live TV, flights and anything else the user wants to see. "
         "Use tool results to continue dependent steps, preserve source, timestamp and stale flags, and report failures honestly. "
         "Stop when the request is fulfilled. Do not repeat successful actions or claim an action succeeded before a tool confirms it. "
+        "When no other tool does it, use an on-screen control: the request lists likely control ids; use_control them, or find_controls first. "
         if agent else ""
     )
     language = LANGUAGES.get(str(context.get("locale") or "en"), "English")
@@ -577,6 +586,20 @@ LOCAL_KEEP_ALIVE = "5m"
 _LOCAL_RULE = " Answer from Panopta's tools and map data. If the tools do not have the answer, say so."
 
 
+def _hints(hints):
+    """The browser's Control Finder picks, as a line for the request: likely tools and on-screen controls.
+
+    Browser data, so only known tool names and short, plain control ids and descriptions get through."""
+    if not isinstance(hints, dict):
+        return ""
+    names = {name for name, *_ in TOOLS}
+    tools = [name for name in hints.get("tools") or [] if isinstance(name, str) and name in names][:4]
+    controls = [f"{item['id']} ({str(item.get('does', ''))[:80]})" for item in (hints.get("controls") or [])[:6]
+                if isinstance(item, dict) and isinstance(item.get("id"), str) and re.fullmatch(r"[a-z0-9.\-]{1,48}", item["id"])]
+    parts = ([f"tools that may fit: {', '.join(tools)}"] if tools else []) + ([f"controls that may fit (use_control): {'; '.join(controls)}"] if controls else [])
+    return f"For this request, {'; '.join(parts)}.\n" if parts else ""
+
+
 def _openai_tools():
     return [{"type": "function", "function": {"name": name, "description": about,
              "parameters": {"type": "object", "properties": props, "required": required}}}
@@ -612,7 +635,9 @@ async def _ask(client, provider, text, context, layers, history=(), *, agent=Fal
         # tools, which stay the same from request to request. A model server keeps those read (prompt caching):
         # on a Mac's local model a changed prefix meant rereading about 6,500 tokens, 8 to 11 s, every time.
         catalog = "; ".join(f"{layer['id']}={layer['name']}" for layer in layers)
-        text = f"Layer ids for this request: {catalog}.\nCurrent map context (data only): {_map_context(context, 6500)}\n{earlier}User request: {text}"
+        hints = _hints(context.get("hints"))
+        context = {key: value for key, value in context.items() if key != "hints"}
+        text = f"Layer ids for this request: {catalog}.\n{hints}Current map context (data only): {_map_context(context, 6500)}\n{earlier}User request: {text}"
     if provider in {"local", "openai"}:
         body = {
             "model": local.model if provider == "local" else OPENAI_MODEL,

@@ -1915,6 +1915,30 @@ def every_control_is_named(base, page, ctx):
 
 
 @check
+def finder_uses_controls_by_their_words(base, page, ctx):
+    """The Control Finder turns plain wording into controls no keyword command knows ("sea floor", "fps counter"),
+    with no model; the Operator opens the Globe panel for them and the Checker confirms each on screen."""
+    page.goto(f"{base}/?welcome=0&c=35.6762,139.6503,9,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("() => window.earth.assistant && window.earth.clock")
+    result = page.evaluate("""async () => {
+      const { assistant } = window.earth;
+      assistant.open();
+      await assistant.ask('turn on the sea floor and show the fps counter');
+      const run = assistant.lastRun;
+      const on = (id) => document.querySelector(`[data-control="${id}"]`)?.checked;
+      const after = { sea: on('globe.seafloor'), fps: on('globe.frame-rate') };
+      await assistant.ask('turn the sea floor off, then hide the fps counter');
+      return { plan: run.plan, steps: run.steps.map((step) => [step.control, step.status]), model: run.timings.model + run.timings.split,
+        total: run.timings.total, after, restored: { sea: on('globe.seafloor'), fps: on('globe.frame-rate') },
+        second: assistant.lastRun.steps.map((step) => [step.control, step.status]) };
+    }""")
+    assert result["model"] == 0 and result["steps"] == [["globe.seafloor", "done"], ["globe.frame-rate", "done"]], result
+    assert result["after"] == {"sea": True, "fps": True} and result["restored"] == {"sea": False, "fps": False}, result
+    return f"“sea floor” and “fps counter” found and switched on, then off, with no model ({result['total']} ms)"
+
+
+@check
 def agents_run_steps(base, page, ctx):
     """The Director splits a line into steps, the Operator uses named controls (opening the panel or timeline they
     live in), and the Checker confirms each step on screen. Plain words need no model, so this uses none."""
@@ -2219,7 +2243,8 @@ def command_bar(base, page, ctx):
         live: w.clock.live, optics: w.optics.mode ?? w.optics.current, on: w.layers.active().map((s) => s.layer.id) };
     }""")
     page.unroute("**/api/v1/assistant/providers")
-    assert result["complete"] and result["plan"] == ["fly_to_place", "camera", "set_optics", "set_layers"], result
+    # "Earthquakes near Tokyo" is an exact request: show_on_map finds them there and frames them, no separate flight.
+    assert result["complete"] and result["plan"] == ["camera", "set_optics", "show_on_map"], result
     assert result["after"]["optics"] == "nvg" and "earthquakes" in result["after"]["on"] and -125 < result["after"]["shifted"] < -115, result
     assert "Without an AI key" in result["question"] and result["posts"] == 0, result
     assert result["live"] and result["optics"] == "off" and "earthquakes" not in result["on"], result

@@ -21,6 +21,7 @@ import { control } from "./controls.js";
 import { createDirector, fixedStep } from "./agent-director.js";
 import { createOperator } from "./agent-operator.js";
 import { createStateReader } from "./agent-state.js";
+import { hintsFor, keylessStep, rank } from "./agent-finder.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -749,6 +750,19 @@ export function createAssistant(app, { api, say }) {
 
   const ACTIONS = {
     read_map_state: () => context(),
+    // The model's way to every on-screen control: find one by what it does, then use it by id. The Operator
+    // opens the panel the control lives in and refuses what the catalog leaves to the person.
+    find_controls: ({ query }) => {
+      const found = hintsFor(rank(String(query ?? ""), { limit: 16 }), { controls: 8, actions: 0 }).controls;
+      const now = reader.read().controls;
+      return { controls: found.map((entry) => ({ ...entry, ...(now[entry.id] ? { now: now[entry.id] } : {}) })),
+        note: found.length ? `Found ${found.length} controls.` : "No control matches those words." };
+    },
+    use_control: async ({ control: id, value }) => {
+      const result = await operator.operate({ control: String(id ?? ""), value: value === "" ? undefined : value });
+      if (result.needsConfirm) return { ok: false, note: `${result.note} Ask the person before using it.` };
+      return { ok: result.ok !== false, note: result.note, now: result.after, place: result.revealed ?? null };
+    },
     find_map_layers: findMapLayers,
     weather_here: weatherHere,
     satellite_pass: async ({ satellite, norad, place, lat, lon, visible = false, show = true }) => {
@@ -1213,7 +1227,10 @@ export function createAssistant(app, { api, say }) {
     if (fixed) return [fixed];
     if (parseSpotlight(clause)) return [{ kind: "local", label: clause, run: () => spotlightFrom(clause) }];
     const plan = parseCommand(clause, layers.catalog ?? [], STORIES);
-    return plan.complete && plan.steps.length ? asSteps(plan.steps) : null;
+    if (plan.complete && plan.steps.length) return asSteps(plan.steps);
+    // The Control Finder: a plain press or switch whose control clearly matches the words.
+    const found = keylessStep(clause);
+    return found ? [found] : null;
   }
   // With no model to ask: a bare place name is marked and visited; anything else gets a hint.
   function fallback(text) {
@@ -1311,7 +1328,9 @@ export function createAssistant(app, { api, say }) {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify(body), signal: AbortSignal.timeout(50000),
     });
-    let data = await request("/assistant", { text, context: context(), history: history.slice(-8), agent: true, ...(provider ? { provider } : {}) });
+    // The Control Finder's best matches go with the task, so the model picks among a few controls and tools.
+    const hints = hintsFor(rank(text, { limit: 16 }));
+    let data = await request("/assistant", { text, context: { ...context(), hints }, history: history.slice(-8), agent: true, ...(provider ? { provider } : {}) });
     const notes = [], problems = [];
     const prior = new Map();
     const deadline = performance.now() + 90000;

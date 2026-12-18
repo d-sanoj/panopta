@@ -321,6 +321,157 @@ export const CONTROLS = [
   ]),
 ];
 
+// Everyday words for controls whose catalog wording is not what people say. The Control Finder
+// (agent-finder.js) matches a request against an entry's `does`, these words and its area.
+const SAY = {
+  "view.zoom-in": ["closer", "zoom closer", "get closer", "magnify"],
+  "view.zoom-out": ["further away", "farther", "back out", "wider view"],
+  "view.whole-earth": ["whole world", "entire planet", "globe view", "show the planet"],
+  "view.north-up": ["face north", "reset heading", "point north", "compass"],
+  "view.top-down": ["flat view", "2d", "overhead", "bird's eye", "from above"],
+  "view.tilt-3d": ["3d view", "perspective", "tilt the camera", "look across"],
+  "view.orbit": ["spin around", "rotate around", "circle around", "orbit here"],
+  "view.tilt-angle": ["tilt angle", "camera angle", "pitch", "degrees of tilt"],
+  "view.street-map": ["road map", "standard map", "map view", "satellite view", "imagery view"],
+  "view.labels": ["place names", "names on the map", "map labels", "city names"],
+  "street.toggle": ["street level", "ground level", "walk around", "pedestrian view"],
+  "street.move": ["walk forward", "step forward", "walk back", "move left", "move right"],
+  "route.drive": ["drive the route", "fly along the route", "follow the route", "stop driving"],
+  "route.swap": ["reverse the route", "swap start and end", "other direction"],
+  "layers.all-off": ["clear the map", "hide everything", "turn everything off", "no layers"],
+  "time.live": ["now", "real time", "present", "back to live"],
+  "time.hour-back": ["an hour ago", "one hour back", "rewind an hour", "go back an hour"],
+  "time.hour-forward": ["an hour ahead", "one hour later", "forward an hour", "skip ahead an hour"],
+  "time.play": ["pause", "play", "resume", "stop the clock", "start the clock", "freeze time"],
+  "time.speed": ["faster", "slower", "speed up time", "slow down time", "playback speed", "time lapse"],
+  "time.trail": ["trail length", "longer trails", "shorter trails", "aircraft trails"],
+  "time.through-here": ["only aircraft through here", "planes that passed here", "flights through this airport"],
+  "time.record": ["record traffic", "start recording", "record flights here"],
+  "time.record-stop": ["stop recording"],
+  "time.hide": ["hide the timeline", "close the clock bar"],
+  "ships.replay-play": ["play the ship replay", "pause the ship replay"],
+  "ships.replay-speed": ["ship replay speed", "ships faster"],
+  "globe.basemap": ["base map", "background imagery", "dark map", "satellite imagery", "blue marble"],
+  "globe.labels": ["map labels", "place names", "labels"],
+  "globe.seafloor": ["ocean floor", "sea bed", "underwater terrain", "bathymetry", "sea floor"],
+  "globe.city-mesh": ["3d city model", "city mesh", "photogrammetry city"],
+  "globe.national-buildings": ["official buildings", "government building models", "national building models"],
+  "globe.buildings": ["3d buildings", "buildings", "show buildings", "skyline"],
+  "globe.osm-buildings": ["osm buildings", "openstreetmap buildings"],
+  "globe.photoreal": ["photorealistic", "google 3d", "realistic city", "photoreal"],
+  "globe.sunlight": ["day and night", "night side", "make it night", "daylight", "real sunlight", "shadows", "terminator"],
+  "globe.night-close": ["dark at night up close", "night shading", "night close up"],
+  "globe.sun-time": ["move the sun", "sun position", "time of day", "make it sunset", "make it noon"],
+  "globe.bloom": ["glow", "bright lights glow", "bloom effect"],
+  "globe.optics": ["night vision", "thermal", "infrared", "crt", "black and white", "visual mode", "filter"],
+  "globe.telemetry": ["camera telemetry", "hud", "camera readout", "heads up display"],
+  "globe.brackets": ["target brackets", "boxes around features"],
+  "globe.bracket-density": ["how many brackets", "bracket count"],
+  "globe.frame-rate": ["fps", "frames per second", "frame counter", "performance counter"],
+  "globe.altitude-exaggeration": ["exaggerate altitude", "aircraft height", "stretch altitude", "altitude scale"],
+  "globe.quality": ["render quality", "graphics quality", "resolution", "sharper", "faster rendering"],
+  "weather.radar-play": ["radar loop", "play the radar", "rain radar animation"],
+  "weather.radar-time": ["radar time", "radar an hour ago"],
+  "weather.loop": ["loop the weather", "animate the weather", "pause the weather"],
+  "weather.wind": ["wind", "moving wind", "wind streaks", "wind animation", "wind flow"],
+  "weather.wind-model": ["wind forecast model", "gfs", "icon model"],
+  "weather.wind-colour": ["colour the wind", "wind by temperature", "wind by pressure", "wind colour"],
+  "traffic.on": ["traffic simulation", "simulate traffic", "show traffic"],
+  "traffic.density": ["more cars", "fewer cars", "traffic density", "how many vehicles"],
+  "traffic.speed": ["traffic faster", "speed up traffic", "traffic speed"],
+  "app.share": ["share", "copy link", "copy a link", "send this view", "share link", "link to this view"],
+  "app.layout": ["classic sidebar", "new sidebar", "sidebar layout", "old layout"],
+  "app.language": ["language", "translate the app", "switch language", "hindi", "spanish", "french", "german", "japanese", "chinese", "arabic"],
+  "app.credits": ["credits", "attribution", "data sources used"],
+  "shortcuts.open": ["keyboard shortcuts", "hotkeys", "help keys"],
+  "panel.close": ["close the panel", "close the drawer", "hide the panel"],
+};
+
+for (const entry of CONTROLS) entry.say = SAY[entry.id] ?? [];
+
+// The assistant's actions (assistant.js, and those main.js adds), in the same catalog as the controls, so
+// the Control Finder can pick either. An action takes arguments the model agent fills in; its entry says
+// what it does and the words people use for it. tests/js/controls.test.mjs and tests/test_director_agent.py
+// fail when an action or a model tool has no entry here.
+const task = (name, entries) => entries.map(([action, does, say = []]) => ({ id: `do.${action}`, action, area: name, input: "action", does, say }));
+export const ACTION_ENTRIES = [
+  ...task("view", [
+    ["camera", "Move the camera: zoom, whole Earth, north up, straight down, tilt to 3D, orbit or stop", ["zoom in", "north up", "tilt", "orbit"]],
+    ["fly_to_place", "Fly to a named place and mark it", ["go to", "take me to", "fly to", "zoom to", "show me the city"]],
+    ["fly_to_coordinates", "Fly to a latitude and longitude", ["coordinates", "lat lon", "latitude longitude"]],
+    ["mark_place", "Mark a named place with a pin and go there", ["pin", "where is", "mark", "drop a pin"]],
+    ["clear_marks", "Remove the pins", ["remove pins", "clear pins", "delete markers"]],
+    ["resolve_map_place", "Look up where a place is without moving", ["where is it", "coordinates of"]],
+  ]),
+  ...task("route", [
+    ["navigate", "Show a route between two places, and optionally drive it", ["directions", "route", "how do i get", "drive from", "walk from", "cycle to"]],
+    ["clear", "Clear the route, the selection and any flight or route camera", ["clear the route", "reset", "clear everything"]],
+  ]),
+  ...task("layers", [
+    ["set_layers", "Turn map layers on or off", ["show", "hide", "turn on", "turn off", "layer"]],
+    ["clear_layers", "Turn every layer off", ["clear the map", "hide everything", "no layers"]],
+    ["find_map_layers", "Search the layers by name or topic", ["which layers", "is there a layer", "data about"]],
+    ["read_layer_snapshot", "Read a sample of what a layer reports", ["what does the layer say", "sample", "fields"]],
+  ]),
+  ...task("find", [
+    ["show_on_map", "Show only what was asked for: a TV channel, flights by route or airline, things in a place", ["live tv", "channel", "flights from", "flights to", "only show", "find"]],
+    ["find_features", "Show the features of a layer that match, in a place", ["earthquakes in", "fires in", "filter"]],
+    ["analyst_query", "Count, compare or rank what the layers show", ["how many", "which is the biggest", "strongest", "deepest", "average", "count"]],
+    ["spotlight", "Light up matching features and dim the rest", ["highlight", "spotlight", "make stand out"]],
+    ["clear_spotlight", "Remove the spotlight", ["clear spotlight", "stop highlighting"]],
+    ["clear_results", "Close the results list and show everything again", ["close results", "show everything again"]],
+    ["read_map_state", "Read what the map shows now", ["what am i looking at", "what is on the map"]],
+  ]),
+  ...task("card", [
+    ["select_feature", "Open something already on the globe by name", ["open", "select", "show details of"]],
+    ["show_nearest_camera", "Open the live camera nearest the view or a place", ["nearest camera", "webcam", "live camera"]],
+  ]),
+  ...task("follow", [
+    ["follow_flight", "Follow one aircraft in its flight view", ["follow flight", "track plane", "follow"]],
+    ["flight_view", "Change or leave the flight view", ["cockpit", "chase view", "leave flight view"]],
+    ["follow_satellite", "Follow a satellite and show its orbit", ["follow the iss", "ride along", "track satellite"]],
+    ["satellite_pass", "Predict when a satellite passes over a place", ["when does the iss pass", "next pass", "visible pass"]],
+    ["show_sky_body", "Show the Sun, the Moon or a planet where it is now", ["where is the moon", "show mars", "sun position"]],
+  ]),
+  ...task("time", [
+    ["world_clock", "Go back to live time or move the clock by minutes or hours", ["rewind", "hours ago", "go back in time", "fast forward", "live time", "shift the clock"]],
+  ]),
+  ...task("look", [
+    ["set_basemap", "Change the base imagery", ["base map", "satellite imagery", "dark map"]],
+    ["set_optics", "Change the optical mode: night vision, thermal and others", ["night vision", "thermal", "infrared"]],
+    ["set_lighting", "Sunlight and time of day: day and night shading, night close up, move the sun", ["make it night", "daylight", "sunset"]],
+    ["set_buildings", "Turn 3D buildings on or off", ["3d buildings", "buildings"]],
+    ["toggle_photoreal", "Turn photorealistic 3D cities on or off", ["photorealistic", "google 3d"]],
+  ]),
+  ...task("weather", [
+    ["weather_here", "Current weather at a place", ["weather", "temperature", "is it raining", "forecast"]],
+    ["weather_motion", "Animate the wind, or loop the last three hours of radar", ["animate wind", "radar loop", "wind"]],
+  ]),
+  ...task("imagery", [
+    ["compare_imagery", "Swipe between satellite images of two years", ["compare years", "before and after", "how it changed"]],
+    ["recent_imagery", "The most recent satellite image of a place", ["latest satellite image", "recent image", "new imagery"]],
+    ["newest_imagery", "The most recent satellite image of the view", ["newest image here"]],
+  ]),
+  ...task("tools", [
+    ["traffic_simulation", "Simulate traffic on the roads around the view", ["simulate traffic", "cars", "traffic"]],
+    ["population_near", "How many people live near a place, and its land cover", ["population", "how many people live"]],
+    ["military_context", "Show the military and security picture around the view", ["military context", "bases nearby", "security situation"]],
+    ["drone_check", "Check whether a drone may fly here", ["can i fly a drone", "drone rules", "no fly zone"]],
+    ["radio_tuner", "Open the radio tuner", ["radio", "listen to radio", "tune in"]],
+    ["sonar", "Turn the sonar sweep on or off", ["sonar", "sweep"]],
+  ]),
+  ...task("notes", [
+    ["director", "Save the scene, add a tour shot, play the tour or clear drawings", ["save the scene", "add a shot", "play the tour", "clear drawings"]],
+  ]),
+  ...task("stories", [
+    ["play_story", "Play a story", ["play the story", "tell me the story", "story about"]],
+  ]),
+  ...task("panels", [
+    ["open_panel", "Open or close a side panel", ["open the panel", "show the sidebar", "close the panel"]],
+  ]),
+];
+export const BY_ACTION = new Map(ACTION_ENTRIES.map((entry) => [entry.action, entry]));
+
 export const BY_ID = new Map(CONTROLS.map((entry) => [entry.id, entry]));
 
 /** The actions an entry lists, always as an array. */
