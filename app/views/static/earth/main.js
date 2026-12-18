@@ -607,6 +607,7 @@ async function boot() {
   weather.useClock(clock);
   const flightHistory = createHistory(earth, clock, { api, air, say });
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
+  assistant.attach({ clock, clockUI });
   const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
   window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };

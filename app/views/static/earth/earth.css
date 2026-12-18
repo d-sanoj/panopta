@@ -439,6 +439,11 @@ body.is-clean .ask { display: none; }
 .ask-evidence { color: var(--muted); font-size: 12px; max-width: 95%; }
 .ask-evidence summary { cursor: pointer; width: fit-content; }
 .ask-evidence ul { margin: 5px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+/* The Director's steps as they run: one line each, marked pending, running, done or failed. */
+.ask-steps { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 12px; max-width: 95%; }
+.ask-steps li { padding: 1px 0; }
+.ask-steps li[data-status="running"] { color: var(--text, inherit); }
+.ask-steps li[data-status="failed"] { color: #ff8a80; }
 .ask-evidence a { color: var(--text); }
 .ask-reply:empty { display: none; }
 .ask.is-busy .ask-reply { color: var(--muted); animation: pulse 0.8s infinite alternate; }

@@ -34,6 +34,22 @@ const SPAWN_HEADWAY = 3; // simulated seconds between departures from one road e
 const LENGTH = { car: 4.6, van: 5.5, truck: 8, semi: 17, bus: 12 }; // m, to keep cars apart
 const LIFT = 7; // the road line rides this far above the ground it was built on (traffic-worker LIFT)
 
+const SETTLE_RANGE = 40; // m a vehicle may sit from its tile's offset: sunken freeways and embankments the elevation tile smooths
+// The offset between an elevation tile and the drawn ground can only be the geoid (-106 to +85 m) plus the
+// lift and the tile's own error. Ground read from terrain still coarse at that spot (a low-detail tile is a
+// chord through the Earth, kilometres low) falls outside, and is not learned.
+const DROP_RANGE = [-120, 160];
+
+/** A road tile's offset from its elevation tile to the drawn ground: the median of its last 31 drops. Ground
+ *  that is still coarse while terrain loads gives outliers; the median keeps them from moving every car. */
+export function learnDrop(tile, drop) {
+  const drops = (tile.drops ??= []);
+  drops.push(drop);
+  if (drops.length > 31) drops.shift();
+  const sorted = [...drops].sort((a, b) => a - b);
+  return sorted[sorted.length >> 1];
+}
+
 /** Share of peak traffic at a local hour: quiet at night, peaks around 08:00 and 17:30. */
 export function demand(hour) {
   const bump = (center, width) => Math.exp(-((hour - center) ** 2) / (2 * width * width));
@@ -155,16 +171,25 @@ export function createTraffic(earth, { config, say }) {
   // --- Drawing ------------------------------------------------------------------------------------
   const fwd = new Cesium.Cartesian3(), up = new Cesium.Cartesian3(), at = new Cesium.Cartesian3();
 
-  // The road line rides LIFT above the elevation tile it was built on, but the drawn ground is finer than
-  // that tile: each vehicle is set on the globe's own surface where it is, a few vehicles per step in
-  // turn, and keeps the drop it was given until its turn comes round again.
+  // The road line rides LIFT above the elevation tile it was built on, but the drawn ground can differ from
+  // that tile: it is finer, and some terrain (Cesium World Terrain, Re:Earth) measures heights from the
+  // ellipsoid rather than sea level, tens of metres apart (about 27 m in Dallas, 60 to 100 m in India).
+  // Each road tile learns its own offset from the drops its vehicles measure (the median of recent ones),
+  // and each vehicle is set on the globe's surface where it is, within a few metres of that offset, a few
+  // vehicles per step in turn. A vehicle keeps the drop it was given until its turn comes round again.
   const spot = new Cesium.Cartographic();
   let settleNext = 0;
   function settle(car) {
     if (car.line.hidden) return;
+    const tile = car.line.tile;
     Cesium.Ellipsoid.WGS84.cartesianToCartographic(car.pos, spot);
     const ground = scene.globe.getHeight(spot);
-    car.sink = ground === undefined ? LIFT - 1 : Math.max(-3, Math.min(LIFT + 6, spot.height - ground - 0.2));
+    if (ground === undefined) { car.sink = tile?.drop ?? LIFT - 1; return; }
+    const drop = spot.height - ground - 0.2;
+    if (drop < DROP_RANGE[0] || drop > DROP_RANGE[1]) { car.sink = tile?.drop ?? LIFT - 1; return; }
+    if (tile) tile.drop = learnDrop(tile, drop);
+    const centre = tile?.drop ?? LIFT - 1;
+    car.sink = Math.max(centre - SETTLE_RANGE, Math.min(centre + SETTLE_RANGE, drop));
   }
 
   /** Write every vehicle into the instanced renderer: on its road, facing along it, on the ground. */

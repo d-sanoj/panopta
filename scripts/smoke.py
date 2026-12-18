@@ -1912,6 +1912,42 @@ def every_control_is_named(base, page, ctx):
     return f"{len(seen)} kinds of control on screen across both sidebars, {len(panels)} panels and the timeline; all named in the catalog"
 
 
+
+
+@check
+def agents_run_steps(base, page, ctx):
+    """The Director splits a line into steps, the Operator uses named controls (opening the panel or timeline they
+    live in), and the Checker confirms each step on screen. Plain words need no model, so this uses none."""
+    page.goto(f"{base}/?welcome=0&c=48.8566,2.3522,11,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("() => window.earth.assistant && window.earth.clock")
+    result = page.evaluate("""async () => {
+      const { assistant, clock, earth, layers } = window.earth;
+      assistant.open();
+      await assistant.ask('play at 60x, labels off and show earthquakes');
+      const run = assistant.lastRun;
+      const steps = run.steps.map(step => [step.control ?? step.name, step.status]);
+      const shown = document.querySelectorAll('.ask-steps li').length;
+      // A control inside a closed panel: the Operator opens the panel, sets it, and says where it was.
+      earth.viewer.scene.requestRender();
+      window.earth.ui.close();
+      const frameRate = await assistant.operate({ control: 'globe.frame-rate', value: true });
+      const on = document.querySelector('[data-control="globe.frame-rate"]')?.checked;
+      await assistant.operate({ control: 'globe.frame-rate', value: false });
+      let refused = null;
+      try { await assistant.operate({ control: 'keys.value', value: 'x' }); } catch (error) { refused = error.message; }
+      return { plan: run.plan, steps, shown, model: run.timings.model + run.timings.split, total: run.timings.total,
+        rate: clock.rate, labels: earth.placeNames, quakes: layers.active().some(st => st.layer.id === 'earthquakes'),
+        revealed: frameRate.revealed, on, refused };
+    }""")
+    page.screenshot(path=str(OUT / "agents-steps.jpg"), type="jpeg", quality=80)
+    assert result["plan"] == "split by words" and result["model"] == 0, result
+    assert [status for _, status in result["steps"]] == ["done"] * 3 and result["shown"] == 3, result
+    assert result["rate"] == 60 and result["labels"] is False and result["quakes"], result
+    assert result["revealed"] == "panel:globe" and result["on"] is True, result
+    assert result["refused"] and "yours to do" in result["refused"], result
+    page.evaluate("() => window.earth.assistant.ask('labels on')")
+    return f"3 steps checked on screen in {result['total']} ms with no model; a control in a closed panel found in {result['revealed']}"
 @check
 def world_clock(base, page, ctx):
     # One clock: Cesium's time, the radar frame and satellite positions (server SGP4) all follow it.
@@ -2948,6 +2984,39 @@ def traffic_keeps_moving(base, page, ctx):
     page.screenshot(path=str(OUT / "traffic-expressway.jpg"), type="jpeg", quality=80)
     assert measured["drawn"] > 100 and measured["compared"] > 100 and measured["worst"] >= 1.99, measured
     return f"{measured['compared']} adjacent vehicle checks at 1× and 60×, minimum bumper gap {measured['worst']:.2f} m"
+
+
+@check
+def traffic_sits_on_the_ground_and_flows(base, page, ctx):
+    # Downtown Dallas: the roads' elevation tiles sit about 27 m above the ellipsoid-based terrain some setups
+    # draw (the geoid), and cars once hovered over the streets; one-car-at-a-time junctions stopped a third of them.
+    page.goto(f"{base}/?welcome=0&c=32.7795,-96.8010,16,0,55", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("() => window.earth.traffic.set(true)")
+    page.wait_for_function("() => window.earth.traffic.cars.length > 800", timeout=40000)
+    page.wait_for_timeout(4000)
+    measured = page.evaluate("""async () => {
+      const { traffic, earth, Cesium } = window.earth;
+      const spot = new Cesium.Cartographic(), above = [];
+      for (const car of traffic.cars) {
+        if (car.line.hidden || car.leaving || !Cesium.Ellipsoid.WGS84.cartesianToCartographic(car.pos, spot)) continue;
+        const ground = earth.viewer.scene.globe.getHeight(spot);
+        if (ground !== undefined) above.push(Math.abs(spot.height - (car.sink ?? 6) - ground));
+      }
+      above.sort((a, b) => a - b);
+      traffic.setSpeed(15);
+      await new Promise(resolve => setTimeout(resolve, 40000));
+      const cars = traffic.cars.filter(car => !car.leaving);
+      const stopped = cars.filter(car => car.v < 0.3).length / cars.length;
+      traffic.setSpeed(1);
+      return { cars: above.length, median: above[above.length >> 1], p90: above[Math.floor(above.length * 0.9)], stopped };
+    }""")
+    page.screenshot(path=str(OUT / "traffic-downtown.jpg"), type="jpeg", quality=80)
+    assert measured["cars"] > 500 and measured["median"] < 1.5 and measured["p90"] < 4, measured
+    # About 50% stood still with one car at a time per junction, about 30% with shared junctions (queues at lights are real).
+    assert measured["stopped"] < 0.35, measured
+    return (f"{measured['cars']} cars: {measured['median']:.1f} m from the drawn ground (90% within {measured['p90']:.1f} m); "
+            f"{measured['stopped']:.0%} stopped after 10 min simulated")
 
 
 @check

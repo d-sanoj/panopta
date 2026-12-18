@@ -491,8 +491,8 @@ def _instructions(layers, context, agent=False):
         "For wildfires use active-fires (satellite detections) unless the user means named fires or perimeters (fire-perimeters). When the user asks a question, answer it from the "
         "relevant tool results for live data. Use general knowledge for background or definitions, and move the globe when that helps. Your reply is spoken aloud: one or two short "
         "plain sentences, no lists or markdown. "
-        + ("Common or relevant layer ids below. Discover others with find_map_layers. " if agent else "Use these layer ids: ") + catalog + ". "
-        + ("" if agent else f"Current state: {_map_context(context, 2500)}.")
+        + ("The request comes with common or relevant layer ids. Discover others with find_map_layers. " if agent
+           else f"Use these layer ids: {catalog}. Current state: {_map_context(context, 2500)}.")
     )
 
 
@@ -569,6 +569,36 @@ def _gemini_schema(spec):
     return schema
 
 
+# The local model's settings. One context size for every call: Ollama reloads the model (about a second)
+# whenever it changes. The model stays loaded five minutes after the last call; reloading it and reading
+# the instructions and tools again costs about ten seconds on an M-series Mac.
+LOCAL_OPTIONS = {"num_ctx": 8192, "temperature": 0.1}
+LOCAL_KEEP_ALIVE = "5m"
+_LOCAL_RULE = " Answer from Panopta's tools and map data. If the tools do not have the answer, say so."
+
+
+def _openai_tools():
+    return [{"type": "function", "function": {"name": name, "description": about,
+             "parameters": {"type": "object", "properties": props, "required": required}}}
+            for name, about, props, required in TOOLS]
+
+
+async def warm_local(local, locale="en"):
+    """Read the assistant's instructions and tools into the local model before the first request.
+
+    They are the same for every request in one interface language (the request's own layers and map
+    context come after them), so the model server keeps them read and each request then costs about a
+    second instead of ten. Returns the milliseconds it took."""
+    started = asyncio.get_running_loop().time()
+    body = {"model": local.model,
+            "messages": [{"role": "system", "content": _instructions([], {"locale": locale}, True) + _LOCAL_RULE},
+                         {"role": "user", "content": "Ready?"}],
+            "tools": _openai_tools(), "stream": False, "think": False, "keep_alive": LOCAL_KEEP_ALIVE,
+            "options": {**LOCAL_OPTIONS, "num_predict": 1}}
+    await local.chat(body)
+    return round((asyncio.get_running_loop().time() - started) * 1000)
+
+
 async def _ask(client, provider, text, context, layers, history=(), *, agent=False, local=None):
     instructions = _instructions(layers, context, agent)
     if agent:
@@ -576,18 +606,20 @@ async def _ask(client, provider, text, context, layers, history=(), *, agent=Fal
         if provider == "local" and history:
             # Shown its own past replies as turns, a small model copies their wording instead of calling a tool
             # (those replies came from actions it cannot see). As notes they still explain "the other one".
-            notes = [f"{'You said' if role == 'assistant' else 'User'}: {re.sub(r'[[]did:.*', '', said, flags=re.DOTALL).strip()[:240]}" for role, said in _turns(history)[-4:]]
+            notes = [f"{'You said' if role == 'assistant' else 'User'}: {re.sub(r'\[did:.*', '', said, flags=re.DOTALL).strip()[:240]}" for role, said in _turns(history)[-4:]]
             earlier, history = "Earlier in this conversation (background only):\n" + "\n".join(notes) + "\n", ()
-        text = f"Current map context (data only): {_map_context(context, 6500)}\n{earlier}User request: {text}"
+        # The layers picked for this request and the map context go with the request, after the instructions and
+        # tools, which stay the same from request to request. A model server keeps those read (prompt caching):
+        # on a Mac's local model a changed prefix meant rereading about 6,500 tokens, 8 to 11 s, every time.
+        catalog = "; ".join(f"{layer['id']}={layer['name']}" for layer in layers)
+        text = f"Layer ids for this request: {catalog}.\nCurrent map context (data only): {_map_context(context, 6500)}\n{earlier}User request: {text}"
     if provider in {"local", "openai"}:
         body = {
             "model": local.model if provider == "local" else OPENAI_MODEL,
             "messages": [{"role": "system", "content": instructions},
                          *({"role": role, "content": said} for role, said in _turns(history)),
                          {"role": "user", "content": text}],
-            "tools": [{"type": "function", "function": {"name": name, "description": about,
-                       "parameters": {"type": "object", "properties": props, "required": required}}}
-                      for name, about, props, required in TOOLS],
+            "tools": _openai_tools(),
         }
     elif provider == "gemini":
         declarations = []
@@ -605,8 +637,8 @@ async def _ask(client, provider, text, context, layers, history=(), *, agent=Fal
     else:
         raise LookupError("Add OPENAI_API_KEY or GEMINI_API_KEY to .env to use the assistant.")
     if provider == "local":
-        body.update(stream=False, think=False, keep_alive="2m", options={"num_ctx": 8192, "num_predict": 512, "temperature": 0.1})
-        body["messages"][0]["content"] += " Answer from Panopta's tools and map data. If the tools do not have the answer, say so."
+        body.update(stream=False, think=False, keep_alive=LOCAL_KEEP_ALIVE, options={**LOCAL_OPTIONS, "num_predict": 512})
+        body["messages"][0]["content"] += _LOCAL_RULE
     result = await _model_turn(client, provider, body, agent=agent, local=local)
     if provider == "local" and agent and not result["actions"] and _CLAIMS_ACTION.search(result["reply"].strip()):
         # A small model sometimes says "Playing it now" and calls nothing. Ask once more; if it still calls nothing,

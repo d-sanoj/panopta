@@ -1,6 +1,9 @@
 // How the simulated cars drive, with no drawing and no downloads (traffic.js does both).
 //
-// Cars follow their lane, brake to keep a clear gap, and yield at shared junctions.
+// Cars follow their lane, brake to keep a clear gap, and yield at shared junctions. Movements that do not
+// cross share a junction (a queue following its leader through, or opposite approaches going straight on
+// or turning to their own kerb), a side road that has waited gets its turn, and a vehicle that cannot move
+// for a long time leaves the road, as dedicated traffic simulators do, so one knot never freezes a city.
 export const FREE_FLOW = { motorway: 110, trunk: 90, primary: 70, secondary: 55, tertiary: 45, minor: 30, service: 15, busway: 35 };
 export const PER_KM = { motorway: 40, trunk: 30, primary: 24, secondary: 16, tertiary: 12, minor: 5, service: 2, busway: 3 };
 const SENSITIVITY = { motorway: 0.75, trunk: 0.7, primary: 0.6, secondary: 0.5, tertiary: 0.4, minor: 0.25, service: 0.1, busway: 0.3 };
@@ -15,6 +18,8 @@ const ROUTE_HISTORY = 32; // recent road segments per trip
 const ROUTE_LOOKAHEAD = 8;
 const LOOK = 0.04; // km before a junction at which the next road is chosen
 const GROW = 0.5; // seconds on screen
+const FAIR = 6; // simulated seconds an approach waits before the junction stops admitting other flows
+const GIVE_UP = 90; // simulated seconds without moving before a vehicle leaves the road
 
 /** km/h on a road now. A closed road is left at a crawl: no car enters it. */
 export function roadSpeed(line, load) {
@@ -65,6 +70,30 @@ export function choices(line, forward) {
     found.push({ ...end, weight, straight });
   }
   return found;
+}
+
+/** How a car crosses the junction at the end of its road into `next`: where from, where to, its direction
+ *  of travel and whether it turns across the oncoming lanes. */
+export function movement(car, next, left = false) {
+  const came = into(car.line, !car.forward), go = into(next.line, next.atStart);
+  const travel = [-came[0], -came[1], -came[2]];
+  // Up at the junction: the Earth-fixed position, or +z on the flat test plane.
+  const { pos } = car.line, i = car.forward ? pos.length - 3 : 0;
+  const size = Math.hypot(pos[i], pos[i + 1], pos[i + 2]);
+  const up = size > 6e6 ? [pos[i] / size, pos[i + 1] / size, pos[i + 2] / size] : [0, 0, 1];
+  const turn = (travel[1] * go[2] - travel[2] * go[1]) * up[0] + (travel[2] * go[0] - travel[0] * go[2]) * up[1] + (travel[0] * go[1] - travel[1] * go[0]) * up[2];
+  const straight = next.straight ?? (travel[0] * go[0] + travel[1] * go[1] + travel[2] * go[2]);
+  // Turning left crosses the oncoming lanes where traffic keeps right, and turning right where it keeps left.
+  const across = straight < 0.8 && (left ? turn < 0 : turn > 0);
+  return { fromLine: car.line, fromForward: car.forward, to: next.line, travel, across };
+}
+
+/** Whether two movements can be in one junction at once without their paths crossing. */
+export function compatible(a, b) {
+  if (a.fromLine === b.fromLine && a.fromForward === b.fromForward) return true;
+  if (a.to === b.to) return false;
+  const opposite = a.travel[0] * b.travel[0] + a.travel[1] * b.travel[1] + a.travel[2] * b.travel[2] < -0.7;
+  return opposite && !a.across && !b.across;
 }
 
 function soleExit(line, forward) {
@@ -139,6 +168,8 @@ export class TrafficSim {
     this.junctions = new Map();
     this.junctionAreas = new Map();
     this.isolated = new WeakMap();
+    this.time = 0;
+    this.waits = new Map(); // area → Map(approach line → {forward, since})
   }
 
   lane(line, forward, index) {
@@ -154,13 +185,14 @@ export class TrafficSim {
     this.occupancy.clear();
     this.junctions.clear();
     this.junctionAreas.clear();
+    this.waits.clear();
     this.isolated = new WeakMap();
     for (const car of this.cars) {
       if (!car.leaving) car.next = undefined;
       this.lane(car.line, car.forward, car.lane).add(car);
       for (const crossing of car.crossings) {
         crossing.area = this.areaOf(crossing.node);
-        this.junctions.set(crossing.area, car);
+        this.hold(crossing.area, car, crossing.move);
       }
     }
   }
@@ -270,8 +302,52 @@ export class TrafficSim {
     return node;
   }
 
+  hold(area, car, move) {
+    let holders = this.junctions.get(area);
+    if (!holders) this.junctions.set(area, (holders = new Map()));
+    holders.set(car, move);
+  }
+
   release(car, area) {
-    if (this.junctions.get(area) === car) this.junctions.delete(area);
+    const holders = this.junctions.get(area);
+    if (!holders?.delete(car)) return;
+    if (!holders.size) this.junctions.delete(area);
+  }
+
+  // A car may enter when everyone in the junction moves compatibly with it, unless another approach has
+  // waited past FAIR: then flows stop joining until that approach has had its turn. The two carriageways
+  // of a divided road (one area, joined by short connectors) share like any junction; two vehicles never
+  // enter the same connector from different approaches (compatible() refuses a shared exit).
+  mayEnter(area, move) {
+    const holders = this.junctions.get(area);
+    const waits = this.waits.get(area);
+    let longest = null;
+    // A wait not renewed in the last second belongs to a car that turned away or left: it no longer counts.
+    for (const [line, sides] of waits ?? []) for (const [forward, { since, seen }] of sides) {
+      if ((line === move.fromLine && forward === move.fromForward) || this.time - seen > 1) continue;
+      if (this.time - since >= FAIR && (longest === null || since < longest)) longest = since;
+    }
+    const mine = waits?.get(move.fromLine)?.get(move.fromForward)?.since;
+    if (longest !== null && (holders?.size || mine === undefined || longest < mine)) return false;
+    if (!holders?.size) return true;
+    for (const other of holders.values()) if (!other || !compatible(move, other)) return false;
+    return true;
+  }
+
+  wait(area, move, waiting) {
+    let waits = this.waits.get(area);
+    if (!waits) this.waits.set(area, (waits = new Map()));
+    let sides = waits.get(move.fromLine);
+    if (!sides) waits.set(move.fromLine, (sides = new Map()));
+    if (waiting) {
+      const record = sides.get(move.fromForward);
+      if (record && this.time - record.seen <= 1) record.seen = this.time;
+      else sides.set(move.fromForward, { since: this.time, seen: this.time });
+      return;
+    }
+    sides.delete(move.fromForward);
+    if (!sides.size) waits.delete(move.fromLine);
+    if (!waits.size) this.waits.delete(area);
   }
 
   advance(car, distance) {
@@ -285,12 +361,15 @@ export class TrafficSim {
       const area = next && (isJunction(node) || next.straight < 0.8 || car.crossings.length) ? this.areaOf(node) : null;
       const crossing = area ? car.crossings.find(item => item.area === area) : null;
       const junction = Boolean(area && (crossing || isJunction(node) || next.straight < 0.8));
-      const owner = area ? this.junctions.get(area) : null;
+      const inside = Boolean(area && this.junctions.get(area)?.has(car));
       const nextLane = next ? laneFor(car, next.line, next.atStart) : 0;
       const exitRoom = next ? this.clearAhead(car, next.line, next.atStart, nextLane) : Infinity;
-      // Stop short of the junction if another car is crossing, or if there is no room to clear the turn.
+      // Stop short of the junction if a crossing movement is in it, or if there is no room to clear the turn.
       const approach = car.length / 2000 + JUNCTION_PAD;
-      const blocked = junction && owner !== car && (owner || exitRoom < approach);
+      const move = junction && !inside ? movement(car, next, this.left) : null;
+      const yields = Boolean(move && !this.mayEnter(area, move));
+      const blocked = junction && !inside && (yields || exitRoom < approach);
+      if (move && remaining - Math.min(distance, remaining) < approach) this.wait(area, move, blocked);
       const headway = this.clearAhead(car, car.line, car.forward, car.lane, along);
       const limit = Math.max(0, Math.min(headway, remaining + exitRoom,
         blocked || car.routeBlocked ? remaining - approach : Infinity));
@@ -301,8 +380,10 @@ export class TrafficSim {
           crossing.node = node;
           crossing.remaining = connector ? Infinity : remaining + approach;
         } else {
-          this.junctions.set(area, car);
-          car.crossings.push({ node, area, remaining: connector ? Infinity : remaining + approach });
+          const entering = move ?? movement(car, next, this.left);
+          this.hold(area, car, entering);
+          this.wait(area, entering, false);
+          car.crossings.push({ node, area, move: entering, remaining: connector ? Infinity : remaining + approach });
         }
       }
       car.at += car.forward ? travel : -travel;
@@ -337,6 +418,7 @@ export class TrafficSim {
   /** Move every car on by simulated seconds and advance fades by screen seconds. */
   step(seconds, real = seconds) {
     if (seconds <= 0) return;
+    this.time += seconds;
     let kept = 0;
     for (const car of this.cars) {
       if (!car.leaving) {
@@ -357,6 +439,12 @@ export class TrafficSim {
             !goesBack(next, car.recent) &&
             this.clearAhead(car, next.line, next.atStart, laneFor(car, next.line, next.atStart)) >= car.length / 2000 + JUNCTION_PAD);
           if (alternatives.length) car.next = alternatives.reduce((best, next) => next.weight > best.weight ? next : best);
+        }
+        car.stuck = moved > 0.5 ? 0 : (car.stuck ?? 0) + seconds;
+        if (car.stuck >= GIVE_UP) {
+          car.leaving = true;
+          for (const crossing of car.crossings) this.release(car, crossing.area);
+          car.crossings.length = 0;
         }
         this.place(car, moved);
       }

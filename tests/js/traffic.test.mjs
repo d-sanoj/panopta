@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { joinTiles, linkTile, splitRoads, clipLine } from "../../app/views/static/earth/road-graph.js";
-import { choices, drivesOnLeft, isDeadEnd, isEdge, TrafficSim } from "../../app/views/static/earth/traffic-sim.js";
+import { choices, compatible, drivesOnLeft, isDeadEnd, isEdge, movement, TrafficSim } from "../../app/views/static/earth/traffic-sim.js";
+import { learnDrop } from "../../app/views/static/earth/traffic.js";
 
 const road = (cls, pts, more = {}) => ({ cls, oneway: 0, hidden: false, level: 0, pts, ...more });
 // A tile's roads on a flat plane, 1 unit = 0.5 m, offset by whole tiles.
@@ -239,4 +240,99 @@ test("cars are not seeded into an isolated one-way loop without an exit", () => 
   const [first] = roundabout(true, false);
   const sim = new TrafficSim({ random: () => 0 });
   assert.equal(sim.add(first, true, 0.02, { length: 4.6 }), null);
+});
+
+// A plain crossroads: a two-way main road east-west and a two-way side road north-south.
+function crossroads() {
+  const { roads } = tile([road("primary", [100, 2000, 2000, 2000, 3900, 2000]), road("minor", [2000, 100, 2000, 2000, 2000, 3900])]);
+  return { roads };
+}
+
+test("turning across oncoming traffic is told apart from going straight or turning to the kerb", () => {
+  const { roads } = crossroads();
+  const west = roads.find((line) => line.cls === "primary" && line.pts[0] === 100);
+  const car = { line: west, forward: true };
+  const options = choices(west, true);
+  const kinds = options.map((next) => {
+    const move = movement(car, next);
+    return [next.line.cls, next.straight > 0.8 ? "straight" : move.across ? "across" : "kerb"];
+  });
+  // Eastbound with traffic on the right: straight on along the main road, one turn across, one to the kerb.
+  assert.deepEqual(kinds.map(([, kind]) => kind).sort(), ["across", "kerb", "straight"]);
+  // Where traffic keeps left, the other turn crosses the oncoming lanes.
+  const leftKinds = options.map((next) => (next.straight > 0.8 ? "straight" : movement(car, next, true).across ? "across" : "kerb"));
+  assert.notDeepEqual(leftKinds, kinds.map(([, kind]) => kind));
+});
+
+test("opposite flows going straight share a junction; a turn across them waits", () => {
+  const { roads } = crossroads();
+  const west = roads.find((line) => line.cls === "primary" && line.pts[0] === 100);
+  const east = roads.find((line) => line.cls === "primary" && line.pts[0] === 2000);
+  const straightOn = (line, forward) => choices(line, forward).find((next) => next.straight > 0.8);
+  const across = choices(west, true).find((next) => next.straight < 0.8 && movement({ line: west, forward: true }, next).across);
+  const eastbound = movement({ line: west, forward: true }, straightOn(west, true));
+  const westbound = movement({ line: east, forward: false }, straightOn(east, false));
+  const turning = movement({ line: west, forward: true }, across);
+  assert.ok(compatible(eastbound, westbound));
+  assert.ok(compatible(eastbound, turning), "a queue from one approach follows its leader through");
+  assert.ok(!compatible(westbound, turning));
+
+  const sim = new TrafficSim({ random: () => 0 });
+  const car = { length: 4.6 }, grown = { grown: 1 };
+  const a = sim.add(west, true, west.length - 0.010, car, grown);
+  const b = sim.add(east, false, 0.010, car, grown);
+  a.next = straightOn(west, true);
+  b.next = straightOn(east, false);
+  a.v = b.v = 10;
+  sim.step(0.4);
+  assert.equal(a.crossings.length + b.crossings.length, 2, "both straight movements are in the junction at once");
+});
+
+test("a side road that has waited gets its turn while the main road keeps coming", () => {
+  const { roads } = crossroads();
+  const west = roads.find((line) => line.cls === "primary" && line.pts[0] === 100);
+  const north = roads.find((line) => line.cls === "minor" && line.pts[1] === 100);
+  const straightOn = (line) => choices(line, true).find((next) => next.straight > 0.8);
+  const main = movement({ line: west, forward: true }, straightOn(west));
+  const side = movement({ line: north, forward: true }, straightOn(north));
+  const sim = new TrafficSim({ random: () => 0 });
+  const area = sim.areaOf(west.end);
+  const leader = {};
+  sim.hold(area, leader, main);
+  // Main-road cars keep joining their leader while the side road has only just arrived...
+  sim.wait(area, side, true);
+  assert.ok(sim.mayEnter(area, main));
+  assert.ok(!sim.mayEnter(area, side));
+  // ...but once it has waited past its turn, the main road stops joining and the side road goes next.
+  for (let i = 0; i < 70; i++) { sim.time += 0.1; sim.wait(area, side, true); }
+  assert.ok(!sim.mayEnter(area, main));
+  sim.release(leader, area);
+  assert.equal(sim.junctions.size, 0);
+  assert.ok(sim.mayEnter(area, side));
+  assert.ok(!sim.mayEnter(area, main));
+  // A wait nobody renews (that car turned away or left) stops counting after a second.
+  sim.time += 1.5;
+  assert.ok(sim.mayEnter(area, main));
+});
+
+test("a vehicle that cannot move for a long time leaves the road", () => {
+  const { roads } = tile([road("primary", [100, 1200, 3800, 1200], { oneway: 1 })]);
+  const [line] = roads;
+  const sim = new TrafficSim({ random: () => 0 });
+  const car = sim.add(line, true, 0.5, { length: 4.6 }, { grown: 1 });
+  line.closed = false;
+  car.jitter = 0; // a car that will not drive
+  car.v = 0;
+  for (let i = 0; i < 95; i++) sim.step(1);
+  assert.ok(car.leaving || !sim.cars.includes(car));
+});
+
+test("a road tile learns its offset to the drawn ground and ignores samples from coarse terrain", () => {
+  const tile = {};
+  let drop;
+  for (const sample of [34, 33.8, 42000, 34.2, -5000, 34.1, 33.9]) drop = learnDrop(tile, sample);
+  assert.ok(Math.abs(drop - 34) < 0.5, drop);
+  for (let i = 0; i < 40; i++) drop = learnDrop(tile, 6);
+  assert.equal(tile.drops.length, 31);
+  assert.equal(drop, 6);
 });

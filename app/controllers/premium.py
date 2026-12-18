@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.controllers.layers import read_layer
 from app.core.clock import monotonic
 from app.core.config import API_PREFIX
-from app.services import finder, realtime
+from app.services import director_agent, finder, realtime
 from app.services.feeds import premium
 from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
@@ -107,6 +107,14 @@ class AssistantRequest(BaseModel):
     provider: Literal["local", "gemini", "openai"] | None = None
 
 
+class PlanRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+
+
+class WarmRequest(BaseModel):
+    locale: str = Field(default="en", max_length=12)
+
+
 class FindPlan(BaseModel):
     """What to look for, as the assistant or the command parser filled it in. Data only: nothing in it is run."""
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
@@ -184,6 +192,35 @@ async def prepare_local_assistant(request: Request, retry: bool = False) -> dict
     local = request.app.state.local_assistant
     local.start(retry=retry)
     return local.status()
+
+
+@router.post("/assistant/plan", summary="Split a request into tasks with the local model (the Director's one model step)")
+async def assistant_plan(request: Request, body: PlanRequest) -> dict:
+    local = _ready_local(request)
+    try:
+        return {"tasks": await director_agent.split(local, body.text)}
+    except RuntimeError as error:
+        raise HTTPException(502, "Local AI could not split this request. Try again in a moment.") from error
+
+
+@router.post("/assistant/local/warm", summary="Load the local model and read the assistant's instructions ahead of a request")
+async def warm_local_assistant(request: Request, body: WarmRequest) -> dict:
+    local = _ready_local(request)
+    locale = body.locale if body.locale in premium.LANGUAGES else "en"
+    try:
+        return {"warm": True, "ms": await premium.warm_local(local, locale)}
+    except RuntimeError as error:
+        raise HTTPException(502, "Local AI could not load. Try again in a moment.") from error
+
+
+def _ready_local(request):
+    if not local_browser(request) or request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "Local AI is available from the local app.")
+    local = request.app.state.local_assistant
+    if local.state != "ready":
+        local.start()
+        raise HTTPException(503, local.detail or "Local AI is getting ready.")
+    return local
 
 
 @router.get("/assistant/realtime", summary="Whether realtime voice is configured for this local browser, and with whom")

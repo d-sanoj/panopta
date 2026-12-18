@@ -18,6 +18,9 @@ import { currentLocale, t, tf } from "./i18n.js";
 import { lineIcon } from "./searchbox.js";
 import { satellitePasses } from "./workflows.js";
 import { control } from "./controls.js";
+import { createDirector, fixedStep } from "./agent-director.js";
+import { createOperator } from "./agent-operator.js";
+import { createStateReader } from "./agent-state.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -97,6 +100,7 @@ export function createAssistant(app, { api, say }) {
     const next = choices.includes(preferred) ? preferred : choices.includes("local") ? "local" : preferredCloud ?? null;
     if (provider !== next) { provider = next; paintStart(); }
     updateProviderStatus();
+    if (!bar.hidden) warm();
   }
 
   function pollLocal() {
@@ -213,6 +217,7 @@ export function createAssistant(app, { api, say }) {
   function openBar() {
     showBar(true);
     input.focus();
+    warm();
   }
   button.addEventListener("click", () => {
     const typed = ui.search?.take();
@@ -1169,96 +1174,120 @@ export function createAssistant(app, { api, say }) {
     return withEvidence ? { reply, evidence } : reply;
   }
 
+  // --- The agents --------------------------------------------------------------------------------
+  // Each request goes to the Director (agent-director.js), which plans it as steps and has each one done by
+  // the Operator (a named control), an action below, or the model agent, checking every step against the
+  // screen (agent-state.js, agent-checker.js). The scratchpad of the last request is `lastRun`.
+  let clockParts = {};
+  const reader = createStateReader({ earth, layers, air, info, results, nav, get clock() { return clockParts.clock; } });
+  const openPanel = () => document.querySelector('.rail-button[aria-expanded="true"]')?.dataset.id ?? null;
+  // Where a control's area usually lives, so the Operator opens the right panel first.
+  const PANEL_OF = { route: "navigate", street: "navigate", imagery: "imagery", stories: "stories", story: "stories", keys: "keys",
+    library: "library", packs: "library", director: "director", tour: "director", draw: "director", layers: "active", context: "context" };
+  const operator = createOperator({
+    openers: () => [
+      ...Array.from(document.querySelectorAll('[data-control="panel.open"]'), (rail) => ({
+        name: `panel:${rail.dataset.id}`,
+        likely: (id) => id.startsWith(`${rail.dataset.id}.`) || PANEL_OF[id.split(".")[0]] === rail.dataset.id,
+        async open() {
+          const was = openPanel();
+          ui.show(rail.dataset.id);
+          return () => { if (was) ui.show(was); else ui.close(); };
+        },
+      })),
+      ...(clockParts.clockUI ? [{
+        name: "timeline",
+        likely: (id) => id.startsWith("time."),
+        async open() {
+          const bar = clockParts.clockUI.bar, wasHidden = bar.hidden;
+          clockParts.clockUI.open();
+          return () => { if (wasHidden) bar.hidden = true; };
+        },
+      }] : []),
+    ],
+  });
+  const asSteps = (steps) => steps.map((step) => ({ kind: "action", name: step.name, args: step.args, label: describe(step) }));
+  // Fixed phrases, the spotlight and the keyless commands: everything that needs no model, for one clause.
+  function resolve(clause) {
+    const fixed = fixedStep(clause);
+    if (fixed) return [fixed];
+    if (parseSpotlight(clause)) return [{ kind: "local", label: clause, run: () => spotlightFrom(clause) }];
+    const plan = parseCommand(clause, layers.catalog ?? [], STORIES);
+    return plan.complete && plan.steps.length ? asSteps(plan.steps) : null;
+  }
+  // With no model to ask: a bare place name is marked and visited; anything else gets a hint.
+  function fallback(text) {
+    if (provider === "local" && local.state !== "ready") {
+      if (local.state === "idle") void prepareLocal();
+      return { say: local.state === "error" ? modelStatus.textContent : "Local AI is getting ready. You can still ask for weather, routes or satellite passes." };
+    }
+    const plan = parseCommand(text, layers.catalog ?? [], STORIES);
+    if (plan.unparsed.some(needsModel) || plan.unparsed.length !== 1 || /[?？]/.test(text) || plan.unparsed[0].split(/\s+/).length > 5) {
+      return { say: t("Without an AI key I understand plain commands: places, layers (“show earthquakes”, “hide flights”), styles (“thermal”), camera (“north up”, “orbit”), “follow BAW123”, “rewind 3 hours”, “military context”, “can I fly a drone here”. Add OPENAI_API_KEY or GEMINI_API_KEY for questions.") };
+    }
+    if (!plan.steps.some((step) => ["fly_to_place", "mark_place", "show_on_map"].includes(step.name))) plan.steps.unshift({ name: "mark_place", args: { place: plan.unparsed[0] } });
+    return asSteps(plan.steps);
+  }
+  async function act(step, text) {
+    if (step.kind === "local") return step.run();
+    if (!Object.hasOwn(ACTIONS, step.name)) throw new Error("This map tool is unavailable.");
+    const value = await ACTIONS[step.name](step.args ?? {}, text);
+    if (typeof value === "string") return { note: value };
+    return { ...(value ?? {}), note: value?.note ?? describe(step) };
+  }
+  const split = async (text) => (await getJSON(`${api}/assistant/plan`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(15000),
+  })).tasks;
+  const steps = document.createElement("ol");
+  steps.className = "ask-steps";
+  steps.dataset.noI18n = "";
+  const MARK = { pending: "·", running: "…", done: "✓", unchanged: "–", failed: "✗", waiting: "?" };
+  // The steps as they run: shown for a request of two or more steps, or when one did not simply work.
+  function paintSteps(pad) {
+    const show = pad.steps.length > 1 || pad.steps.some((step) => !["pending", "running", "done"].includes(step.status));
+    steps.replaceChildren(...(show ? pad.steps.map((step) => {
+      const row = document.createElement("li");
+      row.dataset.status = step.status;
+      row.title = step.why ?? "";
+      row.textContent = `${MARK[step.status] ?? ""} ${step.label ?? step.name ?? step.control}`;
+      return row;
+    }) : []));
+    if (show && steps.parentElement !== thread) output.after(steps);
+    if (!show) steps.remove();
+    follow();
+  }
+  const crew = createDirector({ reader, operate: operator.operate, resolve, split, act, ask: modelTurn, fallback, onChange: paintSteps });
+  let lastRun = null;
+
+  // Warm the local model when the assistant opens, so the first request does not wait ten seconds for it to
+  // load and read its instructions. It stays loaded five minutes after use; warming again after four.
+  let warmedAt = 0;
+  function warm() {
+    if (provider !== "local" || local.state !== "ready" || Date.now() - warmedAt < 240000) return;
+    warmedAt = Date.now();
+    getJSON(`${api}/assistant/local/warm`, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ locale: currentLocale() }), signal: AbortSignal.timeout(30000) }).catch(() => { warmedAt = 0; });
+  }
+
   async function ask(text) {
     text = text.trim();
     if (!text || busy) return;
     beginTurn(text);
     busy = true;
+    picker.disabled = true;
     try {
-      const quick = await (async () => { try { return spotlightFrom(text) ?? await command(text, true); } catch (error) { return error.message; } })();
-      if (quick) {
-        const message = typeof quick === "string" ? quick : quick.reply;
-        output.textContent = message;
-        if (quick.evidence) showEvidence(quick.evidence);
-        showOrb(message, false);
-        if (voiceUsed) await speak(message);
-        setTimeout(() => { if (!listening) orb.hidden = true; }, 3500);
-        return;
-      }
-      if (provider === "local" && local.state !== "ready") {
-        if (local.state === "idle") void prepareLocal();
-        const message = local.state === "error" ? modelStatus.textContent : "Local AI is getting ready. You can still ask for weather, routes or satellite passes.";
-        output.textContent = message;
-        showOrb(message, false);
-        return;
-      }
-      const selectedProvider = provider;
-      picker.disabled = true;
-      output.textContent = "Thinking…";
+      await providerReady;
+      const model = Boolean(provider) && (provider !== "local" || local.state === "ready");
       showOrb(`“${text}”`, true);
       bar.classList.add("is-busy");
-      const request = (path, body) => getJSON(`${api}${path}`, {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(50000),
-      });
-      let data = await request("/assistant", { text, context: context(), history: history.slice(-8), agent: true, ...(selectedProvider ? { provider: selectedProvider } : {}) });
-      const finished = [], notes = [], problems = [];
-      const prior = new Map();
-      const deadline = performance.now() + 90000;
-      const usage = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
-      function accumulate(pass) {
-        if (!pass.usage) return;
-        for (const key of Object.keys(usage)) usage[key] += pass.usage[key] || 0;
-      }
-      accumulate(data);
-      for (let round = 0; data.actions?.length && round < 4 && !data.limit_reached; round++) {
-        const receipts = [];
-        for (const action of data.actions.slice(0, 8)) {
-          let receipt;
-          const key = JSON.stringify(action);
-          if (prior.has(key)) {
-            receipt = { ...prior.get(key), already_executed: true };
-          } else {
-            try {
-              if (!Object.hasOwn(ACTIONS, action.name) || !action.args || typeof action.args !== "object" || Array.isArray(action.args)) {
-                throw new Error("This map tool or its arguments are unavailable.");
-              }
-              const value = await ACTIONS[action.name](action.args, text);
-              const note = typeof value === "string" ? value : value?.note;
-              const result = typeof value === "object" && value !== null ? value : {};
-              receipt = { ...result, ok: result.ok ?? true, note: note ?? describe(action) };
-              if (JSON.stringify(receipt).length > 8200) receipt = { ok: true, note: receipt.note?.slice(0, 1000), truncated: true };
-              if (receipt.note) notes.push(receipt.note);
-              if (receipt.ok) finished.push(action.name);
-              if (action.name !== "read_map_state") prior.set(key, receipt);
-            } catch (error) {
-              receipt = { ok: false, error: String(error.message).slice(0, 500) };
-              problems.push(receipt.error);
-            }
-          }
-          receipts.push(receipt);
-        }
-        if (!data.continuation || performance.now() >= deadline || receipts.every((item) => item.already_executed)) {
-          data = { reply: "", limit_reached: Boolean(data.continuation) };
-          break;
-        }
-        try {
-          data = await request("/assistant/continue", { token: data.continuation, results: receipts });
-          accumulate(data);
-        } catch (error) {
-          problems.push(error.message);
-          data = { reply: "" };
-        }
-      }
-      // Model preambles cannot confirm an action. Prefer the final, grounded answer and fall back to receipts.
-      const said = String(data.reply ?? "").replace(/\s*\[did:[\s\S]*$/, "").trim();
-      const reply = (said && !data.actions?.length && !data.limit_reached ? said :
-        [...notes, ...problems, data.limit_reached ? "I reached the action limit for this request." : ""].filter(Boolean).join(" "))
-        || "I could not complete that request.";
+      const pad = lastRun = await crew.run(text, { model, local: provider === "local" });
+      warmedAt = Date.now();
+      const reply = pad.reply;
       output.textContent = reply;
-      showEvidence([...prior.values()]);
-      meter(usage);
-      history.push({ role: "user", text }, { role: "assistant", text: `${reply}${finished.length ? ` [did: ${finished.join(", ")}]` : ""}` });
+      if (steps.isConnected) output.after(steps);
+      showEvidence(pad.evidence);
+      const did = pad.steps.filter((step) => step.status === "done").map((step) => step.kind === "action" ? `${step.name}${JSON.stringify(step.args ?? {})}` : step.control ?? step.kind);
+      history.push({ role: "user", text }, { role: "assistant", text: `${reply}${did.length ? ` [did: ${did.join("; ")}]` : ""}` });
       if (history.length > 16) history.splice(0, history.length - 16);
       showOrb(reply, false);
       if (voiceUsed) await speak(reply);
@@ -1272,6 +1301,71 @@ export function createAssistant(app, { api, say }) {
       picker.disabled = false;
       busy = false;
     }
+  }
+
+  // The model agent, for one task nothing else understands: the server's model calls this app's actions,
+  // as many as the task needs and in order, and answers from what they returned.
+  async function modelTurn(text) {
+    output.textContent = "Thinking…";
+    const request = (path, body) => getJSON(`${api}${path}`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(50000),
+    });
+    let data = await request("/assistant", { text, context: context(), history: history.slice(-8), agent: true, ...(provider ? { provider } : {}) });
+    const notes = [], problems = [];
+    const prior = new Map();
+    const deadline = performance.now() + 90000;
+    const usage = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
+    function accumulate(pass) {
+      if (!pass.usage) return;
+      for (const key of Object.keys(usage)) usage[key] += pass.usage[key] || 0;
+    }
+    accumulate(data);
+    for (let round = 0; data.actions?.length && round < 4 && !data.limit_reached; round++) {
+      const receipts = [];
+      for (const action of data.actions.slice(0, 8)) {
+        let receipt;
+        const key = JSON.stringify(action);
+        if (prior.has(key)) {
+          receipt = { ...prior.get(key), already_executed: true };
+        } else {
+          try {
+            if (!Object.hasOwn(ACTIONS, action.name) || !action.args || typeof action.args !== "object" || Array.isArray(action.args)) {
+              throw new Error("This map tool or its arguments are unavailable.");
+            }
+            const value = await ACTIONS[action.name](action.args, text);
+            const note = typeof value === "string" ? value : value?.note;
+            const result = typeof value === "object" && value !== null ? value : {};
+            receipt = { ...result, ok: result.ok ?? true, note: note ?? describe(action) };
+            if (JSON.stringify(receipt).length > 8200) receipt = { ok: true, note: receipt.note?.slice(0, 1000), truncated: true };
+            if (receipt.note) notes.push(receipt.note);
+            if (action.name !== "read_map_state") prior.set(key, receipt);
+          } catch (error) {
+            receipt = { ok: false, error: String(error.message).slice(0, 500) };
+            problems.push(receipt.error);
+          }
+        }
+        receipts.push(receipt);
+      }
+      if (!data.continuation || performance.now() >= deadline || receipts.every((item) => item.already_executed)) {
+        data = { reply: "", limit_reached: Boolean(data.continuation) };
+        break;
+      }
+      try {
+        data = await request("/assistant/continue", { token: data.continuation, results: receipts });
+        accumulate(data);
+      } catch (error) {
+        problems.push(error.message);
+        data = { reply: "" };
+      }
+    }
+    meter(usage);
+    // Model preambles cannot confirm an action. Prefer the final, grounded answer and fall back to receipts.
+    const said = String(data.reply ?? "").replace(/\s*\[did:[\s\S]*$/, "").trim();
+    const note = (said && !data.actions?.length && !data.limit_reached ? said :
+      [...notes, ...problems, data.limit_reached ? "I reached the action limit for this request." : ""].filter(Boolean).join(" "))
+      || "I could not complete that request.";
+    return { note, evidence: [...prior.values()], ok: !problems.length || notes.length > 0 };
   }
 
   form.addEventListener("submit", (event) => {
@@ -1423,5 +1517,8 @@ export function createAssistant(app, { api, say }) {
 
   /** Add actions the command bar and the model can call (military context, drone check, stories, clock). */
   const extend = (more) => Object.assign(ACTIONS, more);
-  return { ask: askOrStop, open: openBar, actions: ACTIONS, restoreFilter, extend, command, placemarks };
+  /** The clock and its timeline are made after the assistant; main.js hands them over for the agents. */
+  const attach = (parts) => { clockParts = { ...clockParts, ...parts }; };
+  return { ask: askOrStop, open: openBar, actions: ACTIONS, restoreFilter, extend, command, placemarks, attach,
+    operate: (step) => operator.operate(step), read: () => reader.read(), get lastRun() { return lastRun; } };
 }
