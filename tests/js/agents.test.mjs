@@ -101,6 +101,22 @@ test("the Director answers in plain words when the AI does, and gives up after i
   assert.match(stuck.answer, /could not finish/);
 });
 
+test("the Director does not take a sentence from code whose call failed, and says what failed when out of rounds", async () => {
+  const failed = { name: "do", args: ["show_on_map", { what: "hyderabad" }], status: "failed", note: "I have no data called “hyderabad”." };
+  const asked = [];
+  const replies = ["```js\nawait app.show_on_map({what: 'hyderabad'});\nreturn 'Hyderabad shown on the map.';\n```",
+    "```js\nawait app.fly_to_place({place: 'Hyderabad, Pakistan'});\nreturn 'Flying to Hyderabad, Pakistan.';\n```"];
+  const results = [{ ok: true, value: "Hyderabad shown on the map.", calls: [failed], ms: 1 },
+    { ok: true, value: "Flying to Hyderabad, Pakistan.", calls: [{ name: "do", args: ["fly_to_place"], status: "done" }], ms: 1 }];
+  const pad = await createDirector({ think: async (turn) => { asked.push(structuredClone(turn)); return { reply: replies.shift() }; },
+    runner: { run: async () => results.shift() } }).run("show me hyderabad");
+  assert.equal(pad.answer, "Flying to Hyderabad, Pakistan.");
+  assert.match(asked[1].steps[0].result, /^Hyderabad shown on the map\.\nBut these calls went like this:\napp\.do\("show_on_map".*failed: I have no data called “hyderabad”\./s);
+  const out = await createDirector({ rounds: 2, think: async () => ({ reply: "```js\nawait app.show_on_map({}); return 'Done.';\n```" }),
+    runner: { run: async () => ({ ok: true, value: "Done.", calls: [failed], ms: 1 }) } }).run("show me hyderabad");
+  assert.equal(out.answer, "I have no data called “hyderabad”.");
+});
+
 test("the Operator picks the option and the element meant", () => {
   const select = { options: [["1", "Real time"], ["60", "1 min / s"], ["600", "10 min / s"], ["3600", "1 h / s"]].map(([value, textContent]) => ({ value, textContent })) };
   assert.equal(pickOption(select, "60").value, "60");

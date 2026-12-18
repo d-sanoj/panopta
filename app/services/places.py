@@ -139,6 +139,37 @@ def airports():
 
 
 @lru_cache(maxsize=1)
+def countries():
+    """Every country's names (CLDR, in the interface's languages) folded, to its ISO code."""
+    payload = json.loads((DATA_DIR / "places" / "countries.json").read_text())
+    return {fold(name): code for code, names in payload["rows"].items() for name in names if fold(name)}
+
+
+def country_code(text):
+    """The ISO code a country's name stands for ("the USA", "Pakistán"), or None."""
+    name = fold(text)
+    return countries().get(name) or countries().get(name.removeprefix("the "))
+
+
+def country_scope(query):
+    """ "Hyderabad, Pakistan", "Hyderabad in Pakistan" or "Hyderabad Pakistan" as ("Hyderabad", "PK", how), where
+    how says whether a comma or "in" set the country apart (explicit) or it was only the last words."""
+    for separator, explicit in ((",", True), (" in ", True)):
+        head, found, tail = query.rpartition(separator) if separator == "," else query.lower().rpartition(separator)
+        if found and head.strip():
+            code = country_code(tail)
+            if code:
+                return query[:len(head)].strip(), code, explicit
+    words = query.split()
+    for size in (3, 2, 1):
+        if len(words) > size:
+            code = country_code(" ".join(words[-size:]))
+            if code:
+                return " ".join(words[:-size]), code, False
+    return None
+
+
+@lru_cache(maxsize=1)
 def landmark_index():
     with gzip.open(DATA_DIR / "places" / "landmarks.json.gz", "rt", encoding="utf-8") as source:
         rows = json.load(source)["rows"]
@@ -218,10 +249,10 @@ def local_places(query, limit=8, *, near=None):
 def drop_copies(matches):
     """Wikidata also holds the cities and airports the other packs list (Paris, DFW). Those rows carry
     population, codes and the right zoom, so the Wikidata copy a few hundred metres away is dropped."""
-    anchors = [(lat, lon, fold(name), kind) for _, _, lat, lon, name, _, kind, _ in matches if kind != "landmark"]
+    anchors = [(lat, lon, fold(name), kind) for _, _, lat, lon, name, _, kind, *_ in matches if kind != "landmark"]
 
     def copy(match):
-        _, _, lat, lon, name, _, kind, _ = match
+        _, _, lat, lon, name, _, kind, *_ = match
         return kind == "landmark" and any(
             abs(lat - other_lat) < 0.03 and abs(lon - other_lon) < 0.03
             and (other_kind == "airport" or fold(name) == other_name)
@@ -234,7 +265,24 @@ def named_places(query, near, limit):
     needle = fold(query)
     if len(needle) < 2:
         return []
+    matches = place_matches(query, needle)
+    # A country after the name ("Hyderabad, Pakistan") picks among places that share it. Only when the whole
+    # text names nothing exactly: "New Mexico" and "Papua New Guinea" stay themselves. A country set apart by a
+    # comma or "in" with no match there leaves the search to the place service rather than another country's.
+    scope = None if any(match[0] <= 2 for match in matches) else country_scope(query)
+    if scope:
+        place, country, explicit = scope
+        inside = [match for match in place_matches(place, fold(place)) if match[8] == country]
+        if explicit or any(match[0] <= 2 for match in inside):
+            matches = inside
+    return ordered(matches, near, limit)
 
+
+def place_matches(query, needle):
+    """Every bundled airport, city and landmark the text names, as
+    (rank, notability, lat, lon, title, subtitle, kind, zoom, country); a lower rank is a closer match."""
+    if len(needle) < 2:
+        return []
     matches = []
     code = query.upper()
     for label, row in airports():
@@ -249,7 +297,7 @@ def named_places(query, near, limit):
         else:
             continue
         title = f"{name} ({iata or ident})"
-        matches.append((rank, 100 if size == "large_airport" else 20, lat, lon, title, f"Airport · {city}, {country}", "airport", 13))
+        matches.append((rank, 100 if size == "large_airport" else 20, lat, lon, title, f"Airport · {city}, {country}", "airport", 13, country))
     for folded, row in cities():
         if folded == needle:
             rank = 1
@@ -261,13 +309,16 @@ def named_places(query, near, limit):
             continue
         name, lat, lon, population, country, _wikidata = row
         matches.append((rank, 25 * math.log10(max(1, population)), lat, lon, name,
-                        f"City · {country} · population {population:,}", "city", 11))
+                        f"City · {country} · population {population:,}", "city", 11, country))
 
     for rank, row in landmark_matches(needle):
         name, lat, lon, sitelinks, kind, country = row[:6]
         subtitle = " · ".join(part for part in (kind[:1].upper() + kind[1:] or "Landmark", country, "Wikidata") if part)
-        matches.append((rank, sitelinks, lat, lon, name, subtitle, "landmark", 15))
+        matches.append((rank, sitelinks, lat, lon, name, subtitle, "landmark", 15, country))
+    return matches
 
+
+def ordered(matches, near, limit):
     def order(match):
         rank, notability, lat, lon, name, *_ = match
         distance = 0
@@ -279,7 +330,7 @@ def named_places(query, near, limit):
         return rank, distance, -notability, name
 
     results = []
-    for _, _, lat, lon, name, subtitle, kind, zoom in sorted(drop_copies(matches), key=order):
+    for _, _, lat, lon, name, subtitle, kind, zoom, _country in sorted(drop_copies(matches), key=order):
         if kind == "landmark" and SETTLEMENT_KIND.search(subtitle):
             zoom = 11
         feature = point(lon, lat, name, subtitle, Kind=kind, Zoom=zoom)

@@ -62,3 +62,24 @@ def test_short_plus_code_needs_a_reference():
 def test_nonsense_finds_nothing():
     assert local_places("qqzzxxyyw", 5) == []
     assert local_places("", 5) == []
+
+
+@pytest.mark.parametrize("query", ["Hyderabad, Pakistan", "Hyderabad Pakistan", "hyderabad in pakistan", "Hyderabad, Pakistán", "Hyderabad, باكستان"])
+def test_a_country_after_the_name_picks_that_countrys_place(query):
+    # The airport's Wikidata alias "Hyderabad, Pakistan Airport" used to win, and the plain name meant India.
+    first = local_places(query)[0]
+    assert first.properties["title"] == "Hyderabad" and "PK" in first.properties["subtitle"], first.properties
+    assert "IN" in local_places("Hyderabad")[0].properties["subtitle"]
+    assert "IN" in local_places("Hyderabad, India")[0].properties["subtitle"]
+
+
+def test_a_country_word_inside_a_name_is_left_alone():
+    assert local_places("New Mexico")[0].properties["title"] == "New Mexico"
+    assert local_places("Papua New Guinea")[0].properties["title"] == "Papua New Guinea"
+    assert "FR" in local_places("Paris France")[0].properties["subtitle"]
+    assert "US" in local_places("Springfield in the USA")[0].properties["subtitle"]
+
+
+def test_a_named_country_with_no_such_place_leaves_it_to_the_place_service():
+    # "Georgia" is a country too; Atlanta is not in it, so the search goes on to the place service.
+    assert local_places("Atlanta, Georgia") == []

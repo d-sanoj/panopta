@@ -302,6 +302,11 @@ which is why 3D cities outside well-mapped OSM areas look flat.
     proximity and notability, and uses the remote geocoders only when the bundled data has no match.
     Full and short plus codes, MGRS, and WGS84 UTM work locally. The `landmark_search` smoke check
     covers the API, the search box, and the assistant's fly-to action.
+  - A country after the name ("Hyderabad, Pakistan", "Hyderabad in Pakistan", "Paris France") keeps only that
+    country's matches (`country_scope` in `places.py`, names from `app/data/places/countries.json`, CLDR in the
+    interface's languages). Before, an airport's alias won and plain "Hyderabad" meant India. It applies only
+    when the whole text names nothing exactly ("New Mexico" stays the state), and a country with no such place
+    ("Atlanta, Georgia") goes on to the remote geocoders.
 - Verified (headless Chromium): "show the apple park" → Cupertino, "show me DFW", Taj Mahal,
   Springfield IL, earthquakes in Japan (3, framed), DFW→Apple Park flight route, recent imagery of Apple
   Park, nonsense place → readable "couldn't find" message, no page errors.

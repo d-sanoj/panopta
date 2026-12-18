@@ -229,6 +229,13 @@ export function createAssistant(app, { api, say }) {
   // `hint` is the model's own idea of where the place is ({ lat, lon }); see resolvePlace.
   const hintOf = (lat, lon) => (lat != null && lon != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)) ? { lat: Number(lat), lon: Number(lon) } : null);
   const findPlace = (name, hint) => resolvePlace(api, name, hint ?? (isShortPlusCode(name) ? earth.center() : null));
+  // "Hyderabad (City, PK)": the place found, with what it is and where, so the AI and the person can see which
+  // of several places with that name it went to.
+  const placeWithWhere = (found) => {
+    const where = String(found.subtitle ?? "").split("·").map((part) => part.trim())
+      .filter((part) => part && !/wikidata|openstreetmap|nominatim|photon|population/i.test(part)).slice(0, 2).join(", ");
+    return where ? `${found.name} (${where})` : found.name;
+  };
   // Flying to a place marks it too; "there" (or "it") is the place marked last.
   async function flyToPlace(name, view, hint) {
     const last = placemarks.last();
@@ -796,7 +803,7 @@ export function createAssistant(app, { api, say }) {
     },
     fly_to_place: async ({ place, view, lat, lon }) => {
       lastPlace = await flyToPlace(place, view, hintOf(lat, lon));
-      return { note: tf("Flying to {place}.", { place: lastPlace.name }), place: lastPlace };
+      return { note: tf("Flying to {place}.", { place: placeWithWhere(lastPlace) }), place: lastPlace };
     },
     // "Where is the Taj Mahal", "show me Paris": the place is marked and the camera goes there.
     mark_place: async ({ place, lat, lon }) => {
@@ -807,8 +814,7 @@ export function createAssistant(app, { api, say }) {
         if (channel?.status === "ok") return channel;
         throw error;
       }
-      const where = String(found.subtitle ?? "").split("·").map((part) => part.trim()).filter((part) => part && !/wikidata|openstreetmap|nominatim|photon/i.test(part)).slice(0, 2).join(", ");
-      return tf("Marked {place}.", { place: where ? `${found.name} (${where})` : found.name });
+      return tf("Marked {place}.", { place: placeWithWhere(found) });
     },
     clear_marks: () => { placemarks.clear(); return t("Marks cleared."); },
     population_near: async ({ place, lat, lon, radius_km }) => {

@@ -4,8 +4,8 @@
 // actions, the place search, the layers' data) are what the code calls through `app`.
 //
 // One request is a few rounds: model → code → run → result → model. A script that returns a sentence has
-// finished the request and its sentence is the answer; one that returns data, or fails, sends that back to the
-// model. Every round goes in a scratchpad (`lastRun`): the code, what it returned, each call it made, and the
+// finished the request and its sentence is the answer, unless a call it made failed: a sentence written before
+// the results were in cannot say so. That round, like one that returns data or throws, goes back to the model. Every round goes in a scratchpad (`lastRun`): the code, what it returned, each call it made, and the
 // milliseconds the model and the code took.
 
 import { clip, extractCode } from "./agent-runner.js";
@@ -45,17 +45,24 @@ export function createDirector({ think, runner, onChange = () => {}, rounds = 5 
       pad.timings.code += result.ms;
       Object.assign(entry, { status: result.ok ? "done" : "failed", value: result.value, error: result.error, calls: result.calls, ms: result.ms });
       changed();
-      if (result.ok && typeof result.value === "string" && result.value.trim()) {
+      const failed = result.calls.filter((call) => call.status === "failed");
+      if (result.ok && typeof result.value === "string" && result.value.trim() && !failed.length) {
         pad.answer = result.value.trim();
         pad.ok = true;
         break;
       }
-      // Back to the model: what the code returned, or its error and which calls had already worked (so it does
-      // not repeat them).
-      steps.push({ code, result: (result.ok ? (result.value == null ? "nothing (null)" : clip(result.value))
-        : `Error: ${result.error}${result.calls.length ? `\nCalls before the error:\n${summary(result.calls)}` : ""}`) + fieldsRead(result.calls) });
+      // Back to the model: what the code returned, or its error, with every call and whether it worked (so it
+      // does not repeat the ones that did, and does not claim the ones that did not).
+      const said = result.ok ? (result.value == null ? "nothing (null)" : clip(result.value)) : `Error: ${result.error}`;
+      steps.push({ code, result: (failed.length || !result.ok) && result.calls.length
+        ? `${said}\nBut ${failed.length ? "these calls" : "the calls before the error"} went like this:\n${summary(result.calls)}${fieldsRead(result.calls)}`
+        : said + fieldsRead(result.calls) });
     }
-    if (pad.answer == null) pad.answer = "I could not finish that in a few tries. Try saying it another way.";
+    if (pad.answer == null) {
+      // Out of rounds: say what did not work rather than leave the person guessing.
+      const notes = [...new Set(pad.rounds.at(-1)?.calls?.filter((call) => call.status === "failed").map((call) => call.note).filter(Boolean) ?? [])];
+      pad.answer = notes.length ? notes.join(" ") : "I could not finish that in a few tries. Try saying it another way.";
+    }
     pad.timings.total = Math.round(performance.now() - started);
     changed();
     return pad;
