@@ -391,6 +391,8 @@ export function createDirector(earth, { say, getScene, setScene }) {
     panel, setTool, play, stop, orbit, fromHash, snapshot, restore, copyLink, download,
     addShot: () => { shots.push(shot()); save(); render(); },
     clearDrawings: () => { drawings = []; redraw(); },
+    /** The last area the person drew, as [lon, lat] points, or null. */
+    get drawnArea() { return drawings.findLast((item) => item.type === "area" && item.points.length >= 3)?.points ?? null; },
     get shotCount() { return shots.length; },
   };
 }

@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from time import time
 
 from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape
+from app.services.feeds.http import FeedError
 from app.services.feeds.live import CACHE, ROOT, _pm25_color, _polygons
 from app.services.feeds.world import distance_km
 
@@ -142,21 +143,36 @@ async def _gbfs_build(client):
     _gbfs["systems"] = systems
 
 
+def _start_gbfs(client):
+    def finished(task):
+        if not task.cancelled() and task.exception() is not None:
+            # Keep the previous index. A failed first build can retry after a short cooldown.
+            _gbfs["retry"] = time() + 300
+        if _gbfs["task"] is task:
+            _gbfs["task"] = None
+
+    _gbfs["done"] = 0
+    task = asyncio.create_task(_gbfs_build(client))
+    _gbfs["task"] = task
+    task.add_done_callback(finished)
+
+
 def _gbfs_systems(client):
     if _gbfs["systems"] is None and GBFS_INDEX.exists():
         saved = json.loads(GBFS_INDEX.read_text())
         _gbfs["systems"] = saved["systems"]
         if time() - saved.get("built", 0) > 30 * 86400:
-            _gbfs["systems"] = saved["systems"]  # keep using it while a fresh index builds
-            _gbfs["task"] = asyncio.create_task(_gbfs_build(client))
-    if _gbfs["systems"] is None and not _gbfs["task"]:
-        _gbfs["task"] = asyncio.create_task(_gbfs_build(client))
+            _start_gbfs(client)
+    if _gbfs["systems"] is None and not _gbfs["task"] and time() >= _gbfs.get("retry", 0):
+        _start_gbfs(client)
     return _gbfs["systems"]
 
 
 async def gbfs_vehicles(client, lat, lon):
     systems = _gbfs_systems(client)
     if systems is None:
+        if time() < _gbfs.get("retry", 0):
+            raise FeedError("The shared mobility index could not load. Try again in five minutes.")
         return [], (f"Finding where each of the world's shared-mobility systems operates (first run only): "
                     f"{_gbfs['done']} of {_gbfs['total'] or '~1,300'} checked. Try again in a few minutes.")
     near = sorted(((distance_km(lat, lon, s["lat"], s["lon"]), s) for s in systems

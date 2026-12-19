@@ -1,5 +1,6 @@
 {
  "_meta": {
+  "3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.": "3D モデルは現在利用できません: {name}。代わりに OpenStreetMap の 3D 建物を表示しています。",
   "locale": "ja",
   "language": "Japanese",
   "machine": true,

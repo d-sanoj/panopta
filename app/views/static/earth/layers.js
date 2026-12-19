@@ -291,6 +291,17 @@ export function createLayers(earth, { api, say }) {
 
   function setSpotlight(spec) {
     const match = spec ? matcherFor(spec) : null;
+    // Reject an empty selection before changing colors or suppressing labels.
+    if (match && ![...states.values()].some((st) => {
+      if (!st.selected || (spec.layers?.length && !spec.layers.includes(st.layer.id))) return false;
+      for (const collection of collectionsOf(st)) {
+        for (let i = 0; i < collection.length; i++) {
+          const feature = collection.get(i).id?.feature;
+          if (feature && match(feature)) return true;
+        }
+      }
+      return false;
+    })) return 0;
     spotlight = match ? { spec, match, layerIds: spec.layers?.length ? new Set(spec.layers) : null } : null;
     for (const st of states.values()) if (st.selected) paintSpotlight(st);
     notify();
@@ -715,7 +726,8 @@ export function createLayers(earth, { api, say }) {
   // Show exactly these features of a layer, without loading the rest of it: what a request such as "show me TV99"
   // found. They stay as they are until the layer is turned off, except with `keep`, where the layer goes on
   // refreshing and shows only the features `keep` accepts (aircraft move).
-  function pin(id, features, { keep = null, spec = null, fetchedAt = null, stale = false, note = "" } = {}) {
+  // `reload(signal)` brings the same features up to date, for things that move; the feed itself is not read.
+  function pin(id, features, { keep = null, spec = null, fetchedAt = null, stale = false, note = "", reload = null } = {}) {
     const st = states.get(id);
     if (!st || st.layer.mode !== "data") return false;
     pendingLayers.delete(st);
@@ -728,9 +740,33 @@ export function createLayers(earth, { api, say }) {
     document.dispatchEvent(new CustomEvent("earth:layerdata", { detail: { id, layer: st.layer, features } }));
     document.dispatchEvent(new CustomEvent("earth:layerfilter", { detail: { id, filtered: true } }));
     if (keep) st.timer = setTimeout(() => refresh(st), Math.max(15, st.layer.refresh) * 1000);
+    if (reload) st.timer = setTimeout(() => renew(st, reload), Math.max(15, st.layer.refresh) * 1000);
     notify();
     scene.requestRender();
     return true;
+  }
+
+  async function renew(st, reload) {
+    if (!st.pinned || !st.selected) return;
+    const controller = st.controller = new AbortController();
+    try {
+      if (!document.hidden) {
+        const next = await reload(controller.signal);
+        if (!st.pinned || !st.selected || st.controller !== controller) return;
+        Object.assign(st, { features: next.features, fetchedAt: next.fetched_at, status: next.stale ? "stale" : "ok", error: null });
+        drawFeatures(st, st.features);
+        earth.governor.burst(800);
+        notify();
+      }
+    } catch (error) {
+      if (error.name === "AbortError" || !st.pinned || !st.selected || st.controller !== controller) return;
+      st.status = "stale"; // the last positions stay, marked as old
+      notify();
+    }
+    if (st.controller === controller) {
+      st.controller = null;
+      st.timer = setTimeout(() => renew(st, reload), Math.max(15, st.layer.refresh) * 1000);
+    }
   }
 
   function setLayers(ids, on) {

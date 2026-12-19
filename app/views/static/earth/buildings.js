@@ -350,7 +350,8 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   };
   const flying = () => Boolean(earth.air?.following);
   // The photoreal tiles and the national city meshes carry their own buildings.
-  const allowed = () => enabled && !earth.photoreal?.show && !earth.cityMeshInView();
+  // Where one of those did not load, these stand in for it, whatever the switch says, until it draws something.
+  const allowed = () => !earth.photoreal?.show && (earth.standInHere() || (enabled && !earth.cityMeshInView()));
   const queue = [];
   // An explicitly configured offline archive remains available.
   const localArchive = earth.config.local_building_archive;
@@ -833,8 +834,11 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
 
   return {
     get enabled() { return enabled; },
+    /** Shown here, by the switch or in place of a 3D model that did not load. */
+    get active() { return allowed(); },
     setEnabled(on) {
       enabled = on;
+      if (!on) earth.hideStandIns();
       sync();
       if (on) plan();
     },

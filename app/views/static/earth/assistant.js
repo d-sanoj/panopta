@@ -8,13 +8,17 @@ import { Cesium } from "./scene.js";
 import { AIR_LAYERS } from "./air.js";
 import { boundsOf, framed, padded } from "./bounds.js";
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
+import { createLiveLink } from "./live.js";
 import { createRealtimeVoice } from "./realtime.js";
 import { createPlacemarks, meansLastMark } from "./placemark.js";
-import { codeName, createAnalyst, describe as describeAnswer, numberOf, resolveField } from "./analyst.js";
+import { analystFilters, codeName, createAnalyst, describe as describeAnswer, numberOf, resolveField } from "./analyst.js";
 import { currentLocale, t, tf } from "./i18n.js";
 import { lineIcon } from "./searchbox.js";
 import { satellitePasses } from "./workflows.js";
 import { control } from "./controls.js";
+import { createWorkspace } from "./workspace.js";
+import { createPlanRunner } from "./plan-runner.js";
+import { sameNumbers } from "./plan-text.js";
 import { createDirector } from "./agent-director.js";
 import { createOperator } from "./agent-operator.js";
 import { createRunner } from "./agent-runner.js";
@@ -30,6 +34,7 @@ const SATELLITE_GROUPS = ["sat-stations", "sat-imaging", "sat-weather", "sat-gns
 
 export function createAssistant(app, { api, say }) {
   const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select } = app;
+  const workspace = createWorkspace(app, api, say, showMatches);
   const placemarks = createPlacemarks(earth);
   const button = document.querySelector("#ask-button");
   const bar = document.querySelector("#ask");
@@ -183,8 +188,10 @@ export function createAssistant(app, { api, say }) {
     follow();
   }
   fresh.addEventListener("click", () => {
-    if (busy) return;
+    if (busy) request?.abort();
     history.length = 0;
+    workspace.clearAll();
+    planner.reset();
     lastPlace = null;
     for (const node of thread.querySelectorAll(".ask-said, .ask-past, .ask-evidence")) node.remove();
     output.textContent = "";
@@ -388,28 +395,33 @@ export function createAssistant(app, { api, say }) {
     const right = Math.max(0, ...boxes(".panels > *").map((box) => width - box.left));
     return { left: left / width, right: right / width, aspect: width / Math.max(1, height) };
   }
+  /** Resolves when the camera gets there, or when something else takes it over. */
   function flyToBox(box, pad = 0.15) {
     const [w, s0, e, n] = framed(padded(box, pad), covered());
-    earth.viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(w, s0, e, n),
-      duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 2.5 });
+    return new Promise((resolve) => {
+      earth.viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(w, s0, e, n), complete: resolve, cancel: resolve,
+        duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 2.5 });
+    });
+  }
+
+  async function searchSnapshot(st, centre, region) {
+    if (!centre && !region && st.features && !st.filter && !results.current?.pins?.[st.layer.id]) {
+      return { features: st.features, fetched_at: st.fetchedAt, stale: st.status === "stale", note: st.note };
+    }
+    const [west, south, east, north] = region?.bbox ?? [];
+    const place = centre ?? (region ? { lat: (north + south) / 2, lon: (west + east) / 2 } : earth.center());
+    const params = new URLSearchParams();
+    if (st.layer.local) { params.set("lat", place.lat); params.set("lon", place.lon); }
+    if (st.layer.id === "meteor-archive" && layers.archiveDay) params.set("day", layers.archiveDay);
+    return getJSON(api + "/layers/" + st.layer.id + "/features?" + params, { signal: AbortSignal.timeout(15000) });
   }
 
   async function findFeatures({ layer: id, region: regionName, match, minimum, region_lat, region_lon }) {
     const st = layers.state(id);
     if (!st || st.layer.mode === "reference") throw new Error(`There is no layer called ${id}.`);
     if (st.layer.mode !== "data") throw new Error(`${st.layer.name} is an image layer, so it cannot be searched or listed. It is on now.`);
-    if (results.current?.pins) results.close(); // an exact request holds only part of a layer
     const region = regionName ? await regionOf(regionName, hintOf(region_lat, region_lon)) : null;
-    const owned = st.selected && !(results.current?.owned ?? []).includes(id) ? [] : [id];
-    // Layers fetched around the view centre need the camera there first.
-    if (region && st.layer.local) {
-      flyToBox(region.bbox);
-      await wait(2900);
-      if (st.selected) layers.refresh(id);
-    }
-    if (!st.selected) layers.setLayer(id, true);
-    await waitForLayers([id], 15000);
-    if (st.status === "error") throw new Error(`${st.layer.name} could not load: ${st.error}`);
+    const snapshot = await searchSnapshot(st, null, region);
     const inside = region ? regionTest(region) : null;
     const words = String(match ?? "").toLowerCase().split(/\s+/).filter((word) => word.length > 1);
     const floor = Number.isFinite(Number(minimum)) ? Number(minimum) : null;
@@ -419,7 +431,7 @@ export function createAssistant(app, { api, say }) {
       if (floor != null) { const v = rankOf(feature); if (v == null || v < floor) return false; }
       return true;
     };
-    const found = (st.features ?? []).filter(keep);
+    const found = snapshot.features.filter(keep);
     found.sort((a, b) => (rankOf(b) ?? -Infinity) - (rankOf(a) ?? -Infinity));
     const kind = (feature) => kindOf(st, feature);
     const items = found.map((feature) => ({
@@ -443,8 +455,8 @@ export function createAssistant(app, { api, say }) {
       kicker: "Search results", title, region, items,
       summary: found.length ? `${found.length.toLocaleString()} found. Only these are shown on the globe; × clears the search.` : null,
       empty: `No ${st.layer.name.toLowerCase()} ${scope} right now.`,
-      filters: { [id]: keep }, owned,
-      specs: { [id]: { match: match ?? null, minimum: floor, region: regionName ?? null, region_lat: region_lat ?? null, region_lon: region_lon ?? null } },
+      pins: found.length ? { [id]: [found, { keep, fetchedAt: snapshot.fetched_at, stale: snapshot.stale,
+        spec: { match: match ?? null, minimum: floor, region: regionName ?? null, region_lat, region_lon } }] } : null,
     });
     if (region) flyToBox(region.bbox);
     else if (found.length) { const box = boundsOf(found.map(pointOf).filter(Boolean)); if (box) flyToBox(box, 0.25); }
@@ -455,6 +467,7 @@ export function createAssistant(app, { api, say }) {
   // --- Analyst queries ("how many flights over Texas", "strongest earthquake near Tokyo") ----------
   // Answered from what the layers have already loaded (analyst.js); the rows open in the results list.
   const analyst = createAnalyst();
+  const analystOwner = new WeakMap();
   async function analystQuery({ layers: ids = [], layer, region: regionName, region_lat, region_lon, near, near_lat, near_lon, radius_km,
     scope = null, filters = [], match, aggregate, field, group_by, sort_by, order, limit, follow_up = false }) {
     const wanted = [...new Set([...(Array.isArray(ids) ? ids : [ids]), ...(layer ? [layer] : [])].filter(Boolean))];
@@ -465,22 +478,35 @@ export function createAssistant(app, { api, say }) {
       if (st.layer.mode !== "data") throw new Error(`${st.layer.name} is an image layer, so it cannot be counted.`);
       return st;
     });
-    if (!followUp && results.current?.pins) results.close(); // an exact request holds only part of a layer
     if (!followUp && !states.length) throw new Error("Which layer should I look at? For example flights, ships or earthquakes.");
-    const region = regionName ? await regionOf(regionName, hintOf(region_lat, region_lon)) : null;
+    // A global scope is not a place name. Geocoding "world" can return a single building.
+    const globalScope = ["world", "worldwide", "global", "earth"].includes(String(regionName).trim().toLowerCase());
+    const region = regionName && !globalScope ? await regionOf(regionName, hintOf(region_lat, region_lon)) : null;
     const centre = near ? await findPlace(near, hintOf(near_lat, near_lon)) : null;
-    // Layers fetched around the view need the camera over the area first.
-    if (region && states.some((st) => st.layer.local)) { flyToBox(region.bbox); await wait(2900); }
-    if (centre && states.some((st) => st.layer.local)) {
-      earth.flyTo({ lon: centre.lon, lat: centre.lat, range: Math.max(20000, (Number(radius_km) || 50) * 2600), pitch: -60, duration: 2.5 });
-      await wait(2900);
+    // One layer, with nothing only this page knows about: the same checked search every other request uses. A count
+    // leaves the globe alone, and a region is its border.
+    const own = [group_by, field, ...filters.map((rule) => rule.field)].some((name) => /^(airline|registration country)$/i.test(String(name ?? "")));
+    if (!followUp && states.length === 1 && !match && !own && (limit ?? 50) <= 100 && filters.every((rule) => rule.op !== "starts")) {
+      const closest = ["distance", "closest", "distance_km"].includes(sort_by);
+      const extreme = ["max", "min"].includes(aggregate) && field;
+      const average = ["avg", "average", "mean", "sum", "total"].includes(aggregate) && field;
+      const rank = extreme ? field : closest ? "distance_km" : sort_by;
+      const at = region ? { kind: "region", name: regionName } : near ? { kind: "near", name: near, radius_km: radius_km ?? 50, assumed: radius_km == null }
+        : { kind: scope === "view" ? "view" : closest ? "near_here" : "world" };
+      const { done, repair } = await planner.run([{ do: rank ? "show" : "read", layer: states[0].layer.id, name: states[0].layer.name, scope: at, query: { filters,
+        ...(rank ? { sort: rank, order: aggregate === "min" ? "asc" : order ?? (closest ? "asc" : "desc"), limit: extreme ? 1 : limit ?? 50 } : {}),
+        ...(average ? { measure: field } : {}), ...(group_by ? { group_by } : {}) } }], { signal: AbortSignal.timeout(20000) });
+      if (repair || !done[0].ok) throw new Error(repair ?? done[0].note);
+      return { note: done[0].note, count: done[0].value.result.matched, coverage: done[0].value.result.coverage };
     }
-    for (const st of states) { if (!st.selected) layers.setLayer(st.layer.id, true); else if (st.layer.local && (region || centre)) layers.refresh(st.layer.id); }
-    await waitForLayers(states.map((st) => st.layer.id), 15000);
-    for (const st of states) if (st.status === "error") throw new Error(`${st.layer.name} could not load: ${st.error}`);
-    const owner = new Map();
+    const owner = analystOwner;
+    const snapshots = new Map();
     const features = [];
-    for (const st of states) for (const feature of st.features ?? []) { owner.set(feature, st); features.push(feature); }
+    for (const st of states) {
+      const snapshot = await searchSnapshot(st, centre, region);
+      snapshots.set(st.layer.id, snapshot);
+      for (const feature of snapshot.features) { owner.set(feature, st); features.push(feature); }
+    }
     let where = "";
     let area = { kind: "anywhere" };
     if (region) { area = { kind: "region", name: region.name, test: regionTest(region) }; where = `in ${region.name}`; }
@@ -513,21 +539,23 @@ export function createAssistant(app, { api, say }) {
       sort: sortBy ? { field: sortBy, order: order ?? (sortBy === "distance" ? "asc" : "desc") } : null,
       limit: Number(limit) || 50,
     });
-    for (const row of result.all) if (!owner.has(row.feature)) owner.set(row.feature, layers.states.find((st) => st.features?.includes(row.feature)));
     const names = [...new Set(result.all.map((row) => owner.get(row.feature)?.layer.name).filter(Boolean))];
     const noun = (names.length ? names.join(" and ") : states.map((st) => st.layer.name).join(" and ") || "features").toLowerCase();
     const answer = describeAnswer(result, { noun, where: followUp ? "" : where });
-    const matched = new Set(result.all.map((row) => row.feature));
     const items = result.rows.map(({ feature, distanceKm }) => {
       const st = owner.get(feature);
       return { feature, layer: st.layer, kind: kindOf(st, feature), key: keyOf(feature), bbox: extentOf(feature),
         title: String(feature.properties?.title ?? st.layer.name), subtitle: distanceKm !== null ? `${distanceKm} km away` : String(feature.properties?.subtitle ?? ""),
         detail: factsOf(feature) };
     });
-    const ownedIds = [...new Set(result.all.map((row) => owner.get(row.feature)?.layer.id).filter(Boolean))];
+    const pins = {};
+    for (const { feature } of result.rows) {
+      const id = owner.get(feature).layer.id;
+      const snapshot = snapshots.get(id);
+      (pins[id] ??= [[], { stale: snapshot?.stale, fetchedAt: snapshot?.fetched_at, note: snapshot?.note }])[0].push(feature);
+    }
     results.show({ kicker: "Analysis", title: answer.split(". ")[0], region, items, summary: answer,
-      empty: answer, owned: ownedIds,
-      filters: Object.fromEntries(ownedIds.map((id) => [id, (feature) => matched.has(feature)])) });
+      empty: answer, pins: items.length ? pins : null });
     const pick = result.aggregate?.feature ?? (sortBy ? result.rows[0]?.feature : null);
     const point = pick ? pointOf(pick) : null;
     if (point) earth.flyTo({ lon: point[0], lat: point[1], range: 60000, pitch: -55, duration: 2.5 });
@@ -538,7 +566,7 @@ export function createAssistant(app, { api, say }) {
       if (p) earth.flyTo({ lon: p[0], lat: p[1], range: 60000, pitch: -55, duration: 2.5 });
     }
     const evidence = { count: result.all.length, layers: states.map((st) => ({
-      id: st.layer.id, status: st.status, fetched_at: st.fetchedAt, sources: st.layer.sources?.slice(0, 2),
+      id: st.layer.id, status: snapshots.get(st.layer.id)?.stale ? "stale" : "ok", fetched_at: snapshots.get(st.layer.id)?.fetched_at, sources: st.layer.sources?.slice(0, 2),
     })), rows: result.rows.slice(0, 4).map(({ feature, distanceKm }) => {
       const st = owner.get(feature);
       const { title, fields, point } = featureFacts(feature, st?.layer);
@@ -579,6 +607,72 @@ export function createAssistant(app, { api, say }) {
       row.subtitle = [p.Country, p.Categories, p.Languages].filter(Boolean).join(" · ");
     }
     return row;
+  }
+
+  // Exact results are pinned snapshots. Nothing is activated until the query has succeeded.
+  function showMatches(group) {
+    const { layer, items, fields, ranked_by: rank, options, stale, fetched_at } = group;
+    const st = layers.state(layer);
+    const rows = items.map((item) => {
+      const properties = Object.fromEntries(Object.entries(fields).filter(([key]) =>
+        !["lat", "lon"].includes(key) && Object.hasOwn(item, key)).map(([key, original]) => [original, item[key]]));
+      if (layer === "earthquakes" && item.observation_id) properties._observation = "shake";
+      const geometry = item.geometry ?? (Number.isFinite(item.lon) && Number.isFinite(item.lat)
+        ? { type: "Point", coordinates: [item.lon, item.lat] } : null);
+      if (!geometry) throw new Error("No geometry available to mark these results.");
+      const row = rowOf(st, { type: "Feature", properties, geometry });
+      const metric = rank === "ground_speed_kt" ? item[rank] + " kt"
+        : rank && rank !== "distance_km" && item[rank] != null ? fields[rank] + " " + item[rank] : null;
+      const distance = item.distance_km == null ? null : item.distance_km.toFixed(1) + " km";
+      row.detail = [metric, distance].filter(Boolean).join(" · ") || row.detail;
+      return row;
+    });
+    const scope = group.region ? " in " + group.region : options.near ? " within " + (options.radius_km ?? 50) + " km of " + options.near
+      : options.radius_km && options.lat != null ? " within " + options.radius_km + " km of " + options.lat.toFixed(3) + ", " + options.lon.toFixed(3) : "";
+    const title = st.layer.name + scope;
+    const timestamp = fetched_at ? new Date(fetched_at).toUTCString() : "";
+    const ranking = rank === "distance_km" ? "Distance" : fields[rank];
+    const count = rows.length < group.matched && !rank ? rows.length + " of " + group.matched : rows.length;
+    const note = "Showing " + count + " " + st.layer.name.toLowerCase() + scope
+      + (group.partial_coverage ? ". Local coverage may be partial" : "")
+      + (stale ? " (cached, stale)" : "") + ". " + rows.slice(0, 5).map((r) => r.title + (r.detail ? " · " + r.detail : "")).join(", ");
+    lastFound = null;
+    info.close();
+    results.show({ title, items: rows, summary: [count + " shown", ranking, stale ? "Stale snapshot" : "", timestamp].filter(Boolean).join(" · "),
+      pins: { [layer]: [rows.map((r) => r.feature), { fetchedAt: fetched_at, stale, note: group.note }] } });
+    const pinned = results.current.pins;
+    const box = boundsOf(rows.map((r) => pointOf(r.feature)));
+    if (box) flyToBox(box, 0.25);
+    return { note, close: () => { if (results.current?.pins === pinned) results.close(); } };
+  }
+
+  // The plan runner's result sets: these rows are the only data on the globe until the results close. The newest
+  // set is listed first, so "the second one" is the second row on screen.
+  function showSets(sets, { move = true, reload = () => null } = {}) {
+    const rows = [], pins = {};
+    for (const set of [...sets].reverse()) {
+      const { result } = set, rank = result.ranked_by;
+      for (const item of set.items) {
+        const st = layers.state(item.layer);
+        const row = rowOf(st, item.feature);
+        const metric = rank && rank !== "distance_km" && item[rank] != null ? `${result.fields[rank]} ${item[rank].toLocaleString()}` : null;
+        row.detail = [metric, item.distance_km == null ? null : `${item.distance_km.toFixed(1)} km`].filter(Boolean).join(" · ") || row.detail;
+        rows.push(row);
+        const pinned = pins[item.layer] ??= [[], { fetchedAt: result.fetched_at, stale: result.stale, note: result.note ?? "" }];
+        if (!pinned[0].includes(item.feature)) pinned[0].push(item.feature);
+      }
+    }
+    for (const [id, [features, options]] of Object.entries(pins)) options.reload = reload(id, features);
+    const [set] = sets.slice(-1);
+    const stamp = set.result.fetched_at ? new Date(set.result.fetched_at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
+    const part = set.result.matched > set.items.length ? `${set.items.length.toLocaleString()} of ${set.result.matched.toLocaleString()}` : set.items.length.toLocaleString();
+    lastFound = null;
+    info.close();
+    results.show({ title: sets.map((one) => one.name).reverse().join(" + "), items: rows, pins, region: set.result.outline ? { geometry: set.result.outline } : null,
+      summary: [`${part} shown`, set.result.region, set.result.coverage?.complete === false ? "Partial coverage" : "", stamp].filter(Boolean).join(" · ") });
+    const mine = results.current.pins;
+    const box = move && boundsOf(rows.map((row) => pointOf(row.feature)));
+    return { pins: mine, arrived: box ? flyToBox(box, 0.25) : null, close: () => { if (results.current?.pins === mine) results.close(); } };
   }
 
   async function showOnMap(args = {}) {
@@ -866,14 +960,20 @@ export function createAssistant(app, { api, say }) {
       return { ...result, note: `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km).toLocaleString()} km, about ${time}.` };
     },
     show_on_map: (args) => showOnMap(args),
+    map_steps: ({ steps }) => runSteps(steps),
+    share_map_control: async ({ on }) => {
+      if (!on) return live.close() ? "Stopped sharing this map. The other app can no longer control it." : "This map was not being shared.";
+      const { code, code_seconds } = await live.open();
+      return `Give this code to the other app: ${code}. It works once, within ${Math.round(code_seconds / 60)} minutes. That app can then show data and move this map for half an hour; say “stop sharing” to end it.`;
+    },
     follow_flight: (args) => followFlight(args),
     find_features: (args) => findFeatures(args),
-    analyst_query: (args) => analystQuery(args),
+    analyst_query: (args) => analystQuery({ ...args, filters: analystFilters(args) }),
     spotlight: (args) => spotlight(args),
     clear_spotlight: () => { layers.setSpotlight(null); return "Spotlight cleared."; },
     clear_results: () => results.close(),
-    show_sky_body: ({ body }) => {
-      if (!sky.data) throw new Error("Planet positions are still loading.");
+    show_sky_body: async ({ body }) => {
+      await sky.ready(); // the sky is off by default, so its positions may not be loaded yet
       const found = sky.lookAt(body);
       const feature = { type: "Feature", geometry: null, properties: {}, sky: found.id };
       const item = sky.data.bodies.find((b) => b.id === found.id);
@@ -929,8 +1029,10 @@ export function createAssistant(app, { api, say }) {
     set_basemap: ({ id }) => { earth.setBasemap(id); ui.paint(); },
     set_optics: ({ mode }) => { optics.set(mode); ui.paint(); },
     set_lighting: async ({ sunlight, night_close, hour_offset }) => {
-      if (typeof sunlight === "boolean") earth.setLighting(sunlight);
       if (typeof night_close === "boolean") earth.setNightClose(night_close);
+      // Moving the sun shows only with the shading on, which is off by default.
+      if (typeof sunlight === "boolean") earth.setLighting(sunlight);
+      else if (typeof hour_offset === "number") earth.setLighting(true);
       if (typeof hour_offset === "number") await ui.restore({ sunOffset: Math.max(-12, Math.min(12, hour_offset)) });
       ui.paint();
     },
@@ -952,6 +1054,7 @@ export function createAssistant(app, { api, say }) {
       const ok = await earth.setPhotoreal(on);
       buildings.sync();
       // No key for photoreal tiles: the keyless OpenStreetMap buildings stand in rather than failing.
+      if (on && !ok && earth.photorealSource) return "Photoreal 3D is not answering right now. Showing OpenStreetMap 3D buildings instead.";
       if (on && !ok) {
         buildings.setEnabled(true);
         ui.paint();
@@ -1009,6 +1112,7 @@ export function createAssistant(app, { api, say }) {
     const following = air.following;
     const current = info.current;
     return {
+      workspace: workspace.state(),
       camera: { lat: +Cesium.Math.toDegrees(camera.latitude).toFixed(3), lon: +Cesium.Math.toDegrees(camera.longitude).toFixed(3), altitude_m: Math.round(camera.height) },
       view_centre: { lat: +centre.lat.toFixed(3), lon: +centre.lon.toFixed(3) },
       basemap: earth.basemapId,
@@ -1094,7 +1198,7 @@ export function createAssistant(app, { api, say }) {
   }
 
   // --- Asking ----------------------------------------------------------------------------------
-  let busy = false;
+  let busy = false, request = null; // request: the AbortController of the one under way
   function spotlight({ match = "", field = null, op = null, value = null, layer = null }) {
     let words = String(match ?? "");
     const active = layers.active().filter((st) => st.layer.mode === "data");
@@ -1110,7 +1214,8 @@ export function createAssistant(app, { api, say }) {
     if (!active.length) throw new Error("Turn a layer on first: the spotlight lights up what is already on the globe.");
     const count = layers.setSpotlight({ match: words.trim(), field, op, value, layers: ids, label: [match, field && `${field} ${op} ${value}`].filter(Boolean).join(" ") });
     if (count == null) throw new Error("Tell me what to highlight, for example “highlight Delta flights”.");
-    return count ? `${count.toLocaleString()} highlighted; the rest are dimmed.` : "Nothing on the globe matches; everything is dimmed. Say “clear spotlight” to undo.";
+    if (!count) throw new Error("Nothing matched. The previous spotlight is unchanged.");
+    return { ok: true, receipt: true, note: `${count.toLocaleString()} highlighted; the rest are dimmed.` };
   }
 
   // --- The agents --------------------------------------------------------------------------------
@@ -1166,14 +1271,14 @@ export function createAssistant(app, { api, say }) {
   providerReady.then(() => getJSON(`${api}/assistant/actions`)).then((data) => { actionArgs = data ?? {}; }).catch(() => {});
   const runner = createRunner({
     url: `${api}/assistant/sandbox.js`,
-    onCall: () => { if (lastRun) paintSteps(lastRun); },
     handlers: {
+      data: (input, signal) => workspace.run(input, signal),
       state: () => ({ ...reader.read(), context: context() }),
       use: async (id, value) => {
         const result = await operator.operate({ control: String(id ?? ""), value: value ?? undefined, confirmed: cleared.has(id) });
         if (result.needsConfirm) {
           held.add(id);
-          return { ok: false, note: `${result.note} Ask the person; it can be used once they say yes.` };
+          return { ok: false, needs: "yes", note: result.note };
         }
         return { ok: result.ok !== false, note: result.note, now: result.after ?? null };
       },
@@ -1214,9 +1319,9 @@ export function createAssistant(app, { api, say }) {
       },
     },
   });
-  async function think({ request, steps: done, final = false }) {
+  async function think({ request, steps: done, final = false, signal }) {
     const data = await getJSON(`${api}/assistant/code`, {
-      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(90000),
+      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([AbortSignal.timeout(90000), ...(signal ? [signal] : [])]),
       body: JSON.stringify({ request, steps: done, final, controls: catalog, locale: currentLocale(), context: context(),
         history: history.slice(-8).map((turn) => ({ role: turn.role, content: String(turn.text).slice(0, 1500) })), ...(provider ? { provider } : {}) }),
     });
@@ -1225,8 +1330,9 @@ export function createAssistant(app, { api, say }) {
   const steps = document.createElement("ol");
   steps.className = "ask-steps";
   steps.dataset.noI18n = "";
-  const MARK = { running: "…", done: "✓", failed: "✗" };
-  const label = (call) => call.name === "use" ? `${call.args?.[0]}${call.args?.length > 1 ? ` → ${JSON.stringify(call.args[1])}` : ""}`
+  const MARK = { waiting: "·", running: "…", done: "✓", failed: "✗" };
+  const label = (call) => call.name === "step" ? stepLabel(call.step) : call.name === "use" ? `${call.args?.[0]}${call.args?.length > 1 ? ` → ${JSON.stringify(call.args[1])}` : ""}`
+    : call.name === "data" ? [call.args?.[0]?.action ?? "query", call.args?.[0]?.layer, call.args?.[0]?.group].filter(Boolean).join(" · ")
     : call.name === "do" ? `${call.args?.[0]}` : call.name === "features" ? `read ${call.args?.[0]}` : call.name === "place" ? `find ${call.args?.[0]}` : "read the map";
   // What the AI's code did, as it runs: each call it made, and the code itself behind a disclosure.
   function paintSteps(pad) {
@@ -1250,7 +1356,7 @@ export function createAssistant(app, { api, say }) {
       const code = document.createElement("li");
       code.className = "ask-code";
       const box = document.createElement("details"), head = control("assistant.code", document.createElement("summary")), pre = document.createElement("pre");
-      head.textContent = `Code (${pad.rounds.length} run${pad.rounds.length > 1 ? "s" : ""})`;
+      head.textContent = pad.rounds[0].plan ? (pad.rounds.every((round) => round.plan) ? "Plan" : "Plan and code") : `Code (${pad.rounds.length} run${pad.rounds.length > 1 ? "s" : ""})`;
       pre.textContent = pad.rounds.map((round) => round.code).join("\n\n// next run\n");
       box.append(head, pre);
       code.append(box);
@@ -1261,7 +1367,7 @@ export function createAssistant(app, { api, say }) {
     if (!rows.length) steps.remove();
     follow();
   }
-  const crew = createDirector({ think, runner, onChange: paintSteps });
+  const crew = createDirector({ think, runner });
   let lastRun = null;
 
   // Warm the local model when the assistant opens, so the first request does not wait for it to load and read
@@ -1274,16 +1380,166 @@ export function createAssistant(app, { api, say }) {
       body: JSON.stringify({ locale: currentLocale(), controls: catalog }), signal: AbortSignal.timeout(60000) }).catch(() => { warmedAt = 0; });
   }
 
+  // --- Plans ------------------------------------------------------------------------------------
+  // The model reads the request and writes a typed plan; the server checks it against the request and resolves its
+  // names (services/planner.py); plan-runner.js carries it out and reports what really happened. Only a request no
+  // plan step covers goes on to the Director above, which writes code.
+  let pointerSpot = () => null;
+  const planner = createPlanRunner({ api, earth, layers, air, space, info, results, workspace, showSets,
+    drawnShape: () => director.drawnArea, pointer: () => pointerSpot(), unpin: (place) => placemarks.unmark(place),
+    act: async (name, args) => {
+      const value = await runner.handlers.do(name, args);
+      if (name === "clear_layers" && !value?.note) return { ...value, note: "Turned every layer off." };
+      return typeof value === "string" ? { note: value } : value;
+    },
+    use: async (id, value) => {
+      const result = await runner.handlers.use(id, value);
+      if (result.needs) waiting = { control: id, value };
+      const does = BY_ID.get(id)?.does;
+      if (result.ok && does && typeof value === "boolean") return { ...result, note: `${value ? "On" : "Off"}: ${does[0].toLowerCase()}${does.slice(1)}.` };
+      return result;
+    },
+    script: async (text) => {
+      const pad = await crew.run(text, { signal: request.signal });
+      return { ok: pad.ok, note: pad.answer, usage: pad.usage, rounds: pad.rounds };
+    } });
+  pointerSpot = () => (pointer && Date.now() - pointer.at < 60000 ? pointer : null);
+  let waiting = null; // a control that asked for a yes, offered to the next request
+
+  const FACT = { show: "show", read: "count", again: "search again", compare: "compare", fly_to: "fly to", follow: "follow", highlight: "highlight", isolate: "show only",
+    label: "label", shaking_outline: "shaking outline", circle: "circle", next_pass: "next pass", details: "read details of", stop_following: "stop following", undo: "undo",
+    clear_marks: "clear marks", go: "fly to", layer: "layer", action: "", control: "", script: "write code", say: "answer", ask: "ask" };
+  function stepLabel(step) {
+    const target = step.target && (step.target.kind === "item" ? `result ${step.target.number}` : step.target.kind === "named" ? step.target.name : step.target.kind);
+    const scope = step.scope && [step.scope.kind === "region" ? "in" : step.scope.kind.replaceAll("_", " "), step.scope.name, step.scope.radius_km && `${step.scope.radius_km} km`].filter(Boolean).join(" ");
+    const query = step.query ?? {};
+    const limits = [...(query.filters ?? []).map((rule) => `${rule.field} ${rule.op} ${rule.value}${rule.unit ? ` ${rule.unit}` : ""}`), query.last_hours && `last ${query.last_hours} h`,
+      query.sort && `${query.order === "asc" ? "lowest" : "highest"} ${query.sort}`, query.limit && `first ${query.limit}`, query.group_by && `by ${query.group_by}`];
+    return [FACT[step.do], step.name, step.control, target, scope, step.place, step.set === "opacity" ? `${Math.round(step.opacity * 100)}%` : step.set, step.with?.replaceAll("_", " "), ...limits]
+      .filter(Boolean).join(" · ");
+  }
+
+  async function planFor(text, earlier, signal) {
+    return getJSON(`${api}/assistant/plan`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+      body: JSON.stringify({ request: text, results: earlier, controls: catalog, locale: currentLocale(), context: { ...planner.context(), ...(waiting ? { waiting_for_yes: waiting } : {}) },
+        history: history.slice(-6).map((turn) => ({ role: turn.role, content: String(turn.text).slice(0, 400) })), ...(provider ? { provider } : {}) }) });
+  }
+
+  /** Plan, run, and put a plan right once when it named something the data does not have. */
+  async function carryOut(text, signal) {
+    const started = performance.now();
+    const pad = lastRun = { request: text, rounds: [], answer: null, ok: false, provider: null, usage: { input_tokens: 0, output_tokens: 0, cost_usd: 0 }, timings: { model: 0, code: 0, total: 0 } };
+    const earlier = [];
+    const count = (usage) => { for (const key of Object.keys(pad.usage)) pad.usage[key] += usage?.[key] ?? 0; };
+    for (let round = 0; round < 2 && pad.answer == null; round++) {
+      const at = performance.now();
+      const made = await planFor(text, earlier, signal);
+      signal.throwIfAborted();
+      pad.timings.model += Math.round(performance.now() - at);
+      pad.provider = made.provider;
+      count(made.usage);
+      waiting = null;
+      if (made.refused) { pad.answer = made.note; pad.refused = made.attempts; break; }
+      const calls = made.steps.map((step) => ({ name: "step", step, status: "waiting" }));
+      const entry = { code: JSON.stringify({ steps: made.steps }, null, 1), plan: true, status: "running", calls, attempts: made.attempts };
+      pad.rounds.push(entry);
+      paintSteps(pad);
+      const ran = performance.now();
+      const result = await planner.run(made.steps, { signal, text, onStep: (index, state) => { Object.assign(calls[index], state); if (!signal.aborted) paintSteps(pad); } });
+      pad.timings.code += Math.round(performance.now() - ran);
+      entry.status = result.ok ? "done" : "failed";
+      if (result.repair && round === 0) { earlier.push({ plan: made.plan, result: result.repair }); continue; }
+      for (const one of result.done) count(one.value?.usage);
+      // Work handed to the Director ran code of its own, which stays open to inspection under the answer.
+      const written = result.done.flatMap((one) => one.value?.rounds ?? []);
+      if (written.length) {
+        pad.rounds.push(...written);
+        paintSteps(pad);
+      }
+      pad.ok = result.ok;
+      pad.facts = result.done.some((one) => one.facts);
+      for (const one of result.done) if (one.value?.result) evidence.push(one.value.result);
+      pad.answer = result.repair ?? (result.done.filter((one) => !one.skipped).map((one) => one.note).filter(Boolean).join(" ") || "Done.");
+    }
+    // Another language, or one fact out of many: the model may reword the answer, never its numbers.
+    if (pad.facts || currentLocale() !== "en") {
+      const reworded = await getJSON(`${api}/assistant/phrase`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+        body: JSON.stringify({ request: text, answer: pad.answer.slice(0, 2000), locale: currentLocale(), ...(provider ? { provider } : {}) }) }).catch(() => null);
+      signal.throwIfAborted();
+      count(reworded?.usage);
+      if (reworded?.text && sameNumbers(reworded.text, pad.answer)) pad.answer = reworded.text;
+    }
+    pad.timings.total = Math.round(performance.now() - started);
+    return pad;
+  }
+
+  /** Typed steps from a voice model or a connected app: checked on the server against what this map shows, then run. */
+  async function checkSteps(written, signal) {
+    const { steps: ready } = await getJSON(`${api}/assistant/steps`, { method: "POST", headers: { "content-type": "application/json" },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]), body: JSON.stringify({ steps: written, context: planner.context() }) });
+    return ready;
+  }
+  async function runSteps(written, signal = AbortSignal.timeout(60000)) {
+    const result = await planner.run(await checkSteps(written, signal), { signal });
+    if (result.repair) throw new Error(result.repair);
+    return result.done.map((one) => one.note).filter(Boolean).join(" ") || "Done.";
+  }
+
+  const live = createLiveLink({ api, onEnd: (note) => { output.textContent = note; },
+    carryOut: async ({ steps: written = [] }) => {
+      if (!written.length) return { ok: true, note: "", state: planner.context() };
+      if (request) return { ok: false, code: "busy", note: "The person at the map is using the assistant. Try again in a moment." };
+      const mine = request = new AbortController();
+      beginTurn("From a connected app");
+      busy = true;
+      try {
+        const ready = await checkSteps(written, mine.signal);
+        const calls = ready.map((step) => ({ name: "step", step, status: "waiting" }));
+        const pad = lastRun = { request: "From a connected app", rounds: [{ code: JSON.stringify({ steps: ready }, null, 1), plan: true, status: "running", calls }], answer: null };
+        paintSteps(pad);
+        const result = await planner.run(ready, { signal: mine.signal, onStep: (index, state) => { Object.assign(calls[index], state); paintSteps(pad); } });
+        const note = pad.answer = result.repair ?? result.done.map((one) => one.note).filter(Boolean).join(" ");
+        output.textContent = note;
+        if (steps.isConnected) output.after(steps);
+        return { ok: result.ok, note, state: planner.context(), steps: result.done.map(({ step, ok, skipped, note, value }) => {
+          const found = value?.result;
+          return { do: step.do, ok, skipped: Boolean(skipped), note, ...(found ? { matched: found.matched, examined: found.examined, returned: found.returned, coverage: found.coverage, result_id: found.result_id,
+            drawn: step.do === "show" || step.do === "again" ? Object.values(results.current?.pins ?? {}).reduce((sum, [rows]) => sum + rows.length, 0) : 0 } : {}) };
+        }) };
+      } catch (error) {
+        const stopped = mine.signal.aborted;
+        if (!stopped) output.textContent = error.message;
+        return { ok: false, code: stopped ? "cancelled" : "invalid_arguments", note: stopped ? "The person at the map started something else, so this stopped." : error.message, state: planner.context() };
+      } finally {
+        if (request === mine) { request = null; busy = false; }
+      }
+    } });
+
   async function ask(text) {
     text = text.trim();
-    if (!text || busy) return;
+    if (!text) return;
+    // A newer request replaces the one under way: its model call, searches and flights stop, and it says nothing more.
+    if (request) {
+      request.abort();
+      output.textContent = "Stopped for your next request.";
+    }
+    const mine = request = new AbortController();
     beginTurn(text);
     busy = true;
     picker.disabled = true;
     try {
       await providerReady;
+      // The local model may still be loading: wait for it, so nobody has to ask twice.
+      if (provider === "local" && !["ready", "error", "disabled"].includes(local.state)) {
+        if (local.state === "idle") void prepareLocal();
+        bar.classList.add("is-busy");
+        output.textContent = "Getting the local AI ready…";
+        for (const until = Date.now() + 120000; provider === "local" && !["ready", "error", "disabled"].includes(local.state) && Date.now() < until;) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          if (mine.signal.aborted) return;
+        }
+      }
       if (!provider || (provider === "local" && local.state !== "ready")) {
-        if (provider === "local" && local.state === "idle") void prepareLocal();
         throw new Error(provider === "local" ? (local.state === "error" ? modelStatus.textContent : "Local AI is getting ready. Ask again in a moment.")
           : "The assistant needs an AI: start the local AI, or add OPENAI_API_KEY or GEMINI_API_KEY to .env.");
       }
@@ -1292,9 +1548,9 @@ export function createAssistant(app, { api, say }) {
       output.textContent = "Thinking…";
       cleared = held;
       held = new Set();
-      lastRun = { request: text, rounds: [] };
       evidence = [];
-      const pad = lastRun = await crew.run(text);
+      const pad = await carryOut(text, mine.signal);
+      if (mine.signal.aborted) return;
       cleared = new Set();
       warmedAt = Date.now();
       meter(pad.usage);
@@ -1307,13 +1563,17 @@ export function createAssistant(app, { api, say }) {
       if (voiceUsed) await speak(pad.answer);
       setTimeout(() => { if (!listening) orb.hidden = true; }, 4500);
     } catch (error) {
+      if (mine.signal.aborted) return;
       output.textContent = error.message;
       showOrb(error.message, false);
       setTimeout(() => { if (!listening) orb.hidden = true; }, 4500);
     } finally {
-      bar.classList.remove("is-busy");
-      picker.disabled = false;
-      busy = false;
+      if (request === mine) {
+        request = null;
+        bar.classList.remove("is-busy");
+        picker.disabled = false;
+        busy = false;
+      }
     }
   }
 
@@ -1322,7 +1582,7 @@ export function createAssistant(app, { api, say }) {
     voiceUsed = false;
     // During a live voice session, typing joins that conversation.
     const text = input.value.trim();
-    if (!text || busy) return;
+    if (!text) return;
     input.value = "";
     const before = output.textContent;
     if (realtime?.sendText(text)) {
@@ -1473,6 +1733,11 @@ export function createAssistant(app, { api, say }) {
   const extend = (more) => Object.assign(ACTIONS, more);
   /** The clock and its timeline are made after the assistant; main.js hands them over for the agents. */
   const attach = (parts) => { clockParts = { ...clockParts, ...parts }; };
-  return { ask, open: openBar, actions: ACTIONS, restoreFilter, extend, placemarks, attach,
+  async function openSelection(key) {
+    const snapshot = await getJSON(api + "/selections/" + key, { signal: AbortSignal.timeout(12000) });
+    workspace.openSnapshot(snapshot);
+  }
+
+  return { ask, openSelection, open: openBar, actions: ACTIONS, restoreFilter, extend, placemarks, attach,
     operate: (step) => operator.operate(step), read: () => reader.read(), run: (code, options) => runner.run(code, options), get lastRun() { return lastRun; } };
 }

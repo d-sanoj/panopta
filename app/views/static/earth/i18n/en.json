@@ -1051,6 +1051,7 @@
   "The photo could not be loaded.",
   "The picture is unavailable right now.",
   "The place search did not answer",
+  "3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.",
   "The public city mesh is temporarily unavailable.",
   "The realtime voice connection ended.",
   "The realtime voice session closed.",

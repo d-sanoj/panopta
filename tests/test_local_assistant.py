@@ -1,7 +1,10 @@
+from unittest.mock import AsyncMock
 import json
 
 import httpx
 
+import pytest
+import respx
 from app.services import local_assistant
 
 
@@ -35,3 +38,21 @@ async def test_local_setup_reuses_running_runtime_and_pulls_only_once(monkeypatc
         assert runtime.process is None
     finally:
         await runtime.close()
+
+
+async def test_a_dropped_reply_is_asked_again_once_and_a_slow_one_is_not():
+    local = local_assistant.LocalAssistant()
+    local._available = AsyncMock(return_value=True)
+    answer = {"message": {"content": "{}"}}
+    with respx.mock(base_url=local_assistant.URL) as router:
+        chat = router.post("/api/chat")
+        for dropped in (httpx.RemoteProtocolError("closed"), httpx.Response(500)):
+            chat.side_effect = [dropped, httpx.Response(200, json=answer)]
+            assert await local.chat({}) == answer
+        for failures, calls in (([httpx.Response(500)] * 2, 2), ([httpx.ReadTimeout("slow")], 1), ([httpx.Response(404)], 1)):
+            before = chat.call_count
+            chat.side_effect = failures
+            with pytest.raises(RuntimeError, match="could not answer"):
+                await local.chat({})
+            assert chat.call_count - before == calls
+    await local.close()

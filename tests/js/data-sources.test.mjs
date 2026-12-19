@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { inRing, meshCovers } from "../../app/views/static/earth/coverage.js";
+import { inRing, meshCovers, modelHealth } from "../../app/views/static/earth/coverage.js";
 import { inLidar, LIDAR_AREAS, TerrariumTerrainProvider, upsample } from "../../app/views/static/earth/terrain.js";
 import { heightSampler } from "../../app/views/static/earth/buildings.js";
 import { matchSensors, nearNetherlands } from "../../app/views/static/earth/traffic.js";
@@ -35,6 +35,26 @@ test("a city mesh without an outline covers about 35 km around its centre", () =
   assert.ok(!meshCovers(lyon, { lon: 5.5, lat: 45.8 }));
   assert.ok(inRing([[0, 0], [1, 0], [1, 1], [0, 1]], 0.5, 0.5));
   assert.ok(!inRing([[0, 0], [1, 0], [1, 1], [0, 1]], 1.5, 0.5));
+});
+
+test("a 3D model is given up when its tiles keep failing, not for a gap", () => {
+  const refused = modelHealth();
+  for (let i = 0; i < 7; i++) assert.ok(!refused.failed());
+  assert.ok(refused.failed(), "eight refusals and nothing drawn");
+
+  const small = modelHealth();
+  assert.ok(!small.finished(), "nothing asked for yet");
+  small.loaded(false); // an index of more tiles is not a building
+  small.failed();
+  assert.ok(small.finished(), "its only tile failed");
+
+  const gap = modelHealth();
+  gap.loaded(true);
+  for (let i = 0; i < 29; i++) assert.ok(!gap.failed());
+  assert.ok(!gap.finished());
+  gap.loaded(true);
+  for (let i = 0; i < 29; i++) assert.ok(!gap.failed(), "a tile that loads starts the count again");
+  assert.ok(gap.failed(), "a model that stops answering halfway");
 });
 
 test("lidar levels are offered only over the US and New Zealand", () => {

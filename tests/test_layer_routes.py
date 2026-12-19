@@ -338,7 +338,7 @@ def test_regions(app_with):
 
     def nominatim(request):
         q = request.url.params["q"]
-        if q == "California":
+        if q == "Marin County":
             return answer(california)
         if q == "Main Street":
             return answer([{**california[0], "display_name": "Main Street", "geojson": {"type": "LineString", "coordinates": []}}])
@@ -347,8 +347,11 @@ def test_regions(app_with):
         return answer([])
 
     client = app_with(("GET", r"nominatim\.openstreetmap\.org/search", nominatim))
+    # A state has its own outline in the app; other places are looked up.
     region = client.get("/api/v1/regions", params={"q": "California"}).json()
-    assert region["bbox"] == [-124.4, 32.5, -114.1, 42.0] and region["kind"] == "state" and region["geometry"]["type"] == "Polygon"
+    assert region["kind"] == "state" and region["geometry"]["type"] == "MultiPolygon" and not any("nominatim" in str(call.request.url) for call in client.calls)
+    region = client.get("/api/v1/regions", params={"q": "Marin County"}).json()
+    assert region["bbox"] == [-124.4, 32.5, -114.1, 42.0] and region["geometry"]["type"] == "Polygon"
     assert client.get("/api/v1/regions", params={"q": "Main Street"}).json()["geometry"] is None
     assert client.get("/api/v1/regions", params={"q": "Nowhere"}).status_code == 404
     assert client.get("/api/v1/regions", params={"q": "Broken"}).status_code in (404, 502)

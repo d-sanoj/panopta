@@ -209,7 +209,7 @@ export function createStories({ director, say, player = null }) {
       playback.className = "actions";
       const previous = button("stories.previous", "Previous", () => openChapter(selected - 1));
       previous.disabled = loading || selected === 0;
-      const play = button(autoplay ? "Pause" : "Play story", () => {
+      const play = button("stories.play", autoplay ? "Pause" : "Play story", () => {
         if (autoplay) stop();
         else { autoplay = true; openChapter(selected); }
       });
@@ -221,7 +221,7 @@ export function createStories({ director, say, player = null }) {
       const list = element("ol");
       for (const [index, entry] of story.chapters.entries()) {
         const row = element("li");
-        const choose = button(entry.title || `Chapter ${index + 1}`, () => { stop(); openChapter(index); });
+        const choose = button("stories.chapter", entry.title || `Chapter ${index + 1}`, () => { stop(); openChapter(index); });
         choose.disabled = loading;
         if (index === selected) choose.setAttribute("aria-current", "step");
         row.append(choose);

@@ -11,7 +11,7 @@
 import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
 import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
-import { NATIONAL_HEIGHT, meshCovers } from "./coverage.js";
+import { NATIONAL_HEIGHT, meshCovers, modelHealth } from "./coverage.js";
 import { followHorizon } from "./farside.js";
 import { streetProvider } from "./street-map.js";
 import { streetReliefProvider } from "./street-relief.js";
@@ -339,9 +339,10 @@ export async function createScene(container, config) {
     });
     timer = setTimeout(done, 750);
   });
-  // Look: sunlight on the globe, a dynamic atmosphere, soft fog, HDR and a touch of bloom on lights.
-  globe.enableLighting = true;
-  globe.dynamicAtmosphereLighting = true;
+  // Look: an evenly lit globe (day and night shading is a switch, off by default), soft fog, HDR and a touch
+  // of bloom on lights.
+  globe.enableLighting = false;
+  globe.dynamicAtmosphereLighting = false;
   globe.dynamicAtmosphereLightingFromSun = true;
   globe.depthTestAgainstTerrain = true;
   // Water is drawn still: Cesium's animated wave effect needs a frame every tick near any coast.
@@ -439,6 +440,23 @@ export async function createScene(container, config) {
     + ' <a href="https://www.linz.govt.nz/products-services/data/types-linz-data/elevation-data" target="_blank" rel="noopener">LINZ (CC BY 4.0)</a>';
   let cityRequest = 0;
   let nationalPending = null;
+  // The 3D models that did not load: id → { entry, at, picked, hidden }. Generated buildings stand in for them
+  // (see buildings.js) until they do. Without an entry the model covers the whole world.
+  const unavailable = new Map();
+  const PHOTOREAL = "photoreal", OSM_BUILDINGS = "osm-buildings";
+  function modelFailed(id, entry, picked, error) {
+    console.warn("3D model unavailable", id, error?.message || error?.statusCode || String(error));
+    const before = unavailable.get(id);
+    unavailable.set(id, { entry, picked, at: Date.now(), hidden: before?.hidden ?? false });
+    earth.onModelFallback?.(id, entry, !before);
+  }
+  function dropCityMesh() {
+    if (earth.cityMesh) scene.primitives.remove(earth.cityMesh);
+    earth.cityMesh = null;
+    earth.cityMeshId = "";
+    earth.cityMeshAuto = false;
+    scene.requestRender();
+  }
   viewer.camera.moveEnd.addEventListener(() => earth.followNationalBuildings());
   let photoRequest = 0;
   let pendingPhoto;
@@ -499,14 +517,31 @@ export async function createScene(container, config) {
     setBloom(on) { bloom.enabled = on; },
     // Sunlight shows day and night from orbit; close to the ground it would hide the imagery at night,
     // so below ~300 km it turns off unless "night shading close up" is on.
-    lighting: true,
+    lighting: false,
     nightClose: false,
     setLighting(on) { earth.lighting = on; applyLighting(); },
-    setNightClose(on) { earth.nightClose = on; applyLighting(); },
+    // Night close up is part of the same shading, so asking for it turns the shading on.
+    setNightClose(on) { earth.nightClose = on; if (on) earth.lighting = true; applyLighting(); },
     // Which photoreal source this server can offer: "google" (proxied key), "ion" (Cesium ion), or null.
     photorealSource: config.photorealistic === "google" ? "google" : config.cesium_ion_token ? "ion" : null,
+    /** Whether generated buildings stand in for a model that did not load where the camera looks. */
+    standInHere() {
+      for (const { entry, hidden } of unavailable.values()) {
+        if (!hidden && (entry ? meshCovers(entry, earth.center()) : !earth.cityMeshInView())) return true;
+      }
+      return false;
+    },
+    hideStandIns() { for (const one of unavailable.values()) one.hidden = true; },
+    // What the person chose, loaded or not: a model that is down for now stays chosen, and is tried again.
+    get pickedCity() {
+      if (earth.cityMeshId && !earth.cityMeshAuto) return earth.cityMeshId;
+      return [...unavailable].find(([, one]) => one.picked && one.entry)?.[0] ?? "";
+    },
+    get wantsPhotoreal() { return Boolean(earth.photoreal?.show) || unavailable.has(PHOTOREAL); },
+    get wantsOsmBuildings() { return Boolean(earth.osmBuildings?.show) || unavailable.has(OSM_BUILDINGS); },
     async setPhotoreal(on) {
       const request = ++photoRequest;
+      unavailable.delete(PHOTOREAL);
       if (!on) {
         if (earth.photoreal) earth.photoreal.show = false;
         globe.show = true;
@@ -531,15 +566,28 @@ export async function createScene(container, config) {
           showCreditsOnScreen: true,
         };
         pendingPhoto ??= (async () => {
-          const tileset = config.google_browser_key
-            ? await Cesium.createGooglePhotorealistic3DTileset({ key: config.google_browser_key, onlyUsingWithGoogleGeocoder: true }, streaming)
+          const tileset = await inTime(config.google_browser_key
+            ? Cesium.createGooglePhotorealistic3DTileset({ key: config.google_browser_key, onlyUsingWithGoogleGeocoder: true }, streaming)
             : earth.photorealSource === "google"
-              ? await Cesium.Cesium3DTileset.fromUrl(new URL("/v1/3dtiles/root.json", location.href).href, streaming)
-              : await Cesium.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true }, streaming);
+              ? Cesium.Cesium3DTileset.fromUrl(new URL("/v1/3dtiles/root.json", location.href).href, streaming)
+              : Cesium.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true }, streaming));
           tileset.show = false;
           earth.photoreal = scene.primitives.add(tileset);
+          drawWhileLoading(earth, tileset);
+          giveUpWhenFailing(scene, tileset, () => {
+            if (earth.photoreal !== tileset) return;
+            scene.primitives.remove(tileset);
+            earth.photoreal = null;
+            globe.show = true;
+            modelFailed(PHOTOREAL, null, true, "its tiles do not load");
+          });
         })().finally(() => { pendingPhoto = null; });
-        await pendingPhoto;
+        try {
+          await pendingPhoto;
+        } catch (error) {
+          if (request === photoRequest) modelFailed(PHOTOREAL, null, true, error);
+          return false;
+        }
       }
       if (request !== photoRequest) return Boolean(earth.photoreal?.show);
       await earth.setCityMesh("");
@@ -549,38 +597,57 @@ export async function createScene(container, config) {
       globe.show = false;
       return true;
     },
-    async setCityMesh(id, { fly = false, auto = false } = {}) {
+    /** Show one city or national model. False when it did not load: the generated buildings stand in for it. */
+    async setCityMesh(id, { fly = false, auto = false, retry = false } = {}) {
       const request = ++cityRequest;
       if (!auto) earth.cityMeshAuto = false;
+      if (!auto && !retry) for (const [key, one] of unavailable) if (one.picked || key === id) unavailable.delete(key);
       const entry = config.city_meshes?.find((item) => item.id === id);
       if (!entry) {
-        if (earth.cityMesh) scene.primitives.remove(earth.cityMesh);
-        earth.cityMesh = null;
-        earth.cityMeshId = "";
-        scene.requestRender();
+        dropCityMesh();
         return false;
       }
+      const flyThere = () => { if (fly) earth.flyTo({ lon: entry.longitude, lat: entry.latitude, range: entry.range_m, heading: entry.bearing, pitch: -36 }); };
       photoRequest++;
       if (earth.cityMeshId !== id) {
-        const tileset = await Cesium.Cesium3DTileset.fromUrl(entry.tileset, {
-          credit: new Cesium.Credit(`<a href="${entry.terms}" target="_blank" rel="noopener">${entry.attribution}</a>`, true),
-          preloadFlightDestinations: true,
-          // Aerial textures already contain lighting: relighting them at night obscures the buildings. Plain
-          // building models (3DBAG, swisstopo) have no texture and need the sun to show their shape.
-          ...(entry.lit ? {} : { lightColor: new Cesium.Cartesian3(1, 1, 1) }),
-          maximumScreenSpaceError: 4,
-          cacheBytes: BUDGET.cityMeshMB * 1024 * 1024,
-          maximumCacheOverflowBytes: (BUDGET.cityMeshMB / 3) * 1024 * 1024,
-        });
+        let tileset;
+        try {
+          tileset = await inTime(Cesium.Cesium3DTileset.fromUrl(entry.tileset, {
+            credit: new Cesium.Credit(`<a href="${entry.terms}" target="_blank" rel="noopener">${entry.attribution}</a>`, true),
+            preloadFlightDestinations: true,
+            // Aerial textures already contain lighting: relighting them at night obscures the buildings. Plain
+            // building models (3DBAG, swisstopo) have no texture and need the sun to show their shape.
+            ...(entry.lit ? {} : { lightColor: new Cesium.Cartesian3(1, 1, 1) }),
+            maximumScreenSpaceError: 4,
+            cacheBytes: BUDGET.cityMeshMB * 1024 * 1024,
+            maximumCacheOverflowBytes: (BUDGET.cityMeshMB / 3) * 1024 * 1024,
+          }));
+        } catch (error) {
+          if (request !== cityRequest) return false;
+          dropCityMesh();
+          modelFailed(id, entry, !auto, error);
+          flyThere();
+          return false;
+        }
         if (request !== cityRequest) { tileset.destroy(); return false; }
-        await earth.setPhotoreal(false);
+        if (earth.photoreal?.show) await earth.setPhotoreal(false);
         if (request !== cityRequest) { tileset.destroy(); return false; }
         if (earth.cityMesh) scene.primitives.remove(earth.cityMesh);
         earth.cityMesh = scene.primitives.add(tileset);
+        drawWhileLoading(earth, tileset);
+        giveUpWhenFailing(scene, tileset, () => {
+          if (earth.cityMesh !== tileset) return;
+          const picked = !earth.cityMeshAuto;
+          dropCityMesh();
+          modelFailed(id, entry, picked, "its tiles do not load");
+        }, () => {
+          // Back after a failure: only now do the buildings that stood in for it leave.
+          if (earth.cityMesh === tileset && unavailable.delete(id)) earth.onCityMeshChange?.();
+        });
         earth.cityMeshId = id;
       }
       earth.cityMeshAuto = auto;
-      if (fly) earth.flyTo({ lon: entry.longitude, lat: entry.latitude, range: entry.range_m, heading: entry.bearing, pitch: -36 });
+      flyThere();
       scene.requestRender();
       return true;
     },
@@ -593,24 +660,45 @@ export async function createScene(container, config) {
     // down inside their country, and go again when it leaves, unless the person picked a city mesh themselves.
     nationalBuildings: true,
     followNationalBuildings() {
+      if (!earth.nationalBuildings) for (const [key, one] of unavailable) if (!one.picked) unavailable.delete(key);
       if (earth.photoreal?.show || (earth.cityMeshId && !earth.cityMeshAuto)) return;
       const height = earth.cameraHeight();
       const where = height < NATIONAL_HEIGHT ? earth.center() : null;
+      // A chosen city that was down is tried again, now and then, while the camera is there.
+      const due = (one) => Date.now() - one.at > RETRY_MODEL_MS;
+      const again = where && [...unavailable].find(([, one]) => one.picked && one.entry && due(one) && meshCovers(one.entry, where));
+      if (again) {
+        again[1].at = Date.now();
+        earth.setCityMesh(again[0], { retry: true }).then(() => earth.onCityMeshChange?.());
+        return;
+      }
       const entry = earth.nationalBuildings && where
         ? config.city_meshes?.find((item) => item.area && meshCovers(item, where)) : null;
       const want = entry?.id ?? "";
       // Hysteresis: keep a loaded country until the camera is well above the load height.
       if (!want && earth.cityMeshAuto && height < NATIONAL_HEIGHT * 1.5 && earth.cityMeshInView()) return;
       if (want === earth.cityMeshId || want === nationalPending) return;
+      if (unavailable.has(want) && !due(unavailable.get(want))) return;
       nationalPending = want;
       earth.setCityMesh(want, { auto: true }).then(() => earth.onCityMeshChange?.()).catch(() => {})
         .finally(() => { if (nationalPending === want) nationalPending = null; });
     },
     async setOsmBuildings(on) {
       if (!config.cesium_ion_token) return false;
+      unavailable.delete(OSM_BUILDINGS);
       if (on && !earth.osmBuildings) {
-        earth.osmBuildings = await Cesium.createOsmBuildingsAsync();
-        scene.primitives.add(earth.osmBuildings);
+        try {
+          const tileset = earth.osmBuildings = scene.primitives.add(await inTime(Cesium.createOsmBuildingsAsync()));
+          drawWhileLoading(earth, tileset);
+          giveUpWhenFailing(scene, tileset, () => {
+            scene.primitives.remove(tileset);
+            earth.osmBuildings = null;
+            modelFailed(OSM_BUILDINGS, null, true, "its tiles do not load");
+          });
+        } catch (error) {
+          modelFailed(OSM_BUILDINGS, null, true, error);
+          return false;
+        }
       }
       if (earth.osmBuildings) earth.osmBuildings.show = on;
       return on;
@@ -632,22 +720,26 @@ export async function createScene(container, config) {
     async flyTo({ lon, lat, height = 15000, heading = 0, pitch = -45, duration = 1.35, range }) {
       earth.leaveStreetView?.();
       const request = ++navigationRequest;
+      // True when the camera gets there, false when something else takes it over first.
+      let ended;
+      earth.arrival = new Promise((resolve) => { ended = resolve; });
+      const complete = () => ended(true), cancel = () => ended(false);
       if (range) {
         // Aim at the ground, not sea level: in a high city (Hyderabad is ~500 m up) a short range
         // measured from sea level would put the camera inside the terrain.
         earth.prefetch.prefetch(lon, lat, range);
         const ground = range < 2e5 ? await groundHeight(viewer, lon, lat, range < 470 ? 450 : 260) : 0;
-        if (request !== navigationRequest) return;
+        if (request !== navigationRequest) return cancel();
         viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, ground), 10), {
           offset: new Cesium.HeadingPitchRange(Cesium.Math.toRadians(heading), Cesium.Math.toRadians(pitch), range),
-          duration,
+          duration, complete, cancel,
         });
         return;
       }
       viewer.camera.flyTo({
         destination: Cesium.Cartesian3.fromDegrees(lon, lat, height),
         orientation: { heading: Cesium.Math.toRadians(heading), pitch: Cesium.Math.toRadians(pitch), roll: 0 },
-        duration,
+        duration, complete, cancel,
       });
     },
   };
@@ -744,6 +836,62 @@ function createGovernor(viewer) {
       burstTimer = setTimeout(() => { holders.delete("burst"); schedule(); }, ms);
     },
   };
+}
+
+
+const LOAD_MODEL_MS = 30000; // a server that takes the request and never answers counts as down
+const RETRY_MODEL_MS = 120000;
+
+/** A tileset that is still on its way, given up after LOAD_MODEL_MS. One that arrives later is thrown away. */
+async function inTime(loading) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), LOAD_MODEL_MS); });
+  try {
+    return await Promise.race([loading, late]);
+  } catch (error) {
+    loading.then((tileset) => tileset.destroy(), () => {});
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Call `giveUp` once when a tileset's own tiles keep failing, and `drawn` when its first building arrives. */
+function giveUpWhenFailing(scene, tileset, giveUp, drawn) {
+  const health = modelHealth();
+  let over = false;
+  const end = () => {
+    if (over) return;
+    over = true;
+    setTimeout(giveUp); // not from inside the tileset's own update
+  };
+  let started = false;
+  tileset.tileLoad.addEventListener((tile) => {
+    const hasShape = tile.content?.trianglesLength > 0 || tile.content?.pointsLength > 0;
+    health.loaded(hasShape);
+    if (!hasShape || started) return;
+    started = true;
+    drawn?.();
+  });
+  tileset.tileFailed.addEventListener(() => {
+    if (health.failed()) end();
+    else scene.requestRender(); // the tileset reports that nothing is left to load only while drawing
+  });
+  tileset.loadProgress.addEventListener((pending, processing) => { if (!pending && !processing && health.finished()) end(); });
+}
+
+// Downloaded building tiles are unpacked a few per frame, and Cesium does not ask for those frames itself: on a
+// still camera a city would stay half built. Draw until none wait, or until the number stops moving.
+function drawWhileLoading(earth, tileset) {
+  const STUCK_MS = 10000;
+  let timer = 0;
+  const release = () => { clearTimeout(timer); earth.governor.release(tileset); };
+  tileset.loadProgress.addEventListener((_pending, processing) => {
+    release();
+    if (!processing || tileset.isDestroyed()) return;
+    earth.governor.hold(tileset, 30);
+    timer = setTimeout(release, STUCK_MS);
+  });
 }
 
 

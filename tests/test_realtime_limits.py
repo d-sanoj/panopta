@@ -1,5 +1,6 @@
 """The hourly cap on paid voice sessions."""
 
+import json
 import pytest
 
 from app.services import realtime
@@ -22,6 +23,8 @@ def test_bad_setting_falls_back(monkeypatch):
     assert realtime._per_hour() == 20
 
 
-def test_voice_gets_every_assistant_tool():
+def test_voice_uses_the_same_typed_steps_as_the_chat():
     names = {tool[0] for tool in realtime.TOOLS}
-    assert {"analyst_query", "show_on_map", "fly_to_place"} <= names
+    assert {"map_steps", "show_on_map", "navigate"} <= names and not {"analyst_query", "set_layers"} & names
+    text = json.dumps(realtime._STEPS)
+    assert "$ref" not in text and "anyOf" not in text

@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sys
@@ -23,6 +24,8 @@ _VERSION = "0.40.21"
 _MAC_URL = f"https://github.com/ollama/ollama/releases/download/v{_VERSION}/ollama-darwin.tgz"
 _MAC_SHA256 = "f6eb3742fafa6ed9bfe337ddcb8047a4fc369bb75f4eb4097761624e19c012ac"
 _MAC_BYTES = 191122583
+
+log = logging.getLogger(__name__)
 
 
 class LocalAssistant:
@@ -140,10 +143,23 @@ class LocalAssistant:
                     raise
         return target / "ollama"
 
+    async def _ask(self, body):
+        """One reply. The runtime now and then drops a request as it loads or unloads the model, and asking changes
+        nothing, so a dropped one is asked again once. One that took too long is not: the person has waited already."""
+        for last in (False, True):
+            try:
+                response = await self.http.post("/api/chat", json=body, timeout=40)
+                response.raise_for_status()
+                return response
+            except httpx.HTTPError as error:
+                status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+                log.warning("The local AI did not answer: %s%s", type(error).__name__, f" {status}" if status else "")
+                if last or isinstance(error, (httpx.TimeoutException, httpx.ConnectError)) or (status and status < 500):
+                    raise
+
     async def chat(self, body):
         try:
-            response = await self.http.post("/api/chat", json=body, timeout=40)
-            response.raise_for_status()
+            response = await self._ask(body)
             data = response.json()
             if not isinstance(data.get("message"), dict):
                 raise RuntimeError("Ollama returned no assistant response.")

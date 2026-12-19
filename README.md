@@ -33,7 +33,7 @@ The app lives in `app/views/static/earth/` and uses the backend's API for every 
 - **3D buildings everywhere.** Under **Globe & 3D**, the keyless building layer renders Overture and OpenStreetMap footprints, building parts, heights, courtyards and roofs where mapped. Façades are generated. The Taj Mahal and Statue of Liberty stream from the Landmarks catalog as you approach. Google and Cesium building options are also available with their respective keys.
 - **Aircraft.** Every aircraft worldwide; the nearest 40 become 3D airliners. **Flight view** follows one in chase, cockpit or free camera, with a trail curtain from its OpenSky track and live altitude, ground speed, vertical speed and an altitude chart.
 - **Satellites** at their SGP4 positions, with orbits and a ride-along camera.
-- **Sun, Moon and planets** at their true positions (on by default; switch under Air & space). Computed on the server with [Astronomy Engine](https://github.com/cosinekitty/astronomy) (VSOP87 and a full lunar theory, about an arcminute from JPL Horizons) and turned into Earth-fixed coordinates every frame, so they rise and set with the real sky. The Moon is a sunlit sphere showing its true phase; planets are named dots at their real distance. Click one for distance, light time, brightness and constellation, or ask "where is Mars?" (`GET /api/v1/sky?time=`).
+- **Sun, Moon and planets** at their true positions (off by default; switch under Air & space, or ask for one). Computed on the server with [Astronomy Engine](https://github.com/cosinekitty/astronomy) (VSOP87 and a full lunar theory, about an arcminute from JPL Horizons) and turned into Earth-fixed coordinates every frame, so they rise and set with the real sky. The Moon is a sunlit sphere showing its true phase; planets are named dots at their real distance. Click one for distance, light time, brightness and constellation, or ask "where is Mars?" (`GET /api/v1/sky?time=`).
 - **Weather in motion** (Weather panel). **Animated wind** draws streaks drifting with NOAA GFS 10 m wind worldwide (press **W**); the field loads once and the streaks keep flowing as you turn the globe. Radar, lightning and infrared layers get a **timeline** to loop or scrub the last three hours in 10-minute frames.
 - **Traffic simulation** (Transport panel). Below about 30 km, vehicles drive every road around the view: roads come from OpenStreetMap, set on the terrain in background workers; cars turn at junctions, keep to their lane and to one-way streets, follow the car ahead, and pass through tunnels unseen. Their number and speed follow road class and local rush hours, colored by speed, at 1× to 60×. With `TOMTOM_API_KEY`, each road's speed comes from TomTom's live flow. Vehicle positions are always simulated.
 - **Recent imagery** (⧗, top of the panel; or ask "latest satellite image of Dubai"). Every satellite pass over the view in the last 30 days, newest first, as picture cards with date, satellite, resolution, cloud cover and how much of the view it covers: Sentinel-2 at 10 m ([Element 84 Earth Search](https://earth-search.aws.element84.com/v1), rendered into tiles by this server from each scene's true-colour COG on AWS Open Data with [rio-tiler](https://github.com/cogeotiff/rio-tiler)), NASA HLS Sentinel-2 and Landsat 8/9 at 30 m (found in NASA CMR, drawn from NASA GIBS) and VIIRS at 250 m (daily). It starts on the newest clear image at the finest detail; filter by cloud (≤50/20/10%) and resolution, click a card to drape it, or press A to swipe it against another. All keyless (`GET /api/v1/imagery/latest?bbox=w,s,e,n`).
@@ -56,7 +56,7 @@ Keys: `/` search · Ctrl+K ask · hold Space to talk · `W` animated wind · `Es
 - `app/services/` supplies globe configuration and the data feeds independently of the HTTP layer.
 - `app/views/` renders the page and contains the template and browser assets.
 - `app/core/` contains shared paths and API configuration.
-- `app/data/` contains bundled data (country boundaries from Natural Earth 1:110m, [terms](https://www.naturalearthdata.com/about/terms-of-use/)).
+- `app/data/` contains bundled data (country and state outlines from Natural Earth, public domain, [terms](https://www.naturalearthdata.com/about/terms-of-use/)).
 
 The globe gets its configuration from `GET /api/v1/globe`; country polygons are at `GET /api/v1/countries` and World Bank facts at `GET /api/v1/countries/facts`. The health check is `GET /healthz`. For future feeds, keep provider access in the service layer and consume its API from the browser.
 
@@ -70,7 +70,13 @@ Agents can use the globe through MCP. With the web app running:
 uv run python -m app.mcp_server
 ```
 
-It speaks stdio and offers 47 tools. Most take a place name or lat/lon and answer nearest first:
+It speaks stdio; `--http 4174` serves the same tools at `http://127.0.0.1:4174/mcp`, for this computer only. There are
+58 tools. A country or state is searched inside its border, and an answer says when its source does not cover the area:
+
+- **Any layer:** `query_layer` (filter, rank, count, follow up), `describe_layer`, `run_workflow` (compare places,
+  what is near events, an area brief), `select_region`, `select_radius`, `read_selection`, `list_capabilities`.
+- **An open map:** `connect_globe`, `control_globe`, `globe_state`, `disconnect_globe`. The person at the map asks the
+  Assistant to "share this map" and gives you the code ([how it works](docs/ASSISTANT-WORKSPACE.md#letting-another-app-control-your-map)).
 
 - **Air and space:** `aircraft_in_area` (with `military` and `group_by`), `find_aircraft`, `get_aircraft_track`,
   `get_aircraft_info`, `flight_route`, `get_flight_briefing`, `next_satellite_pass`, `satellite_passes`,

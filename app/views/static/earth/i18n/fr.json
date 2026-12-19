@@ -1,5 +1,6 @@
 {
  "_meta": {
+  "3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.": "Modèle 3D indisponible pour le moment : {name}. Les bâtiments 3D d’OpenStreetMap s’affichent à la place.",
   "locale": "fr",
   "language": "French",
   "machine": true,

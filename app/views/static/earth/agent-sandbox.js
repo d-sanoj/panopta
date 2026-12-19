@@ -27,6 +27,26 @@ function call(name, args) {
 }
 
 const helpers = Object.freeze({
+  data: (options) => call("data", [options]),
+  // Each proximity step uses the preceding selection, never the place that seeded the first query.
+  nearby: async (steps) => {
+    if (!Array.isArray(steps) || steps.length < 2 || steps.length > 5) throw new Error("Use two to five nearby steps.");
+    let result;
+    for (const step of steps) {
+      if (!step.layer || !["query", "mark", "isolate", "highlight"].includes(step.action ?? "query")) throw new Error("Choose a data layer and a query or drawing action.");
+      const options = { ...step, combined: true };
+      if (result) {
+        delete options.near;
+        delete options.lat;
+        delete options.lon;
+        options.around = result.group;
+        if (!options.sort) Object.assign(options, { sort: "distance_km", order: "asc" });
+      }
+      result = await call("data", [options]);
+      if (!result.ok || !result.items?.length) break;
+    }
+    return result;
+  },
   state: () => call("state", []),
   use: (id, value) => call("use", value === undefined ? [id] : [id, value]),
   do: (name, args = {}) => call("do", [name, args]),

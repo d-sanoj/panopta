@@ -37,7 +37,7 @@ function dot(color, size) {
 
 export function createSky(earth, { api, say }) {
   const { viewer, scene } = earth;
-  let on = true;
+  let on = false;       // off until the person (or the assistant) asks for it; nothing is fetched before then
   let data = null;      // the last /sky answer
   let stepTime = null;  // its JulianDate
   let loading = null;
@@ -125,15 +125,26 @@ export function createSky(earth, { api, say }) {
     }
   }
 
+  const stale = (time) => !stepTime || Math.abs(Cesium.JulianDate.secondsDifference(time, stepTime)) > 900;
+  const refresh = (time) => (loading ??= load(time).catch((error) => console.warn("sky", error)).finally(() => { loading = null; }));
+
   // Keep up with the clock: move every frame, fetch a new step every ten minutes of clock time.
   scene.preRender.addEventListener((_, time) => {
     if (!on) return;
-    if (!stepTime || Math.abs(Cesium.JulianDate.secondsDifference(time, stepTime)) > 900) {
-      if (!loading) loading = load(time).catch((error) => console.warn("sky", error)).finally(() => { loading = null; });
+    if (stale(time)) {
+      refresh(time);
       if (!data) return;
     }
     place(time);
   });
+
+  /** Positions for the clock's time, fetched if the sky was off until now ("show me Mars"). */
+  async function ready() {
+    const time = viewer.clock.currentTime;
+    if (stale(time)) await refresh(time);
+    if (!data) throw new Error("Planet positions could not be loaded. Try again in a moment.");
+    place(time);
+  }
 
   function set(value) {
     on = Boolean(value);
@@ -185,7 +196,7 @@ export function createSky(earth, { api, say }) {
   });
 
   document.addEventListener("earth:labels", () => { labels.show = on && earth.placeNames; });
-  set(true);
-  return { panel, set, lookAt, featureOf, get on() { return on; }, get data() { return data; }, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+  set(on);
+  return { panel, set, ready, lookAt, featureOf, get on() { return on; }, get data() { return data; }, onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     positionOf: (id) => items.get(id)?.fixed ?? null };
 }

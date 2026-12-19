@@ -404,3 +404,16 @@ async def test_country_facts(feed, monkeypatch):
 
 def test_compact_numbers():
     assert [more._compact(v) for v in (2.5e12, 3e9, 4.2e6, 12345, 42.25)] == ["2.50 trillion", "3.00 billion", "4.20 million", "12,345", "42.2"]
+
+
+async def test_gbfs_failed_background_build_has_cooldown(feed, gbfs_state, monkeypatch):
+    async def fail(_):
+        raise FeedError("offline")
+
+    monkeypatch.setattr(more, "_gbfs_build", fail)
+    await more.gbfs_vehicles(feed, 0, 0)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    with pytest.raises(FeedError, match="five minutes"):
+        await more.gbfs_vehicles(feed, 0, 0)
+    assert more._gbfs["task"] is None

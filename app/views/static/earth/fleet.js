@@ -23,6 +23,7 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
   const slots = []; // { model, kind, fleet, key, billboard }
   let last = 0;
   let busy = false;
+  let trailing = 0;
 
   function release(slot) {
     if (slot.billboard && !slot.billboard.isDestroyed?.()) slot.billboard.show = true;
@@ -33,6 +34,8 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
 
   async function update() {
     busy = true;
+    last = performance.now();
+    const had = slots.some((slot) => slot.key);
     try {
       const camera = viewer.camera.positionWC;
       const near = [];
@@ -87,18 +90,21 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
         slot.model.id = billboard.id;
         slot.model.show = true;
       }
-      scene.requestRender();
+      // Only for a model that stands in or was just put away: a new frame runs this again, so asking for one with
+      // nothing near would keep an empty sea drawing for ever.
+      if (had || wanted.size) scene.requestRender();
     } finally {
       busy = false;
     }
   }
 
+  const look = () => { if (slots.some((slot) => slot.key) || earth.cameraHeight() < maxHeight) update(); };
   scene.preUpdate.addEventListener(() => {
-    const now = performance.now();
-    if (busy || now - last < 600) return;
-    last = now;
-    if (!slots.some((slot) => slot.key) && earth.cameraHeight() >= maxHeight) return;
-    update();
+    if (busy || trailing) return;
+    const wait = 600 - (performance.now() - last);
+    if (wait <= 0) return look();
+    // Too soon after the last look. This may be the last frame for a while, so look once more when the time is up.
+    trailing = setTimeout(() => { trailing = 0; if (!busy) look(); }, wait);
   });
   // A layer turned off: put everything back.
   layers.onChange(() => { for (const slot of slots) if (slot.key && !layers.active().some((st) => slot.key.startsWith(`${st.layer.id}:`))) release(slot); });

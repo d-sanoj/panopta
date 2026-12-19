@@ -119,6 +119,11 @@ export function createPlacemarks(earth) {
   // An exact request ("show me TV99") shows nothing else: the pins step aside until its results close.
   document.addEventListener("earth:results", (event) => { layer.hidden = event.detail.exact; scene.requestRender(); });
 
-  return { mark, clear, inView, onChange: (listener) => listeners.add(listener),
+  function unmark(place) {
+    const entry = marks.find((m) => Math.abs(m.lat - place?.lat) < 1e-4 && Math.abs(m.lon - place?.lon) < 1e-4);
+    if (entry) remove(entry);
+  }
+
+  return { mark, unmark, clear, inView, onChange: (listener) => listeners.add(listener),
     last: () => marks.at(-1) ?? null, get count() { return marks.length; } };
 }

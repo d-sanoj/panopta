@@ -431,7 +431,7 @@ export function createUI(app) {
         }
       } }, el("option", { value: "" }, "Public 3D cities"), ...(earth.config.city_meshes ?? []).map((city) =>
       el("option", { value: city.id }, city.name)));
-    cityMesh.value = earth.cityMeshId;
+    cityMesh.value = earth.cityMeshId || earth.pickedCity;
     return el("div", { class: "globe-settings" },
       el("h3", { class: "drawer-sub" }, "Basemap"),
       el("div", { class: "segmented", role: "radiogroup" }, ...Object.entries(BASEMAPS).map(([id, spec]) => el("button", { "data-control": "globe.basemap", 
@@ -447,16 +447,16 @@ export function createUI(app) {
       switchRow("globe.national-buildings", "Official national buildings", earth.nationalBuildings, (on) => {
         earth.nationalBuildings = on; prefs.nationalBuildings = on; savePrefs();
         if (!on && earth.cityMeshAuto) earth.setCityMesh("").then(() => buildings.sync());
-        else earth.followNationalBuildings();
+        else { earth.followNationalBuildings(); buildings.sync(); }
       }, { hint: "Keyless · surveyed models load by themselves in Japan (PLATEAU), the Netherlands (3DBAG) and Switzerland (swisstopo)" }),
-      switchRow("globe.buildings", "3D buildings everywhere", buildings.enabled, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); },
+      switchRow("globe.buildings", "3D buildings everywhere", buildings.enabled || buildings.active, (on) => { buildings.setEnabled(on); prefs.buildings = on; savePrefs(); },
         { hint: "Keyless · mapped roofs, courtyards and building parts with generated facades" }),
-      switchRow("globe.osm-buildings", "Cesium OSM Buildings", Boolean(earth.osmBuildings?.show), async (on) => { await earth.setOsmBuildings(on); if (on) buildings.setEnabled(false); paint(); },
+      switchRow("globe.osm-buildings", "Cesium OSM Buildings", earth.wantsOsmBuildings, async (on) => { const ok = await earth.setOsmBuildings(on); if (ok) buildings.setEnabled(false); else buildings.sync(); paint(); },
         { disabled: !ion, hint: ion ? "Cesium ion" : "Needs CESIUM_ION_TOKEN" }),
-      switchRow("globe.photoreal", "Photorealistic 3D cities", Boolean(earth.photoreal?.show), async (on) => {
-        try { const ok = await earth.setPhotoreal(on); buildings.sync(); if (on && !ok) say("Photoreal 3D needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN."); }
+      switchRow("globe.photoreal", "Photorealistic 3D cities", earth.wantsPhotoreal, async (on) => {
+        try { const ok = await earth.setPhotoreal(on); buildings.sync(); if (on && !ok && !earth.photorealSource) say("Photoreal 3D needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN."); }
         catch (error) { say(`Photoreal 3D failed: ${error.message}`); }
-        prefs.photoreal = Boolean(earth.photoreal?.show); savePrefs();
+        prefs.photoreal = earth.wantsPhotoreal; savePrefs();
         if (prefs.photoreal && new URL(location.href).searchParams.has("mesh")) {
           const url = new URL(location.href);
           url.searchParams.delete("mesh");
@@ -466,7 +466,7 @@ export function createUI(app) {
       }, { disabled: !earth.photorealSource, hint: earth.photorealSource === "google" ? "Google Map Tiles API" : earth.photorealSource === "ion" ? "Google via Cesium ion" : "Needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN" }),
       el("h3", { class: "drawer-sub" }, "Light"),
       switchRow("globe.sunlight", "Sunlight and night side", earth.lighting, (on) => { earth.setLighting(on); prefs.lighting = on; savePrefs(); }, { hint: "From orbit; imagery stays bright below 300 km" }),
-      switchRow("globe.night-close", "Night shading close up", earth.nightClose, (on) => { earth.setNightClose(on); prefs.nightClose = on; savePrefs(); }),
+      switchRow("globe.night-close", "Night shading close up", earth.nightClose, (on) => { earth.setNightClose(on); prefs.nightClose = on; prefs.lighting = earth.lighting; savePrefs(); paint(); }),
       el("label", { class: "range" }, el("span", {}, "Time "), sunLabel, sunOffset),
       switchRow("globe.bloom", "Bloom on bright lights", earth.scene.postProcessStages.bloom.enabled, (on) => { earth.setBloom(on); prefs.bloom = on; savePrefs(); }),
       el("h3", { class: "drawer-sub" }, "Optics"),
@@ -625,9 +625,9 @@ export function createUI(app) {
   });
 
   // --- Restore preferences ---------------------------------------------------------------------
-  if (prefs.lighting === false) earth.setLighting(false);
   if (prefs.placeNames === false) earth.setPlaceNames(false);
   if (prefs.nightClose) earth.setNightClose(true);
+  if (typeof prefs.lighting === "boolean") earth.setLighting(prefs.lighting); // the saved switch has the last word
   if (prefs.bloom) earth.setBloom(true);
   if (prefs.nationalBuildings === false) earth.nationalBuildings = false;
   if (prefs.seafloor) earth.setSeafloor(true).catch(() => {});
@@ -713,8 +713,8 @@ export function createUI(app) {
     },
     prefs,
     // Scene files: the shell's share of the state.
-    snapshot: () => ({ basemap: earth.basemapId, optics: optics.mode, photoreal: Boolean(earth.photoreal?.show),
-      cityMesh: earth.cityMeshAuto ? "" : earth.cityMeshId, worldTime: worldClock && !worldClock.live ? Math.round(worldClock.now()) : null }),
+    snapshot: () => ({ basemap: earth.basemapId, optics: optics.mode, photoreal: earth.wantsPhotoreal,
+      cityMesh: earth.pickedCity, worldTime: worldClock && !worldClock.live ? Math.round(worldClock.now()) : null }),
     async restore(data) {
       if (data.basemap) earth.setBasemap(data.basemap);
       if (data.optics) optics.set(data.optics);

@@ -62,3 +62,6 @@ Landmark replacement polygons come from the Landmarks project’s [OpenStreetMap
 Country names in `app/data/places/countries.json` come from the Unicode Common Locale Data Repository (CLDR),
 as built into Node.js (`scripts/build_countries.mjs`), under the
 [Unicode License v3](https://www.unicode.org/license.txt). Copyright © 1991-2026 Unicode, Inc.
+
+The outlines of countries, states, seas, ranges and other areas in `app/data/boundaries.json.gz` are packed from
+[Natural Earth](https://www.naturalearthdata.com/) 1:10m vectors (`scripts/build_boundaries.py`), which are in the public domain.

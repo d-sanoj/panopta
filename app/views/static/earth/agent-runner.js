@@ -37,25 +37,34 @@ function plain(value) {
  * run(code) → { ok, value | error, calls, ms }.
  */
 export function createRunner({ url, handlers, timeout = 25000, onCall = () => {}, makeWorker = (src) => new Worker(src) }) {
-  async function run(code, { limit = timeout } = {}) {
+  async function run(code, { limit = timeout, signal } = {}) {
     const started = performance.now(), calls = [];
     let worker;
     try { worker = makeWorker(url); } catch (error) { return { ok: false, error: `The sandbox did not start: ${error.message}`, calls, ms: 0 }; }
     return new Promise((resolve) => {
+      const controller = new AbortController();
       let over = false;
+      let pending = Promise.resolve();
       const finish = (outcome) => {
         if (over) return;
         over = true;
         clearTimeout(timer);
+        controller.abort();
         worker.terminate();
         resolve({ ...outcome, calls, ms: Math.round(performance.now() - started) });
       };
       const timer = setTimeout(() => finish({ ok: false, error: `The code ran longer than ${limit / 1000} s and was stopped.` }), limit);
+      signal?.addEventListener("abort", () => finish({ ok: false, error: "Stopped." }), { once: true });
       worker.onerror = (event) => { event.preventDefault?.(); finish({ ok: false, error: `The sandbox failed: ${event.message ?? "unknown error"}` }); };
       worker.onmessage = async ({ data }) => {
-        if (data?.type === "done") return finish({ ok: true, value: data.value });
+        if (over) return;
+        if (data?.type === "done") {
+          await pending;
+          return finish({ ok: true, value: data.value });
+        }
         if (data?.type === "error") return finish({ ok: false, error: data.message });
         if (data?.type !== "call") return;
+        if (calls.length >= 48) return finish({ ok: false, error: "This script reached the 48-call limit." });
         const entry = { name: data.name, args: data.args, status: "running" };
         calls.push(entry);
         onCall(entry, calls);
@@ -63,7 +72,15 @@ export function createRunner({ url, handlers, timeout = 25000, onCall = () => {}
         try {
           const handler = Object.hasOwn(handlers, data.name) ? handlers[data.name] : null;
           if (!handler) throw new Error(`app.${data.name} does not exist.`);
-          const value = plain(await handler(...(Array.isArray(data.args) ? data.args : [])));
+          const args = Array.isArray(data.args) ? data.args : [];
+          // Serialize workspace mutations, including scripts that forgot to await a call.
+          const task = data.name === "data" ? pending.then(() => {
+            controller.signal.throwIfAborted();
+            return handler(args[0], controller.signal);
+          }) : handler(...args);
+          pending = Promise.allSettled([pending, task]);
+          const value = plain(await task);
+          if (value?.receipt) entry.receipt = true;
           Object.assign(entry, { status: value?.ok === false ? "failed" : "done", note: value?.note ?? (typeof value === "string" ? value : undefined) });
           // The fields a layer's items carry, so the next message can name them for the AI.
           if (Array.isArray(value) && value[0] && typeof value[0] === "object") Object.assign(entry, { count: value.length, fields: Object.keys(value[0]) });

@@ -16,7 +16,7 @@ from collections import OrderedDict
 from secrets import token_urlsafe
 
 from app.core.clock import monotonic
-from app.services import regions
+from app.services import geography, regions
 from app.services.feeds import media
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS
 from app.services.feeds.http import FeedError
@@ -338,7 +338,7 @@ async def _end_test(client, rows, value, side):
         if any(test(feature.properties) for feature in routed):
             return test
     try:
-        region = await regions.outline(client, value)
+        region = await geography.region(client, value)
     except FeedError:
         return lambda p: False
     return lambda p: p.get(code) is not None and regions.contains(region, p[f"_{side}_lon"], p[f"_{side}_lat"])
@@ -378,7 +378,7 @@ async def find(client, plan, read):
 
     if plan.get("region"):
         try:
-            region = await regions.outline(client, plan["region"])
+            region = await geography.region(client, plan["region"])
         except FeedError:
             # Live TV and countries can still match by name; other layers need the outline.
             region = plan.get("region_box") and {"name": plan["region"], "label": plan["region"], "kind": "place",

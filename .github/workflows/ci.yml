@@ -97,7 +97,7 @@ jobs:
       CORE_CHECKS: >-
         page_loads places_api landmark_search sky_api share_current_view shortcuts world_clock languages
         interface_language keys_panel command_bar geo_import ais_replay boot_sequence first_run_missions
-        annotation_shapes google_3d_tiles_budget device_budget realtime_voice_contract
+        annotation_shapes google_3d_tiles_budget device_budget realtime_voice_contract assistant_workspace
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2

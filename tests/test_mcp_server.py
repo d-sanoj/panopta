@@ -1,13 +1,25 @@
 """The MCP server (app/mcp_server.py): its HTTP helper, the geometry helpers, and every tool against a fake
 globe API, so an agent's questions are answered nearest first, filtered and grouped as the tools promise."""
 
+import asyncio
+from pathlib import Path
+from datetime import UTC, datetime
+import json
 import math
 
+import anyio
 import httpx
+from mcp import Client
+from pydantic_core import to_json
 import pytest
 import respx
 
 from app import mcp_server as mcp
+from app.controllers.layers import _info
+from app.models.layers import Feature, LayerSnapshot
+from app.services import capabilities
+from app.services.feeds.http import FeedError
+from app.services.selections import ResultSets
 
 
 def feature(lon, lat, title, geometry="Point", **props):
@@ -45,32 +57,54 @@ LAYER_DATA = {
     "google-news": [feature(-0.13, 51.5, "Local headline")], "gdelt": [feature(-0.1, 51.5, "Mapped story")],
     "wikipedia": [feature(-0.1276, 51.5072, "London")],
     "radio": [feature(-0.13, 51.5, "Jazz FM", Tags="jazz"), feature(13.4, 52.5, "Radio Berlin", Tags="jazz german")],
-    "traffic-cams": [feature(-0.129, 51.507, "Camera A")], "volcano-cams": [feature(-0.4, 51.4, "Far camera")],
+    "london-cameras": [feature(-0.129, 51.507, "Camera A")], "volcano-cameras": [feature(-0.4, 51.4, "Far camera")],
 }
+
+
+PLACES = {"London": LONDON, "Paris": (48.8566, 2.3522)}
+DOWN = set()  # layers whose source does not answer
+
+
+async def run_capability(name, body):
+    """The app's own capability code over the fake layers, so these tools are tested against what really answers them."""
+    async def read(layer_id, lat, lon, day=None):
+        if layer_id in DOWN:
+            raise FeedError(f"{layer_id} did not answer.")
+        rows = [Feature(**row) for row in LAYER_DATA.get(layer_id, [])]
+        return LayerSnapshot(features=rows, fetched_at=datetime.now(UTC), note=f"{layer_id} note")
+
+    async def find_place(text):
+        at = PLACES.get(text)
+        return [Feature(**feature(at[1], at[0], text))] if at else []
+
+    context = capabilities.Context(None, read, _info, ResultSets(), find_place)
+    try:
+        return json.loads(to_json(await capabilities.REGISTRY.call(name, body, context, "mcp")))
+    except capabilities.CapabilityError as error:
+        raise mcp.Problem(f"Globe API {capabilities.CODES[error.code]}: {error}") from error
 
 
 @pytest.fixture
 def api(monkeypatch):
     calls = []
+    DOWN.clear()
 
     async def call(method, path, **kwargs):
         calls.append((method, path, kwargs.get("params"), kwargs.get("json")))
         if path == "/layers":
             return [{"id": "flights", "name": "Flights", "category": "Aviation", "coverage": "Global", "local": True, "mode": "data"},
-                    {"id": "traffic-cams", "name": "Traffic cameras", "category": "Cameras", "coverage": "UK", "local": False, "mode": "data"},
-                    {"id": "volcano-cams", "name": "Volcano cameras", "category": "Cameras", "coverage": "World", "local": False, "mode": "data"},
+                    {"id": "london-cameras", "name": "Traffic cameras", "category": "Cameras", "coverage": "UK", "local": False, "mode": "data"},
+                    {"id": "volcano-cameras", "name": "Volcano cameras", "category": "Cameras", "coverage": "World", "local": False, "mode": "data"},
                     {"id": "osm-tiles", "name": "Tiles", "category": "Base", "coverage": "World", "local": False, "mode": "tiles"}]
+        if path.startswith("/capabilities/"):
+            return await run_capability(path.split("/")[2], kwargs["json"])
         if path.startswith("/layers/"):
             layer_id = path.split("/")[2]
             if layer_id == "broken":
                 raise ValueError("Globe API 502: down")
             return {"features": LAYER_DATA.get(layer_id, []), "note": f"{layer_id} note", "fetched_at": "now"}
         if path == "/places":
-            q = kwargs["params"]["q"]
-            if q == "Nowhere":
-                return []
-            target = {"London": LONDON, "Paris": (48.8566, 2.3522)}.get(q, LONDON)
-            return [{"geometry": None}, feature(target[1], target[0], q)]
+            return [{"geometry": None}, feature(LONDON[1], LONDON[0], kwargs["params"]["q"])]
         if path == "/status":
             return {"counts": {"ok": 2}, "layers": [{"id": "a", "state": "ok"}, {"id": "b", "state": "error"}]}
         if path.startswith("/satellites/"):
@@ -141,13 +175,23 @@ async def test_where(api):
         await mcp.where(None, 95, 0)
     with pytest.raises(ValueError, match="Give a place"):
         await mcp.where("  ", None, None)
-    with pytest.raises(ValueError, match="No place called 'Nowhere'"):
+    with pytest.raises(ValueError, match="No place called Nowhere"):
         await mcp.where("Nowhere", None, None)
+    assert (await mcp.where("Texas", None, None))[2] == "the middle of Texas, United States of America"
     assert await mcp.where("Paris", None, None) == (48.8566, 2.3522, "Paris")
 
 
-async def test_layer_turns_errors_into_an_empty_answer(api):
-    assert (await mcp.layer("broken"))["error"] == "Globe API 502: down"
+async def test_a_source_that_is_down_is_never_an_empty_answer(api):
+    with pytest.raises(ValueError, match="Globe API 502: down"):
+        await mcp.layer("broken")
+    DOWN.update({"earthquakes", "norway-ships"})
+    with pytest.raises(ValueError, match="earthquakes did not answer. This is not a count of zero"):
+        await mcp.get_earthquakes()
+    DOWN.add("uk-floods")
+    alerts = await mcp.get_alerts("London")
+    assert alerts["total"] == 1 and "uk-floods" in alerts["unavailable"] and not alerts["coverage"]["complete"]
+    ships = await mcp.vessels_in_area("London")
+    assert not ships["coverage"]["complete"] and "Norway" in ships["coverage"]["reason"]
     await mcp.layer("flights", 51.50721, -0.12764)
     assert api[-1][2] == {"lat": 51.5072, "lon": -0.1276}
 
@@ -156,8 +200,8 @@ async def test_layer_turns_errors_into_an_empty_answer(api):
 
 async def test_layer_tools(api):
     rows = await mcp.list_layers()
-    assert [r["id"] for r in rows] == ["flights", "traffic-cams", "volcano-cams"] and rows[0]["needs_location"]
-    assert [r["id"] for r in await mcp.list_layers("camera")] == ["traffic-cams", "volcano-cams"]
+    assert [r["id"] for r in rows] == ["flights", "london-cameras", "volcano-cameras"] and rows[0]["needs_location"]
+    assert [r["id"] for r in await mcp.list_layers("camera")] == ["london-cameras", "volcano-cameras"]
     snapshot = await mcp.get_layer_features("flights", 51.5, -0.1, limit=2)
     assert snapshot["total"] == 3 and len(snapshot["features"]) == 2 and api[-1][2] == {"lat": 51.5, "lon": -0.1}
     assert len((await mcp.get_layer_features("flights", limit=0))["features"]) == 1
@@ -197,7 +241,12 @@ async def test_aircraft_in_area(api):
     assert result["total"] == 2 and [a["title"] for a in result["aircraft"]] == ["BAW1"] and result["counts"] == {"A320": 2}
     assert "layers=flights" in result["view"]
     military = await mcp.aircraft_in_area(lat=51.5, lon=-0.1, military=True, radius_km=9999)
-    assert military["radius_km"] == 500 and military["aircraft"][0]["title"] == "RRR1" and "military-flights" in military["view"]
+    assert military["radius_km"] == 2000 and military["aircraft"][0]["title"] == "RRR1" and "military-flights" in military["view"]
+    assumed = await mcp.aircraft_in_area("London")
+    assert assumed["radius_km"] == 50 and assumed["distance_assumed"]
+    # A country is its border: Paris is in France, and so is nothing else here, however near the middle of it.
+    france = await mcp.aircraft_in_area("France")
+    assert [a["title"] for a in france["aircraft"]] == ["AFR3"] and france["radius_km"] is None and france["area"] == "France"
 
 
 async def test_vessel_tools(api):
@@ -291,7 +340,7 @@ async def test_briefs(api):
     news = await mcp.get_news("London")
     assert news["mapped"][0]["title"] == "Mapped story"
     brief = await mcp.situation_brief("London", radius_km=5000)
-    assert brief["radius_km"] == 1000 and brief["aircraft"]["counts"] == {"A320": 2} and brief["fires"]["total"] == 2
+    assert brief["radius_km"] == 1000 and brief["aircraft"]["counts"] == {"A320": 2, "B777": 1} and brief["fires"]["total"] == 2
     military = await mcp.military_awareness("London")
     assert [s["title"] for s in military["ships"]["vessels"]] == ["Coast Guard 7"]
     assert military["aircraft"]["aircraft"][0]["title"] == "RRR1" and military["installations"]["total"] == 1
@@ -304,3 +353,68 @@ async def test_briefs_survive_a_failing_section(api, monkeypatch):
     monkeypatch.setattr(mcp, "get_weather", broken)
     brief = await mcp.situation_brief(lat=51.5, lon=-0.12)
     assert brief["weather"] == "Globe API 502: METAR is down" and brief["earthquakes"]["total"] == 1
+
+
+async def test_query_workflow_and_followups_through_a_real_client(api):
+    async with Client(mcp.server) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        assert all(tool.input_schema["additionalProperties"] is False for tool in tools.values())
+        assert tools["query_layer"].annotations.read_only_hint and not tools["control_globe"].annotations.read_only_hint
+        answer = await client.call_tool("query_layer", {"layer": "planes", "place": "United Kingdom", "criteria": {"group_by": "Type"}})
+        assert answer.structured_content["matched"] == 2 and answer.structured_content["groups"] == {"A320": 2}
+        wrong = await client.call_tool("query_layer", {"layer": "flights", "region_name": "Texas"})
+        assert wrong.is_error and "region_name" in wrong.content[0].text
+        unknown = await client.call_tool("query_layer", {"layer": "flights", "criteria": {"sort": "warp_speed"}})
+        assert unknown.is_error and "Unknown field warp_speed" in unknown.content[0].text
+        picture = await client.call_tool("query_layer", {"layer": "world-radar"})
+        assert picture.is_error and "picture without rows" in picture.content[0].text
+        expired = await client.call_tool("query_layer", {"within": "gone"})
+        assert expired.is_error and "expired" in expired.content[0].text
+        both = await client.call_tool("run_workflow", {"workflow": "compare_areas", "arguments": {"layer": "flights", "places": ["France", "United Kingdom"]}})
+        assert both.structured_content["summary"] == "France: 1; United Kingdom: 2" and both.structured_content["status"] == "done"
+
+
+async def test_scoped_tools(monkeypatch):
+    key = "a" * 32
+
+    async def call(method, path, **kwargs):
+        if path == "/capabilities/locate_place":
+            return {"kind": "near", "name": "Dallas", "lat": 32.78, "lon": -96.8}
+        if method == "GET":
+            assert path == "/selections/" + key
+            return {"items": [1, 2, 3]}
+        assert path == "/layers/flights/selections"
+        return {"selection_id": key, **kwargs["json"]}
+
+    monkeypatch.setattr(mcp, "call", call)
+    result = await mcp.select_region("flights", "Texas")
+    assert result["region"] == "Texas" and "radius_km" not in result and "limit" not in result
+    assert result["view"].endswith("#selection=" + key)
+    assert (await mcp.read_selection(key, 1, 1))["items"] == [2]
+    result = await mcp.select_radius("flights", "Dallas", 150, mcp.Criteria(sort="ground_speed_kt", limit=5))
+    assert result["radius_km"] == 150 and result["limit"] == 5 and result["lat"] == 32.78
+
+
+async def test_parts_of_a_tool_run_together_and_a_cancelled_call_stops_them():
+    # asyncio.gather let a client's cancellation end the whole connection (scripts/mcp_check.py cancels a real call).
+    stopped = []
+
+    async def part(value, wait=0.0):
+        try:
+            await asyncio.sleep(wait)
+        except asyncio.CancelledError:
+            stopped.append(value)
+            raise
+        if value == "bad":
+            raise ValueError("no answer")
+        return value
+
+    assert await mcp.together(part("a", 0.01), part("b")) == ["a", "b"]
+    mixed = await mcp.together(part("a"), part("bad"), return_exceptions=True)
+    assert mixed[0] == "a" and isinstance(mixed[1], ValueError)
+    with pytest.raises(ValueError, match="no answer"):
+        await mcp.together(part("a"), part("bad"))
+    with anyio.move_on_after(0.02) as scope:
+        await mcp.together(part("x", 5), part("y", 5))
+    assert scope.cancelled_caught and sorted(stopped) == ["x", "y"]
+    assert "asyncio.gather(" not in Path(mcp.__file__).read_text(encoding="utf-8")

@@ -1,5 +1,6 @@
 {
  "_meta": {
+  "3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.": "3D 模型目前不可用：{name}。改为显示 OpenStreetMap 3D 建筑。",
   "locale": "zh-CN",
   "language": "Simplified Chinese",
   "machine": true,

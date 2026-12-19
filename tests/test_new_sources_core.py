@@ -186,6 +186,7 @@ async def test_pilot_reports(feed):
     assert valid(features)[0].properties["title"] == "Turbulence reported by B738"
     assert features[0].properties["subtitle"] == "FL350"
     assert router.calls[0].request.url.params["age"] == "2"
+    assert "bbox" in router.calls[0].request.url.params
 
 
 # --- Open Glider Network ------------------------------------------------------------------------------------

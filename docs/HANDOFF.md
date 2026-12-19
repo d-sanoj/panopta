@@ -25,7 +25,12 @@ See `docs/TODO.md` for current parity status.
   registered providers and a trail for the selected vehicle.
 - View context, shared annotations, camera-radius and satellite-pass workflows, cockpit, vessel bridge,
   satellite ride, local Stories and feature labels are wired into the globe. Realtime voice is optional
-  and loopback-only. `scripts/smoke.py` contains individual checks and writes screenshots to `scripts/out/`.
+  and loopback-only. `scripts/smoke.py` contains individual checks and writes screenshots to `scripts/out/`. After a failed
+  check the next one starts on a fresh page. The globe draws only on request: anything that needs frames to finish
+  (tiles being unpacked, a moving layer) must hold a pace in `earth.governor` and let it go when done.
+- A city, national or worldwide 3D model that refuses, takes over 30 s or keeps failing tile by tile is replaced by the
+  generated buildings (`unavailable` and `standInHere` in `scene.js`). City and national models are tried again every two
+  minutes while the camera moves there.
 
 ## December 9 second pass (parity gaps)
 
@@ -222,7 +227,9 @@ app/services/feeds/        one module per family of upstream feeds; http.py = Fe
 app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
                            ephemeris (Astronomy Engine), buildings (OSM roofs), keys (key registry)
 app/data/                  bundled data: cities, airports, camera packs, infrastructure, transit sources
-app/mcp_server.py          stdio MCP server, 47 tools (area queries, lookups, briefs, annotations)
+app/mcp_server.py          MCP server over stdio or local HTTP, 58 tools, all on the shared capabilities
+app/services/planner.py    a request to a checked plan; grounding.py (the checks), lookup.py (names), geography.py (outlines)
+app/services/capabilities.py  one registry of abilities for chat, voice, MCP and the app; live.py shares an open map
 app/services/tracks.py     vessel trails recorded from the AIS layers (for get_vessel_track)
 app/views/templates/earth.html   the only page
 app/views/static/earth/    the browser app (ES modules, no build step)
@@ -244,6 +251,8 @@ app/views/static/earth/    the browser app (ES modules, no build step)
 ```
 
 ### The assistant
+
+**Current flow:** the model writes a typed plan, code checks it against the request, searches and draws it, and reports what happened. The Director (code in a sandbox) is now only the fallback for work no typed step covers. Voice and MCP use the same steps and searches. [Assistant workspace](ASSISTANT-WORKSPACE.md) describes all of it and how to check it. The paragraphs below describe the parts it was built on.
 
 `app/services/feeds/premium.py` holds the system prompt and shared tool schemas for text and realtime
 voice. Fully parsed commands such as current weather and directions run in the browser without a

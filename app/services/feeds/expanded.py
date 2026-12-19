@@ -6,6 +6,7 @@ from urllib.parse import quote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+import httpx
 
 from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape
 from app.services.feeds.http import FeedError
@@ -79,7 +80,16 @@ async def news(client, *_):
     match = re.search(r"/gdeltv2/(\d{14}\.export\.CSV\.zip)\s", manifest)
     if not match:
         raise FeedError("GDELT file manifest is unavailable.")
-    binary = await client.read(f"https://data.gdeltproject.org/gdeltv2/{match[1]}", max_bytes=3_000_000)
+    # The manifest sometimes leads the archive by a batch or two. Only a missing file merits another request.
+    latest = datetime.strptime(match[1][:14], "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+    for lag in range(3):
+        stamp = latest - timedelta(minutes=15 * lag)
+        try:
+            binary = await client.read(f"https://data.gdeltproject.org/gdeltv2/{stamp:%Y%m%d%H%M%S}.export.CSV.zip", max_bytes=3_000_000)
+            break
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != 404 or lag == 2:
+                raise
     try:
         with ZipFile(BytesIO(binary)) as bundle:
             [entry] = bundle.infolist()
@@ -102,7 +112,8 @@ async def news(client, *_):
             **{"Event code": fields[26], "Source timestamp (UTC)": fields[59], "Reported mentions": fields[31]})
         if event:
             features.append(event)
-    return features[:500], "Latest GDELT 15-minute event batch. Pins represent geocoded reporting and may be approximate."
+    status = "Older fallback" if lag else "Latest"
+    return features[:500], f"{status} GDELT 15-minute event batch ({stamp:%Y-%m-%d %H:%M} UTC). Pins represent geocoded reporting and may be approximate."
 
 
 async def jtwc(client, *_):

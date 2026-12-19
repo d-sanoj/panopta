@@ -11,7 +11,8 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import ais_replay, rasters
-from app.services import aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, place_labels, places, regions, street_tiles
+from app.services.selections import ResultSets
+from app.services import aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
@@ -19,7 +20,8 @@ from app.services.grid_coordinates import CoordinateError
 import os
 from datetime import UTC, date, datetime
 
-from app.services import awareness
+from app.models.workspace import DataQuery
+from app.services import awareness, workspace
 from app.services.feeds import drones, iss_telemetry, ndw, observations, open_space
 from app.services.feeds import aviation, expanded, extra, ifs, optional, orbits, surface, tools, wind, world
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS, local_precision
@@ -77,6 +79,31 @@ async def read_layer(request: Request, layer_id: str, lat: Annotated[float | Non
     STATUS[layer_id] = {"ok": True, "checked": started, "count": len(snapshot.features), "stale": snapshot.stale,
                         "fetched_at": snapshot.fetched_at.isoformat(), "ms": round((time() - started) * 1000)}
     return snapshot
+
+
+def _info(layer_id):
+    return LAYERS.get(layer_id) or library.LAYERS.get(layer_id)
+
+
+def _results(request):
+    """What recent queries matched, for questions about "those"."""
+    state = request.app.state
+    if not hasattr(state, "result_sets"):
+        state.result_sets = ResultSets()
+    return state.result_sets
+
+
+@router.post("/layers/{layer_id}/query", summary="Filter, summarize and rank a cached layer")
+async def query_layer(request: Request, layer_id: str, query: DataQuery):
+    if query.day and layer_id != "meteor-archive":
+        raise HTTPException(422, "This feed does not support archive days.")
+    try:
+        return await workspace.answer(request.app.state.feed_client, layer_id, query, info=_info, results=_results(request),
+                                      read=lambda part, lat, lon: read_layer(request, part, lat, lon, query.day))
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 def _sample_records(features, words, limit):
@@ -686,7 +713,7 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
 async def region_outline(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)]) -> dict:
     """Used to scope a request to one place ("wildfires in California")."""
     try:
-        return await regions.outline(request.app.state.feed_client, q)
+        return await geography.region(request.app.state.feed_client, q)
     except FeedError as error:
         raise HTTPException(404, str(error)) from error
     except (httpx.HTTPError, ValueError, KeyError) as error:
@@ -928,3 +955,29 @@ async def read_observation(request: Request, provider: str, identifier: str):
             lambda: observations.detail(client, provider, identifier))
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
+
+
+@router.post("/layers/{layer_id}/selections", summary="Save a scoped map snapshot and return a small preview")
+async def select_layer(request: Request, layer_id: str, query: DataQuery):
+    from app.services.selections import Selections, TTL
+
+    result = await query_layer(request, layer_id, query.model_copy(update={"map_selection": True}))
+    if result["items"]:
+        state = request.app.state
+        if not hasattr(state, "selections"):
+            state.selections = Selections()
+        selection = dict(result, layer=layer_id, options=query.model_dump(mode="json", exclude_unset=True))
+        result["selection_id"] = state.selections.save(selection)
+        result["expires_in_seconds"] = TTL
+    result["items"] = [{k: v for k, v in row.items() if k != "geometry"} for row in result["items"][:5]]
+    result["preview_count"] = len(result["items"])
+    return result
+
+
+@router.get("/selections/{selection_id}", summary="Retrieve the exact saved snapshot")
+async def read_selection(request: Request, selection_id: str):
+    store = getattr(request.app.state, "selections", None)
+    data = store.get(selection_id) if store else None
+    if not data:
+        raise HTTPException(404, "This selection expired or is unavailable. Run the search again.")
+    return Response(data, media_type="application/json", headers={"Cache-Control": "no-store"})

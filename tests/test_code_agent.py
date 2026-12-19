@@ -57,15 +57,16 @@ def local_app(app_with, monkeypatch):
     return client, bodies
 
 
-def test_code_route_asks_the_local_model_and_warming_uses_the_same_instructions(local_app):
+def test_code_route_asks_the_local_model_and_warming_reads_the_planner_instructions(local_app):
     client, bodies = local_app
     answer = client.post("/api/v1/assistant/code", json={"request": "turn on the see flor", "controls": CONTROLS[:4], "provider": "local"})
     assert answer.status_code == 200, answer.text
     assert answer.json()["reply"] == '```js\nreturn "ok";\n```' and answer.json()["usage"]["cost_usd"] == 0
     warmed = client.post("/api/v1/assistant/local/warm", json={"controls": CONTROLS[:4]})
     assert warmed.status_code == 200
-    asked, warm = bodies
-    assert asked["messages"][0] == warm["messages"][0] and asked["options"]["num_ctx"] == warm["options"]["num_ctx"]
+    client.post("/api/v1/assistant/plan", json={"request": "show flights over Texas", "controls": CONTROLS[:4], "provider": "local"})
+    _, warm, planned, *_ = bodies  # every request starts with a plan, so that is what warming reads ahead
+    assert planned["messages"][0] == warm["messages"][0] and planned["options"]["num_ctx"] == warm["options"]["num_ctx"]
 
 
 def test_code_route_refuses_other_computers_and_cross_site_pages(local_app, monkeypatch):
@@ -102,3 +103,9 @@ def test_cloud_replies_are_read_as_text(provider, monkeypatch):
     client = SimpleNamespace(http=SimpleNamespace(post=post))
     result = asyncio.run(code_agent.think(client, provider, "system", [{"role": "user", "content": "x"}]))
     assert result["reply"] == "```js\nreturn 1\n```" and result["usage"]["input_tokens"] == 3
+
+
+def test_old_page_cannot_run_a_new_sandbox(local_app):
+    client, bodies = local_app
+    response = client.post("/api/v1/assistant/code", json={"request": "Find flights", "context": {"layers_on": []}})
+    assert response.status_code == 409 and "Reload" in response.json()["detail"] and not bodies

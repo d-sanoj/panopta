@@ -157,7 +157,15 @@ async function boot() {
   viewshed.gizmo = createCctvGizmo(earth, viewshed);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
   // A national building model loading or leaving by itself swaps the generated buildings out or back in.
-  earth.onCityMeshChange = () => buildings.sync();
+  const swapBuildings = () => { buildings.sync(); buildings.plan(); };
+  earth.onCityMeshChange = swapBuildings;
+  earth.onModelFallback = (id, entry, first) => {
+    swapBuildings();
+    ui?.paint();
+    if (!first) return;
+    const name = entry?.name ?? (id === "photoreal" ? "Google Photorealistic 3D" : "Cesium OSM Buildings");
+    say(tf("3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.", { name }));
+  };
   let ui;
   const nav = createNavigation(earth, { api, say, onTilt: () => ui?.enableDefaultBuildings(),
     onBasemap: (id) => ui?.setBasemap(id, false),
@@ -530,7 +538,7 @@ async function boot() {
     if (document.body.classList.contains("is-drawing")) return;
     // A forgiving 15-pixel pick box: aircraft and satellites are small and moving.
     let target = resolve(scene.pick(click.position, 15, 15), click.position);
-    if (!target && buildings.enabled) {
+    if (!target && buildings.active) {
       // The imagery can show a mapped building before its mesh is visible.
       const ray = viewer.camera.getPickRay(click.position);
       const coordinates = ray && mapCoordinates(scene.globe.pick(ray, scene));
@@ -594,6 +602,8 @@ async function boot() {
     },
   });
 
+  const selection = /^#selection=([a-zA-Z0-9_-]{32})$/.exec(location.hash);
+  if (selection) openingView.then(() => assistant.openSelection(selection[1])).catch((error) => say(error.message));
   const restored = await director.fromHash() || await stories.fromHash() || storyPlayer.fromHash();
   const mesh = new URLSearchParams(location.search).get("mesh");
   if (!restored && mesh && config.city_meshes?.some((entry) => entry.id === mesh)) {

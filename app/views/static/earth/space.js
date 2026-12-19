@@ -573,6 +573,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     clearClassRings,
     get classRings() { return classRings && { layerId: classRings.layerId, total: classRings.total, shown: classRings.shown }; },
     stopRide,
+    get riding() { return riding ? { norad: riding.feature.properties["NORAD ID"] ?? null, title: riding.feature.properties.title, layerId: riding.layerId } : null; },
     positionOf(feature) {
       const current = find(feature);
       return current ? Cesium.Cartesian3.fromDegrees(...current.item.now) : null;

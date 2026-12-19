@@ -194,6 +194,12 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 
 ## 12. Tests
 
+- [ ] Browser checks that fail on this branch and also failed before the assistant work (December 2026), not looked into yet:
+      `concise_feature_and_flight_details`, `analyst_queries`, `street_view`,
+      `local_map_first_frame`, `zoom_floor`, `landmarks_positron_globe`. `flight_replay` needs worldwide positions at most
+      six minutes apart, so it fails when the day's free OpenSky requests are nearly used up. `drone_airspace` needs the
+      FAA's grid service.
+
 - [x] `pytest` for the backend: every data layer and upstream-backed route under seven failure modes
       (timeout, refused connection, 429, HTML 502, HTML 200, empty body, empty JSON), plus unit tests for
       places, PMTiles, key saving, annotations, the briefing and the ephemeris. `uv run pytest` (about
@@ -220,7 +226,8 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
       camera packs. Verify configured Houston, Tark Tee and Google Street View with authorized access.
 - [ ] Expand transit coverage and add per-mode filters, route shapes, historical playback and broader rail.
 - [ ] Expand regional tracking, weather timelines, air quality, satellite imagery and open-data overlays.
-- [ ] Extend SSE/HTTP MCP integration, workflow composition, SDR controls and rendering presets.
+- [ ] Extend SDR controls and rendering presets.
+- [ ] Owner's decision: an interactive globe panel inside MCP clients (a new visual design), and more workflows.
 
 ## Done (for reference)
 

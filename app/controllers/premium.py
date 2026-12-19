@@ -1,5 +1,6 @@
 """Keyed features: tile proxies (keys stay on the server), the imagery providers list and the globe assistant."""
 
+import asyncio
 import json
 from collections import OrderedDict
 from datetime import date as Date
@@ -12,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.controllers.layers import read_layer
 from app.core.config import API_PREFIX, VIEWS_DIR
-from app.services import code_agent, finder, realtime
+from app.services import code_agent, finder, planner, realtime
 from app.services.feeds import premium
 from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
@@ -125,6 +126,29 @@ class WarmRequest(BaseModel):
     controls: list[dict] = Field(default_factory=list, max_length=420)
 
 
+class PlanResult(BaseModel):
+    plan: dict
+    result: str = Field(max_length=6000)
+
+
+class PlanRequest(BaseModel):
+    """One request for a typed plan. `context` is what the page shows: numbered results, the focus, the last search."""
+    request: str = Field(min_length=1, max_length=600)
+    context: dict = Field(default_factory=dict)
+    history: list[Turn] = Field(default_factory=list, max_length=12)
+    results: list[PlanResult] = Field(default_factory=list, max_length=3)
+    controls: list[dict] = Field(default_factory=list, max_length=420)
+    provider: Literal["local", "gemini", "openai"] | None = None
+    locale: str = Field(default="en", max_length=12)
+
+
+class PhraseRequest(BaseModel):
+    request: str = Field(min_length=1, max_length=600)
+    answer: str = Field(min_length=1, max_length=2000)
+    provider: Literal["local", "gemini", "openai"] | None = None
+    locale: str = Field(default="en", max_length=12)
+
+
 class FindPlan(BaseModel):
     """What to look for, as the assistant's code filled it in. Data only: nothing in it is run."""
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
@@ -182,9 +206,8 @@ async def prepare_local_assistant(request: Request, retry: bool = False) -> dict
 @router.post("/assistant/local/warm", summary="Load the local model and read the assistant's instructions ahead of a request")
 async def warm_local_assistant(request: Request, body: WarmRequest) -> dict:
     local = _ready_local(request)
-    locale = body.locale if body.locale in premium.LANGUAGES else "en"
     try:
-        return {"warm": True, "ms": await code_agent.warm(local, code_agent.instructions(_layers(), body.controls, locale))}
+        return {"warm": True, "ms": await planner.warm(local)}
     except RuntimeError as error:
         raise HTTPException(502, "Local AI could not load. Try again in a moment.") from error
 
@@ -268,14 +291,33 @@ def _provider(request, provider):
 @router.post("/assistant/code", summary="The Director: one model reply for a request, as JavaScript to run in the sandbox or as the answer")
 async def assistant_code(request: Request, body: CodeRequest) -> dict:
     provider = _provider(request, body.provider)
+    if "layers_on" in body.context and "workspace" not in body.context:
+        raise HTTPException(409, "The assistant has been updated. Reload this tab before asking again.")
     if len(json.dumps(body.context)) > 20_000:
         raise HTTPException(422, "The map context is too large.")
     locale = body.locale if body.locale in premium.LANGUAGES else "en"
     system = code_agent.instructions(_layers(), body.controls, locale)
     conversation = code_agent.messages(body.request, body.context, [turn.model_dump() for turn in body.history],
                                        [step.model_dump() for step in body.steps], final=body.final)
+    return await _answer(request, provider, code_agent.think(request.app.state.feed_client, provider, system, conversation,
+                                                             local=request.app.state.local_assistant))
+
+
+async def _answer(request, provider, thinking):
+    """A model call's result. When the page gives up on the request (a newer one replaced it), the model stops too:
+    a local model answers one request at a time, so a forgotten one would hold up the next."""
+    task = asyncio.ensure_future(thinking)
     try:
-        return await code_agent.think(request.app.state.feed_client, provider, system, conversation, local=request.app.state.local_assistant)
+        while not (await asyncio.wait({task}, timeout=0.25))[0]:
+            if await request.is_disconnected():
+                task.cancel()
+                raise HTTPException(499, "The request was cancelled.")
+        return task.result()
+    except HTTPException:
+        raise
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
     except Exception as error:
         status = getattr(getattr(error, "response", None), "status_code", None)
         if provider == "local":
@@ -283,6 +325,24 @@ async def assistant_code(request: Request, body: CodeRequest) -> dict:
         if status in (401, 403):
             raise HTTPException(502, "The model provider rejected the configured credentials. Check the assistant API keys in .env.") from error
         raise HTTPException(502, f"The assistant could not answer ({type(error).__name__}{f' {status}' if status else ''}).") from error
+
+
+@router.post("/assistant/phrase", summary="Reword a finished answer in the person's language")
+async def assistant_phrase(request: Request, body: PhraseRequest) -> dict:
+    provider = _provider(request, body.provider)
+    return await _answer(request, provider, planner.phrase(
+        request.app.state.feed_client, provider, body.request, body.answer, body.locale, request.app.state.local_assistant))
+
+
+@router.post("/assistant/plan", summary="Turn a request into checked, typed steps. Nothing is run here")
+async def assistant_plan(request: Request, body: PlanRequest) -> dict:
+    provider = _provider(request, body.provider)
+    if len(json.dumps(body.context)) > 20_000:
+        raise HTTPException(422, "The map context is too large.")
+    return await _answer(request, provider, planner.plan(
+        request.app.state.feed_client, provider, body.request, body.context, history=[turn.model_dump() for turn in body.history],
+        controls=body.controls, results=[done.model_dump() for done in body.results],
+        locale=body.locale if body.locale in premium.LANGUAGES else "en", local=request.app.state.local_assistant))
 
 
 @router.get("/assistant/actions", summary="Each assistant action's arguments: order, required ones and allowed choices")

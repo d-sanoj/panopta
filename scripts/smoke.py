@@ -12,6 +12,7 @@ import glob
 import json
 import time
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -246,14 +247,52 @@ def sky_api(base, page, ctx):
 @check
 def page_loads(base, page, ctx):
     page.goto(base + "/")
-    page.wait_for_function("() => window.earth?.assistant && window.earth?.sky?.data", timeout=90000)
+    page.wait_for_function("() => window.earth?.assistant && window.earth?.sky", timeout=90000)
     page.wait_for_timeout(6000)  # the intro flight
     page.screenshot(path=str(OUT / "home.jpg"), type="jpeg", quality=60)
-    return "globe, assistant and planets ready"
+    # The Sun, Moon and planets start off and fetch nothing; asking for one loads them and turns them on.
+    assert page.evaluate("() => !window.earth.sky.on && !window.earth.sky.data && !window.earth.earth.scene.moon.show")
+    said = page.evaluate("() => window.earth.assistant.actions.show_sky_body({ body: 'mars' })")
+    assert said.startswith("Mars is ") and page.evaluate("() => window.earth.sky.on && window.earth.earth.scene.moon.show"), said
+    page.evaluate("() => { window.earth.info.close(); window.earth.sky.set(false); }")
+    return "globe and assistant ready; planets off until asked for"
+
+
+@check
+def day_night_shading_is_off_until_asked_for(base, page, ctx):
+    state = "() => { const { earth } = window.earth; return [earth.lighting, earth.nightClose, earth.globe.enableLighting, earth.globe.dynamicAtmosphereLighting]; }"
+    page.goto(base + "/?welcome=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("() => window.earth?.assistant")
+    # Street maps are never shaded; the satellite view from orbit is where day and night show.
+    page.evaluate("() => window.earth.ui.setBasemap('esri', false)")
+    page.wait_for_function("() => !window.earth.earth.streetView && window.earth.earth.globe.tilesLoaded", timeout=45000)
+    assert page.evaluate(state) == [False, False, False, False], page.evaluate(state)
+    page.screenshot(path=str(OUT / "shading-off.jpg"), type="jpeg", quality=80)
+    # Each way of asking for night turns the shading on, since none of them shows without it.
+    for asked in ("{ sunlight: true }", "{ night_close: true }", "{ hour_offset: 6 }"):
+        page.evaluate(f"() => window.earth.assistant.actions.set_lighting({asked})")
+        assert page.evaluate(state)[2:] == [True, True], asked
+        if asked == "{ hour_offset: 6 }":
+            page.wait_for_timeout(800)
+            page.screenshot(path=str(OUT / "shading-on.jpg"), type="jpeg", quality=80)
+        page.evaluate("() => window.earth.assistant.actions.set_lighting({ sunlight: false, night_close: false })")
+        assert page.evaluate(state) == [False, False, False, False], asked
+    page.evaluate("() => window.earth.assistant.actions.set_lighting({ sunlight: false, hour_offset: 0 })")
+    # The switch is remembered for the next visit.
+    page.evaluate("() => localStorage.setItem('panopta.earth.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('panopta.earth.prefs') ?? '{}'), lighting: true }))")
+    try:
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("() => window.earth?.assistant")
+        assert page.evaluate("() => window.earth.earth.lighting")
+    finally:
+        page.evaluate("() => { const p = JSON.parse(localStorage.getItem('panopta.earth.prefs') ?? '{}'); delete p.lighting; localStorage.setItem('panopta.earth.prefs', JSON.stringify(p)); window.earth.earth.setLighting(false); window.earth.ui.setBasemap('osm', false); }")
+    return "the globe opens evenly lit; the switch, close-up night and moving the sun each turn the shading on, and the choice is remembered"
 
 
 @check
 def moon_matches_cesium(base, page, ctx):
+    page.evaluate("() => window.earth.sky.ready()")
     angle = page.evaluate("""() => { const E = window.earth, C = E.Cesium, t = E.earth.viewer.clock.currentTime;
       const m = C.Transforms.computeIcrfToFixedMatrix(t) ?? C.Transforms.computeTemeToPseudoFixedMatrix(t);
       const theirs = C.Matrix3.multiplyByVector(m, C.Simon1994PlanetaryPositions.computeMoonPositionInEarthInertialFrame(t), new C.Cartesian3());
@@ -270,12 +309,16 @@ def ask(page, text, wait=6000):
 
 
 def script_ai(page, replies, bodies=None):
-    """Answer /assistant/code like the AI would, from a script: {request: [reply for round 1, round 2, ...]}. The
-    browser then runs the code for real in the sandbox. Returns the route pattern, to unroute."""
-    pattern = "**/api/v1/assistant/code"
+    """Answer like the AI would, from a script: {request: [reply for round 1, round 2, ...]}. The plan is the step that
+    hands the request to the Director; the browser then runs its code for real in the sandbox. Returns the route
+    pattern, to unroute."""
+    pattern = re.compile(r"/api/v1/assistant/(plan|code)$")
 
     def answer(route):
         body = route.request.post_data_json
+        if route.request.url.endswith("/plan"):
+            return route.fulfill(json={"steps": [{"do": "script"}], "rounds": 1, "provider": "Scripted test",
+                                       "usage": {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0}})
         if bodies is not None:
             bodies.append(body)
         script = replies.get(body["request"], ["Not in the script."])
@@ -613,9 +656,11 @@ def public_city_mesh(base, page, ctx):
     page.goto(base + "/?mesh=hong-kong&layers=hong-kong-cameras")
     page.wait_for_function("""() => {
         const E = window.earth;
-        return E?.earth.cityMeshId === 'hong-kong' && E.earth.cityMesh?.statistics?.numberOfTilesWithContentReady > 0
-          && E.layers.state('hong-kong-cameras')?.status === 'ok';
+        if (E?.layers.state('hong-kong-cameras')?.status !== 'ok') return false;
+        return E.earth.cityMesh?.statistics?.numberOfTilesWithContentReady > 0
+          || (E.earth.standInHere() && document.querySelector('#splash') === null && E.buildings.count > 0);
     }""", timeout=55000)
+    streamed = page.evaluate("window.earth.earth.cityMeshId === 'hong-kong'")
     page.locator("#splash").wait_for(state="detached", timeout=20000)
     page.wait_for_timeout(1400)
     page.screenshot(path=str(OUT / "public-city-mesh.jpg"), type="jpeg", quality=80)
@@ -623,7 +668,8 @@ def public_city_mesh(base, page, ctx):
     assert page.get_by_role("combobox", name="Public 3D city").input_value() == "hong-kong"
     page.get_by_role("combobox", name="Public 3D city").select_option("")
     page.wait_for_function("""() => !window.earth.earth.cityMesh && window.earth.layers.state('hong-kong-cameras').selected""")
-    return "Hong Kong mesh streams in the same scene as its public camera layer"
+    return ("Hong Kong mesh streams in the same scene as its public camera layer" if streamed
+            else "Hong Kong's server does not give its mesh: generated buildings stand in beside its public camera layer")
 
 
 @check
@@ -631,7 +677,8 @@ def share_current_view(base, page, ctx):
     page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { configurable: true,
         value: { writeText: async value => { window.shareUrl = value; } } });""")
     page.goto(base + "/?mesh=hong-kong&layers=hong-kong-cameras&c=22.2828,114.1575,14,23,54")
-    page.wait_for_function("() => window.earth?.earth.cityMeshId === 'hong-kong'", timeout=35000)
+    # The chosen city is shared whether or not its server gives the mesh right now.
+    page.wait_for_function("() => window.earth?.earth.pickedCity === 'hong-kong'", timeout=35000)
     page.locator("#splash").wait_for(state="detached", timeout=20000)
     page.get_by_role("button", name="Share current view").click()
     url = page.evaluate("() => window.shareUrl")
@@ -639,7 +686,7 @@ def share_current_view(base, page, ctx):
     page.goto(url)
     page.wait_for_function("""() => {
       const E = window.earth;
-      return E?.earth.cityMeshId === 'hong-kong' && E.layers.state('hong-kong-cameras')?.selected;
+      return E?.earth.pickedCity === 'hong-kong' && E.layers.state('hong-kong-cameras')?.selected;
     }""", timeout=35000)
     return "a shared view restores the municipal mesh and active camera feed"
 
@@ -753,7 +800,7 @@ def place_names_and_marks(base, page, ctx):
         assert label == {"tag": "DIV", "whole": True}, label
         labels = page.get_by_role("button", name="Map labels", exact=True)
         assert labels.get_attribute("aria-pressed") == "true"
-        page.wait_for_function("window.earth.sky.data")
+        page.evaluate("async () => { window.earth.sky.set(true); await window.earth.sky.ready(); }")
         page.evaluate("""() => {
           const { sky, earth, Cesium, select } = window.earth;
           const mars = sky.data.bodies.find(body => body.id === 'mars');
@@ -1020,6 +1067,17 @@ def story_chapters(base, page, ctx):
     page.get_by_role("button", name="Capture chapter").click()
     page.get_by_label("Chapter title").fill("Paris")
     page.get_by_label("Caption", exact=True).fill("Chapter two")
+    # The assistant finds these by their catalog names; each must also do its work.
+    page.locator('[data-control="stories.chapter"]', has_text="Hong Kong waterfront").click()
+    page.wait_for_function("Math.abs(window.earth.earth.center().lon - 114.16) < 1", timeout=20000)
+    play = page.locator('[data-control="stories.play"]')
+    assert play.inner_text() == "Play story", play.inner_text()
+    play.click()
+    page.wait_for_function("document.querySelector('[data-control=\"stories.play\"]').textContent === 'Pause'", timeout=20000)
+    page.locator('[data-control="stories.play"]').click()
+    page.wait_for_function("document.querySelector('[data-control=\"stories.play\"]').textContent === 'Play story'", timeout=20000)
+    page.locator('[data-control="stories.chapter"]', has_text="Paris").click()
+    page.wait_for_function("Math.abs(window.earth.earth.center().lon - 2.35) < 1", timeout=20000)
     page.get_by_role("button", name="Copy chapter link").click()
     target = page.evaluate("() => window.testStoryUrl")
     assert "#story=" in target and "&chapter=2" in target
@@ -1924,6 +1982,9 @@ def every_control_is_named(base, page, ctx):
         for panel in panels:
             page.evaluate(f"() => {{ window.earth.ui.close(); window.earth.ui.toggle({panel!r}); }}")
             page.wait_for_timeout(300)
+            if panel == "stories":  # its playback buttons are there only once a story has a chapter
+                page.get_by_role("button", name="Capture chapter").click()
+                page.locator('[data-control="stories.play"]').wait_for()
             found = page.evaluate(find_unnamed)
             assert not found["unnamed"] and not found["unknown"], (layout, panel, found["unnamed"][:8], found["unknown"][:8])
             seen.update(found["seen"])
@@ -2624,8 +2685,37 @@ def camera_tilt_and_street_level(base, page, ctx):
     assert page.evaluate("window.earth.earth.scene.screenSpaceCameraController.enableCollisionDetection")
     page.set_viewport_size({"width": 390, "height": 844})
     toolbar = page.get_by_role("group", name="Map controls").bounding_box()
+    page.set_viewport_size({"width": 1440, "height": 900})
     assert toolbar["x"] >= 0 and toolbar["x"] + toolbar["width"] <= 390, toolbar
     return "Custom orbit tilt, street-level sky view, walking, and return to the original camera"
+
+
+@check
+def ships_become_models_and_an_empty_sea_rests(base, page, ctx):
+    # Ships that arrive while the camera is still turn into models; with none left, nothing keeps drawing.
+    ships = {"type": "FeatureCollection", "fetched_at": "2026-12-18T12:00:00Z", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.45 + 0.004 * n, 47.60]}, "properties":
+         {"title": f"Test ferry {n}", "MMSI": str(366000000 + n), "Ship type": "Passenger", "Length (m)": 120, "Heading (°)": 90}} for n in (1, 2)]}
+    pattern = "**/api/v1/layers/wa-ferries/features*"
+    page.route(pattern, lambda route: route.fulfill(json=ships))
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=47.60,-122.444,13,0,40", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.wait_for_function("window.earth?.earth.globe.tilesLoaded && window.earth.earth.governor.rate === 0", timeout=60000)
+        page.evaluate("window.earth.layers.setLayer('wa-ferries', true)")
+        page.wait_for_function("window.earth.fleet.count === 2", timeout=30000)
+        page.screenshot(path=str(OUT / "ship-models.jpg"), type="jpeg", quality=85)
+        page.evaluate("window.earth.layers.setLayer('wa-ferries', false)")
+        page.wait_for_function("window.earth.fleet.count === 0", timeout=10000)
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded && window.earth.earth.governor.rate === 0", timeout=30000)
+        page.wait_for_timeout(1500)
+        frame = page.evaluate("window.earth.earth.scene.frameState.frameNumber")
+        page.wait_for_timeout(3000)
+        drawn = page.evaluate("window.earth.earth.scene.frameState.frameNumber") - frame
+        assert drawn <= 2, drawn
+        return f"two ships became models and went back to icons; {drawn} frames in 3 s afterwards"
+    finally:
+        page.unroute(pattern)
 
 
 @check
@@ -3043,6 +3133,60 @@ def national_buildings(base, page, ctx):
     fly_and_settle(page, 2.3522, 48.8566, 900)
     page.wait_for_function("() => window.earth.earth.cityMeshId === ''", timeout=20000)
     return "auto-loaded " + ", ".join(shown) + "; unloaded over Paris"
+
+
+@check
+def buildings_stand_in_for_a_failed_model(base, page, ctx):
+    # A city or national model whose server refuses, whole or tile by tile, leaves the generated buildings in its
+    # place even with their switch off, and comes back by itself when the server does.
+    refuse = lambda route: route.fulfill(status=403, body="no")
+    hong_kong, swiss = "https://data.map.gov.hk/**", "https://3d.geo.admin.ch/**"
+    # A building under some point in view, so tiles left over from the last city do not count.
+    stood_in = """() => { const E = window.earth, { lon, lat } = E.earth.center();
+      if (!E.earth.standInHere() || E.earth.cityMesh || !E.buildings.active || E.buildings.enabled) return false;
+      for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) if (E.buildings.onGround([lon + i * 0.0002, lat + j * 0.0002])) return true;
+      return false; }"""
+    page.route(hong_kong, refuse)
+    page.route(swiss, lambda route: route.continue_() if route.request.url.endswith("/tileset.json") else refuse(route))
+    try:
+        page.goto(f"{base}/?welcome=0&buildings=0&mesh=hong-kong", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.wait_for_function(stood_in, timeout=60000)
+        page.get_by_text("3D model not available right now: Hong Kong").first.wait_for(timeout=5000)
+        assert page.evaluate("window.earth.earth.pickedCity") == "hong-kong" and "mesh=hong-kong" in page.url
+        page.wait_for_function("window.earth.earth.scene.globe.tilesLoaded", timeout=60000)
+        page.screenshot(path=str(OUT / "stand-in-hong-kong.jpg"), type="jpeg", quality=80)
+        page.evaluate("window.earth.buildings.setEnabled(false)")
+        assert not page.evaluate("window.earth.buildings.active"), "the switch still turns them off"
+
+        fly_and_settle(page, 8.5417, 47.3700, 700, pitch=-0.5)
+        page.wait_for_function(stood_in, timeout=60000)
+        page.screenshot(path=str(OUT / "stand-in-zurich.jpg"), type="jpeg", quality=80)
+        tries = page.evaluate("performance.getEntriesByType('resource').filter((r) => r.name.endsWith('swissbuildings3d.3d/v1/tileset.json')).length")
+        page.evaluate("window.earth.earth.followNationalBuildings()")
+        page.wait_for_timeout(1000)
+        assert page.evaluate("window.earth.earth.cityMesh") is None, f"asked again at once after {tries}"
+        page.unroute(swiss)
+        page.evaluate("() => { const now = Date.now; Date.now = () => now() + 130000; window.earth.earth.followNationalBuildings(); }")
+        page.wait_for_function("""() => { const E = window.earth; return E.earth.cityMeshId === 'swissbuildings3d' && !E.earth.standInHere()
+          && !E.buildings.active && E.earth.cityMesh.statistics.numberOfTilesWithContentReady > 0; }""", timeout=60000)
+
+        # The worldwide sets that need a key, with a made-up one and every answer refused here: nothing leaves this computer.
+        for pattern in ("**/v1/3dtiles/**", "https://api.cesium.com/**", "https://*.ion.cesium.com/**"):
+            page.route(pattern, refuse)
+        page.goto(f"{base}/?welcome=0&buildings=0&c=48.8566,2.3522,16,0,40", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.evaluate("window.earth.earth.photorealSource = 'google'; window.earth.earth.config.google_browser_key = null; window.earth.earth.config.cesium_ion_token = 'made-up'")
+        for turn, wanted in (("setPhotoreal", "wantsPhotoreal"), ("setOsmBuildings", "wantsOsmBuildings")):
+            assert page.evaluate(f"window.earth.earth.{turn}(true)") is False
+            page.wait_for_function(stood_in, timeout=60000)
+            assert page.evaluate(f"window.earth.earth.{wanted} && window.earth.earth.globe.show"), turn
+            page.evaluate(f"window.earth.earth.{turn}(false).then(() => window.earth.buildings.sync())")
+            page.wait_for_function("!window.earth.buildings.active", timeout=5000)
+        return ("Hong Kong refused whole and Zürich refused by tile both show generated buildings, as do Google's and Cesium's "
+                "worldwide sets; Zürich's model returned by itself")
+    finally:
+        page.unroute_all()
 
 
 @check
@@ -3888,6 +4032,283 @@ def assistant_grounded_workflow(base, page, ctx):
 
 
 @check
+def assistant_workspace(base, page, ctx):
+    """Run the real sandbox and Cesium against stable query and observation fixtures."""
+    patterns = ["**/api/v1/layers/*/query", "**/api/v1/observations/shake/us123"]
+    queries = []
+
+    def query(route):
+        body = route.request.post_data_json
+        queries.append(body)
+        row = {"title": "Tokyo offshore", "lat": 35.25, "lon": 140.2, "magnitude": 4.8, "observation_id": "us123"}
+        if "/satellites/" in route.request.url:
+            row = {"title": "ISS", "lat": 35.3, "lon": 140.2, "norad_id": 25544}
+        if "/flights/" in route.request.url:
+            row = {"title": "ABC1", "lat": 35.25, "lon": 140.2, "icao_address": "00ab12"}
+        if body.get("sort") == "speed_knots":
+            items = [{"title": f"DAL{i}", "icao_address": f"00ab1{i}", "ground_speed_kt": 510-i,
+                      "distance_km": 10+i, "lat": 32.78, "lon": -96.8+i/10} for i in range(5)]
+            route.fulfill(json={"items": items, "matched": 64, "examined": 12000, "ranked_by": "ground_speed_kt",
+                                "fields": {"title": "title", "icao_address": "ICAO address", "ground_speed_kt": "Ground speed (kt)"},
+                                "fetched_at": "2026-12-18T00:00:00Z", "stale": False, "note": "Snapshot"})
+            return
+        items = [] if body.get("offset") else [row]
+        route.fulfill(json={"items": items, "matched": len(items), "examined": 6000, "stale": False, "note": "Test feed"})
+
+    page.route(patterns[0], query)
+    page.route(patterns[1], lambda route: route.fulfill(json={"geometry": {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": {"type": "LineString",
+         "coordinates": [[140.05, 35.2], [140.1, 35.3], [140.3, 35.35], [140.35, 35.2]]}}]}}))
+    try:
+        page.goto(f"{base}/?welcome=0&c=35,140,7,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        page.wait_for_function("() => window.earth?.assistant")
+        result = page.evaluate("""async () => {
+          const {assistant, earth} = window.earth;
+          const run = async options => {
+            const r = await assistant.run('return await app.data(' + JSON.stringify(options) + ');');
+            if (!r.ok) throw new Error(r.error);
+            return r.value;
+          };
+          const chain = await assistant.run('return await app.nearby([{layer:"earthquakes",group:"event",limit:1,sort:"magnitude"}, {layer:"satellites",near:"Tokyo",radius_km:50}]);');
+          if (!chain.ok || chain.value.items[0]?.norad_id !== 25544) throw new Error("Proximity chain failed");
+          const mark = await run({action:"mark",group:"event",labels:true});
+          const fly = await run({action:"fly"});
+          const lines = await run({action:"contours"});
+          const buffer = await run({action:"buffer", buffer_km:10});
+          const satellite = await run({action:"highlight", layer:"satellites", around:"event", radius_km:50, color:"lime"});
+          const empty = await run({action:"isolate", layer:"satellites", offset:10});
+          const plan = "smoke-" + Date.now();
+          await run({action:"save",plan});
+          const replay = await run({action:"replay",plan});
+          await run({action:"forget",plan});
+          const watch = await run({action:"watch", group:"event"});
+          const stop = await run({action:"stop", group:"event"});
+          const state = await run({action:"list"});
+          const sources = earth.viewer.dataSources;
+          const names = Array.from({length:sources.length}, (_,i)=>sources.get(i).name).filter(n=>n?.startsWith("Assistant"));
+          return {mark,fly,lines,buffer,satellite,empty,watch,stop,state,names,replay,center:earth.center()};
+        }""")
+        assert all(result[k]["ok"] for k in ("mark", "fly", "lines", "buffer", "satellite", "watch", "stop")), result
+        assert not result["empty"]["ok"] and len(result["names"]) == 4, result
+        assert len(queries) == 6 and queries[1]["centers"] == queries[-1]["centers"] == [[140.2, 35.25]], queries
+        assert queries[1]["sort"] == "distance_km" and queries[1]["order"] == "asc"
+        assert result["replay"]["items"][0]["norad_id"] == 25544
+        assert result["state"]["focus"] == "satellites" and abs(result["center"]["lat"] - 35.25) < 0.1, result
+        page.wait_for_timeout(800)
+        page.screenshot(path=str(OUT / "assistant-workspace.jpg"), type="jpeg", quality=80)
+        clean = page.evaluate("""async () => {
+          const {assistant,earth} = window.earth;
+          await assistant.run('await app.data({action:"undo"}); await app.data({action:"clear"});');
+          const sources = earth.viewer.dataSources;
+          return Array.from({length:sources.length}, (_,i)=>sources.get(i).name).every(n=>!n?.startsWith("Assistant"));
+        }""")
+        assert clean
+        tracks = page.evaluate("""async () => {
+          const {assistant, layers} = window.earth;
+          const feature = (title, id, lon) => ({ type:"Feature", geometry:{type:"Point", coordinates:[lon,35.25]},
+            properties:{title, "ICAO address":id, "Barometric altitude (ft)":35000, "Ground speed (kt)":320, "Track (°)":60} });
+          const rows = [feature("ABC1", "00ab12", 140.2), feature("ABC10", "00ab13", 140.22)];
+          rows[1].properties["Barometric altitude (ft)"] = 24000;
+          layers.pin("flights", rows);
+          const run = async (options) => (await assistant.run("return await app.data(" + JSON.stringify(options) + ");")).value;
+          const light = await run({action:"highlight",layer:"flights"});
+          const count = layers.spotlight?.count;
+          const isolate = await run({action:"isolate",group:"flights"});
+          const keep = layers.state("flights").filter;
+          const moved = keep?.(feature("NEW", "00ab12", 141)) && !keep?.(rows[1]);
+          await run({action:"undo"});
+          const restored = !layers.state("flights").filter;
+          await run({action:"clear"});
+          const cleared = !layers.spotlight;
+          const analysis = await assistant.run('return await app.analyst_query({layers:["flights"],region:"world",aggregate:"count",field:"altitude_ft",op:">",value:30000});');
+          layers.setLayer("flights",false);
+          return {light,isolate,count,moved,restored,cleared,above:analysis.value?.count};
+        }""")
+        assert tracks["light"]["ok"] and tracks["isolate"]["ok"] and tracks["count"] == 1, tracks
+        assert tracks["moved"] and tracks["restored"] and tracks["cleared"] and tracks["above"] == 1, tracks
+        ranked = page.evaluate("""async () => {
+          const {assistant,layers,results} = window.earth;
+          // The preceding case deliberately started with a manually pinned flight layer.
+          results.close({restore:false});
+          layers.setLayer("flights",false);
+          const counts = [];
+          const stop = layers.onChange(() => counts.push(layers.features("flights").length));
+          const query = {action:"mark",layer:"flights",near:"32.78,-96.8",radius_km:150,sort:"speed_knots",limit:5};
+          const run = options => assistant.run("return await app.data(" + JSON.stringify(options) + ");");
+          const answer = await run(query);
+          const empty = await run({...query,sort:"magnitude",offset:10});
+          const kept = layers.features("flights").length;
+          const speeds = results.current.items.map(r=>r.feature.properties["Ground speed (kt)"]);
+          results.close();
+          stop();
+          return {ok:answer.value?.ok,empty:empty.value?.ok,kept,speeds,peak:Math.max(...counts),active:layers.state("flights").selected};
+        }""")
+        assert ranked == {"ok": True, "empty": False, "kept": 5, "speeds": [510, 509, 508, 507, 506], "peak": 5, "active": False}, ranked
+        assert queries[-2]["radius_km"] == 150 and queries[-2]["limit"] == 5
+        key = "x" * 32
+        pattern = "**/api/v1/selections/" + key
+        patterns.append(pattern)
+        rows = [{"title": f"FLT{i}", "icao_address": f"{i:06x}", "lat": 20, "lon": 77+i/100} for i in range(130)]
+        page.route(pattern, lambda route: route.fulfill(json={
+            "layer": "flights", "options": {"region": "India"}, "region": "India", "items": rows,
+            "matched": len(rows), "fields": {"title": "title", "icao_address": "ICAO address"}}))
+        page.goto(f"{base}/?welcome=0&c=31,-99,5,0,0#selection={key}", wait_until="domcontentloaded")
+        page.wait_for_function("window.earth?.results.current?.items.length === 130")
+        assert page.evaluate("window.earth.layers.features('flights').length") == 130
+        assert page.evaluate("""async () => (await window.earth.assistant.run('return await app.data({action:"list"})')).value.focus""") == "flights"
+        page.wait_for_function("Math.abs(window.earth.earth.center().lon - 77.65) < 2 && Math.abs(window.earth.earth.center().lat - 20) < 1", timeout=15000)
+        page.locator("#splash").wait_for(state="detached")
+        page.screenshot(path=str(OUT / "assistant-selection.jpg"), type="jpeg", quality=80)
+        return "saved event, flight, contours, buffer, join, watch, exact aircraft isolation, undo and MCP selection"
+    finally:
+        for pattern in patterns:
+            page.unroute(pattern)
+
+
+@check
+def a_connected_app_controls_one_map(base, page, ctx):
+    """Another app pairs with this map by code and does exact work on a world whose answers are known (fixed_globe.py).
+    Every frame is watched: a request for five aircraft must never put the whole layer on the globe, even briefly."""
+    import threading
+    from fixed_globe import AIRPORTS, DRAWN, ROWS, STATE, WATCH, FixedGlobe, near_dallas, titles
+
+    def post(path, body):
+        """Ask the server from outside the page, while this thread keeps answering the page's own requests."""
+        out = []
+        worker = threading.Thread(target=lambda: out.append(api(base, f"/api/v1{path}", body)))
+        worker.start()
+        while worker.is_alive():
+            page.wait_for_timeout(20)
+        return out[0]
+
+    with FixedGlobe(page) as fixed:
+        page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        page.wait_for_function("() => window.earth?.assistant")
+        page.evaluate("() => window.earth.assistant.open()")
+        told = page.evaluate("() => window.earth.assistant.actions.share_map_control({ on: true })")
+        code = told.split("other app: ")[1].split(".")[0]
+        status, held = post("/live/connect", {"code": code})
+        assert status == 200, held
+        assert post("/live/connect", {"code": code})[0] == 410, "A code worked twice"
+        count = [0]
+
+        def do(*steps, ok=True, request_id=None):
+            count[0] += 1
+            page.evaluate(WATCH)
+            status, done = post("/live/run", {"connection": held["connection"], "request_id": request_id or f"smoke-{time.time_ns()}-{count[0]}", "steps": list(steps)})
+            assert status == 200, done
+            assert done["ok"] == ok, done
+            return done, page.evaluate(STATE)
+
+        start = page.evaluate(STATE)["camera"]
+        # A count leaves the map alone.
+        done, state = do({"do": "read", "layer": "flights", "inside": "Texas"})
+        inside = len(titles("flights", "Texas"))
+        assert done["steps"][0]["matched"] == inside and not state["on"] and not state["peak"] and state["camera"] == start, (done, state["peak"])
+        # Exactly the five fastest, with no whole layer for a single frame.
+        five = {"do": "show", "layer": "flights", "near": "Dallas", "distance_km": 150, "rank_by": "ground_speed_kt", "limit": 5}
+        done, state = do(five)
+        expected = near_dallas(150)
+        assert state["on"]["flights"] == [one["properties"]["title"] for one in expected[:5]], state["on"]
+        assert done["steps"][0]["matched"] == len(expected) and done["steps"][0]["drawn"] == 5 and state["peak"] == {"flights": 5}, (done, state["peak"])
+        page.screenshot(path=str(OUT / "connected-five-fastest.jpg"), type="jpeg", quality=80)
+        # A country is its border, detached islands included, and the earlier place leaves nothing behind.
+        done, state = do({"do": "show", "layer": "flights", "inside": "Texas"}, {"do": "show", "layer": "flights", "inside": "India"})
+        assert [step["matched"] for step in done["steps"]] == [inside, 32], done
+        assert sorted(state["on"]["flights"]) == sorted(titles("flights", "India")) and state["peak"]["flights"] <= inside, state["peak"]
+        page.wait_for_timeout(2500)
+        page.screenshot(path=str(OUT / "connected-india.jpg"), type="jpeg", quality=80)
+        done, _ = do({"do": "show", "layer": "flights", "inside": "France", "rank_by": "ground_speed_kt", "order": "asc", "limit": 3,
+                      "filters": [{"field": "barometric_altitude_ft", "op": ">", "value": 20000}]})
+        assert page.evaluate("() => window.earth.results.current.items.map((row) => row.feature.properties['Ground speed (kt)'])") == [250, 260, 270]
+        second = done["state"]["groups"][-1]["items"][1]
+        # "The second one", followed, let go and undone.
+        _, state = do({"do": "highlight", "target": "2"}, {"do": "fly_to", "target": "it"}, {"do": "follow", "target": "it"})
+        assert state["lit"] == second and state["following"], state
+        _, state = do({"do": "stop_following"})
+        assert not state["following"] and len(state["on"]["flights"]) == 3
+        do({"do": "undo"})
+        # Two groups together, measured from the first, and no shaking outline made up.
+        near = {"do": "show", "layer": "airports", "area": "near_results", "distance_km": 30, "keep": True}
+        done, state = do({"do": "show", "layer": "earthquakes", "inside": "Japan", "last_hours": 168}, near)
+        assert sorted(state["on"]["airports"]) == ["Haneda", "Yao"] and len(state["on"]["earthquakes"]) == 3 and state["peak"]["airports"] == 2 < len(AIRPORTS), state
+        assert "Not counted: 1 at sea within 200 km of Japan" in done["note"] and not state["lit"], (done["note"], state["lit"])
+        # What is in a shape the person drew, counted by type.
+        page.evaluate("points => window.earth.director.restore({ app: 'panopta', drawings: [{ id: 'smoke', type: 'area', points, color: '#4fd1ff', label: '' }], shots: [] })", DRAWN)
+        done, state = do({"do": "read", "layer": "vessels", "area": "drawn", "group_by": "Ship type"})
+        assert done["steps"][0]["matched"] == 9 and "Cargo 4" in done["note"] and "Tanker 3" in done["note"] and "Passenger 2" in done["note"], done["note"]
+        assert not done["steps"][0]["coverage"]["complete"], "Ships were reported as every ship there is"
+        page.evaluate("() => window.earth.director.clearDrawings()")
+        # Fires against the hours before them. Nevada's does not count.
+        done, _ = do({"do": "read", "layer": "active-fires", "inside": "California", "last_hours": 12}, {"do": "compare"})
+        assert done["steps"][0]["matched"] == 8 and "against 11" in done["note"] and "3 fewer" in done["note"], done["note"]
+        # A source that is down is not a count of zero, and "it" does not fall back to something older.
+        fixed.down.add("earthquakes")
+        done, state = do({"do": "show", "layer": "earthquakes", "inside": "Japan"}, {"do": "fly_to", "target": "1"}, ok=False)
+        assert "did not answer" in done["note"] and done["steps"][1]["skipped"] and "0 " not in done["note"], done["note"]
+        fixed.down.clear()
+        done, _ = do({"do": "show", "layer": "flights", "inside": "Texas", "rank_by": "warp_speed"}, ok=False)
+        assert "warp_speed" in done["note"], done["note"]
+        # The same request twice runs once.
+        searches = len(fixed.seen)
+        done, _ = do(five, request_id="smoke-same-request")
+        again, _ = do(five, request_id="smoke-same-request")
+        assert again == done and len(fixed.seen) == searches + 1, fixed.seen[searches:]
+        # Only typed steps get through, and never the app's own controls.
+        assert post("/live/run", {"connection": held["connection"], "request_id": "smoke-bad-step", "steps": [{"do": "script"}]})[0] == 422
+        # Clearing takes back everything the other app added, and stopping ends its access.
+        _, state = do({"do": "clear_marks"})
+        assert not state["on"] and not state["marks"] and not state["lit"], state
+        page.evaluate("() => window.earth.assistant.actions.share_map_control({ on: false })")
+        status, gone = post("/live/run", {"connection": held["connection"], "request_id": "smoke-after-stop", "steps": [five]})
+        assert status == 410, gone
+    return f"{count[0]} commands, {len(ROWS['flights'])} aircraft known, never more drawn than asked for"
+
+
+@check
+def a_full_layer_and_interruptions_survive_the_assistant(base, page, ctx):
+    """The aircraft layer the person switched on comes back as it was, and a newer request stops an older one."""
+    from fixed_globe import STATE, WATCH, FixedGlobe, ROWS
+    steps = "steps => window.earth.assistant.actions.map_steps({ steps })"
+    with FixedGlobe(page) as fixed:
+        page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        page.evaluate("() => window.earth.layers.setLayer('flights', true)")
+        page.wait_for_function("() => window.earth.layers.state('flights').features?.length > 5000", timeout=30000)
+        page.evaluate(WATCH)
+        everyone = len(page.evaluate(STATE)["on"]["flights"])
+        page.evaluate(steps, [{"do": "show", "layer": "flights", "near": "Dallas", "distance_km": 150, "rank_by": "ground_speed_kt", "limit": 5}])
+        assert len(page.evaluate(STATE)["on"]["flights"]) == 5
+        page.evaluate("() => window.earth.results.close()")
+        page.wait_for_function("(many) => window.earth.layers.state('flights').features?.length >= many", arg=everyone, timeout=30000)
+        # How see-through a layer was comes back exactly.
+        was = page.evaluate("() => window.earth.layers.opacityOf('flights')")
+        page.evaluate(steps, [{"do": "layer", "layer": "flights", "setting": "opacity", "percent": 40}])
+        assert page.evaluate("() => window.earth.layers.opacityOf('flights')") == 0.4
+        page.evaluate(steps, [{"do": "layer", "layer": "flights", "setting": "restore"}])
+        assert page.evaluate("() => window.earth.layers.opacityOf('flights')") == was and page.evaluate("() => window.earth.layers.state('flights').selected")
+        page.evaluate("() => window.earth.layers.setLayer('flights', false)")
+        # More than 5,000 matches: the count is whole even where the list is not.
+        told = page.evaluate(steps, [{"do": "read", "layer": "flights"}])
+        distinct = len({one["properties"]["ICAO address"] for one in ROWS["flights"]})
+        assert f"{distinct:,}" in told, told
+        # A flight the person takes over is reported as interrupted, not as arrived.
+        page.evaluate(steps, [{"do": "show", "layer": "earthquakes", "inside": "Japan", "rank_by": "magnitude", "limit": 1}])
+        page.wait_for_timeout(2500)
+        stopped = page.evaluate("""async () => {
+          const flying = window.earth.assistant.actions.map_steps({ steps: [{ do: "fly_to", target: "it" }] });
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          window.earth.earth.viewer.camera.cancelFlight();
+          return flying;
+        }""")
+        assert "interrupted" in stopped, stopped
+        assert fixed.seen
+    return f"{everyone:,} aircraft came back after five; an interrupted flight says so"
+
+
+@check
 def agent_sandbox_is_sealed(base, page, ctx):
     """The AI's code runs in a Web Worker that cannot reach the network or the page, is stopped when it runs too
     long, and reaches the app only through app: controls by id (the person's own refused), actions by name, with
@@ -4356,14 +4777,18 @@ def main():
     stretch_timeouts(TIMEOUT_SCALE)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=chromium(), args=ARGS)
-        page = browser.new_page(viewport={"width": 1440, "height": 900})
-        # The first-run missions dialog would cover other checks; first_run_missions replays it with ?welcome=1.
-        page.add_init_script("try { localStorage.setItem('panopta.firstRun.hide', '1'); } catch {}")
-        # Most checks drive the classic rail, so it is the saved layout; new_sidebar_and_styles opens ?sidebar=new.
-        page.add_init_script("""try { const p = JSON.parse(localStorage.getItem('panopta.earth.prefs') || '{}');
-          p.sidebar = 'classic'; localStorage.setItem('panopta.earth.prefs', JSON.stringify(p)); } catch {}""")
         errors = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        def fresh():
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            # The first-run missions dialog would cover other checks; first_run_missions replays it with ?welcome=1.
+            page.add_init_script("try { localStorage.setItem('panopta.firstRun.hide', '1'); } catch {}")
+            # Most checks drive the classic rail, so it is the saved layout; new_sidebar_and_styles opens ?sidebar=new.
+            page.add_init_script("""try { const p = JSON.parse(localStorage.getItem('panopta.earth.prefs') || '{}');
+              p.sidebar = 'classic'; localStorage.setItem('panopta.earth.prefs', JSON.stringify(p)); } catch {}""")
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            return page
+        page = fresh()
         for fn in CHECKS:
             if options.only and not any(word in fn.__name__ for word in options.only):
                 continue
@@ -4378,6 +4803,12 @@ def main():
                 failures += 1
                 print(f"FAIL  {fn.__name__}: {str(error)[:300]}", flush=True)
                 results.append((fn.__name__, False, str(error)[:300], time.monotonic() - started))
+                # A check that stopped halfway leaves its phone-sized window, reduced motion or faked answers behind, and
+                # the checks after it would fail for that. They start again on a page like the first one.
+                page.close()
+                page = fresh()
+                page.goto(options.base, wait_until="domcontentloaded")
+                page.wait_for_function("() => window.earth?.assistant && window.earth.layers.states.length > 0", timeout=60000)
         if errors:
             failures += 1
             print(f"FAIL  page errors: {errors[:3]}")

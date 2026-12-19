@@ -154,7 +154,10 @@ async def gairmets(client, *_):
 
 async def pilot_reports(client, *_):
     """Pilot reports of turbulence and icing over the last two hours (opt-in: AWC_PIREPS_ENABLED=1)."""
-    data = await _awc(client, "pirep", age=2)
+    raw = await client.read(f"{AWC}/pirep", {"format": "json", "age": 2, "bbox": "15,-170,75,-50"})
+    data = json.loads(raw) if raw else []
+    if not isinstance(data, list):
+        raise FeedError("Pilot reports were not a list.")
     features = []
     for item in data:
         turbulence = item.get("tbInt1")
@@ -164,7 +167,7 @@ async def pilot_reports(client, *_):
             _report_level(item.get("fltLvl")) or "",
             url=AWC_DOCS, **{"Turbulence": turbulence, "Icing": icing, "Observed": iso(parse_time(item.get("obsTime"))),
                              "Report": str(item.get("rawOb") or "")[:400]}))
-    return collect(features), "Pilot reports from the last two hours, NOAA Aviation Weather Center."
+    return collect(features), "North American pilot reports from the last two hours, NOAA Aviation Weather Center. Results may be capped."
 
 
 def _report_level(value):

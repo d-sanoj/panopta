@@ -7,7 +7,8 @@ from app.core.clock import monotonic
 import httpx
 
 from app.services.feeds.http import FeedError
-from app.services.feeds.premium import TOOLS
+from app.services import capabilities, planner
+from app.services.feeds import premium
 
 KEY = os.getenv("OPENAI_REALTIME_API_KEY", "").strip()
 MODEL = os.getenv("OPENAI_REALTIME_MODEL", "").strip() or "gpt-realtime-2.1"
@@ -18,9 +19,17 @@ GEMINI_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "").strip() or "gemini-2.5-flash-native-audio-latest"
 _last_gemini = float("-inf")
 
+# Voice asks for data and map changes with the same typed steps as the chat; the older one-purpose data actions
+# are left out, so a spoken question cannot get a different answer from a typed one.
+_STEPS = capabilities.plain_schema(capabilities.MapSteps)
+TOOLS = [("map_steps", "Show, count, rank, follow, highlight, fly to or compare live data on the map, and report what really happened. "
+          "Use this for every question about aircraft, ships, earthquakes, fires, satellites and other layers.", _STEPS["properties"], ["steps"]),
+         *(tool for tool in premium.TOOLS if tool[0] in ("read_map_state", "find_map_layers") or tool[0] not in planner.COVERED)]
+
 INSTRUCTIONS = ("You are the voice of Panopta, a live 3D globe. Use its tools when asked to move or change the map. "
                 "Read the map state for questions about what is selected, what is in view or what the user is pointing at "
-                "(\"what's this?\", \"fly there\"). Speak briefly and distinguish estimates from live measurements.")
+                "(\"what's this?\", \"fly there\"). Say only what the tools report: never turn a failed or partial answer into zero. "
+                "Speak briefly and distinguish estimates from live measurements.")
 
 
 

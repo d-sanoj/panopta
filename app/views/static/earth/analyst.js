@@ -75,6 +75,10 @@ export function resolveField(name, fields) {
   if (["name", "title", "call sign", "callsign"].includes(wanted) && fields.some((f) => f.key === "title")) return "title";
   const exact = fields.find((f) => norm(f.key) === wanted) ?? fields.find((f) => codeName(f.key) === codeName(name));
   if (exact) return exact.key;
+  // Accept a shortened field with the original unit only when it identifies one column.
+  const suffix = "_" + codeName(name).replace(/_(knots?|kts)$/, "_kt");
+  const suffixes = fields.filter((f) => codeName(f.key).endsWith(suffix));
+  if (suffixes.length === 1) return suffixes[0].key;
   for (const [canon, words] of Object.entries(FIELD_WORDS)) {
     if (!words.includes(wanted) && canon !== wanted) continue;
     const has = (key, word) => new RegExp(`(^| )${word}( |$)`).test(norm(key));
@@ -96,6 +100,17 @@ const OPS = {
   starts: (a, b) => String(a ?? "").toLowerCase().startsWith(String(b).toLowerCase()),
 };
 export const OPERATORS = Object.keys(OPS);
+
+// Some models place a single condition next to the aggregate. Never silently count the unfiltered feed.
+export function analystFilters({ filters = [], field, op, value }) {
+  if (!Array.isArray(filters)) throw new Error("Use a list of filters.");
+  const rules = op == null && value == null ? filters : [...filters, { field, op, value }];
+  for (const rule of rules) {
+    if (!rule?.field || !OPERATORS.includes(rule.op) || rule.value == null) throw new Error("Each filter needs field, op and value.");
+    if (["<", "<=", ">", ">="].includes(rule.op) && numberOf(rule.value) == null) throw new Error("Use a numeric threshold.");
+  }
+  return rules;
+}
 
 const textOf = (feature) => Object.entries(feature.properties ?? {})
   .filter(([key, value]) => !key.startsWith("_") && (typeof value === "string" || typeof value === "number"))

@@ -311,6 +311,8 @@ TOOLS = [
      {"from": {"type": "string"}, "to": {"type": "string"}, "from_lat": HINT_LAT, "from_lon": HINT_LON, "to_lat": HINT_LAT, "to_lon": HINT_LON,
       "mode": {"type": "string", "enum": ["car", "bike", "foot", "flight"]},
       "drive": {"type": "boolean", "description": "Also fly the camera along the route."}}, ["to"]),
+    ("share_map_control", "Let another AI app on this computer (for example one connected through MCP) control this map for half an hour, with a code "
+     "to read out; or stop that.", {"on": {"type": "boolean"}}, ["on"]),
     ("show_on_map", "Find exactly what the user asks to see and show ONLY that: the camera goes there, everything else is hidden, one TV "
      "channel starts playing and one flight is followed. Use for any request to see particular things: \"live TV in Telangana\" "
      "(what live_tv, region Telangana), \"show me TV99\" (what live_tv, name TV99), \"flights from the USA to India\" (what flights, "

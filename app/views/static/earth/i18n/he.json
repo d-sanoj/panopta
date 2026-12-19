@@ -1,5 +1,6 @@
 {
  "_meta": {
+  "3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.": "מודל התלת־ממד אינו זמין כרגע: {name}. במקומו מוצגים מבני תלת־ממד של OpenStreetMap.",
   "locale": "he",
   "language": "Hebrew",
   "machine": true,

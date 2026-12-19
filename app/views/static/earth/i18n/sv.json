@@ -1,5 +1,6 @@
 {
  "_meta": {
+  "3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.": "3D-modellen är inte tillgänglig just nu: {name}. 3D-byggnader från OpenStreetMap visas i stället.",
   "locale": "sv",
   "language": "Swedish",
   "machine": true,

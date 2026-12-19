@@ -141,6 +141,8 @@ export function createAir(earth, layers, { api, say }) {
         if (!key || seen.has(key)) continue;
         seen.add(key);
         const plane = planeFrom(feature, now);
+        // A pinned result describes a particular fix. Extrapolation could move it outside the search radius.
+        if (st.pinned) { plane.speed = 0; plane.vs = 0; }
         const typed = learned.get(key);
         if (typed && !feature.properties.Type) Object.assign(feature.properties, typed);
         let item = entry.planes.get(key);

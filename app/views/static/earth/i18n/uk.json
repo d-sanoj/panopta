@@ -1,5 +1,6 @@
 {
  "_meta": {
+  "3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.": "3D-модель зараз недоступна: {name}. Натомість показано 3D-будівлі OpenStreetMap.",
   "locale": "uk",
   "language": "Ukrainian",
   "machine": true,

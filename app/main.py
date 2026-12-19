@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.services import flight_history
 from app.services.local_assistant import LocalAssistant
 from app.services.feeds import aviation
-from app.controllers import annotations, clouds, globe, health, history, layers, media, packs, pages, premium, streetview, tiles3d
+from app.controllers import annotations, capabilities, clouds, globe, health, history, layers, media, packs, pages, premium, streetview, tiles3d
 from app.core.config import VIEWS_DIR
 from app.services.feeds.http import FeedClient
 
@@ -77,6 +77,7 @@ app.include_router(layers.router)
 app.include_router(premium.router)
 app.include_router(media.router)
 app.include_router(annotations.router)
+app.include_router(capabilities.router)
 app.include_router(packs.router)
 app.include_router(streetview.router)
 app.include_router(health.router)
