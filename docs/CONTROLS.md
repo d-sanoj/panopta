@@ -208,7 +208,6 @@ The app makes 244 controls in 34 files. They are 241 kinds of control, each tagg
 - `app.language`: Change the interface language
 - `app.clean`: Toggle clean view
 - `app.credits`: Show the data credits
-- `shortcuts.open`: Show the keyboard shortcuts
 - `shortcuts.close`: Close the keyboard shortcuts
 - `welcome.mission`: Start one of the welcome tours
 - `welcome.explore`: Close the welcome box and explore

@@ -318,7 +318,6 @@ export const CONTROLS = [
     { id: "app.language", input: "choose", does: "Change the interface language" },
     { id: "app.clean", input: "press", does: "Toggle clean view" },
     { id: "app.credits", input: "press", does: "Show the data credits" },
-    { id: "shortcuts.open", input: "press", does: "Show the keyboard shortcuts" },
     { id: "shortcuts.close", input: "press", does: "Close the keyboard shortcuts" },
     { id: "welcome.mission", input: "press", does: "Start one of the welcome tours" },
     { id: "welcome.explore", input: "press", does: "Close the welcome box and explore" },

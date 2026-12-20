@@ -569,8 +569,12 @@ export function createUI(app) {
 
   // --- Status bar ------------------------------------------------------------------------------
   const status = document.querySelector("#status-camera");
+  // In the new layout, where the camera is and where it looks are two pills at the foot of the map.
   const coordinates = el("span", { id: "camera-coordinates" });
-  document.body.append(coordinates);
+  const looking = el("span", { id: "camera-heading" });
+  const readout = el("div", { id: "camera-readout" }, coordinates, looking);
+  const footRow = document.querySelector(".bottom-row");
+  if (footRow) footRow.prepend(readout); else document.body.append(readout);
   const classicPosition = el("span", { class: "classic-position" });
   const altitude = el("span", {});
   status.replaceChildren(classicPosition, altitude);
@@ -579,9 +583,10 @@ export function createUI(app) {
     const c = earth.viewer.camera.positionCartographic;
     const lat = Cesium.Math.toDegrees(c.latitude); const lon = Cesium.Math.toDegrees(c.longitude);
     const h = c.height;
-    coordinates.textContent = `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? "N" : "S"} ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? "E" : "W"}`;
+    coordinates.textContent = `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? "E" : "W"}`;
     classicPosition.textContent = coordinates.textContent + " · ";
     altitude.textContent = `${h > 10000 ? `${(h / 1000).toFixed(h > 1e5 ? 0 : 1)} km` : `${Math.round(h)} m`} · hdg ${Math.round(Cesium.Math.toDegrees(earth.viewer.camera.heading))}°`;
+    looking.textContent = altitude.textContent;
   }
   earth.viewer.camera.changed.addEventListener(updateStatus);
   earth.viewer.camera.percentageChanged = 0.01;

@@ -3,8 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
-import { buildingParts, facadeStyle, landmarkParts, meshHeight, refineHeight, roofKind, withoutCovered } from "../../app/views/static/earth/buildings.js";
-import { footprintGround, gridSampler, meshOf } from "../../app/views/static/earth/building-mesh.js";
+import { buildingParts, facadeStyle, landmarkParts, refineHeight, roofKind, withoutCovered } from "../../app/views/static/earth/buildings.js";
+import { estimateHeights, footingsOf, footprintGround, gridSampler, groundsOf, groundsOn, meshOf, uvOf } from "../../app/views/static/earth/building-mesh.js";
+import { readMesh, STANDING_GRID, TileGround } from "../../app/views/static/earth/building-ground.js";
 import { boundsOf, detectFormat, displayName, ImportError, MAX_FEATURES, readGeoJson, readZip } from "../../app/views/static/earth/geoimport.js";
 
 test("zoom and pan never replace detailed foundations with coarser or noisy terrain", () => {
@@ -19,19 +20,81 @@ test("zoom and pan never replace detailed foundations with coarser or noisy terr
   assert.equal(refineHeight(levels, 0, 19, ground, -22), -22);
 });
 
-test("terrain edge samples stay on the surface instead of the skirt below a house", () => {
-  const rectangle = { west: -1.5, east: -1.49999, south: 0.4, north: 0.40001 };
-  const tile = { rectangle, data: { renderedMesh: { minimumHeight: -26.2, maximumHeight: -25.5 } } };
-  const globe = { getHeight: ({ longitude, latitude }) =>
-    longitude > rectangle.west && longitude < rectangle.east &&
-    latitude > rectangle.south && latitude < rectangle.north ? -25.8 : -31.7 };
-  for (const lon of [rectangle.west, rectangle.east]) for (const lat of [rectangle.south, rectangle.north]) {
-    assert.equal(meshHeight(globe, tile, {}, lon, lat), -25.8);
+// A terrain tile as Cesium draws it: a square with a skirt hanging below its edge.
+const RAD = Math.PI / 180;
+function terrainTile(level, heightOf, { west = 0, south = 0, east = 0.02, north = 0.02 } = {}) {
+  const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => [u, v, heightOf(u, v)]);
+  const points = [...corners, ...corners.map(([u, v, h]) => [u, v, h - 500])];
+  return { level, rectangle: { west: west * RAD, south: south * RAD, east: east * RAD, north: north * RAD }, data: {
+    vertexArray: {}, terrainData: {}, renderedMesh: {
+      vertices: points.flat(), indexCountWithoutSkirts: 6, indices: Uint16Array.from([0, 1, 2, 1, 3, 2, 0, 4, 5, 0, 5, 1]),
+      encoding: { stride: 3, decodeHeight: (list, i) => list[i * 3 + 2],
+        decodeTextureCoordinates: (list, i, out) => { out.x = list[i * 3]; out.y = list[i * 3 + 1]; return out; } },
+    } } };
+}
+const cesium = { Cartesian2: class { x = 0; y = 0; } };
+const area = { west: 0, south: 0, east: 0.02, north: 0.02 };
+
+test("terrain is read on its surface up to the edge, never on the skirt below a house", () => {
+  const under = new TileGround(area, Float64Array.from({ length: 4 }, () => 0));
+  assert.ok(under.read([terrainTile(14, (u, v) => 10 + 20 * u + 40 * v)], cesium, { ms: 1000 }));
+  const at = gridSampler(under.standing());
+  for (const u of [0, 0.3, 1]) for (const row of [0, 0.6, 1]) {
+    assert.ok(Math.abs(at(u, row) - (10 + 20 * u + 40 * (1 - row))) < 0.01, `${u}, ${row}`);
   }
-  globe.getHeight = () => -31.7;
-  assert.equal(meshHeight(globe, tile, {}, rectangle.west, rectangle.north), undefined);
-  globe.getHeight = () => undefined;
-  assert.equal(meshHeight(globe, tile, {}, rectangle.west, rectangle.north), undefined);
+});
+
+test("a terrain mesh only fills the part of the grid it covers", () => {
+  const seen = new Set();
+  readMesh({ u: [0, 1, 0], v: [0, 0, 1], height: [1, 1, 1], indices: [0, 1, 2] },
+    { u0: -0.5, du: 0.5, v0: 1.5, dv: -0.5, size: 4 }, (i, j) => seen.add(`${i},${j}`));
+  assert.deepEqual([...seen].sort(), ["1,1", "1,2", "1,3", "2,2", "2,3", "3,3"]);
+});
+
+test("buildings stand on the higher of the drawn and the finest ground", () => {
+  const under = new TileGround(area, Float64Array.from({ length: 4 }, () => 5));
+  const middle = () => under.standing()[(STANDING_GRID / 2) * (STANDING_GRID + 1) + STANDING_GRID / 2];
+  const draw = (tile) => { under.read([tile], cesium, { placed: true, ms: 1000 }); return middle(); };
+  assert.equal(draw(terrainTile(17, () => 20)), 20);
+  assert.equal(draw(terrainTile(14, () => 28)), 28, "rougher ground that stands higher lifts them while it is drawn");
+  assert.equal(draw(terrainTile(14, () => 9)), 20, "rougher ground that lies lower does not pull them down");
+  under.changed = false;
+  draw(terrainTile(14, () => 9));
+  assert.equal(under.changed, false, "the same ground again moves nothing");
+  under.forget();
+  assert.equal(draw(terrainTile(12, () => 3)), 3, "another terrain provider starts over");
+});
+
+test("every vertex names its building, and the parts of one building share its ground", async () => {
+  const part = (id, west, more = {}) => ({ id, ring: [west, 0, west + 0.0002, 0, west + 0.0002, 0.0002, west, 0.0002],
+    west, east: west + 0.0002, south: 0, north: 0.0002, uv: [west * 1000, 0.5], base: 0, height: 5, tint: 1, ...more });
+  const parts = [part("a", 0), part("b", 0.001), part("a-top", 0.0001, { parentId: "a", base: 5, height: 8 })];
+  const terrain = (lon) => 100 + lon * 1e4;
+  const mesh = await meshOf(parts, () => 100, () => false, terrain);
+  assert.deepEqual([...mesh.grounds], [...await groundsOf(parts, () => 100, terrain)]);
+  assert.equal(mesh.grounds[0], mesh.grounds[2]);
+  assert.ok(mesh.grounds[1] > mesh.grounds[0]);
+  const { position, buildingFacts } = mesh.geometry.attributes;
+  assert.equal(buildingFacts.values.length / 4, position.values.length / 3);
+  for (let i = 0; i < buildingFacts.values.length / 4; i++) {
+    const lon = Math.atan2(position.values[i * 3 + 1], position.values[i * 3]) / RAD;
+    assert.equal(buildingFacts.values[i * 4] === 1, lon > 0.0009);
+  }
+});
+
+test("the page reads the same ground under each building as the mesh was made with", async () => {
+  const x = 8192, y = 8192;
+  const parts = [[0.00002, 0.0005], [0.0031, 0.0012], [0.009, 0.0002]].map(([lon, lat], i) => {
+    const ring = [lon, -lat - 0.0003, lon + 0.0004, -lat - 0.0003, lon + 0.0004, -lat, lon, -lat];
+    return { id: `b${i}`, ring, west: lon, east: lon + 0.0004, south: -lat - 0.0003, north: -lat,
+      uv: uvOf(x, y, lon + 0.0002, -lat - 0.00015), base: i === 2 ? 4 : 0, parentId: i ? "same" : undefined };
+  });
+  const heights = Float64Array.from({ length: 49 * 49 }, (_, i) => 100 + (i % 49) * 3 + Math.floor(i / 49) * 7 + (i % 5));
+  const at = gridSampler(heights);
+  const made = await groundsOf(parts, at, (lon, lat) => at(...uvOf(x, y, lon, lat)));
+  const read = groundsOn(footingsOf(parts, x, y), heights);
+  made.forEach((ground, i) => assert.ok(Math.abs(ground - read[i]) < 0.05, `${ground} against ${read[i]}`));
+  assert.equal(read[1], read[2], "two parts of one building share their ground");
 });
 
 test("foundations keep level roofs above terrain and connect to the downhill grade", async () => {
@@ -47,23 +110,22 @@ test("foundations keep level roofs above terrain and connect to the downhill gra
     heights.push(Math.hypot(...positions.subarray(i, i + 3)) - 6378137);
   }
   const rounded = heights.map(Math.round);
-  assert.equal(Math.min(...rounded), 98, "downhill foundation reaches below grade");
-  assert.ok(rounded.includes(113), "uphill foundation stays connected");
+  assert.equal(Math.min(...rounded), 92, "downhill foundation reaches well below grade");
+  assert.ok(rounded.includes(107), "uphill foundation stays connected");
   assert.ok(heights.some(height => Math.abs(height - 120.6) < 0.01), "the full five metre height clears the uphill edge");
   assert.ok(Math.abs(Math.max(...heights) - 123.6) < 0.01, "the elevated part shares the parent's foundation datum");
 });
 
-test("solid roofs keep their mapped colour without a texture attribute", async () => {
+test("every building is one colour: a vertex carries its building and its light, nothing else", async () => {
   const ring = [0, 0, 0.0004, 0, 0.0004, 0.0004, 0, 0.0004];
-  const part = { ring, uv: [0.5, 0.5], base: 0, height: 12, tint: 1, style: 1,
-    colour: "#28323c", roofColour: "#783c28" };
+  const part = { ring, uv: [0.5, 0.5], base: 0, height: 12, tint: 1, style: 1, colour: "#28323c", roofColour: "#783c28" };
   const { geometry } = await meshOf([part], () => 0, () => false);
-  assert.deepEqual(Object.keys(geometry.attributes), ["position", "buildingColor"]);
-  const colours = geometry.attributes.buildingColor.values;
-  const roof = Array.from(colours.slice(-16));
+  assert.deepEqual(Object.keys(geometry.attributes), ["position", "buildingFacts"]);
+  const facts = geometry.attributes.buildingFacts.values;
+  const roof = Array.from(facts.slice(-16));
   assert.deepEqual(roof, [...roof.slice(0, 4), ...roof.slice(0, 4), ...roof.slice(0, 4), ...roof.slice(0, 4)]);
-  assert.deepEqual(roof.slice(0, 3), [120, 60, 40]);
-  assert.deepEqual(Array.from(colours.slice(0, 3)), [40, 50, 60]);
+  assert.equal(roof[2], Math.round(1.04 / 1.3 * 255), "a flat roof gets the roof light");
+  for (let i = 0; i < facts.length; i += 4) assert.deepEqual([facts[i], facts[i + 1], facts[i + 3]], [0, 0, 0]);
 });
 
 test("nearby flat roofs bevel with the original footprints and vertex count", async () => {
@@ -151,22 +213,57 @@ test("city tiles keep building parts, roof metadata and courtyards", async () =>
   assert.equal(result[2].measured, false);
 });
 
-test("Positron extrudes the OpenMapTiles building layer with mapped or five-metre heights", async () => {
+test("the street map's five-metre filler is not taken for a height", async () => {
   const ring = [20, 20, 42, 20, 42, 36, 20, 36];
   const feature = (properties, id) => ({ id, properties, rings: [ring] });
-  const [mapped, fallback] = await buildingParts(8192, 8192, {
+  const [mapped, floors, filler] = await buildingParts(8192, 8192, {
     building: { features: [
       feature({ render_height: 21, render_min_height: 4, roof_shape: "gabled" }, 1374251282),
       feature({ num_floors: 3, min_floor: 2 }, 1374251280),
       feature({ hide_3d: true, render_height: 7 }),
       feature({ render_height: 0 }),
+      feature({ render_height: 5 }, 1374251292),
     ] },
     building_part: { features: [feature({ render_height: 30 })] },
-  }, "osm", 0, () => false, () => 18, true);
-  assert.deepEqual([mapped.base, mapped.height, mapped.roof.kind], [4, 21, "gabled"]);
-  assert.deepEqual([fallback.base, fallback.height, fallback.roof], [0, 5, null]);
+  }, "osm", 0, () => false);
+  assert.deepEqual([mapped.base, mapped.height, mapped.roof.kind, mapped.measured, mapped.guess], [4, 21, "gabled", true, null]);
+  assert.deepEqual([floors.base, floors.heightSource, floors.measured, floors.guess], [0, "Floor count", false, null]);
+  assert.ok(Math.abs(floors.height - 9.6) < 1e-9);
+  assert.deepEqual([filler.measured, filler.heightSource, filler.guess.type], [false, null, undefined]);
   assert.equal(mapped.osmId, "way/137425128");
-  assert.equal(fallback.osmId, null);
+  assert.equal(floors.osmId, null);
+});
+
+test("heights for unmeasured buildings: satellite over the footprint, then like-sized neighbours, then a guess", () => {
+  const x = 8192, y = 8192, n = 2 ** 14;
+  const lonOf = px => (x + px / 256) / n * 360 - 180;
+  const latOf = py => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + py / 256) / n))) * 180 / Math.PI;
+  const box = (px, py, cells, more) => {
+    const west = lonOf(px), east = lonOf(px + cells), north = latOf(py), south = latOf(py + cells);
+    return { ring: [west, south, east, south, east, north, west, north], west, east, south, north, base: 0, tint: 2,
+      uv: [(px + cells / 2) / 256, (py + cells / 2) / 256], ...more };
+  };
+  const guess = area => ({ guess: { type: undefined, area, roofHeight: 0 }, height: 5 });
+  const grid = new Uint16Array(256 * 256);
+  // A tower seen as 30 m over most of its cells, 8 m at its blurred edge.
+  for (let py = 10; py < 14; py++) for (let px = 10; px < 14; px++) grid[py * 256 + px] = py === 10 ? 80 : 300;
+  const tower = box(10, 10, 4, guess(1200));
+  const unseen = box(100, 100, 1, guess(100));
+  const [seen] = estimateHeights([tower], x, y, grid);
+  assert.deepEqual([seen.height, seen.estimate], [30, true]);
+  assert.match(seen.heightSource, /satellite/);
+  // Ten like-sized buildings measured at 12 m make an unmeasured one about as tall, not the 5 m guess.
+  const measured = Array.from({ length: 10 }, (_, i) => box(150 + i * 2, 150, 1, { height: 12, guess: null }));
+  estimateHeights([...measured, unseen], x, y, null);
+  assert.ok(unseen.height > 10 && unseen.height < 14, unseen.height);
+  assert.match(unseen.heightSource, /nearby/);
+  // Without them it is the guess by size, and running again gives the same.
+  const alone = box(100, 100, 1, guess(100));
+  estimateHeights([alone], x, y, null);
+  const first = alone.height;
+  estimateHeights([alone], x, y, null);
+  assert.equal(alone.height, first);
+  assert.equal(alone.heightSource, null);
 });
 
 test("inferred roofs keep building heights and respect mapped flat roofs", async () => {

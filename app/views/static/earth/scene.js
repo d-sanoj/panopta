@@ -809,6 +809,8 @@ export async function createScene(container, config) {
   earth.budget = BUDGET;
   earth.zoomSettled = new Cesium.Event();
   earth.frames = createFrameMonitor(earth);
+  // Raised as a flight starts, with where it ends and how long it takes, so layers can get that view ready.
+  earth.flightPlanned = new Cesium.Event();
   earth.prefetch = createPrefetch(earth);
   earth.terrainReady = setupTerrain();
   return earth;
@@ -1043,6 +1045,8 @@ function createPrefetch(earth) {
         const position = destination instanceof Cesium.Rectangle ? camera.getRectangleCameraCoordinates(destination) : destination;
         const o = options.orientation ?? {};
         warmView(position, o.heading ?? camera.heading, o.pitch ?? -Math.PI / 2);
+        earth.flightPlanned.raiseEvent({ destination, orientation: o.direction ? o
+          : { heading: o.heading ?? camera.heading, pitch: o.pitch ?? -Math.PI / 2, roll: 0 } }, options.duration);
       } catch { /* The preview must not delay a camera move. */ }
     }
     return flyTo(options);
@@ -1054,6 +1058,7 @@ function createPrefetch(earth) {
       const position = Cesium.Cartographic.fromCartesian(sphere.center);
       prioritize(Cesium.Math.toDegrees(position.longitude), Cesium.Math.toDegrees(position.latitude),
         options.offset?.range || Math.max(100, sphere.radius * 3));
+      if (options.offset) earth.flightPlanned.raiseEvent({ sphere, offset: options.offset }, options.duration);
     } catch { /* The preview must not delay a camera move. */ }
     usingSphere = true;
     try { return flyToSphere(sphere, options); }

@@ -117,20 +117,22 @@ body.layout-new {
   --text: #f2f6fd;
   --accent: #ffcf76;
   --muted: #b6c6d7;
-  --glass: #102034d9;
-  --glass-strong: #112033f7;
-  --rim: #d2e8ff38;
-  --sheen: linear-gradient(125deg, #c8e6ff24, transparent 43%, #90bcff0d);
+  /* Liquid glass: no colour of its own, a light frost, a bright rim where the light catches the edge. */
+  --glass: #14161a73;
+  --glass-strong: #14161ad9;
+  --rim: #ffffff38;
+  --sheen: linear-gradient(135deg, #ffffff2b 0%, #ffffff0a 38%, transparent 55%, #ffffff10 100%);
+  --frost: blur(5px) saturate(165%) brightness(.92);
 }
 .layout-new :is(.side-a, .topbar, .workspace-dock, .workspace-focus, .ask, .drawer, .statusbar,
   .side-a-menu, .nav-controls, #panels > section, .flight-hud) {
   background: var(--sheen), var(--glass);
   border: 1px solid var(--rim);
-  border-top-color: #e1f2ff63;
-  box-shadow: inset 0 1px 3px #ffffff12, 0 10px 32px #0003;
+  border-top-color: #ffffff70;
+  box-shadow: inset 0 1px 0 #ffffff45, inset 0 -1px 0 #ffffff12, inset 0 0 18px #ffffff08, 0 10px 32px #0004;
   border-radius: 24px;
-  backdrop-filter: blur(10px) saturate(135%);
-  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: var(--frost);
+  -webkit-backdrop-filter: var(--frost);
 }
 .layout-new .topbar {
   top: 18px; left: 20px; right: auto; height: 54px; width: min(445px, 55vw);
@@ -265,7 +267,7 @@ body.layout-new .nav-controls .nav-tilt-panel { left: auto; right: calc(100% + 8
   max-height: min(52dvh, calc(100dvh - var(--top) - var(--status))); border-radius: 20px;
 }
 .layout-new.has-drawer #ask { left: 396px; }
-.layout-new #ask form, .layout-new #ask:not(.show-history) :is(.ask-past,.ask-said,.ask-evidence,.ask-figure,.ask-foot,.ask-steps,.ask-start) { display: none; }
+.layout-new #ask:not(.show-history) form, .layout-new #ask:not(.show-history) :is(.ask-past,.ask-said,.ask-evidence,.ask-figure,.ask-foot,.ask-steps,.ask-start) { display: none; }
 .layout-new #ask:not(.show-history) .ask-thread > :not(.ask-reply) { display: none; }
 .layout-new #ask:not(.show-history) .ask-thread { max-height: 120px; }
 .layout-new #ask .ask-head { padding: 5px 10px 4px 14px; border: 0; }
@@ -323,7 +325,7 @@ body.layout-new .nav-controls .nav-tilt-panel { left: auto; right: calc(100% + 8
 .layout-new #panels, .layout-new #panels * { scrollbar-width: none; }
 .layout-new #panels::-webkit-scrollbar, .layout-new #panels *::-webkit-scrollbar { display: none; }
 .layout-new #panels > section { box-shadow: inset 0 1px 3px #ffffff12; }
-.nav-controls .nav-view svg, #camera-coordinates { display: none; }
+.nav-controls .nav-view svg, #camera-readout { display: none; }
 .layout-new .nav-controls :is(.nav-orbit,.nav-map,.nav-view[aria-pressed="true"]:not(.nav-labels)),
 .layout-new .nav-controls :is(.nav-labels,.nav-tilt) span { display: none; }
 .layout-new .nav-controls .nav-view svg {
@@ -334,10 +336,10 @@ body.layout-new .nav-controls .nav-tilt-panel { left: auto; right: calc(100% + 8
 .layout-new .nav-tilt[aria-expanded="true"] { color: var(--accent); }
 @media (min-width: 1080px) and (min-height: 581px) {
   .layout-new .classic-position { display: none; }
-  .layout-new:not(.is-clean,.is-touring) #camera-coordinates {
-    display: block; position: fixed; left: 20px; bottom: 32px; z-index: 18;
+  .layout-new:not(.is-clean,.is-touring) #camera-readout { display: flex; gap: 8px; position: fixed; left: 20px; bottom: 32px; z-index: 18; }
+  .layout-new #camera-readout > span {
     padding: 10px 14px; border-radius: 20px; border: 1px solid var(--rim);
-    background: var(--sheen), var(--glass); font: 11px var(--mono); color: var(--text);
+    background: var(--sheen), var(--glass); font: 11px var(--mono); color: var(--text); white-space: nowrap;
   }
   .layout-new .workspace-dock { padding: 5px; bottom: 25px; }
   .layout-new .workspace-dock button { min-height: 36px; padding-inline: 11px; }
@@ -345,3 +347,124 @@ body.layout-new .nav-controls .nav-tilt-panel { left: auto; right: calc(100% + 8
 
 .summary-ramp { height: 5px; margin: 6px 0 3px; border-radius: 4px; }
 .summary-scale { display: flex; justify-content: space-between; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+
+/* The top right holds separate pieces: the clock as a pill, the credits as a round info button, then full screen.
+   Camera height and heading moved to the foot of the map, next to the coordinates. */
+.layout-new #viewer ~ .statusbar {
+  background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  top: 24px; height: 42px; padding: 0; gap: 8px;
+}
+.layout-new #status-camera { display: none; }
+.layout-new .statusbar > span:not(:empty), .layout-new .credits-box > summary {
+  display: flex; align-items: center; height: 42px; padding: 0 16px; border-radius: 21px;
+  background: var(--sheen), var(--glass); border: 1px solid var(--rim); border-top-color: #e1f2ff63;
+  box-shadow: inset 0 1px 3px #ffffff12, 0 10px 32px #0003;
+  backdrop-filter: blur(10px) saturate(135%); -webkit-backdrop-filter: blur(10px) saturate(135%);
+}
+.layout-new .credits-box > summary { width: 42px; padding: 0; justify-content: center; border-radius: 50%; font-size: 0; }
+.layout-new .credits-box > summary::before { content: "i"; font: italic 600 18px Georgia, "Times New Roman", serif; }
+.layout-new .credits-box > summary:hover { color: var(--accent); }
+.layout-new .credits-box[open] #credits { right: 0; }
+@media (max-width: 790px) {
+  .layout-new #viewer ~ .statusbar { top: 66px; height: 30px; }
+  .layout-new .statusbar > span:not(:empty), .layout-new .credits-box > summary { height: 30px; padding: 0 11px; }
+  .layout-new .credits-box > summary { width: 30px; padding: 0; }
+  .layout-new .credits-box > summary::before { font-size: 14px; }
+}
+
+/* Every pill uses the same glass. */
+.layout-new :is(#camera-readout > span, .statusbar > span:not(:empty), .credits-box > summary, #search, .brand, .search-results) {
+  background: var(--sheen), var(--glass); border: 1px solid var(--rim); border-top-color: #ffffff70;
+  box-shadow: inset 0 1px 0 #ffffff45, inset 0 -1px 0 #ffffff12, inset 0 0 18px #ffffff08, 0 10px 32px #0004;
+  backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost);
+}
+
+/* One bar at the top for searching and asking: the logo in its own round pill, then the bar. The assistant's
+   answer takes the bar's place; a click on it clears the bar for the next question, and "Details" opens the
+   whole conversation under the same row, with a box for a follow-up. The row's buttons do not move between the two. */
+.layout-new #viewer ~ .topbar {
+  background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  top: 18px; left: 20px; right: 270px; width: auto; height: 54px; padding: 0; gap: 8px;
+}
+.layout-new .brand { flex: none; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; }
+.layout-new #search { flex: 1; height: 54px; padding: 0 7px 0 18px; border-radius: 30px; }
+.layout-new .search-results { top: 60px; left: 0; right: 0; }
+.layout-new.has-ask:not(.ask-typing) #search { visibility: hidden; }
+.layout-new.ask-typing #ask:not(.show-history) { visibility: hidden; pointer-events: none; }
+.layout-new #ask, .layout-new.has-drawer #ask {
+  top: 18px; left: 82px; right: 270px; width: auto; bottom: auto; z-index: 28; border-radius: 30px;
+  display: flex; flex-flow: row wrap; align-items: center; align-content: flex-start; gap: 0 4px; padding: 0 8px 0 18px;
+}
+.layout-new #ask:not(.show-history) { height: 54px; max-height: 54px; }
+.layout-new #ask .ask-head { display: contents; }
+.layout-new #ask .ask-head h2 { order: 0; flex: none; display: flex; align-items: center; gap: 8px; height: 54px; margin: 0; font-size: 0; }
+.layout-new #ask .ask-head h2 span { font-size: 17px; color: var(--accent); }
+.layout-new #ask .ask-head > :not(h2) { order: 2; flex: none; }
+.layout-new #ask .ask-history { width: 76px; justify-content: center; }
+.layout-new #ask:not(.show-history) .ask-thread {
+  order: 1; flex: 1; min-width: 0; max-height: 37px; padding: 0 8px; overflow-y: auto; scrollbar-width: thin; cursor: text;
+}
+.layout-new #ask:not(.show-history) .ask-reply { font-size: 13px; line-height: 1.4; }
+.layout-new #ask.show-history { max-height: min(72dvh, calc(100dvh - 120px)); padding-bottom: 12px; }
+.layout-new #ask.show-history .ask-head h2 { flex: 1; font-size: 13px; }
+.layout-new #ask.show-history .ask-thread {
+  order: 5; flex: 1 0 100%; min-height: 0; max-height: calc(min(72dvh, 100dvh - 120px) - 128px);
+  overflow-y: auto; padding: 4px 12px 12px 0; border-top: 1px solid var(--rim);
+}
+.layout-new #ask.show-history form {
+  order: 6; flex: 1 0 100%; display: flex; gap: 6px; align-items: center; margin: 0 0 0 -8px; padding: 6px 6px 6px 16px;
+  border: 1px solid var(--rim); border-radius: 24px; background: #ffffff0d;
+}
+.layout-new #ask.show-history form input { flex: 1; min-width: 0; height: 32px; border: 0; background: none; outline: none; color: var(--text); }
+.layout-new #ask.show-history .ask-foot { order: 7; flex: 1 0 100%; }
+@media (max-width: 790px) {
+  .layout-new #viewer ~ .topbar { top: 10px; left: 10px; right: 60px; height: 46px; }
+  .layout-new .brand { width: 46px; height: 46px; }
+  .layout-new #search { height: 46px; padding: 0 5px 0 12px; }
+  .layout-new #ask, .layout-new.has-drawer #ask { top: 10px; left: 64px; right: 60px; }
+  .layout-new #ask:not(.show-history) { height: 46px; max-height: 46px; }
+  .layout-new #ask .ask-head h2 { height: 46px; }
+  .layout-new #ask .ask-history { width: 64px; }
+}
+@media (max-width: 790px) {
+  .layout-new #ask:not(.show-history) .ask-head > :is(.ask-mic, .ask-new) { display: none; }
+  .layout-new #ask.show-history .ask-head h2 { font-size: 0; }
+  .layout-new #ask .ask-history { height: 30px; }
+}
+.layout-new #ask .ask-history { height: 30px; align-items: center; }
+@media (max-width: 790px) {
+  /* A phone's details scroll as one sheet, so the follow-up box and the AI choice stay inside it. */
+  .layout-new #ask.show-history { overflow-y: auto; scrollbar-width: none; }
+  .layout-new #ask.show-history .ask-thread { max-height: none; overflow: visible; }
+}
+.layout-new .search-results { border-radius: 22px; }
+
+/* Wide screens: the layers list and the dock's panes fill the bottom of the left side, the details of what is
+   selected the bottom of the right side, and the top stays clear for the assistant. The dock and the map controls
+   are one thin row between them, as tall as the coordinate pills. */
+.bottom-row { display: contents; }
+@media (min-width: 821px) and (min-height: 591px) {
+  body.layout-new { --foot: 80px; --half: min(620px, calc(54dvh - 10px)); }
+  .layout-new .side-a, .layout-new .drawer, .layout-new #drawer {
+    top: auto; bottom: var(--foot); max-height: var(--half);
+  }
+  .layout-new .side-a.is-expanded { max-height: calc(100dvh - var(--foot) - 90px); }
+  .layout-new #panels, .layout-new[data-pane=""] #panels, .layout-new.has-drawer #panels {
+    left: auto; right: 20px; top: auto; bottom: var(--foot); width: min(364px, 34vw); max-height: var(--half);
+  }
+  .layout-new .bottom-row {
+    display: flex; align-items: center; gap: 8px; position: fixed; z-index: 26;
+    left: 20px; translate: none; bottom: 32px;
+  }
+  body.layout-new .bottom-row > #camera-readout { position: static; }
+  .layout-new .bottom-row > .workspace-dock.workspace-dock { position: static; translate: none; padding: 4px; }
+  .layout-new .bottom-row .workspace-dock button { min-height: 25px; padding-inline: 10px; font-size: 12px; gap: 6px; }
+  .layout-new .bottom-row .workspace-dock button svg { width: 15px; height: 15px; }
+  body.layout-new .bottom-row > .nav-controls.nav-controls {
+    position: relative; inset: auto; translate: none; flex-direction: row; align-items: center; padding: 4px; gap: 1px;
+  }
+  body.layout-new .bottom-row > .nav-controls .nav-button { width: 30px; height: 25px; font-size: 15px; }
+  body.layout-new .bottom-row > .nav-controls .nav-view svg { width: 16px; height: 16px; }
+  body.layout-new .bottom-row > .nav-controls .nav-tilt-panel { left: auto; right: 0; top: auto; bottom: calc(100% + 10px); translate: none; }
+  .layout-new .side-a-menu { bottom: 76px; }
+}

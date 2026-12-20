@@ -46,6 +46,7 @@ export function createAssistant(app, { api, say }) {
   const history = control("assistant.history", document.createElement("button"));
   history.type = "button";
   history.className = "ask-history";
+  history.textContent = "Details";
   function expand(on) {
     bar.classList.toggle("show-history", on);
     history.setAttribute("aria-expanded", String(on));
@@ -291,8 +292,27 @@ export function createAssistant(app, { api, say }) {
     else input.focus();
   });
 
+  // In the compact bar the answer stands where the question was typed. A click on it clears the bar for the
+  // next question; the conversation stays, and "Details" still shows it. Leaving the bar empty brings the answer back.
+  function typeAgain() {
+    if (!unified() || bar.hidden || bar.classList.contains("show-history")) return;
+    document.body.classList.add("ask-typing");
+    shared.value = "";
+    ui.search.focusComposer();
+  }
+  thread.addEventListener("click", typeAgain);
+  // The map takes clicks without taking focus, so a press anywhere outside the bar counts as leaving it.
+  const leaveTyping = (event) => {
+    if (!document.body.classList.contains("ask-typing") || shared.value.trim()) return;
+    if (event?.target?.closest?.("#search, #ask")) return;
+    document.body.classList.remove("ask-typing");
+  };
+  shared.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== shared) leaveTyping(); }, 200));
+  document.addEventListener("pointerdown", leaveTyping, true);
+  shared.addEventListener("keydown", (event) => { if (event.key === "Escape") { shared.value = ""; shared.blur(); leaveTyping(); } });
   function showBar(on) {
     bar.hidden = !on;
+    document.body.classList.remove("ask-typing");
     document.body.classList.toggle("has-ask", on);
     button.setAttribute("aria-expanded", String(on));
     if (on) pollLocal();
@@ -1484,7 +1504,10 @@ export function createAssistant(app, { api, say }) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     voiceUsed = false;
-    submitText(input.value.trim());
+    const text = input.value.trim();
+    // A follow-up typed under the conversation.
+    if (unified() && text) input.value = "";
+    submitText(text);
   });
 
   // Both the classic form and the shared search field join a live conversation when one is running.

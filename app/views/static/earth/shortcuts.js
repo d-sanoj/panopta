@@ -141,19 +141,11 @@ export function createShortcuts(app, { say = () => {} } = {}) {
   sheet.addEventListener("click", (event) => { if (event.target === sheet) help(false); });
   document.body.append(sheet);
 
-  // A visible way in for people who do not know to press "?".
-  const opener = control("shortcuts.open", document.createElement("button"));
-  opener.type = "button";
-  opener.className = "status-link";
-  opener.title = "Keyboard shortcuts (?)";
-  opener.textContent = "Shortcuts";
-  opener.addEventListener("click", () => help(true));
-  document.querySelector(".statusbar .credits-box")?.before(opener);
-
+  // Opened with "?". The owner took the status-bar button away; focus returns to the map when it closes.
   function help(show = sheet.hidden) {
     sheet.hidden = !show;
     if (show) closeButton.focus({ preventScroll: true });
-    else if (sheet.contains(document.activeElement)) opener.focus({ preventScroll: true });
+    else if (sheet.contains(document.activeElement)) document.activeElement.blur();
   }
 
   // --- Actions --------------------------------------------------------------------------------

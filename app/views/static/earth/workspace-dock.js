@@ -61,7 +61,17 @@ export function createDock(ui, root, menu, refreshLayers) {
     button.addEventListener("click", () => open(body.dataset.pane === id ? "" : id));
     dock.append(button);
   }
-  body.append(dock, menu);
+  // On wide screens the dock and the map controls share one thin row at the foot of the map. Elsewhere the row
+  // adds no box of its own (display: contents), so both keep their places.
+  const row = document.createElement("div");
+  row.className = "bottom-row";
+  // The coordinate pills lead the row, so the dock follows them at the same spacing however wide they read.
+  const readout = document.querySelector("#camera-readout");
+  if (readout) row.append(readout);
+  row.append(dock);
+  const mapControls = document.querySelector(".nav-controls");
+  if (mapControls) row.append(mapControls);
+  body.append(row, menu);
   const extras = [...document.querySelectorAll(".topbar > :is(#share-view,.top-link,.locale-picker)")];
   // Follow keyboard shortcuts, map picks and programmatic selections as well as dock clicks.
   const observer = new MutationObserver((changes) => {

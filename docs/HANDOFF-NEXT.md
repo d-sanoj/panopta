@@ -20,6 +20,32 @@ env -u GEMINI_API_KEY uv run --env-file .env fastapi dev --port 4173
 
 ## Task 1 (most important): the 3D buildings look broken
 
+> **Update 2026-12-20: sinking and jumping while zooming are fixed.** `building-ground.js` reads the terrain that is
+> drawn, and each building's height goes to the graphics card, so the mesh is not rebuilt. Where the finest ground and
+> the drawn ground differ, buildings stand on the higher one; their walls reach 8 m below it. The check is
+> `buildings_keep_to_the_ground_while_zooming` in `scripts/smoke.py`.
+>
+> **Later the same day:** footprints come from Overture first (OpenFreeMap after 6 s or on failure), the street map's
+> 5 m filler is no longer read as a height, and unmeasured buildings take the Open Buildings satellite height, then
+> the median of like-sized measured neighbours, then a guess (`estimateHeights` in `building-mesh.js`; checked by
+> `building_heights_come_from_data`). Every generated building is one matte charcoal (the owner's choice); the designed
+> landmark models keep their own colours. A clash of two functions named `follow` in `designed-landmarks.js` had
+> stopped every landmark model loading; the ground one is now `keepToGround`. Tiles no longer wait for close terrain
+> before building (they follow the drawn ground afterwards). When a flight starts, `scene.js` raises
+> `earth.flightPlanned` and `buildings.js` prepares the destination's tiles and landmark models on the way
+> (`prepare`), so they are on screen when the camera lands.
+>
+> Layout (owner's request): coordinates (with a comma) and height/heading are two pills bottom left; the top right is
+> the clock pill, a round "i" button for data credits, and full screen; the Shortcuts button is gone ("?" still opens
+> the list); on wide screens the assistant is a two-line bar across the top between the search box and the clock, and
+> the search box narrows while it is open. Later: the search box was folded into the assistant (one bar, the logo in
+> its own round pill; a click on a compact answer clears the bar for typing; "Details" opens under the same row with a
+> follow-up box), the glass is clear and neutral (`--glass`, `--frost`), the layers list and the dock's panes sit in
+> the bottom of the left side, details of a selection in the bottom of the right, and the dock and the map controls
+> share one thin row (`.bottom-row`, made in `workspace-dock.js`).
+>
+> The diagnosis below describes the code before this, and the note above about uncommitted assistant work is also old.
+
 ### What the owner sees
 
 At 25.9257 N, 80.2336 W (Miami Gardens, Northwest 20th Avenue and 172nd Street), camera at 69 m, heading 329,

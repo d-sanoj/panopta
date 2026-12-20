@@ -63,6 +63,8 @@ export function createDesignedLandmarks(earth, api, lighting, {
   footprintsChanged,
   canShow,
   canRefine = () => !earth.lightDetail,
+  // The ground the generated buildings stand on at a place, or undefined: models stand on the same.
+  groundAt = () => undefined,
 }) {
   const { scene, viewer } = earth;
   const axes = AXES();
@@ -84,15 +86,17 @@ export function createDesignedLandmarks(earth, api, lighting, {
   let retryTimer = 0;
   let groundTimer = 0;
 
+  // The ground drawn there, with the buildings; else the finest terrain loaded there.
+  const heightAt = (lon, lat) => groundAt(lon, lat) ?? scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
   function groundFor(site, fallback) {
     const [lon, lat] = site.anchor;
-    const height = scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
+    const height = heightAt(lon, lat);
     if (site.id !== "agra-taj-mahal") return Number.isFinite(height) ? height : fallback;
     // The rigid marble platform spans the riverbank. An anchor-only sample can
     // leave part of the platform buried as the terrain mesh refines.
     const ground = Number.isFinite(height) ? [height] : [];
     for (const dx of [-0.00048, 0.00048]) for (const dy of [-0.00043, 0.00043]) {
-      const corner = scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon + dx, lat + dy));
+      const corner = heightAt(lon + dx, lat + dy);
       if (Number.isFinite(corner)) ground.push(corner);
     }
     return ground.length ? Math.max(...ground) : fallback;
@@ -117,6 +121,21 @@ export function createDesignedLandmarks(earth, api, lighting, {
     }
     if (changed) scene.requestRender();
     if (rows.length) groundTimer = setTimeout(() => settle(rows), 40);
+  }
+  // In the frame the buildings of this tile move: up at once, down in a few frames, like them.
+  let easing = 0;
+  function keepToGround(tile) {
+    let later = false;
+    for (const row of records.values()) {
+      if (!row.current || (tile && row.tile !== tile)) continue;
+      const target = groundFor(row.site, row.ground);
+      if (Math.abs(target - row.ground) < 0.02) continue;
+      row.ground = target > row.ground ? target : Math.max(target, row.ground - Math.max(0.15, (row.ground - target) * 0.2));
+      row.current.modelMatrix = matrixFor(row.site, row.ground);
+      later ||= row.ground > target;
+    }
+    if (later && !easing) easing = requestAnimationFrame(() => { easing = 0; keepToGround(); });
+    scene.requestRender();
   }
   scene.globe.tileLoadProgressEvent.addEventListener((remaining) => {
     clearTimeout(groundTimer);
@@ -254,8 +273,11 @@ export function createDesignedLandmarks(earth, api, lighting, {
   function select() {
     if (!currentView || !active) return;
     const { lon, lat, height, flying } = currentView;
-    const camera = viewer.camera.positionCartographic;
-    const eyeLon = Cesium.Math.toDegrees(camera.longitude), eyeLat = Cesium.Math.toDegrees(camera.latitude);
+    // A view being prepared for a flight is seen from where the flight ends, not from where the camera is.
+    const live = viewer.camera.positionCartographic;
+    const camera = currentView.eye ?? { height: live.height };
+    const eyeLon = currentView.eye?.lon ?? Cesium.Math.toDegrees(live.longitude);
+    const eyeLat = currentView.eye?.lat ?? Cesium.Math.toDegrees(live.latitude);
     const heading = viewer.camera.heading;
     const candidates = flying
       ? landmarksFromAir(catalog, { lon: eyeLon, lat: eyeLat, height }, [Math.sin(heading), Math.cos(heading)], (id) => records.has(id))
@@ -384,5 +406,5 @@ export function createDesignedLandmarks(earth, api, lighting, {
   // Keep the footprint reserved while its model loads or is too small to draw.
   const sitesIn = key => footprintsByTile.get(key) ?? [];
 
-  return { plan, flyover, clear, sitesIn, syncVisibility, loadingIn };
+  return { plan, flyover, clear, sitesIn, syncVisibility, loadingIn, keepToGround };
 }

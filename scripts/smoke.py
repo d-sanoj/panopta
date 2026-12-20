@@ -1389,7 +1389,7 @@ def miami_building_foundations(base, page, ctx):
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     page.wait_for_function("""() => {
       const tile = window.earth.buildings.tiles.get("4540/6969");
-      return tile?.primitive?.ready && tile.primitive.show && !tile.painting && tile.groundMeshes;
+      return tile?.primitive?.ready && tile.primitive.show && !tile.painting && tile.under;
     }""", timeout=45000)
     errors = page.evaluate("""async () => {
       const {buildings, earth, Cesium} = window.earth;
@@ -1417,6 +1417,112 @@ def miami_building_foundations(base, page, ctx):
     assert all(delta is not None and abs(delta) < 2 for delta in errors), errors
     assert not page.locator(".cesium-widget-errorPanel").count()
     return "Miami houses stay at the rendered street elevation through late terrain updates"
+
+
+@check
+def buildings_keep_to_the_ground_while_zooming(base, page, ctx):
+    """Finer terrain used to rise over the buildings until the camera stopped: 17 m in San Francisco."""
+    page.goto(f"{base}/?welcome=0&buildings=1&c=37.7945,-122.415,14.5,0,45", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=60000)
+    key = page.evaluate("""() => {
+      const n = 2 ** 14, r = 37.7945 * Math.PI / 180;
+      return Math.floor((180 - 122.415) / 360 * n) + "/" + Math.floor((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n);
+    }""")
+    page.wait_for_function("""key => { const tile = window.earth.buildings.tiles.get(key);
+      return tile?.status === "ok" && tile.primitive?.ready && tile.primitive.show && tile.under &&
+        !tile.painting && !tile.refining && window.earth.earth.globe.tilesLoaded; }""", arg=key, timeout=60000)
+    result = page.evaluate("""async key => {
+      const {earth, buildings, Cesium: C} = window.earth, {viewer} = earth, {scene} = viewer;
+      const id = f => `${((f.west + f.east) / 2).toFixed(6)},${((f.south + f.north) / 2).toFixed(6)}`;
+      const near = buildings.tiles.get(key).footprints.map(f => ({ id: id(f), height: f.height,
+        at: C.Cartographic.fromDegrees((f.west + f.east) / 2, (f.south + f.north) / 2) }))
+        .sort((a, b) => Math.hypot(a.at.longitude + 2.136545, a.at.latitude - 0.659638) - Math.hypot(b.at.longitude + 2.136545, b.at.latitude - 0.659638)).slice(0, 30);
+      // The triangle on screen under a point. globe.getHeight answers for the finest terrain loaded, drawn or not.
+      const known = new WeakMap(), corner = new C.Cartesian2();
+      const drawn = (point, i) => {
+        const tile = scene.globe._surface._tilesToRender.find(tile => C.Rectangle.contains(tile.rectangle, point));
+        const mesh = tile?.data?.renderedMesh;
+        if (!mesh) return NaN;
+        if (!known.has(mesh)) known.set(mesh, new Map());
+        const seen = known.get(mesh);
+        if (seen.has(i)) return seen.get(i);
+        const {encoding, vertices, indices} = mesh, {west, south, east, north} = tile.rectangle;
+        const u = (point.longitude - west) / (east - west), v = (point.latitude - south) / (north - south);
+        let height = NaN;
+        for (let t = 0; t < mesh.indexCountWithoutSkirts; t += 3) {
+          const [[ax, ay], [bx, by], [cx, cy]] = [0, 1, 2].map(k => {
+            encoding.decodeTextureCoordinates(vertices, indices[t + k], corner); return [corner.x, corner.y]; });
+          const size = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+          const p = ((by - cy) * (u - cx) + (cx - bx) * (v - cy)) / size, q = ((cy - ay) * (u - cx) + (ax - cx) * (v - cy)) / size;
+          if (!(p >= -1e-6 && q >= -1e-6 && p + q <= 1 + 1e-6)) continue;
+          const h = k => encoding.decodeHeight(vertices, indices[t + k]);
+          height = p * h(0) + q * h(1) + (1 - p - q) * h(2);
+          break;
+        }
+        seen.set(i, height);
+        return height;
+      };
+      let primitive, places, before, under = 0, buried = 0, jump = 0, frames = 0, hidden = 0, read = 0;
+      const remove = scene.postRender.addEventListener(() => {
+        const tile = buildings.tiles.get(key);
+        frames++;
+        if (!tile?.primitive?.show) { hidden++; return; }
+        if (primitive !== tile.primitive) { primitive = tile.primitive; places = new Map(tile.footprints.map((f, i) => [id(f), i])); }
+        const standing = near.map(({id}) => places.has(id) ? primitive.standing(places.get(id)) : NaN);
+        let deep = 0, half = 0;
+        near.forEach(({at, height}, i) => {
+          const over = drawn(at, i) - standing[i];
+          if (!Number.isFinite(over)) return;
+          read++;
+          deep = Math.max(deep, over);
+          if (over > height / 2) half++;
+          if (Number.isFinite(before?.[i])) jump = Math.max(jump, Math.abs(standing[i] - before[i]));
+        });
+        before = standing;
+        if (deep > 1) under++;
+        if (half) buried++;
+      });
+      const fly = (height, duration) => new Promise(resolve => viewer.camera.flyTo({ duration, complete: resolve, cancel: resolve,
+        destination: C.Cartesian3.fromDegrees(-122.415, 37.7945 - height / 1e5, height + 60),
+        orientation: { heading: 0, pitch: -0.72, roll: 0 }, easingFunction: C.EasingFunction.LINEAR_NONE }));
+      for (const [height, seconds] of [[3000, 1], [1200, 2], [300, 2], [3000, 2]]) {
+        await fly(height, seconds);
+        await new Promise(resolve => setTimeout(resolve, 1200));
+      }
+      remove();
+      return { frames, hidden, under, buried, jump, read };
+    }""", key)
+    page.screenshot(path=str(OUT / "buildings-while-zooming.jpg"), type="jpeg", quality=80)
+    assert result["frames"] > 100 and result["read"] > 1000, result
+    assert not result["hidden"] and not result["buried"], result
+    # New terrain is on screen for a frame or two before the buildings have their new heights.
+    assert result["under"] <= 12 and result["jump"] < 4, result
+    assert not page.locator(".cesium-widget-errorPanel").count()
+    return f"{result['frames']} frames of zooming: none buried, largest step {result['jump']:.1f} m"
+
+
+@check
+def building_heights_come_from_data(base, page, ctx):
+    """Hyderabad's buildings were nearly all drawn 5 m tall: the street map's filler, taken for a height."""
+    page.goto(f"{base}/?welcome=0&buildings=1&c=17.4150,78.4350,16.6,20,58", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=60000)
+    page.wait_for_function("""() => { const tiles = [...window.earth.buildings.tiles.values()];
+      return tiles.some(t => t.primitive?.show) && !tiles.some(t => t.status === "loading"); }""", timeout=90000)
+    # Satellite heights that missed the first mesh replace it when they come.
+    page.wait_for_function("""() => [...window.earth.buildings.tiles.values()].filter(t => t.primitive)
+      .every(t => t.footprints.filter(f => !f.heightSource).length < t.footprints.length * 0.2)""", timeout=120000)
+    found = page.evaluate("""() => {
+      const tiles = [...window.earth.buildings.tiles.values()].filter(t => t.primitive), all = tiles.flatMap(t => t.footprints);
+      const by = {}; for (const f of all) by[f.heightSource ?? "guess"] = (by[f.heightSource ?? "guess"] ?? 0) + 1;
+      const heights = all.map(f => f.height).sort((a, b) => a - b);
+      return { sources: [...new Set(tiles.map(t => t.source))], count: all.length, by,
+        fives: all.filter(f => f.height === 5).length, middle: heights[heights.length >> 1], tall: heights[Math.floor(heights.length * 0.95)] };
+    }""")
+    page.screenshot(path=str(OUT / "building-heights-from-data.jpg"), type="jpeg", quality=80)
+    assert found["sources"] == ["overture"] and found["count"] > 20000, found
+    assert found["fives"] < found["count"] * 0.05, found
+    assert 5 < found["middle"] < 30 and found["tall"] > found["middle"] * 1.5, found
+    return f"{found['count']} buildings, middle height {found['middle']:.1f} m: " + ", ".join(f"{v} {k}" for k, v in found["by"].items())
 
 
 @check
@@ -1482,7 +1588,7 @@ def procedural_residential_roofs(base, page, ctx):
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("window.earth.ui.setBasemap('esri', false)")
     page.wait_for_function("""() => [...window.earth.buildings.tiles.values()].some((tile) =>
-      tile.primitive?.ready && tile.primitive.show && tile.sourceName?.includes("OpenStreetMap"))""", timeout=45000)
+      tile.primitive?.ready && tile.primitive.show && tile.sourceName)""", timeout=45000)
     heights = page.evaluate("""async () => {
       const { Cesium } = window.earth;
       const { meshOf } = await import("/static/earth/buildings.js");
@@ -1493,7 +1599,7 @@ def procedural_residential_roofs(base, page, ctx):
       return [0, 3, 6, 9].map((i) => Math.round(Cesium.Cartographic.fromCartesian(
         Cesium.Cartesian3.fromArray(geometry.attributes.position.values, i)).height));
     }""")
-    assert heights == [96, 110, 121, 121], heights
+    assert heights == [90, 104, 121, 121], heights  # walls reach 8 m below the lowest ground
     page.evaluate("""() => {
       const { Cesium, earth } = window.earth;
       earth.viewer.clock.currentTime = Cesium.JulianDate.fromIso8601("2026-12-11T18:00:00Z");
@@ -1706,7 +1812,7 @@ def procedural_city_detail(base, page, ctx):
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("""() => {
       return [...window.earth.buildings.tiles.values()].some(tile =>
-        tile.source === "osm" && tile.primitive?.ready && tile.primitive.show && tile.footprints?.length);
+        tile.primitive?.ready && tile.primitive.show && tile.footprints?.length);
 
     }""", timeout=60000)
     geometry = page.evaluate("""async () => {
@@ -1719,13 +1825,14 @@ def procedural_city_detail(base, page, ctx):
         const mesh = await meshOf([{ ring, holes: [hole], height: 24, tint: 1, base: 0, uv: [.5, .5],
           colour: '#28323c', roofColour: '#783c28',
           roof: kind === 'flat' ? null : { kind, height: 6, orientation: 'across' } }], () => 0, () => false);
-        const { position, buildingColor } = mesh.geometry.attributes;
-        const positions = position.values, colours = buildingColor.values;
+        const positions = mesh.geometry.attributes.position.values;
+        // One colour for all: the roof is what has no corner at the foot of a wall.
+        const high = j => Cesium.Cartographic.fromCartesian(new Cesium.Cartesian3(positions[j*3], positions[j*3+1], positions[j*3+2])).height > 1;
         const indices = mesh.geometry.indices;
         let tops = 0, invalid = 0;
         for (let i = 0; i < indices.length; i += 3) {
           const tri = [indices[i], indices[i+1], indices[i+2]];
-          if (tri.some(j => colours[j*4] !== 120 || colours[j*4+1] !== 60 || colours[j*4+2] !== 40)) continue;
+          if (!tri.every(high)) continue;
           const point = new Cesium.Cartesian3(...[0,1,2].map(axis => tri.reduce((sum, j) => sum + positions[j*3+axis], 0)/3));
           const location = Cesium.Cartographic.fromCartesian(point);
           const lon = Cesium.Math.toDegrees(location.longitude), lat = Cesium.Math.toDegrees(location.latitude);
@@ -1738,10 +1845,10 @@ def procedural_city_detail(base, page, ctx):
       return reports;
     }""")
     assert all(row["tops"] and row["valid"] and not row["invalid"]
-               and row["attributes"] == ["position", "buildingColor"] for row in geometry), geometry
+               and row["attributes"] == ["position", "buildingFacts"] for row in geometry), geometry
     assert not page.locator(".cesium-widget-errorPanel").count()
     page.screenshot(path=str(OUT / "procedural-city-detail.jpg"), type="jpeg", quality=78)
-    return "Manhattan draws OpenStreetMap buildings; solid roof meshes preserve courtyard openings"
+    return "Manhattan draws its buildings; solid roof meshes preserve courtyard openings"
 
 
 @check
@@ -1850,7 +1957,7 @@ def landmark_loading_accepts_a_cached_buildings_module(base, page, ctx):
     def cached_buildings(route):
         response = route.fetch()
         current = response.text()
-        previous = current.replace("    canRefine: () => !movingCamera && !earth.lightDetail,\n", "")
+        previous = current.replace("    canRefine: () => (!movingCamera || Boolean(preparing())) && !earth.lightDetail,\n", "")
         assert previous != current
         route.fulfill(response=response, body=previous)
 
@@ -4270,9 +4377,11 @@ def glass_point_labels(base, page, ctx):
     page.screenshot(path=str(OUT / "glass-context.png"))
     page.get_by_role("button", name="Close military context").click()
     assert page.locator(".side-a-search").input_value() == "Earthquake"
-    top = page.locator(".side-a").bounding_box()
-    bottom = page.locator(".info-panel").bounding_box()
-    assert top["y"] + top["height"] <= bottom["y"]
+    # The layers list fills the bottom of the left side and the details the bottom of the right, clear of each other.
+    left = page.locator(".side-a").bounding_box()
+    right = page.locator(".info-panel").bounding_box()
+    assert left["x"] + left["width"] <= right["x"], (left, right)
+    assert min(left["y"], right["y"]) > page.viewport_size["height"] * 0.3, (left, right)
     page.locator('[data-tab="inspect"]').click()
     assert page.locator(".info-panel").is_hidden()
     page.locator('[data-tab="inspect"]').click()
@@ -5156,17 +5265,24 @@ def search_and_assistant_panel(base, page, ctx):
         box.press("Enter")
         panel = page.get_by_role("region", name="Assistant")
         panel.locator(".ask-reply").get_by_text("It is 594 m deep.").wait_for()
+        # The answer stands in the bar; a click on it clears the bar for the next question.
+        panel.locator(".ask-thread").click()
+        assert page.evaluate("document.body.classList.contains('ask-typing')")
         ask_box = page.locator("#search-input")
         ask_box.fill("earthquakes near crater lake")
         ask_box.press("Enter")
         page.wait_for_function("window.earth.layers.state('earthquakes').selected")
         assert page.locator("#ask-input").is_hidden()
         assert panel.locator(".ask-past").first.is_hidden()
+        row = """() => [...document.querySelectorAll('#ask .ask-head h2, #ask .ask-head > button:not([hidden])')]
+          .map((node) => { const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })"""
+        compact_row = page.evaluate(row)
         panel.locator(".ask-history").click()
         assert panel.locator(".ask-said").all_inner_texts() == ["how deep is that lake?", "earthquakes near crater lake"]
         assert panel.locator(".ask-past").all_inner_texts() == ["It is 594 m deep."]
-        gap = page.evaluate("document.querySelector('#ask').getBoundingClientRect().left - document.querySelector('.side-a').getBoundingClientRect().right")
-        assert gap > 0, gap
+        # The details open under the same row: the mark and the buttons stay where they were, and a follow-up can be typed.
+        assert page.evaluate(row) == compact_row, (compact_row, page.evaluate(row))
+        assert page.locator("#ask-input").is_visible()
         panel.locator(".ask-history").click()
         page.screenshot(path=str(OUT / "assistant-panel.jpg"), type="jpeg", quality=85)
         page.set_viewport_size({"width": 390, "height": 800})
@@ -5174,6 +5290,9 @@ def search_and_assistant_panel(base, page, ctx):
         sheet = panel.bounding_box()
         assert sheet["x"] >= 0 and sheet["x"] + sheet["width"] <= 390, sheet
         page.screenshot(path=str(OUT / "assistant-phone.jpg"), type="jpeg", quality=85)
+        # A phone's compact bar keeps only Details and close; a new conversation starts from the details.
+        assert panel.get_by_role("button", name="New conversation").is_hidden()
+        panel.locator(".ask-history").click()
         panel.get_by_role("button", name="New conversation").click()
         assert panel.locator(".ask-said").count() == 0 and panel.locator(".ask-examples button").first.is_visible()
         page.keyboard.press("Escape")

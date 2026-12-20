@@ -12,8 +12,10 @@ import { streetBytes, streetTileSource } from "./street-tiles.js";
 import { createDesignedLandmarks } from "./designed-landmarks.js";
 import { createLandmarkLighting } from "./landmark-lighting.js";
 import { createLandmarkMeshes } from "./landmark-meshes.js";
-import { DETAIL_GRID, GRID, Z, gridSampler, insideFootprint, tileOf, toLonLat, unpackFootprints, uvOf } from "./building-mesh.js";
+import { TileGround, validHeight } from "./building-ground.js";
+import { DETAIL_GRID, GRID, PLACE_WIDTH, Z, gridSampler, groundsOn, insideFootprint, tileOf, toLonLat, unpackFootprints, uvOf } from "./building-mesh.js";
 
+export { refineHeight } from "./building-ground.js";
 export { buildingParts, facadeStyle, heightSampler, insideFootprint, landmarkParts, meshOf, roofKind, withoutCovered } from "./building-mesh.js";
 
 const LOWEST_LAND = -440; // m
@@ -29,30 +31,42 @@ const MOST = { low: 9, medium: 16, high: 30 };
 const SPARE = { low: 0, medium: 4, high: 10 }; // tiles just outside the view, made ready for the next pan
 const PAN_GRACE_MS = 1800; // finish recently visible tiles while the camera turns back
 const HOLD_MS = 650; // reveal groups without making nearby buildings wait for the farthest tile
-const DRAWN_GROUND_GRID = 96;
+// The ground steps up at once when finer terrain arrives, and a building goes with it in the same frame: slower, it
+// would stand in the ground meanwhile. Down it eases, because its foundation fills the gap.
+const SINK_MS = 320;
+const OVERTURE_WAIT_MS = 6000; // then the street map's own footprints, and Overture's when they come
+const HEIGHT_READS = 3; // satellite height grids asked for at once: a first read takes the server 9 s or more
+const FRESH_MESH_SHIFT = 6; // m a building may move before its tile gets walls that follow the new slope
 const UPLOAD_BYTES_MOVING = 768 * 1024;
 const UPLOAD_BYTES_SETTLED = 2 * 1024 ** 2;
 
 const VERTEX_SHADER = `
 in vec3 position; // metres from the tile's centre, along the Earth-fixed axes
-in vec4 buildingColor;
-out vec4 v_color;
+in vec4 buildingFacts; // column and row of this building in u_shift, its baked light (0 to 255 for 0 to 1.3), nothing
+uniform highp sampler2D u_shift; // metres moved up since the mesh was made: before and after the latest change
+uniform vec2 u_shiftSize;
+uniform float u_moved; // how far that change has come (0 to 1)
+uniform vec3 u_up;
+out float v_light;
 out float v_night;
 void main() {
-  v_color = buildingColor;
+  v_light = buildingFacts.z / 255.0 * 1.3;
+  vec2 shift = texture(u_shift, (buildingFacts.xy + 0.5) / u_shiftSize).rg;
+  vec3 standing = position + u_up * mix(shift.x, shift.y, u_moved);
   // Darken buildings where the sun is below the horizon.
   vec3 world = (czm_model * vec4(position, 1.0)).xyz;
   v_night = 1.0 - smoothstep(-0.1, 0.03, dot(normalize(world), normalize(czm_sunPositionWC)));
-  gl_Position = czm_modelViewProjection * vec4(position, 1.0);
+  gl_Position = czm_modelViewProjection * vec4(standing, 1.0);
 }`;
 const FRAGMENT_SHADER = `
 uniform vec4 u_pickColor; // used only by the picking pass Cesium derives from this shader
-in vec4 v_color;
+in float v_light;
 in float v_night;
+// Every building one matte charcoal: the faces differ only by the light, so the city reads by its shapes.
+const vec3 CHARCOAL = vec3(0.235, 0.243, 0.255);
 void main() {
-  float shade = v_color.a * 1.3;
-  float dark = 1.0 - 0.40 * v_night;
-  out_FragColor = vec4(v_color.rgb * shade * dark, 1.0);
+  float dark = 1.0 - 0.25 * v_night;
+  out_FragColor = vec4(CHARCOAL * v_light * dark, 1.0);
 }`;
 const appearances = new Map();
 function buildingAppearance(basemap) {
@@ -67,7 +81,7 @@ function buildingAppearance(basemap) {
   return appearances.get(basemap);
 }
 
-const LOCATIONS = { position: 0, buildingColor: 1 };
+const LOCATIONS = { position: 0, buildingFacts: 1 };
 
 // One tile's mesh as one draw call. The worker's arrays go to the graphics card as they are: Cesium's own
 // Primitive would go over every vertex again on this thread, which stalled the page for each dense tile.
@@ -75,7 +89,54 @@ class BuildingMesh {
   constructor(mesh, id, appearance, uploadBudget, onUploaded) {
     Object.assign(this, { mesh, id, appearance, uploadBudget, onUploaded, show: false });
     this.modelMatrix = Cesium.Matrix4.fromTranslation(Cesium.Cartesian3.fromArray(mesh.center));
-    this.boundingSphere = new Cesium.BoundingSphere(Cesium.Cartesian3.fromArray(mesh.center), mesh.radius);
+    this.boundingSphere = new Cesium.BoundingSphere(Cesium.Cartesian3.fromArray(mesh.center), mesh.radius + 60); // room to move
+    this.version = mesh.version;
+    this.grounds = mesh.grounds; // what each building stood on when the mesh was made
+    this.footing = mesh.footing; // where to read the ground of each (footingsOf)
+    this.up = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(this.boundingSphere.center);
+    this.shiftSize = new Cesium.Cartesian2(PLACE_WIDTH, Math.max(1, Math.ceil(mesh.grounds.length / PLACE_WIDTH)));
+    this.shift = new Float32Array(this.shiftSize.x * this.shiftSize.y * 2);
+    this.moved = 1;
+    this.movedAt = -Infinity;
+    this.furthest = 0;
+    this._newShift = true;
+  }
+  _progress() {
+    const t = Math.min(1, (performance.now() - this.movedAt) / SINK_MS);
+    this.moved = t * t * (3 - 2 * t);
+    return t < 1;
+  }
+  /** The height of the ground building `i` is drawn on at this moment. */
+  standing(i) {
+    const from = this.shift[i * 2];
+    return this.grounds[i] + from + (this.shift[i * 2 + 1] - from) * this.moved;
+  }
+  /** Stand on these heights from now on: at once where that is up (or asked), else on the way there. */
+  moveTo(grounds, { atOnce = false } = {}) {
+    this._progress();
+    let furthest = 0, any = false;
+    for (let i = 0; i < grounds.length; i++) {
+      const now = this.standing(i) - this.grounds[i], next = grounds[i] - this.grounds[i];
+      const later = !atOnce && next < now - 0.01;
+      any ||= later;
+      this.shift[i * 2] = later ? now : next;
+      this.shift[i * 2 + 1] = next;
+      furthest = Math.max(furthest, Math.abs(next));
+    }
+    this.furthest = furthest;
+    this._newShift = true;
+    this.movedAt = any && !atOnce ? performance.now() : -Infinity;
+    this._progress();
+  }
+  _table(context) {
+    const { x: width, y: height } = this.shiftSize, source = { width, height, arrayBufferView: this.shift };
+    if (this._shiftTable) this._shiftTable.copyFrom({ source });
+    else {
+      const nearest = { minificationFilter: Cesium.TextureMinificationFilter.NEAREST, magnificationFilter: Cesium.TextureMagnificationFilter.NEAREST };
+      this._shiftTable = new Cesium.Texture({ context, source, flipY: false, sampler: new Cesium.Sampler(nearest),
+        pixelFormat: Cesium.PixelFormat.RG, pixelDatatype: Cesium.PixelDatatype.FLOAT });
+    }
+    this._newShift = false;
   }
   get ready() { return Boolean(this._command); }
   update(frameState) {
@@ -83,17 +144,18 @@ class BuildingMesh {
     if (!this._command && passes.render) this._upload(frameState);
     if (!this._command || !this.show || !(passes.render || passes.pick)) return;
     if (this._drawnAs !== this.appearance) this._shade(context);
+    if (this._newShift) this._table(context);
+    if (passes.render && this._progress()) frameState.afterRender.push(() => true);
     frameState.commandList.push(this._command);
   }
   _upload(frameState) {
     const { context } = frameState;
     const budget = this.uploadBudget(frameState);
     if (budget.left <= 0) return;
-    const { positions, colours, indices } = this.mesh;
+    const { positions, facts, indices } = this.mesh;
     const usage = Cesium.BufferUsage.STATIC_DRAW, { ComponentDatatype: type } = Cesium;
     const indexDatatype = indices.BYTES_PER_ELEMENT === 4 ? Cesium.IndexDatatype.UNSIGNED_INT : Cesium.IndexDatatype.UNSIGNED_SHORT;
-    this.uploads ??= [positions, colours, indices].map(data => ({ data, offset: 0 }));
-    let index = 0;
+    this.uploads ??= [positions, facts, indices].map(data => ({ data, offset: 0 }));
     for (const upload of this.uploads) {
       const { data } = upload;
       if (upload.offset < data.length) {
@@ -102,7 +164,7 @@ class BuildingMesh {
         if (end === upload.offset) return;
         if (!upload.buffer) {
           const options = { context, sizeInBytes: data.byteLength, usage };
-          upload.buffer = index === 2
+          upload.buffer = data === indices
             ? Cesium.Buffer.createIndexBuffer({ ...options, indexDatatype })
             : Cesium.Buffer.createVertexBuffer(options);
         }
@@ -111,21 +173,21 @@ class BuildingMesh {
         upload.offset = end;
         if (end < data.length) return;
       }
-      index++;
     }
-    const [p, c, i] = this.uploads;
+    const [p, f, i] = this.uploads;
     this._pickId = context.createPickId({ primitive: this, id: this.id });
     this._command = new Cesium.DrawCommand({
       vertexArray: new Cesium.VertexArray({
         context,
         attributes: [
           { index: 0, vertexBuffer: p.buffer, componentsPerAttribute: 3, componentDatatype: type.FLOAT },
-          { index: 1, vertexBuffer: c.buffer, componentsPerAttribute: 4, componentDatatype: type.UNSIGNED_BYTE, normalize: true },
+          { index: 1, vertexBuffer: f.buffer, componentsPerAttribute: 4, componentDatatype: type.UNSIGNED_BYTE },
         ],
         indexBuffer: i.buffer,
       }),
       renderState: Cesium.RenderState.fromCache({ depthTest: { enabled: true } }),
-      uniformMap: { u_pickColor: () => this._pickId.color },
+      uniformMap: { u_pickColor: () => this._pickId.color, u_shift: () => this._shiftTable, u_shiftSize: () => this.shiftSize,
+        u_moved: () => this.moved, u_up: () => this.up },
       pickId: "u_pickColor",
       primitiveType: Cesium.PrimitiveType.TRIANGLES, pass: Cesium.Pass.OPAQUE,
       modelMatrix: this.modelMatrix, boundingVolume: this.boundingSphere, owner: this,
@@ -149,6 +211,7 @@ class BuildingMesh {
     this._command?.vertexArray.destroy();
     this._command?.shaderProgram?.destroy();
     this._pickId?.destroy();
+    this._shiftTable?.destroy();
     return Cesium.destroyObject(this);
   }
 }
@@ -160,7 +223,6 @@ const gridPlaces = (x, y, size = GRID) => {
   for (let j = 0; j <= size; j++) for (let i = 0; i <= size; i++) places.push(toLonLat(x, y, i / size, j / size, 1));
   return places;
 };
-const validHeight = (height) => Number.isFinite(height) && height > -500 && height < 9000;
 
 async function groundGrid(viewer, x, y, street, detail) {
   const terrain = viewer.terrainProvider;
@@ -177,115 +239,16 @@ async function groundGrid(viewer, x, y, street, detail) {
     heights = await within(terrain.heightsAt(places, detail ? 12 : 14), 4000);
   }
   if (!heights) {
-    const points = gridPlaces(x, y).map(([lon, lat]) => Cesium.Cartographic.fromDegrees(lon, lat));
-    const sampled = await within(street ? Cesium.sampleTerrain(terrain, 12, points) : sampleGround(viewer, points), street ? 1800 : 6000);
+    // Nine heights along a 2 km tile miss whole hills: buildings in San Francisco started 18 m too low.
+    const points = gridPlaces(x, y, street ? DETAIL_GRID / 2 : GRID).map(([lon, lat]) => Cesium.Cartographic.fromDegrees(lon, lat));
+    const sampled = await within(street ? Cesium.sampleTerrain(terrain, detail ? 13 : 14, points) : sampleGround(viewer, points), street ? 1800 : 6000);
     heights = points.map((point) => (sampled && validHeight(point.height) ? point.height : viewer.scene.globe.getHeight(point)));
   }
-  return Float64Array.from(heights, (height) => (validHeight(height) ? height : 0));
-}
-
-export function meshHeight(globe, tile, point, longitude, latitude) {
-  // At shared edges Cesium can hit the vertical skirt hiding the seam
-  // between tiles. Move slightly inside the chosen tile and reject any
-  // remaining skirt hit outside the surface mesh's elevation range.
-  const { west, south, east, north } = tile.rectangle;
-  const inset = Math.min(0.25 / 6378137, (east - west) / 4, (north - south) / 4);
-  point.longitude = Math.max(west + inset, Math.min(east - inset, longitude));
-  point.latitude = Math.max(south + inset, Math.min(north - inset, latitude));
-  const height = globe.getHeight(point);
-  const { minimumHeight, maximumHeight } = tile.data.renderedMesh;
-  if (height < minimumHeight - 0.5 || height > maximumHeight + 0.5) return undefined;
-  return height;
-}
-
-// Zooming out replaces local terrain with coarser parents. Keep the best
-// measurement at each grid point, including when a different corner refines.
-export function refineHeight(levels, index, level, previous, measured, placed = false) {
-  if (level <= levels[index] || !validHeight(measured)) return previous;
-  const refined = levels[index] !== 0;
-  levels[index] = level;
-  // A first measurement just outside the old viewport should not lower
-  // an existing house for sub-metre noise. Its foundation extends 2 m.
-  if (placed && previous > measured && previous - measured <= 1.25) return previous;
-  return refined && Math.abs(measured - previous) <= 0.5 ? previous : measured;
-}
-
-// Use the terrain meshes Cesium has actually drawn. Interpolating a regular heightmap
-// avoids the ray-versus-triangles work of calling Globe.getHeight for every sample.
-async function drawnGround(globe, entry) {
-  const area = entry.area;
-  const drawn = (globe._surface?._tilesToRender ?? []).filter(tile => {
-    const { west, south, east, north } = tile.rectangle;
-    return Cesium.Math.toDegrees(east) >= area.west && Cesium.Math.toDegrees(west) <= area.east &&
-      Cesium.Math.toDegrees(north) >= area.south && Cesium.Math.toDegrees(south) <= area.north;
-  });
-  // Use loaded parent terrain around the edge of the view so an offscreen grid
-  // point beside a drawn tile still has a terrain height.
-  const ready = tile => tile.data?.renderedMesh && tile.data.terrainData;
-  const heightmap = tile => tile.data.terrainData instanceof Cesium.HeightmapTerrainData;
-  const sources = drawn.filter(tile => tile.level >= Z - 2 && tile.data?.vertexArray && ready(tile));
-  if (!sources.length) return null;
-  const parents = new Set();
-  for (const tile of sources) {
-    // Globe.getHeight follows the loaded mesh hierarchy itself. Only heightmaps
-    // need explicit parent interpolation beyond the visible edge.
-    if (!heightmap(tile)) continue;
-    for (let parent = tile.parent; parent && parent.level >= Z - 2; parent = parent.parent) {
-      if (ready(parent) && heightmap(parent)) parents.add(parent);
-    }
-  }
-  sources.sort((a, b) => b.level - a.level);
-  sources.push(...[...parents].sort((a, b) => b.level - a.level));
-  const meshes = sources.map(tile => tile.data.renderedMesh);
-  if (entry.groundMeshes?.count === meshes.length && meshes.every(mesh => entry.groundMeshes.seen.has(mesh))) return null;
-  const revision = { count: meshes.length, seen: new WeakSet(meshes) };
-  entry.groundMeshes = revision;
-  let deadline = performance.now() + 4;
-
-  const size = entry.detail ? GRID : DRAWN_GROUND_GRID;
-  const before = gridSampler(entry.ground);
-  const provider = globe.terrainProvider;
-  const levels = entry.sampleProvider === provider && entry.sampleLevels?.length === (size + 1) ** 2
-    ? entry.sampleLevels.slice() : new Uint8Array((size + 1) ** 2);
-  const point = new Cesium.Cartographic();
-  const heights = new Float64Array((size + 1) ** 2);
-  const west = Cesium.Math.toRadians(area.west), east = Cesium.Math.toRadians(area.east);
-  let change = 0;
-  for (let j = 0; j <= size; j++) {
-    // Ray tests on dense quantized meshes can take several frames. Give the
-    // camera time to move and abandon work superseded by a newer terrain pass.
-    if (performance.now() >= deadline) {
-      await new Promise(resolve => setTimeout(resolve, 0));
-      if (entry.cancelled || entry.groundMeshes !== revision ||
-          sources.some((tile, i) => tile.data?.renderedMesh !== meshes[i])) return null;
-      deadline = performance.now() + 4;
-    }
-    const v = j / size;
-    const [, lat] = toLonLat(entry.x, entry.y, 0, v, 1);
-    const latitude = Cesium.Math.toRadians(lat);
-    const row = sources.filter(({ rectangle }) => latitude >= rectangle.south && latitude <= rectangle.north);
-    for (let i = 0; i <= size; i++) {
-      const u = i / size, longitude = west + (east - west) * u;
-      const source = row.find(({ rectangle }) => longitude >= rectangle.west && longitude <= rectangle.east);
-      // Quantized terrain can vary by several metres between nearby houses.
-      // Sample the actual surface inside drawn tiles, never extrapolate a
-      // correction from distant points or reset offscreen foundations.
-      const previous = before(u, v);
-      const index = j * (size + 1) + i;
-      let height;
-      if (source && source.level > levels[index]) {
-        if (heightmap(source)) height = source.data.terrainData.interpolateHeight(source.rectangle, longitude, latitude);
-        else height = meshHeight(globe, source, point, longitude, latitude);
-      }
-      const next = source ? refineHeight(levels, index, source.level, previous, height, !!entry.primitive) : previous;
-      change = Math.max(change, Math.abs(next - previous));
-      heights[index] = next;
-    }
-  }
-  if (globe.terrainProvider !== provider) return null;
-  entry.sampleProvider = provider;
-  entry.sampleLevels = levels;
-  return change > 0.5 ? heights : null;
+  // A gap takes the middle of what is known. Zero would put it far off: terrain heights count from the ellipsoid.
+  const known = [...heights].filter(validHeight).sort((a, b) => a - b);
+  const under = viewer.scene.globe.getHeight(viewer.camera.positionCartographic);
+  const usual = known.length ? known[known.length >> 1] : validHeight(under) ? under : 0;
+  return Float64Array.from(heights, (height) => (validHeight(height) ? height : usual));
 }
 
 // --- Workers -----------------------------------------------------------------------------------------
@@ -370,7 +333,9 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   const landmarkMeshes = createLandmarkMeshes(earth);
   const designed = createDesignedLandmarks(earth, api, lighting, {
     footprintsChanged: invalidateFootprints,
-    canRefine: () => !movingCamera && !earth.lightDetail,
+    groundAt: (lon, lat) => groundAt(lon, lat),
+    // During a flight only the place it goes to loads: then nothing on screen waits for it.
+    canRefine: () => (!movingCamera || Boolean(preparing())) && !earth.lightDetail,
     canShow: key => !visible() || readyToShow(key),
   });
 
@@ -411,15 +376,34 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   // An explicitly configured offline archive remains available.
   const localArchive = earth.config.local_building_archive;
   const street = !localArchive;
-  let credited = false;
+  const credited = new Set();
 
-  async function readTile(x, y, signal) {
-    if (localArchive) {
-      const response = await fetch(`${api}/buildings/overture/14/${x}/${y}?render=1`,
-        { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) });
-      if (!response.ok) throw new Error(`Local building archive returned HTTP ${response.status}`);
+  // Overture first: about three times the street map's footprints in many cities (Microsoft's and Google's from
+  // imagery besides OpenStreetMap's), with heights where they were measured. Where it fails or is slow, the street
+  // map's own footprints, and Overture's tile in place of those once it comes (see build).
+  let overtureDown = 0;
+  function readOverture(x, y, signal) {
+    if (!localArchive && Date.now() < overtureDown) return Promise.resolve(null);
+    return fetch(`${api}/buildings/overture/14/${x}/${y}?render=1`,
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) }).then(async (response) => {
+      if (response.status >= 500 && !localArchive) overtureDown = Date.now() + 60000;
+      if (!response.ok) throw new Error(`Overture buildings returned HTTP ${response.status}`);
       return { source: "overture", bytes: response.status === 204 ? null : await response.arrayBuffer() };
-    }
+    });
+  }
+  async function readTile(x, y, signal, entry) {
+    if (localArchive) return readOverture(x, y, signal);
+    const overture = readOverture(x, y, signal).catch((error) => {
+      if (!signal.aborted) console.warn("Overture buildings unavailable here, using the street map's", error?.message ?? error);
+      return null;
+    });
+    const later = new Promise((resolve) => setTimeout(() => resolve("late"), OVERTURE_WAIT_MS));
+    const first = await Promise.race([overture, later]);
+    if (first && first !== "late" && first.bytes?.byteLength) return first;
+    if (first === "late") entry.overtureLate = overture;
+    return readStreetTile(x, y, signal);
+  }
+  async function readStreetTile(x, y, signal) {
     const { urlOf } = await streetTileSource(tilesUrl);
     const url = urlOf({ x, y, z: Z });
     // The download is shared with the painted streets, so it goes on; only this tile stops waiting for it.
@@ -430,11 +414,13 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
 
   // Satellite height estimates for a tile where Open Buildings covers it (Africa, South and Southeast Asia,
   // Latin America); null elsewhere or on any failure, which only leaves the size-based guesses.
-  let heightsDown = 0;
+  // A few at a time: the browser opens only six connections to the server, and a first read takes it many seconds.
+  let heightsDown = 0, heightReads = 0;
+  const heightWaits = [];
   function readHeights(x, y) {
     const [, lat] = toLonLat(x, y, 0.5, 0.5, 1);
     if (Date.now() < heightsDown || lat > 42 || lat < -56) return Promise.resolve(null);
-    return fetch(`${api}/buildings/heights/14/${x}/${y}`, { signal: AbortSignal.timeout(60000) })
+    const read = () => fetch(`${api}/buildings/heights/14/${x}/${y}`, { signal: AbortSignal.timeout(60000) })
       .then(async (response) => {
         if (response.status >= 500) heightsDown = Date.now() + 120000;
         if (!response.ok || response.status === 204) return null;
@@ -442,6 +428,15 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
         return grid.byteLength === 256 * 256 * 2 ? grid : null;
       })
       .catch(() => null);
+;
+    return new Promise((resolve) => {
+      const start = () => {
+        heightReads++;
+        read().then(resolve, () => resolve(null)).finally(() => { heightReads--; heightWaits.shift()?.(); });
+      };
+      if (heightReads < HEIGHT_READS) start();
+      else heightWaits.push(start);
+    });
   }
 
   // --- Putting meshes on the globe ---
@@ -465,6 +460,8 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     entry.primitive = primitive;
     if (!old && entry.status === "loading" && wantedKeys.has(entry.key)) entry.held = true;
     if (primitive) primitive.show = visible() && !entry.held;
+    // The same buildings again (other roof edges, other walls) go on from where they stand.
+    if (primitive && old?.version === primitive.version) primitive.moveTo(Float32Array.from(primitive.grounds, (_, i) => old.standing(i)), { atOnce: true });
     if (old) scene.primitives.remove(old);
     entry.status = primitive ? "ok" : "empty";
     scene.requestRender();
@@ -482,6 +479,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
           if (entry.uploading?.primitive !== primitive) return;
           entry.uploading = null;
           place(entry, footprints, primitive);
+          settle(entry); // the ground may have changed while this was made
           done();
         });
       entry.uploading = { primitive, done };
@@ -537,53 +535,33 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   }
 
   // The smallest footprint (m²) worth drawing, by distance: sheds add thousands of triangles and little else.
-  const minAreaOf = (detail, street) => (street ? [2, 16, 60] : clearance() > 1500 ? [40, 80, 120] : [12, 24, 60])[detail];
+  const minAreaOf = (detail, source) => (source === "osm" ? [2, 16, 60] : clearance() > 1500 ? [40, 80, 120] : [12, 24, 60])[detail];
 
   const terrainReady = Promise.race([earth.terrainReady, new Promise(resolve => setTimeout(resolve, 4000))]);
   // Share a bounded wait across the first close-up batch. Footprints and
   // elevation requests run concurrently while the globe fills in the view.
-  let pendingSurface;
-  function closeSurface() {
-    if (pendingSurface) return pendingSurface;
-    pendingSurface = new Promise(resolve => {
-      const finish = () => { clearTimeout(timer); remove(); resolve(); };
-      const timer = setTimeout(finish, 3500);
-      const remove = scene.postRender.addEventListener(() => {
-        const drawn = scene.globe._surface?._tilesToRender;
-        if (drawn?.some(tile => tile.data?.vertexArray && tile.level >= Z - 2 &&
-          (tile.level >= 17 || scene.globe.tilesLoaded))) finish();
-      });
-      scene.requestRender();
-    }).finally(() => { pendingSurface = null; });
-    return pendingSurface;
-  }
   async function build(entry, bevelAt) {
     const { key, x, y, street, detail } = entry;
     const refresh = entry.status !== "loading"; // finer detail for a tile on screen, which stays until that is ready
     try {
-      const surface = !detail && wantedKeys.has(key) ? terrainReady.then(closeSurface) : null;
-      const heightsAsk = street ? null : readHeights(x, y);
+      const heightsAsk = entry.heightsAsk ??= readHeights(x, y);
       // Start fetching footprints immediately, but avoid sampling the temporary
       // flat ellipsoid while the configured terrain provider is connecting.
       const groundAsk = terrainReady.then(() => entry.cancelled ? null : groundGrid(viewer, x, y, street, detail));
-      const { source, bytes } = await readTile(x, y, entry.controller.signal);
+      const { source, bytes } = entry.overture ?? await readTile(x, y, entry.controller.signal, entry);
+      entry.overture = null;
       if (entry.cancelled) return;
       // Heights already on the server's disk arrive with the footprints; a cold read (several seconds) is
       // not waited for, and is ready the next time the tile loads.
       const heights = heightsAsk && await Promise.race([heightsAsk, new Promise((resolve) => setTimeout(() => resolve(null), 1500))]);
       let ground = await groundAsk;
-      if (surface) await surface;
       if (entry.cancelled) return;
       const [west, north] = toLonLat(x, y, 0, 0, 1), [east, south] = toLonLat(x, y, 1, 1, 1);
       entry.area = { west, east, south, north };
-      entry.ground = ground;
-      entry.sampleLevels = null;
-      entry.groundMeshes = null;
-      if (!detail) {
-        ground = await drawnGround(scene.globe, entry) ?? ground;
-        if (entry.cancelled) return;
-        entry.ground = ground;
-      }
+      entry.under ??= new TileGround(entry.area, ground);
+      entry.under.read(scene.globe._surface?._tilesToRender ?? [], Cesium, { placed: refresh, ms: 12 });
+      entry.ground = entry.under.finest;
+      ground = entry.under.standing();
       const landmark = refresh ? entry.landmark
         : await landmarkMeshes.attach(key, gridSampler(ground), (lon, lat) => uvOf(x, y, lon, lat), visible() && readyToShow(key));
       if (entry.cancelled) return;
@@ -591,7 +569,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       entry.worker = entry.worker?.gone ? null : entry.worker;
       entry.worker ??= workers().reduce((best, worker) => (worker.busy < best.busy ? worker : best));
       const job = () => ({ kind: "build", key, x, y, source, bytes, heights: heights?.slice(0) ?? null, ground, street,
-        minArea: minAreaOf(detail, street), bevelAt, sites: designed.sitesIn(entry.key), landmark });
+        minArea: minAreaOf(detail, source), bevelAt, sites: designed.sitesIn(entry.key), landmark });
       entry.maskDirty = false;
       const made = await ask(entry.worker, job(), bytes ? [bytes] : []);
       if (entry.cancelled) return;
@@ -599,8 +577,19 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       entry.source = source;
       nameSource(entry, made);
       await show(entry, made.mesh);
+      // Heights that were not ready in time, and Overture's footprints after the street map's, replace these when they come.
+      if (!heights && heightsAsk) heightsAsk.then((grid) => { if (grid && tiles.get(key) === entry) void repaint(entry, { heights: grid }); });
+      const overture = entry.overtureLate;
+      entry.overtureLate = null;
+      overture?.then((tile) => {
+        if (!tile?.bytes?.byteLength || tiles.get(key) !== entry || entry.cancelled) return;
+        entry.overture = tile;
+        queue.push({ key, detail: entry.detail });
+        pump();
+      });
       if (entry.maskDirty || entry.change) void repaint(entry);
-      if (scene.globe.tilesLoaded) scheduleGroundCheck();
+      groundQueue.push(key); // whatever terrain there was no time to read above
+      scene.requestRender();
       return true;
     } catch (error) {
       if (entry.cancelled) return;
@@ -616,11 +605,11 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   }
 
   function nameSource(entry, { marks }) {
-    if (!credited && entry.source === "osm") {
-      credited = true;
-      viewer.creditDisplay?.addStaticCredit?.(new Cesium.Credit(
-        'Buildings: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, OpenFreeMap',
-      ));
+    if (!credited.has(entry.source)) {
+      credited.add(entry.source);
+      viewer.creditDisplay?.addStaticCredit?.(new Cesium.Credit(entry.source === "osm"
+        ? 'Buildings: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, OpenFreeMap'
+        : 'Buildings: <a href="https://overturemaps.org">Overture Maps Foundation</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'));
     }
     const name = entry.source === "overture" ? "Overture Maps (OSM, Microsoft, Google)" : "OpenStreetMap";
     entry.sourceName = marks ? `${name}; roofs from OpenStreetMap` : name;
@@ -636,7 +625,9 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
         const next = entry.change;
         entry.change = null;
         entry.maskDirty = false;
-        const made = await ask(entry.worker, { kind: "paint", key: entry.key, ...next, sites: designed.sitesIn(entry.key) });
+        const message = { kind: "paint", key: entry.key, ...next, sites: designed.sitesIn(entry.key) };
+        if (next.heights) message.heights = next.heights.slice(0);
+        const made = await ask(entry.worker, message);
         if (made.cancelled || entry.cancelled) continue;
         if (Object.hasOwn(next, "bevelAt")) entry.bevelAt = next.bevelAt;
         if (made.same) continue;
@@ -710,8 +701,8 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
 
   // Every tile on screen: a line over the ground for each column of the picture, from its foot to the horizon
   // or the limit. Level ground at the height below the camera is close enough for tiles 1 to 2 km wide.
-  function tilesInView(height) {
-    const { camera } = viewer, tier = earth.budget?.tier ?? "medium";
+  function tilesInView(height, camera = viewer.camera) {
+    const tier = earth.budget?.tier ?? "medium";
     // While frames are slow, one step less: fewer far tiles, but no empty band behind the near ones.
     const size = earth.lightDetail && tier === "high" ? "medium" : earth.lightDetail ? "low" : tier;
     const eye = camera.positionCartographic, lat = Cesium.Math.toDegrees(eye.latitude), lon = Cesium.Math.toDegrees(eye.longitude);
@@ -745,6 +736,41 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     return tilesAlong({ lon, lat }, lines, MOST[size]);
   }
 
+  // --- Where a flight goes -----------------------------------------------------------------------------
+  // A flight takes seconds. The tiles and landmarks of the view it ends in are fetched, built and sent to the
+  // graphics card on the way, out of sight while the camera is high, so they are there the moment it arrives.
+  let destination = null; // { since, until, tiles, keys, view }
+  const ghost = new Cesium.Camera(scene);
+  const preparing = () => (destination && Date.now() < destination.until ? destination : (destination = null));
+  function prepare(place, seconds = 3) {
+    if (!allowed() || flying()) return;
+    ghost.frustum = viewer.camera.frustum.clone();
+    let aim;
+    if (place.sphere) {
+      ghost.lookAt(place.sphere.center, place.offset);
+      ghost.lookAtTransform(Cesium.Matrix4.IDENTITY);
+      aim = Cesium.Cartographic.fromCartesian(place.sphere.center);
+    } else {
+      ghost.setView({ destination: place.destination, orientation: place.orientation });
+      const { clientWidth: width, clientHeight: tall } = scene.canvas;
+      const ray = ghost.getPickRay(new Cesium.Cartesian2(width / 2, tall / 2));
+      const hit = ray && Cesium.IntersectionTests.rayEllipsoid(ray, Cesium.Ellipsoid.WGS84);
+      aim = hit ? Cesium.Cartographic.fromCartesian(Cesium.Ray.getPoint(ray, hit.start)) : ghost.positionCartographic;
+    }
+    const eye = ghost.positionCartographic;
+    const terrain = place.sphere ? aim.height : scene.globe.getHeight(eye);
+    const height = eye.height - (Number.isFinite(terrain) ? Math.max(terrain, LOWEST_LAND) : 0);
+    if (!(height > 0) || height > LANDMARK_VIEW_HEIGHT) { destination = null; return; }
+    const lon = Cesium.Math.toDegrees(aim.longitude), lat = Cesium.Math.toDegrees(aim.latitude);
+    const tiles = height > MAX_HEIGHT ? [] : tilesInView(height, ghost).map((tile) => ({ ...tile,
+      ahead: height <= CLOSE_DETAIL_HEIGHT && tile.distance < 2600 ? 0 : tile.distance < 5200 ? 1 : 2 }));
+    const now = Date.now();
+    destination = { since: now, until: now + (seconds + 4) * 1000, tiles, keys: new Set(tiles.map(({ x, y }) => `${x}/${y}`)),
+      view: { lon, lat, height, eye: { lon: Cesium.Math.toDegrees(eye.longitude), lat: Cesium.Math.toDegrees(eye.latitude), height: eye.height } } };
+    plan({ moving: true });
+  }
+  earth.flightPlanned?.addEventListener(prepare);
+
   let settledPlan = 0;
   let plannedHeight = 0;
   function plan({ moving = false } = {}) {
@@ -752,19 +778,23 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     const height = clearance();
     plannedHeight = height;
     const air = flying();
+    const ahead = air ? null : preparing();
+    const arrived = ahead?.arrived;
     if (air) {
       const eye = viewer.camera.positionCartographic;
       designed.flyover(Cesium.Math.toDegrees(eye.longitude), Cesium.Math.toDegrees(eye.latitude), height);
     }
     const { lon, lat } = air ? groundAhead(height) : earth.center();
-    if (!air) {
+    if (ahead) designed.plan(ahead.view);
+    else if (!air) {
       if (height > LANDMARK_VIEW_HEIGHT) designed.clear();
       else if (!moving) designed.plan({ lon, lat, height });
     }
-    if (height > MAX_HEIGHT) return;
-    const [cx, cy] = tileOf(lon, lat);
-    const wanted = tilesInView(height);
-    if (!wanted.length) wanted.push({ x: cx, y: cy, distance: 0 });
+    const own = height > MAX_HEIGHT ? [] : tilesInView(height);
+    if (height <= MAX_HEIGHT && !own.length) own.push({ x: tileOf(lon, lat)[0], y: tileOf(lon, lat)[1], distance: 0 });
+    // The place the camera is going to comes first: it is what will be on screen.
+    const wanted = ahead && !arrived ? [...ahead.tiles, ...own.filter(({ x, y }) => !ahead.keys.has(`${x}/${y}`))] : own;
+    if (!wanted.length) return;
     const now = Date.now();
     queue.length = 0;
     wantedKeys = new Set(wanted.map(({ x, y }) => `${x}/${y}`));
@@ -776,10 +806,10 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     const bevelCenter = !air && !moving && earth.budget?.tier !== "low" && !earth.lightDetail &&
       height <= BEVEL_VIEW_HEIGHT ? { lon, lat } : null;
     const lonScale = Math.cos(Cesium.Math.toRadians(lat));
-    for (const { x, y, distance } of wanted) {
+    for (const { x, y, distance, ahead: there } of wanted) {
       const key = `${x}/${y}`;
-      const bevelAt = distance < 900 ? bevelCenter : null;
-      const detail = height <= CLOSE_DETAIL_HEIGHT && distance < 2600 ? 0 : distance < 5200 ? 1 : 2;
+      const bevelAt = there === undefined && distance < 900 ? bevelCenter : null;
+      const detail = there ?? (height <= CLOSE_DETAIL_HEIGHT && distance < 2600 ? 0 : distance < 5200 ? 1 : 2);
       const entry = tiles.get(key);
       if (entry) entry.used = now;
       // A tile queued earlier but not started yet goes back in the (rebuilt) queue, nearest first.
@@ -818,32 +848,62 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     else holdTimer ||= setTimeout(reveal, HOLD_MS);
   }
 
-  // The terrain on screen can differ from what a tile was built on (national lidar, another provider): once
-  // it has settled, put near tiles that stand visibly off it on the drawn ground. One tile at a time.
-  let groundTimer = 0;
-  function scheduleGroundCheck() {
-    groundTimer ||= setTimeout(() => checkGround(), 150);
+  // --- Keeping buildings on the ground that is drawn -----------------------------------------------------
+  // Terrain gets finer as the camera comes closer, and each step moves the ground. The buildings move in the same
+  // moment, also during a flight: only one height for each building goes to the graphics card, the mesh stays.
+
+  let groundDrawn = []; // the terrain meshes of the last frame
+  let groundKeys; // and the building tiles that were on screen
+  let groundQueue = []; // tiles whose ground is to be read again, nearest first
+  function followGround() {
+    if (!visible()) return;
+    const drawn = scene.globe._surface?._tilesToRender ?? [];
+    if (groundKeys !== wantedKeys || drawn.length !== groundDrawn.length || drawn.some((tile, i) => tile.data?.renderedMesh !== groundDrawn[i])) {
+      groundDrawn = drawn.map((tile) => tile.data?.renderedMesh);
+      groundKeys = wantedKeys;
+      groundQueue = [...wantedKeys];
+      designed.keepToGround(); // models in tiles whose buildings are not there yet stand on the finest terrain loaded
+    }
+    const until = performance.now() + (movingCamera ? 4 : 6);
+    while (groundQueue.length && performance.now() < until) {
+      const entry = tiles.get(groundQueue[0]), { under } = entry ?? {};
+      if (under && !under.read(drawn, Cesium, { placed: Boolean(entry.primitive), ms: until - performance.now() })) break;
+      groundQueue.shift();
+      if (under?.changed) settle(entry);
+    }
+    if (groundQueue.length) scene.requestRender();
   }
-  async function checkGround(keys = [...wantedKeys]) {
-    groundTimer = 0;
-    const key = keys.shift();
-    if (!key || !visible() || flying()) return;
-    if (movingCamera) { scheduleGroundCheck(); return; }
-    groundTimer = setTimeout(() => checkGround(keys), earth.lightDetail ? 125 : 75);
-    const entry = tiles.get(key);
-    if (entry?.status !== "ok" || !entry.ground || entry.painting || entry.refining) return;
-    if (entry.detail && !viewer.terrainProvider.heightsAt) return;
-    const heights = await drawnGround(scene.globe, entry);
-    if (heights && !entry.cancelled) {
-      entry.ground = heights;
-      void repaint(entry, { ground: heights });
+  scene.postRender.addEventListener(followGround);
+
+  /** Move a tile's buildings, and its landmark models, to the ground as it is now. */
+  function settle(entry) {
+    if (entry.cancelled || !entry.under) return;
+    entry.under.changed = false;
+    if (entry.primitive?.footing) entry.primitive.moveTo(groundsOn(entry.primitive.footing, entry.under.standing()));
+    designed.keepToGround(entry.key);
+    scene.requestRender();
+  }
+  // The ground of the buildings under a place, as they stand on it now; undefined where no tile of them has it.
+  function groundAt(lon, lat) {
+    const [x, y] = tileOf(lon, lat), entry = tiles.get(`${x}/${y}`);
+    return entry?.under && !entry.cancelled ? entry.under.heightAt(...uvOf(x, y, lon, lat)) : undefined;
+  }
+
+  // Walls follow the slope they were made on. Where the ground turned out quite different they are made again, out of
+  // sight: the new mesh takes over where the old one stands.
+  function freshWalls() {
+    for (const key of wantedKeys) {
+      const entry = tiles.get(key);
+      if (entry?.status !== "ok" || entry.detail || !entry.under || !(entry.primitive?.furthest > FRESH_MESH_SHIFT)) continue;
+      entry.primitive.furthest = 0;
+      void repaint(entry, { fresh: true, ground: entry.under.standing() });
     }
   }
+  scene.globe.terrainProviderChanged.addEventListener(() => { for (const entry of tiles.values()) entry.under?.forget(); });
+
   scene.globe.tileLoadProgressEvent.addEventListener((left) => {
-    clearTimeout(groundTimer);
-    groundTimer = 0;
     if (left) return;
-    scheduleGroundCheck();
+    freshWalls();
     // The last plan may have been made over coarse terrain, with the wrong idea of how high the camera is.
     if (allowed() && !flying() && Math.abs(clearance() - plannedHeight) > 40) { sync(); plan(); }
   });
@@ -855,13 +915,26 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       if (entry.uploading) entry.uploading.primitive.appearance = appearance;
     }
   });
-  viewer.camera.moveStart.addEventListener(() => { movingCamera = true; });
+  viewer.camera.moveStart.addEventListener(() => {
+    movingCamera = true;
+    if (destination?.arrived) destination = null; // the camera leaves the place it flew to
+  });
   function planWhenSettled() {
     movingCamera = false;
+    // Arrived: the view is the one prepared, whose middle is known exactly. Just after landing the middle of the
+    // picture, read from terrain that is still coarse, can be kilometres off and would trade the landmarks for others.
+    // Anything else that stopped the camera ends the preparation, and the view decides again.
+    if (destination && !destination.arrived && Date.now() - destination.since > 400) {
+      const { eye } = destination.view, here = viewer.camera.positionCartographic;
+      const off = Math.hypot((Cesium.Math.toDegrees(here.longitude) - eye.lon) * 111320 * Math.cos(here.latitude),
+        (Cesium.Math.toDegrees(here.latitude) - eye.lat) * 110540, here.height - eye.height);
+      if (off < Math.max(30, destination.view.height * 0.05)) Object.assign(destination, { arrived: true, until: Infinity });
+      else destination = null;
+    }
     clearTimeout(planTimer);
     planTimer = 0;
     clearTimeout(settledPlan);
-    settledPlan = setTimeout(() => { settledPlan = 0; plan(); scheduleGroundCheck(); }, 90);
+    settledPlan = setTimeout(() => { settledPlan = 0; plan(); freshWalls(); }, 90);
   }
   viewer.camera.moveEnd.addEventListener(planWhenSettled);
   earth.zoomSettled.addEventListener(planWhenSettled);
@@ -875,7 +948,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     const show = visible();
     for (const entry of tiles.values()) if (entry.primitive) entry.primitive.show = show && !entry.held;
     if (landmarkMeshes.sync(key => show && readyToShow(key))) scene.requestRender();
-    if (!allowed() || (!flying() && clearance() > LANDMARK_VIEW_HEIGHT)) designed.clear();
+    if (!allowed() || (!flying() && !preparing() && clearance() > LANDMARK_VIEW_HEIGHT)) designed.clear();
     else if (designed.syncVisibility()) scene.requestRender();
   }
   viewer.camera.moveEnd.addEventListener(sync);

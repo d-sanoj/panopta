@@ -6,15 +6,21 @@ import clipping from "../vendor/polygon-clipping/index.mjs";
 import { triangulate } from "./triangulate.js";
 
 export const Z = 14;
+const RADIANS = Math.PI / 180;
+const M_LAT = 110540, M_LON = 111320;
 export const GRID = 8; // ground heights per tile side, less one
 export const DETAIL_GRID = 48;
+export const PLACE_WIDTH = 256; // buildings to a row of the table that holds how far each has moved
+export const MOST_PARTS = PLACE_WIDTH * 256; // the row and column each fit one byte
+const FOUNDATION = 8; // m of wall below the ground
 const SLICE_MS = 6; // yield during dense tiles, so a worker can notice that a tile is no longer wanted
 
 // Simple fixed light for the baked shading: walls facing it are brighter, roofs brightest, wall feet
-// a little darker (a cheap contact shadow).
+// a little darker (a cheap contact shadow). Every building is one matte charcoal (see buildings.js): only this light
+// tells one face from the next.
 const LIGHT = (() => { const a = (220 * Math.PI) / 180; return [Math.sin(a), Math.cos(a)]; })();
 
-// Façade styles provide a building's material category and palette.
+// The kind of building, for its card.
 export const FACADES = [
   { name: "house" },
   { name: "apartments" },
@@ -36,11 +42,6 @@ function inside(ring, lon, lat) {
 export function insideFootprint(footprint, lon, lat) {
   return inside(footprint.ring, lon, lat) && !footprint.holes?.some((hole) => inside(hole, lon, lat));
 }
-const CITY_WALLS = ["#b7ad99", "#b0aa9c", "#a89f8d", "#a99078", "#8d6555", "#827c73", "#9a9691"];
-const CITY_GLASS = ["#82949b", "#84929b", "#77858e", "#7e8b90"];
-const PALETTE = ["#d9d4c7", "#cfc8b8", "#c4c9cf", "#e3ddd0", "#b9bfc6", "#d6cbb5", "#c9c2b5", "#aeb7c0"];
-const HOUSE_WALLS = ["#b9ada0", "#c8b49d", "#bbb6ad", "#d3c6b1", "#aa8677", "#cec1aa"];
-const HOUSE_ROOFS = ["#595650", "#777168", "#62534b", "#8b7464", "#575b60", "#756452"];
 
 export function tileOf(lon, lat) {
   const n = 2 ** Z;
@@ -131,6 +132,79 @@ function guessHeight(p, squareMetres, seed) {
   return 15 + jitter * 2;
 }
 
+const SATELLITE = "Google Open Buildings 2.5D (satellite estimate)";
+const NEARBY = "Estimated from similar buildings nearby";
+const sizeClass = (squareMetres) => (squareMetres < 60 ? 0 : squareMetres < 150 ? 1 : squareMetres < 400 ? 2 : squareMetres < 1500 ? 3 : 4);
+
+/**
+ * Better heights for the buildings that came without one. First Open Buildings' satellite estimate over the
+ * footprint (`grid`, see heightSampler), where it covers the tile. Then, where enough buildings of the same size in
+ * this tile have a measured height and they are most of that size, their middle height. Else the guess by type and
+ * size. Run again when the satellite grid arrives later: it starts over from what was mapped.
+ */
+export function estimateHeights(parts, x, y, grid = null) {
+  const satellite = grid ? footprintHeight(grid, x, y) : null;
+  const known = [[], [], [], [], []], all = [0, 0, 0, 0, 0];
+  for (const part of parts) {
+    if (part.mappedPart || part.landmark) continue;
+    const { guess } = part;
+    if (guess) {
+      const seen = satellite?.(part) ?? 0;
+      Object.assign(part, seen >= 2.5
+        ? { height: Math.max(part.base + 2.5, seen), heightSource: SATELLITE, estimate: true }
+        : { height: part.base + guessHeight({ class: guess.type }, guess.area, part.tint) + guess.roofHeight, heightSource: null, estimate: false });
+    }
+    const size = sizeClass(guess?.area ?? partArea(part));
+    all[size]++;
+    if (!guess || part.estimate) known[size].push(part.height - part.base);
+  }
+  const middle = known.map((heights, size) => {
+    if (heights.length < 8 || heights.length < all[size] * 0.5) return null;
+    heights.sort((a, b) => a - b);
+    return heights[heights.length >> 1];
+  });
+  for (const part of parts) {
+    if (!part.guess || part.estimate) continue;
+    const typical = middle[sizeClass(part.guess.area)];
+    if (typical == null) continue;
+    // Not all one height: a street of equal blocks reads as a single slab.
+    part.height = part.base + Math.max(2.5, typical * (0.88 + 0.06 * (part.tint % 5)));
+    part.heightSource = NEARBY;
+  }
+  return parts;
+}
+
+function partArea(part) {
+  const lonMetres = M_LON * Math.cos(part.ring[1] * RADIANS);
+  let area = 0;
+  for (let i = 0, j = part.ring.length - 2; i < part.ring.length; j = i, i += 2) {
+    area += part.ring[j] * part.ring[i + 1] - part.ring[i] * part.ring[j + 1];
+  }
+  return Math.abs(area) / 2 * lonMetres * M_LAT;
+}
+
+/** Height over a footprint from an Open Buildings grid: the upper quarter of the cells inside it, else its centre. */
+export function footprintHeight(grid, x, y) {
+  const n = 2 ** Z, centre = heightSampler(grid, x, y);
+  const column = (lon) => ((lon + 180) / 360 * n - x) * 256;
+  const row = (lat) => { const s = Math.sin(lat * RADIANS); return ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n - y) * 256; };
+  return (part) => {
+    const left = Math.max(0, Math.floor(column(part.west))), right = Math.min(255, Math.floor(column(part.east)));
+    const top = Math.max(0, Math.floor(row(part.north))), bottom = Math.min(255, Math.floor(row(part.south)));
+    const heights = [];
+    for (let py = top; py <= bottom && heights.length < 400; py++) for (let px = left; px <= right; px++) {
+      const value = grid[py * 256 + px];
+      if (!value) continue;
+      const lon = (x + (px + 0.5) / 256) / n * 360 - 180;
+      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (py + 0.5) / 256) / n))) / RADIANS;
+      if (insideFootprint(part, lon, lat)) heights.push(value / 10);
+    }
+    if (heights.length < 2) return centre((part.west + part.east) / 2, (part.south + part.north) / 2);
+    heights.sort((a, b) => a - b);
+    return heights[Math.floor(heights.length * 0.75)];
+  };
+}
+
 // The facade style for a footprint: its mapped type first (Overture class/subtype, OSM building=),
 // then its height and size.
 export function facadeStyle(type, height, squareMetres) {
@@ -145,28 +219,6 @@ export function facadeStyle(type, height, squareMetres) {
   return 0;
 }
 
-// The browser reads CSS colours (names, rgb(), hsl()) through a canvas; plain hex needs none. As [r, g, b], 0 to 255.
-const colours = new Map();
-let painter;
-function cssColour(css, fallback = null) {
-  if (typeof css !== "string" || !css) return fallback;
-  if (!colours.has(css)) {
-    if (colours.size > 4000) colours.clear();
-    colours.set(css, readColour(css));
-  }
-  return colours.get(css) ?? fallback;
-}
-function readColour(css) {
-  const hex = (text) => [1, 3, 5].map((at) => parseInt(text.slice(at, at + 2), 16));
-  if (/^#[0-9a-f]{6}$/i.test(css)) return hex(css);
-  if (typeof OffscreenCanvas === "undefined") return null;
-  painter ??= new OffscreenCanvas(1, 1).getContext("2d");
-  // An unreadable colour leaves the fill as it was, so try it over two different ones.
-  const over = (start) => { painter.fillStyle = start; painter.fillStyle = css.trim(); return painter.fillStyle; };
-  const value = over("#000000");
-  return value === over("#ffffff") && /^#[0-9a-f]{6}$/i.test(value) ? hex(value) : null;
-}
-
 // OpenStreetMap roof shapes (Simple 3D Buildings) mapped to the few this mesh builds.
 const ROOF_KIND = {
   dome: "dome", onion: "onion", round: "dome", half_dome: "dome",
@@ -177,16 +229,11 @@ const ROOF_KIND = {
 };
 export const roofKind = (shape) => ROOF_KIND[String(shape ?? "").toLowerCase().replace(/\s+/g, "_")] ?? "flat";
 const DOME_LEVELS = 6;
-const RADIANS = Math.PI / 180, ECCENTRICITY = 0.0066943799901413165;
-const M_LAT = 110540, M_LON = 111320;
+const ECCENTRICITY = 0.0066943799901413165;
 export const BUILDING_FIELDS = new Set(["id", "building_id", "has_parts", "@name", "@height_source", "@geometry_source",
   "class", "subtype", "building", "type", "height", "min_height", "num_floors", "min_floor", "render_height",
-  "render_min_height", "roof_shape", "roof_height", "roof_direction", "roof_orientation", "roof_color",
-  "roof_material", "facade_color", "facade_material", "colour", "hide_3d", "is_underground"]);
-const MATERIAL_COLOURS = {
-  brick: "#ad816f", stone: "#c4bbaa", concrete: "#aeada3", glass: "#879daa", metal: "#a4acaa",
-  wood: "#9c846e", plaster: "#d6cbb7", slate: "#68686c", tile: "#916e60", copper: "#779480",
-};
+  "render_min_height", "roof_shape", "roof_height", "roof_direction", "roof_orientation",
+  "roof_material", "facade_material", "hide_3d", "is_underground"]);
 
 function validNumber(value) {
   if (value === "" || value == null || typeof value === "boolean") return null;
@@ -245,7 +292,12 @@ function footprintRef(id) {
   return kind ? `${kind}/${Math.trunc(id / 10)}` : null;
 }
 
-export async function buildingParts(x, y, layers, source, minArea, cancelled = () => false, heightAt = null, street = false) {
+/**
+ * Footprints as mesh parts, with the heights they were mapped with: a measured height, else floors. The others get a
+ * first guess and `guess`, for estimateHeights to do better.
+ */
+export async function buildingParts(x, y, layers, source, minArea, cancelled = () => false) {
+  const osm = source === "osm";
   const outlines = layers.building?.features ?? [];
   const details = layers.building_part?.features ?? [];
   const parents = new Map();
@@ -272,13 +324,16 @@ export async function buildingParts(x, y, layers, source, minArea, cancelled = (
       const type = p.class || p.subtype || p.building || p.type || parent?.class || parent?.subtype;
       const styleHint = /glass|mirror/.test(p.facade_material ?? "") ? 2 : null;
       const tint = featureSeed(feature, x, y, extent);
-      const mapped = validNumber(source === "osm" ? p.render_height : p.height);
+      const drawn = validNumber(osm ? p.render_height : p.height);
       const levels = validNumber(p.num_floors);
-      const mappedBase = validNumber(source === "osm" ? p.render_min_height : p.min_height);
-      const base = mappedBase ?? (street ? 0 : (validNumber(p.min_floor) ?? 0) * 3.2);
+      const mappedBase = validNumber(osm ? p.render_min_height : p.min_height);
+      if (osm && drawn === 0) continue;
+      // OpenMapTiles writes 5 m for every building nobody gave a height: that is not a measurement.
+      const mapped = osm && drawn === 5 && !mappedBase ? null : drawn;
+      const base = mappedBase ?? (osm ? 0 : (validNumber(p.min_floor) ?? 0) * 3.2);
       const kind = roofKind(p.roof_shape);
       for (const [outer, ...inner] of polygons(feature.rings)) {
-        if ((street || source === "overture") && !ownsOvertureFootprint(outer, extent)) continue;
+        if (!ownsOvertureFootprint(outer, extent)) continue;
         const area = ringArea(outer) * unit * unit;
         if (outer.length < 6 || area < (isPart ? Math.min(4, minArea) : minArea)) continue;
         const convert = (ring) => {
@@ -305,33 +360,31 @@ export async function buildingParts(x, y, layers, source, minArea, cancelled = (
         const roofHeight = kind === "flat" ? 0 : validNumber(p.roof_height) ??
           Math.min(kind === "dome" || kind === "onion" ? 20 : 9, width * (kind === "dome" || kind === "onion" ? 0.48 : 0.22));
         const floorHeight = /office|hotel|commercial/.test(type ?? "") ? 3.6 : 3.2;
-        // Open Buildings' satellite estimate, where a whole building has neither a height nor floors.
-        const estimated = !(mapped > 0) && !(levels > 0) && !isPart && heightAt ? heightAt(cx, cy) : 0;
+        const known = mapped > 0 || levels > 0;
         // OSM-derived Overture parts use the mapped roof elevation above ground as their height.
-        const height = street ? mapped ?? 5 : Math.max(base + 0.5, mapped > 0 ? (mapped > base ? mapped : base + mapped) :
-          estimated >= 2.5 ? Math.max(estimated, base + 2.5) :
+        const height = Math.max(base + 0.5, mapped > 0 ? (mapped > base ? mapped : base + mapped) :
           base + (levels > 0 ? levels * floorHeight : isPart ? Math.min(guessHeight({ class: type }, area, tint), 8) :
             guessHeight({ class: type }, area, tint)) + roofHeight);
         if (height <= base) continue;
+        // A pitched roof is only guessed over a known height: an estimate may still change by several floors.
         const roof = kind !== "flat" ? { kind, shape: p.roof_shape, height: roofHeight, direction: p.roof_direction,
           orientation: p.roof_orientation, directionIsRidge: source === "overture" }
-          : !street && !p.roof_shape && !p.roof_material && !p["@name"] && !isPart && !base && !holes.length
+          : !osm && known && !p.roof_shape && !p.roof_material && !p["@name"] && !isPart && !base && !holes.length
             ? inferredHouseRoof(ring, area, height, type, tint) : null;
         parts.push({ ring, holes, west, south, east, north, uv: uvOf(x, y, cx, cy), height, base,
           id: p.id, parentId: p.building_id, tint, mappedPart: isPart,
-          osmId: source === "osm" ? footprintRef(feature.id) : null,
+          osmId: osm ? footprintRef(feature.id) : null,
           style: styleHint ?? facadeStyle([type, parent?.["@name"]].filter(Boolean).join(" "), height - base, area),
           name: p["@name"] || parent?.["@name"],
-          measured: (street || source === "overture") && mapped > 0, heightSource: mapped > 0 ? p["@height_source"] : street ? null : levels > 0 ? "Floor count" : estimated >= 2.5 ? "Google Open Buildings 2.5D (satellite estimate)" : null,
-          colour: p.colour || p.facade_color || MATERIAL_COLOURS[p.facade_material],
-          roofColour: p.roof_color || MATERIAL_COLOURS[p.roof_material],
+          measured: mapped > 0, heightSource: mapped > 0 ? p["@height_source"] ?? "OpenStreetMap" : levels > 0 ? "Floor count" : null,
+          guess: known || isPart ? null : { type, area, roofHeight },
           roof,
         });
         if (isPart && base < 1 && p.building_id) complete.add(p.building_id);
       }
     }
   }
-  if (!street) await append(details, layers.building_part?.extent ?? 4096, true);
+  if (!osm) await append(details, layers.building_part?.extent ?? 4096, true);
   if (!cancelled()) await append(outlines, layers.building?.extent ?? 4096, false);
   return parts;
 }
@@ -506,16 +559,23 @@ function sphereAround(values) {
   return { center, radius: Math.hypot(...center.map((value, axis) => high[axis] - value)) };
 }
 
-/** One merged mesh for a tile's footprints: positions (double), colours (bytes) and indices. */
 // Use the uphill edge and the ground under the interior. Sampling the centre
 // alone lets narrow or irregular footprints disappear into the higher side.
 export function footprintGround(part, centre, terrainAt) {
   if (!terrainAt) return centre;
-  const sample = (lon, lat) => {
+  let highest = centre;
+  groundPoints(part, (lon, lat) => {
     const height = terrainAt(lon, lat);
     if (Number.isFinite(height)) highest = Math.max(highest, height);
-  };
-  let highest = centre;
+  });
+  // Elevated parts retain their clearance. Ground-level walls extend down to grade.
+  // Leave room for interpolation between terrain samples. The solid
+  // foundation fills this gap while the entire façade remains above grade.
+  return Math.max(centre, highest - part.base) + 0.6;
+}
+
+// The places along a footprint's edge and inside it whose ground it must clear.
+function groundPoints(part, sample) {
   const ring = part.ring;
   const spacing = 16;
   const lonMetres = M_LON * Math.cos(ring[1] * RADIANS);
@@ -533,17 +593,85 @@ export function footprintGround(part, centre, terrainAt) {
     const lat = part.south + depth * (row + 0.5) / rows;
     if (insideFootprint(part, lon, lat)) sample(lon, lat);
   }
-  // Elevated parts retain their clearance. Ground-level walls extend down to grade.
-  // Leave room for interpolation between terrain samples. The solid
-  // foundation fills this gap while the entire façade remains above grade.
-  return Math.max(centre, highest - part.base) + 0.6;
 }
 
+/**
+ * Where each building's ground is read, so that the page can work out what it stands on in the same frame as the
+ * terrain changes, without asking the worker. `points` holds u and v over the tile in 65535ths, the centre first;
+ * building i owns points ends[i - 1] to ends[i]. `bases` is how high a part starts, `leaders` the first part of the
+ * same building (its parts share one ground), or -1.
+ */
+export function footingsOf(parts, x, y) {
+  const parents = new Set(parts.map(part => part.parentId).filter(id => id != null));
+  const leaders = new Int32Array(parts.length).fill(-1), first = new Map();
+  const ends = new Uint32Array(parts.length), bases = new Float32Array(parts.length);
+  let points = new Uint16Array(parts.length * 16), used = 0;
+  const put = (u, v) => {
+    if (used + 2 > points.length) { const more = new Uint16Array(points.length * 2); more.set(points); points = more; }
+    points[used++] = Math.round(Math.min(1, Math.max(0, u)) * 65535);
+    points[used++] = Math.round(Math.min(1, Math.max(0, v)) * 65535);
+  };
+  parts.forEach((part, i) => {
+    put(...part.uv);
+    groundPoints(part, (lon, lat) => put(...uvOf(x, y, lon, lat)));
+    ends[i] = used / 2;
+    bases[i] = part.base;
+    const parent = part.parentId ?? (parents.has(part.id) ? part.id : null);
+    if (parent == null) return;
+    if (first.has(parent)) leaders[i] = first.get(parent);
+    else first.set(parent, i);
+  });
+  return { points: points.slice(0, used), ends, bases, leaders };
+}
+
+/** What each building stands on, from footingsOf and a square grid of ground heights over the tile. */
+export function groundsOn({ points, ends, bases, leaders }, heights) {
+  const at = gridSampler(heights), grounds = new Float32Array(ends.length);
+  let start = 0;
+  for (let i = 0; i < ends.length; i++) {
+    const centre = at(points[start * 2] / 65535, points[start * 2 + 1] / 65535);
+    let highest = centre;
+    for (let k = start + 1; k < ends[i]; k++) highest = Math.max(highest, at(points[k * 2] / 65535, points[k * 2 + 1] / 65535));
+    grounds[i] = Math.max(centre, highest - bases[i]) + 0.6;
+    start = ends[i];
+  }
+  // The parts of one building share the highest ground of them all.
+  for (let i = 0; i < ends.length; i++) if (leaders[i] >= 0) grounds[leaders[i]] = Math.max(grounds[leaders[i]], grounds[i]);
+  for (let i = 0; i < ends.length; i++) if (leaders[i] >= 0) grounds[i] = grounds[leaders[i]];
+  return grounds;
+}
+
+/** The ground each building stands on, in the order of `parts`. The parts of one building share theirs. */
+export async function groundsOf(parts, groundAt, terrainAt, cancelled = () => false) {
+  const parents = new Set(parts.map(part => part.parentId).filter(id => id != null));
+  const parentOf = part => part.parentId ?? (parents.has(part.id) ? part.id : null);
+  const grounds = new Float64Array(parts.length), shared = new Map();
+  let deadline = performance.now() + SLICE_MS;
+  for (let i = 0; i < parts.length; i++) {
+    if (performance.now() >= deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (cancelled()) return null;
+      deadline = performance.now() + SLICE_MS;
+    }
+    grounds[i] = footprintGround(parts[i], groundAt(...parts[i].uv), terrainAt);
+    const parent = parentOf(parts[i]);
+    if (parent != null) shared.set(parent, Math.max(grounds[i], shared.get(parent) ?? -Infinity));
+  }
+  return grounds.map((ground, i) => shared.get(parentOf(parts[i])) ?? ground);
+}
+
+/**
+ * One merged mesh for a tile's footprints: positions (double) and indices, and four bytes for every vertex: which
+ * building it belongs to (column and row, PLACE_WIDTH to a row) and its baked light (0..1.3 as 0..255). `grounds` is
+ * what each building stands on, so the page can move it with the ground without another mesh.
+ */
 export async function meshOf(parts, groundAt, cancelled, terrainAt = null, street = false, bevelAt = null) {
+  parts = parts.slice(0, MOST_PARTS);
+  const grounds = await groundsOf(parts, groundAt, terrainAt, cancelled);
+  if (!grounds) return null;
   let vertexCount = 0, indexCount = 0;
   const plans = [];
   const parents = new Set(parts.map(part => part.parentId).filter(id => id != null));
-  const sharedGround = new Map();
   const lonScale = bevelAt ? M_LON * Math.cos(bevelAt.lat * RADIANS) : 0;
   const beveled = bevelAt && new Set(parts
     .filter(part => part.ring.length === 8 && !part.roof && !part.holes?.length && !part.base &&
@@ -566,40 +694,36 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
     const frame = kind === "flat" ? null : part.roof.frame ?? frameOf(part.ring);
     const pitched = kind === "gabled" || kind === "hipped" ? pitchedRoof(rings, frame, part.roof) : null;
     if (!pitched && (kind === "gabled" || kind === "hipped")) kind = "flat";
-    const ground = footprintGround(part, groundAt(...part.uv), terrainAt);
-    const parent = part.parentId ?? (parents.has(part.id) ? part.id : null);
-    if (parent != null) sharedGround.set(parent, Math.max(ground, sharedGround.get(parent) ?? -Infinity));
     const inset = beveled?.has(part) ? insetRoof(part.ring) : null;
-    plans.push({ rings, frame, pitched, kind, height: kind === "flat" ? 0 : height, ground, parent, inset });
+    plans.push({ rings, frame, pitched, kind, height: kind === "flat" ? 0 : height, inset });
     const need = partBudget(part, rings, kind, pitched);
     vertexCount += need.vertices;
     indexCount += need.indices + (inset ? inset.length * 3 : 0);
   }
   const positions = new Float64Array(vertexCount * 3);
-  const colours = new Uint8Array(vertexCount * 4);
+  const facts = new Uint8Array(vertexCount * 4);
   const indices = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
   const footprints = [];
-  let v = 0, k = 0;
-  // The colour stays unshaded; the baked light goes in alpha (0..1.3 → 0..255) for the shader.
-  const put = (lon, lat, h, rgb, shade) => {
+  let v = 0, k = 0, building = 0;
+  const put = (lon, lat, h, shade) => {
     // WGS84 longitude, latitude and height to Earth-fixed metres.
     const a = lon * RADIANS, b = lat * RADIANS, sin = Math.sin(b), cos = Math.cos(b);
     const normal = 6378137 / Math.sqrt(1 - ECCENTRICITY * sin * sin);
     positions[v * 3] = (normal + h) * cos * Math.cos(a);
     positions[v * 3 + 1] = (normal + h) * cos * Math.sin(a);
     positions[v * 3 + 2] = (normal * (1 - ECCENTRICITY) + h) * sin;
-    colours[v * 4] = Math.min(255, rgb[0]); colours[v * 4 + 1] = Math.min(255, rgb[1]);
-    colours[v * 4 + 2] = Math.min(255, rgb[2]); colours[v * 4 + 3] = Math.min(255, (shade / 1.3) * 255);
+    facts[v * 4] = building % PLACE_WIDTH; facts[v * 4 + 1] = Math.floor(building / PLACE_WIDTH);
+    facts[v * 4 + 2] = Math.min(255, (shade / 1.3) * 255);
     return v++;
   };
   const tri = (a, b, c) => { indices[k++] = a; indices[k++] = b; indices[k++] = c; };
   // Brightness of a roof face sloping down towards horizontal direction (dx, dy), steepness 0..1.
   const slopeShade = (dx, dy, steep) => 1.0 + 0.22 * steep * (dx * LIGHT[0] + dy * LIGHT[1]) / (Math.hypot(dx, dy) || 1);
 
-  function flatRoof(rings, cosLat, heightAt, rgb, shade) {
+  function flatRoof(rings, cosLat, heightAt, shade) {
     const start = v;
     for (const ring of rings) {
-      for (let i = 0; i < ring.length; i += 2) put(ring[i], ring[i + 1], heightAt(ring[i], ring[i + 1]), rgb, shade);
+      for (let i = 0; i < ring.length; i += 2) put(ring[i], ring[i + 1], heightAt(ring[i], ring[i + 1]), shade);
     }
     const triangles = triangulate(rings, cosLat);
     for (let t = 0; t + 2 < triangles.length; t += 3) tri(start + triangles[t], start + triangles[t + 1], start + triangles[t + 2]);
@@ -612,24 +736,17 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
       if (cancelled()) return null;
       deadline = performance.now() + SLICE_MS;
     }
+    building = index;
     const part = parts[index];
     const ring = part.ring; // [lon, lat, ...], closing point removed
     const n = ring.length / 2;
     const plan = plans[index];
-    const ground = sharedGround.get(plan.parent) ?? plan.ground;
-    const bottom = ground + part.base - (part.base ? 0 : 2); // sink 2 m so slopes never show a gap
+    const ground = grounds[index];
+    // Deep enough that slopes, and rougher terrain drawn for a moment, never show a gap under the walls.
+    const bottom = ground + part.base - (part.base ? 0 : FOUNDATION);
     const roof = part.roof;
     const { rings, frame, kind, pitched, height: roofHeight, inset } = plan;
     const eave = ground + part.height - roofHeight;
-    const styleId = part.style ?? 0;
-    const palette = styleId === 0 ? HOUSE_WALLS : street ? (styleId === 2 ? CITY_GLASS : CITY_WALLS) : PALETTE;
-    const tint = cssColour(palette[part.tint % palette.length]);
-    const mapped = cssColour(part.colour);
-    const rgb = mapped && street ? mapped.map((value, i) => value + (tint[i] - value) * 0.38) : mapped ?? tint;
-    const roofColour = cssColour(part.roofColour) ?? (styleId === 0 ? cssColour(HOUSE_ROOFS[(part.tint >>> 8) % HOUSE_ROOFS.length]) : null);
-    const concrete = [120, 120, 115];
-    const roofRgb = roofColour ?? (styleId >= 1 && styleId <= 3
-      ? rgb.map((value, channel) => value * 0.4 + concrete[channel] * 0.6) : rgb);
     const cosLat = Math.cos((ring[1] * Math.PI) / 180);
     // A skillion roof slopes one way: each wall corner rises to the roof above it.
     let extra = () => 0;
@@ -646,7 +763,7 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
 
     // Match the foundation to the terrain along the footprint. Keep the roof level and
     // leave elevated building parts at their mapped height above the building's ground.
-    const baseAt = (lon, lat) => terrainAt && part.base === 0 ? Math.min(bottom, terrainAt(lon, lat) - 2) : bottom;
+    const baseAt = (lon, lat) => terrainAt && part.base === 0 ? Math.min(bottom, terrainAt(lon, lat) - FOUNDATION) : bottom;
     const wallTop = inset ? [] : null;
     const wallHeight = eave - (inset ? BEVEL_WIDTH : 0);
     const drawWall = (ax, ay, bx, by, ah, bh) => {
@@ -654,12 +771,13 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
       const facing = Math.abs((ey * LIGHT[0] - ex * LIGHT[1]) / length); // |wall normal · light|
       // Directional lighting separates adjacent façades in the street basemap.
       const shade = street ? 0.47 + 0.48 * (0.5 + 0.5 * (ex * 0.866 - ey * 0.5) / length) : 0.62 + 0.3 * facing;
-      const footShade = shade * 0.82;
+      // Walls darken towards the street, not towards the foot of the foundation, which is out of sight.
+      const footShade = shade * (part.base ? 0.82 : Math.max(0.3, 0.82 - (0.18 * (FOUNDATION - 2)) / Math.max(3, wallHeight - ground + 2)));
       const aBase = baseAt(ax, ay), bBase = baseAt(bx, by);
-      const a0 = put(ax, ay, aBase, rgb, footShade);
-      const b0 = put(bx, by, bBase, rgb, footShade);
-      const b1 = put(bx, by, wallHeight + bh, rgb, shade);
-      const a1 = put(ax, ay, wallHeight + ah, rgb, shade);
+      const a0 = put(ax, ay, aBase, footShade);
+      const b0 = put(bx, by, bBase, footShade);
+      const b1 = put(bx, by, wallHeight + bh, shade);
+      const a1 = put(ax, ay, wallHeight + ah, shade);
       tri(a0, b0, b1);
       tri(a0, b1, a1);
       if (wallTop) wallTop.push(a1, b1);
@@ -675,7 +793,7 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
         drawWall(ax, ay, bx, by, extra(ax, ay), extra(bx, by));
       }
     }
-    if (part.base > 0) flatRoof(rings, cosLat, () => bottom, rgb, 0.56);
+    if (part.base > 0) flatRoof(rings, cosLat, () => bottom, 0.56);
 
     if (kind === "dome" || kind === "onion") {
       // Rings shrinking towards the top; an onion bulges out before it narrows.
@@ -690,7 +808,7 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
         for (let i = 0; i < n; i++) {
           const [x, y] = local[i];
           const [lon, lat] = toLonLat(x * scale, y * scale);
-          row.push(put(lon, lat, eave + lift, roofRgb, slopeShade(x, y, 1 - t) * (0.92 + 0.1 * t)));
+          row.push(put(lon, lat, eave + lift, slopeShade(x, y, 1 - t) * (0.92 + 0.1 * t)));
         }
         levels.push(row);
       }
@@ -701,7 +819,7 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
           tri(levels[l][i], levels[l + 1][j], levels[l + 1][i]);
         }
       }
-      const top = put(frame.cx, frame.cy, eave + roofHeight, roofRgb, 1.06);
+      const top = put(frame.cx, frame.cy, eave + roofHeight, 1.06);
       const last = levels.at(-1);
       for (let i = 0; i < n; i++) tri(last[i], last[(i + 1) % n], top);
     } else if (kind === "pyramid") {
@@ -710,8 +828,8 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
         const j = (i + 1) % n;
         const [x0, y0] = frame.local[i], [x1, y1] = frame.local[j];
         const shade = slopeShade((x0 + x1) / 2, (y0 + y1) / 2, 0.8);
-        tri(put(ring[i * 2], ring[i * 2 + 1], eave, roofRgb, shade), put(ring[j * 2], ring[j * 2 + 1], eave, roofRgb, shade),
-          put(frame.cx, frame.cy, eave + roofHeight, roofRgb, shade));
+        tri(put(ring[i * 2], ring[i * 2 + 1], eave, shade), put(ring[j * 2], ring[j * 2 + 1], eave, shade),
+          put(frame.cx, frame.cy, eave + roofHeight, shade));
       }
     } else if (pitched) {
       for (const { points, normal } of pitched.faces) {
@@ -719,33 +837,33 @@ export async function meshOf(parts, groundAt, cancelled, terrainAt = null, stree
         const shade = slopeShade(normal[0], normal[1], 0.9);
         for (const point of points) {
           const [lon, lat] = pitched.toLonLat(point);
-          put(lon, lat, eave + pitched.height(point) * roofHeight, roofRgb, shade);
+          put(lon, lat, eave + pitched.height(point) * roofHeight, shade);
         }
         for (let i = 1; i + 1 < points.length; i++) tri(start, start + i, start + i + 1);
       }
     } else if (inset) {
       const top = v;
-      flatRoof([inset], cosLat, () => eave, roofRgb, 1.04);
+      flatRoof([inset], cosLat, () => eave, 1.04);
       for (let i = 0; i < n; i++) {
         const a = wallTop[i * 2], b = wallTop[i * 2 + 1], next = top + (i + 1) % n;
         tri(a, b, next);
         tri(a, next, top + i);
       }
     } else {
-      flatRoof(rings, cosLat, (lon, lat) => eave + extra(lon, lat), roofRgb, kind === "skillion" ? 1.0 : 1.04);
+      flatRoof(rings, cosLat, (lon, lat) => eave + extra(lon, lat), kind === "skillion" ? 1.0 : 1.04);
     }
     footprints.push({ ring, holes: part.holes, west: part.west, south: part.south, east: part.east, north: part.north,
       name: part.name, height: part.height, measured: part.measured, heightSource: part.heightSource,
       mappedPart: part.mappedPart, roof: kind !== "flat" ? (roof.shape ?? kind) : null, roofInferred: roof?.inferred,
-      facade: FACADES[styleId].name });
+      facade: FACADES[part.style ?? 0].name });
   }
   const used = positions.subarray(0, v * 3);
   const geometry = {
-    attributes: { position: { values: used }, buildingColor: { values: colours.subarray(0, v * 4) } },
+    attributes: { position: { values: used }, buildingFacts: { values: facts.subarray(0, v * 4) } },
     indices: indices.subarray(0, k),
     boundingSphere: sphereAround(used),
   };
-  return { geometry, footprints };
+  return { geometry, footprints, grounds };
 }
 
 // Tile-relative (0..1) position of a point, for the ground grid.
@@ -784,7 +902,7 @@ export function landmarkParts(x, y, list) {
     parts.push({
       height, base, style, uv: uvOf(x, y, cx, cy), ring, west, south, east, north, tint: hash(item.id ?? parts.length),
       osmId: item.id == null ? null : `way/${item.id}`, mappedPart: item.part,
-      colour: item.colour, roofColour: item.roof_colour, name: item.name, measured: Number.isFinite(item.height), landmark: true,
+      name: item.name, measured: Number.isFinite(item.height), landmark: true,
       roof: kind === "flat" ? null : { kind, shape: item.roof_shape, height: roofHeight, direction: item.roof_direction, orientation: item.roof_orientation },
     });
   }
