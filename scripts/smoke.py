@@ -4163,7 +4163,9 @@ def opening_zoom(base, page, ctx):
       return earth.scene.canvas.clientHeight * Math.tan(angle) / Math.tan(camera.frustum.fovy / 2);
     }""")
     page.screenshot(path=str(OUT / "opening-zoom.png"))
-    assert abs(diameter - 960) < 6, diameter
+    # The whole globe fits between the top pills and the foot row, 10 px clear of each.
+    room = page.evaluate("() => document.querySelector('.bottom-row').getBoundingClientRect().top - document.querySelector('.topbar').getBoundingClientRect().bottom")
+    assert abs(diameter - (room - 20)) < 6, (diameter, room)
     assert page.locator(".side-a").bounding_box()["width"] <= 273
     assert page.locator("#camera-coordinates").bounding_box()["y"] > 800
     assert page.locator(".nav-map:visible,.nav-orbit:visible").count() == 0

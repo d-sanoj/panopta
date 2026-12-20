@@ -5,15 +5,17 @@ import { guessStart, openingHeight, startFromFix } from "../../app/views/static/
 
 const home = { longitude: 7, latitude: 24 };
 
-test("opening globe fills the short side in landscape and portrait", () => {
+test("the whole globe fills the room between the pill rows, for any window", () => {
   const radius = 6378137;
-  for (const aspectRatio of [1.6, 1, 0.5, 2]) {
-    const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / Math.max(1, aspectRatio));
-    const height = openingHeight({ fovy, aspectRatio }, radius);
-    const angle = Math.asin(radius / (radius + height));
-    const fraction = Math.tan(angle) / Math.tan(fovy / 2) / Math.min(1, aspectRatio);
-    assert.ok(Math.abs(fraction - 960 / 900) < 0.001);
+  const diameter = (view, height, fovy) => view.height * Math.tan(Math.asin(radius / (radius + height))) / Math.tan(fovy / 2);
+  for (const view of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 2560, height: 1440 }, { width: 1920, height: 1080 }]) {
+    const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / Math.max(1, view.width / view.height));
+    const height = openingHeight({ fovy }, radius, view);
+    assert.ok(Math.abs(diameter(view, height, fovy) - (view.height - 125)) < 0.01, JSON.stringify(view));
   }
+  // A tall, narrow window is held by its width instead.
+  const narrow = { width: 700, height: 1000 }, fovy = Math.PI / 3;
+  assert.ok(Math.abs(diameter(narrow, openingHeight({ fovy }, radius, narrow), fovy) - 660) < 0.01);
 });
 
 test("time zone sets the longitude", () => {

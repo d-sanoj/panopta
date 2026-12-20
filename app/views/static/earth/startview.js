@@ -3,11 +3,29 @@
 // browser for its location and, if the answer comes before the visitor has moved the camera, turns the globe
 // there. The answer is kept in this browser only, so later visits open on it straight away.
 
-// The reference globe spans 960 pixels on a 1440 × 900 screen. Solve for
-// the distance to the tangent of the globe using the shorter viewport axis.
-export function openingHeight({ fovy, aspectRatio }, radius) {
-  const tangent = Math.tan(fovy / 2) * Math.min(1, aspectRatio) * (960 / 900);
+// The pill rows' fixed places (sidebar.css): the top row ends 54 px down and the foot row starts 51 px up. The whole
+// globe sits between them with 10 px clear of each, so this is the band it may fill.
+export const PILL_BANDS = { top: 64, bottom: 61, side: 20 };
+
+/**
+ * Camera height at which the whole globe just fills the room between the pill rows, for this window's size. The
+ * globe's edge is the tangent from the eye: at distance d its half-angle is asin(R / d), and that angle spans the
+ * wanted number of pixels through the vertical field of view.
+ * @param {{ fovy: number }} frustum
+ * @param {number} radius metres
+ * @param {{ width: number, height: number }} view the canvas in CSS pixels
+ */
+export function openingHeight({ fovy }, radius, { width, height }, bands = PILL_BANDS) {
+  const across = Math.max(120, Math.min(height - bands.top - bands.bottom, width - 2 * bands.side));
+  const tangent = Math.tan(fovy / 2) * (across / height);
   return radius * (Math.hypot(1, 1 / tangent) - 1);
+}
+
+/** The same height for a live viewer, from its canvas. */
+export function wholeGlobeHeight(Cesium, viewer) {
+  const canvas = viewer.scene.canvas;
+  return openingHeight(viewer.camera.frustum, Cesium.Ellipsoid.WGS84.maximumRadius,
+    { width: canvas.clientWidth || innerWidth, height: canvas.clientHeight || innerHeight });
 }
 
 const SAVED_KEY = "panopta.start-place";
@@ -48,7 +66,7 @@ function readSaved(storage) {
  * @param {{ Cesium: any, viewer: any, home: {longitude:number, latitude:number}, geolocation?: Geolocation, storage?: Storage }} deps
  */
 export function openFacingVisitor({ Cesium, viewer, home, geolocation = globalThis.navigator?.geolocation, storage = globalThis.localStorage }) {
-  const height = openingHeight(viewer.camera.frustum, Cesium.Ellipsoid.WGS84.maximumRadius);
+  const height = wholeGlobeHeight(Cesium, viewer);
   const start = guessStart({ offsetMinutes: new Date().getTimezoneOffset(), saved: readSaved(storage), home });
   viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(start.lon, start.lat, height) });
   if (!geolocation?.getCurrentPosition) return start;

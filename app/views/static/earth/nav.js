@@ -6,6 +6,7 @@
 import { TO_HORIZON } from "./farside.js";
 import { Cesium, isStreetBasemap } from "./scene.js";
 import { getJSON, resolvePlace } from "./net.js";
+import { wholeGlobeHeight } from "./startview.js";
 import { createStreetCamera, STREET_PITCH_MIN, STREET_PITCH_MAX } from "./street-camera.js";
 
 const RAD = Math.PI / 180;
@@ -218,7 +219,9 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
     space.stopRide();
     street.stop();
     const { lon, lat } = earth.center();
-    camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, Math.max(-60, Math.min(60, lat)), 2.2e7), duration: 2.2 });
+    // The same view the globe opens on: the whole Earth between the pill rows, sized for this window.
+    camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, Math.max(-60, Math.min(60, lat)), wholeGlobeHeight(Cesium, earth.viewer)),
+      orientation: { heading: 0, pitch: -90 * RAD, roll: 0 }, duration: 2.2 });
   }
   function northUp() {
     if (space.rideAnchor) {
