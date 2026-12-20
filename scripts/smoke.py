@@ -4326,7 +4326,10 @@ def glass_point_labels(base, page, ctx):
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     page.locator(".side-a-search").fill("Earthquake")
     page.evaluate("""() => {
-      const {layers, earth} = window.earth;
+      const {layers, earth, Cesium} = window.earth;
+      // Open Pacific, at the opening height: no country name sits near the test point, whatever the time zone.
+      const camera = earth.viewer.camera;
+      camera.setView({ destination: Cesium.Cartesian3.fromDegrees(-150, 5, camera.positionCartographic.height) });
       const {lon, lat} = earth.center();
       layers.pin("earthquakes", [[lon,lat],[lon+180, -lat]].map((coordinates, i) => ({
         type:"Feature", geometry:{type:"Point", coordinates}, properties:{title:i ? "Hidden test" : "Test epicentre", Magnitude:5}

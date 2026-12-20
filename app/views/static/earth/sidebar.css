@@ -343,7 +343,8 @@ body.layout-new { --foot: 64px; --half: min(620px, calc(54dvh - 10px)); }
   top: auto; bottom: var(--foot); max-height: var(--half);
 }
 .layout-new #panels, .layout-new[data-pane=""] #panels, .layout-new.has-drawer #panels {
-  left: auto; right: 20px; top: auto; bottom: var(--foot); width: min(364px, 34vw); max-height: var(--half);
+  /* The same box as the layers list opposite: one width and one height, mirrored. */
+  left: auto; right: 20px; top: auto; bottom: var(--foot); width: 272px; max-height: min(var(--slot), var(--half));
 }
 .layout-new .bottom-row {
   display: flex; align-items: center; gap: 8px; position: fixed; z-index: 26;
@@ -356,7 +357,7 @@ body.layout-new .bottom-row > #camera-readout { position: static; }
 body.layout-new .bottom-row > .nav-controls.nav-controls {
   position: relative; inset: auto; translate: none; flex-direction: row; align-items: center; padding: 4px; gap: 1px;
 }
-body.layout-new .bottom-row > .nav-controls .nav-button { width: 30px; height: 25px; font-size: 15px; }
+body.layout-new .bottom-row > .nav-controls .nav-button { width: 28px; height: 25px; font-size: 15px; }
 body.layout-new .bottom-row > .nav-controls .nav-view svg { width: 16px; height: 16px; }
 body.layout-new .bottom-row > .nav-controls .nav-tilt-panel { left: auto; right: 0; top: auto; bottom: calc(100% + 10px); translate: none; }
 .layout-new .side-a-menu { bottom: 60px; }
@@ -390,3 +391,18 @@ body.layout-new { --top-end: 270px; }
 .layout-new #map-attribution a { text-decoration: none; }
 .layout-new #map-attribution a:hover { color: var(--accent); }
 .layout-new .bottom-row > #map-attribution[hidden] { display: none; }
+
+/* The coordinate pills keep one width whatever the numbers read (the widest each can be), so the dock and the map
+   controls beside them never shift as the camera moves. */
+.layout-new #camera-readout > span { box-sizing: border-box; text-align: center; font-variant-numeric: tabular-nums; }
+.layout-new #camera-readout > #camera-coordinates { width: calc(21ch + 24px); padding-inline: 12px; }
+.layout-new #camera-readout > #camera-heading { width: calc(20ch + 24px); padding-inline: 12px; }
+/* A dock button's count is a small badge on its corner, so turning layers on never widens the dock. */
+.layout-new .bottom-row .workspace-dock button { position: relative; }
+.layout-new .bottom-row .workspace-dock [data-count]:not([data-count=""])::after {
+  position: absolute; top: -3px; right: -2px; min-width: 15px; height: 15px; padding: 0 4px; box-sizing: border-box;
+  display: grid; place-items: center; border-radius: 8px; background: var(--accent); color: #1b1608;
+  font: 600 9.5px/1 var(--font); font-variant-numeric: tabular-nums;
+}
+/* Titles sized for the narrower card, which matches the layers list. */
+.layout-new #panels .info-head h2 { font-size: 18px; line-height: 1.2; }
