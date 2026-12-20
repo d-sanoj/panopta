@@ -46,6 +46,9 @@ env -u GEMINI_API_KEY uv run --env-file .env fastapi dev --port 4173
 > The pill rows sit 12 px from the top and 16 px from the bottom, every pill 8 px from the next. Panopta is desktop
 > only: the phone layout, its media queries, the phone layer sheet and the phone steps of the browser checks were
 > removed, and the page asks phones for a 1280 px wide view. Device budgets (memory, touch) still lower detail.
+> Logo: `earth/panopta.svg` (still: favicon, corner) and `earth/panopta-loading.svg` (curling: splash). `busy.js`
+> swaps the corner mark to the curling one while a reason is open: a layer's first load, an assistant turn, or the
+> military context fetch (shown after 150 ms, so instant answers never flicker).
 >
 > The diagnosis below describes the code before this, and the note above about uncommitted assistant work is also old.
 

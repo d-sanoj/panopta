@@ -298,7 +298,7 @@ body.layout-new .nav-controls .nav-tilt-panel { left: auto; right: calc(100% + 8
   top: 12px; left: 20px; right: var(--top-end); width: auto; height: 42px; padding: 0; gap: 8px;
 }
 .layout-new .brand { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; }
-.layout-new .brand .brand-mark { width: 24px; height: 24px; }
+.layout-new .brand .brand-mark { width: 34px; height: 34px; }
 .layout-new #search { flex: 1; height: 42px; padding: 0 4px 0 16px; border-radius: 21px; }
 .layout-new #search .ask-button { min-height: 32px; width: 32px; }
 .layout-new #search .ask-button span { font-size: 15px; }

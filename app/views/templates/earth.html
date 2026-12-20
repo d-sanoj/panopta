@@ -17,7 +17,7 @@
   <meta name="viewport" content="width=1280">
   <meta name="color-scheme" content="dark">
   <title>Panopta</title>
-  <link rel="icon" type="image/webp" href="{{ url_for('static', path='earth/panopta-pin.webp') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='earth/panopta.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/cesium/Widgets/widgets.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='earth/earth.css') }}?v={{ asset_revision }}">
   <link rel="modulepreload" href="{{ url_for('static', path='vendor/cesium/index.js') }}">
@@ -48,8 +48,8 @@
   <div id="splash" class="splash" role="status" aria-live="polite">
     <div class="splash-core">
       <picture class="splash-mark" aria-hidden="true">
-        <source media="(prefers-reduced-motion: no-preference)" srcset="{{ url_for('static', path='earth/panopta-pin-loading.webp') }}">
-        <img class="splash-logo" src="{{ url_for('static', path='earth/panopta-pin.webp') }}" width="146" height="146" alt="" fetchpriority="high">
+        <source media="(prefers-reduced-motion: no-preference)" srcset="{{ url_for('static', path='earth/panopta-loading.svg') }}">
+        <img class="splash-logo" src="{{ url_for('static', path='earth/panopta.svg') }}" width="146" height="146" alt="" fetchpriority="high">
       </picture>
       <p class="splash-name">Panopta</p>
       <p class="splash-step">Loading…</p>
@@ -59,7 +59,7 @@
   <div id="viewer" aria-label="3D globe"></div>
 
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Panopta home"><img class="brand-mark" src="{{ url_for('static', path='earth/panopta-pin.webp') }}" width="39" height="39" alt=""></a>
+    <a class="brand" href="/" aria-label="Panopta home"><img class="brand-mark" src="{{ url_for('static', path='earth/panopta.svg') }}" width="39" height="39" alt=""></a>
     <form id="search" class="search" role="search" autocomplete="off">
       <label for="search-input" class="sr-only">Search places, flights, layers or coordinates</label>
       <input data-control="search.input" id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="200"

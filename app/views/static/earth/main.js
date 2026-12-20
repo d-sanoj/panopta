@@ -4,6 +4,7 @@
 import { TO_HORIZON } from "./farside.js";
 import { Cesium, createScene, sampleGround } from "./scene.js";
 import { createLayers } from "./layers.js";
+import { setBusy, showBusyOn } from "./busy.js";
 import { AIR_LAYERS, createAir } from "./air.js";
 import { createBridge, VESSEL_LAYERS } from "./bridge.js";
 import { createShipFleet, createTransitFleet } from "./fleet.js";
@@ -323,6 +324,10 @@ async function boot() {
   }
 
   // Military context around the selected object, or around the view centre when nothing is selected.
+  // The corner mark curls while a layer that was just switched on is still on its first load (refreshes of layers
+  // already on the map do not count).
+  showBusyOn(document.querySelector(".brand-mark"));
+  layers.onChange(() => setBusy("layers", layers.states.some((st) => st.selected && st.status === "loading")));
   const awareness = createAwareness({ earth, onPick: (layerId, feature) => {
     const layer = layers.catalog.find((entry) => entry.id === layerId);
     if (!layer) return;

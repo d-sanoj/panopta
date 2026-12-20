@@ -3534,7 +3534,7 @@ def boot_sequence(base, page, ctx):
     assert all(k in timings for k in ("settings", "engine", "layers", "view", "ready", "total")), timings
     home = page.get_by_role("link", name="Panopta home")
     assert home.inner_text() == "" and home.get_attribute("href") == "/"
-    assert home.locator("img").evaluate("img => img.complete && img.naturalWidth > 0 && img.currentSrc.endsWith('panopta-pin.webp')")
+    assert home.locator("img").evaluate("img => img.complete && img.naturalWidth > 0 && img.currentSrc.endsWith('panopta.svg')")
     page.screenshot(path=str(OUT / "panopta-header.jpg"), type="jpeg", quality=85)
     # A slow server: the settings stage says why it is waiting. The settings request is held open (not slept
     # on: a sleeping handler would stall this script too) until the hint has shown, then let through.
@@ -3543,10 +3543,10 @@ def boot_sequence(base, page, ctx):
     page.emulate_media(reduced_motion="no-preference")
     page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
     splash_asset = "name => { const img = document.querySelector('.splash-logo'); return img?.complete && img.naturalWidth > 0 && img.currentSrc.endsWith(name); }"
-    page.wait_for_function(splash_asset, arg="panopta-pin-loading.webp", timeout=5000)
+    page.wait_for_function(splash_asset, arg="panopta-loading.svg", timeout=5000)
     page.screenshot(path=str(OUT / "panopta-loading.jpg"), type="jpeg", quality=85)
     page.emulate_media(reduced_motion="reduce")
-    page.wait_for_function(splash_asset, arg="panopta-pin.webp", timeout=5000)
+    page.wait_for_function(splash_asset, arg="panopta.svg", timeout=5000)
     page.emulate_media(reduced_motion=None)
     page.wait_for_function("(s => s?.dataset.slow !== undefined && s.dataset.stage === 'settings')(document.querySelector('#splash'))", timeout=12000)
     hint = page.evaluate("document.querySelector('.splash-step').textContent")
@@ -4149,6 +4149,29 @@ def visualization_detail(base, page, ctx):
     page.evaluate("window.earth.layers.setLayer('aurora',false)")
     assert page.evaluate("!window.earth.layers.state('aurora').agg")
     return "Aircraft anchor, raised bins, density handoff and forecast curtains"
+
+
+@check
+def corner_mark_curls_while_loading(base, page, ctx):
+    # The corner mark stands still, curls while a layer that was just switched on is loading, and stops after.
+    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    mark = "() => document.querySelector('.brand-mark').currentSrc || document.querySelector('.brand-mark').src"
+    assert page.evaluate(mark).endswith("/panopta.svg"), page.evaluate(mark)
+    held = []
+    pattern = "**/api/v1/layers/earthquakes/features*"
+    page.route(pattern, lambda route: held.append(route))
+    try:
+        page.evaluate("window.earth.layers.setLayer('earthquakes', true)")
+        page.wait_for_function(mark + "().endsWith('/panopta-loading.svg')", timeout=5000)
+        page.screenshot(path=str(OUT / "corner-mark-loading.jpg"), type="jpeg", quality=85)
+        for route in held:
+            route.fulfill(json={"type": "FeatureCollection", "features": [], "fetched_at": "2026-12-20T00:00:00Z"})
+        page.wait_for_function(mark + "().endsWith('/panopta.svg')", timeout=5000)
+    finally:
+        page.unroute(pattern)
+        page.evaluate("window.earth.layers.setLayer('earthquakes', false)")
+    return "Corner mark curls while a switched-on layer loads and stands still after"
 
 
 @check

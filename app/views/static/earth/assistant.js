@@ -7,6 +7,7 @@
 import { Cesium } from "./scene.js";
 import { AIR_LAYERS } from "./air.js";
 import { boundsOf, edgeOf, padded, viewOf } from "./bounds.js";
+import { setBusy } from "./busy.js";
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { createLiveLink } from "./live.js";
 import { createRealtimeVoice } from "./realtime.js";
@@ -1413,6 +1414,7 @@ export function createAssistant(app, { api, say }) {
       const mine = request = new AbortController();
       beginTurn("From a connected app");
       busy = true;
+      setBusy("assistant", true);
       const calls = asked.map(({ tool, arguments: args }) => ({ name: tool, args, label: stepText(tool, args, tools.titleOf), status: "waiting" }));
       const pad = lastRun = { request: "From a connected app", rounds: [{ calls }], answer: null };
       output.textContent = t("Working…");
@@ -1441,7 +1443,7 @@ export function createAssistant(app, { api, say }) {
         return { ok: false, code: stopped ? "cancelled" : "failed", note: stopped ? "The person at the map started something else, so this stopped." : error.message, state: tools.state() };
       } finally {
         globe.settle();
-        if (request === mine) { request = null; busy = false; }
+        if (request === mine) { request = null; busy = false; setBusy("assistant", false); }
       }
     } });
 
@@ -1461,6 +1463,7 @@ export function createAssistant(app, { api, say }) {
     const mine = request = new AbortController();
     beginTurn(text);
     busy = true;
+    setBusy("assistant", true);
     picker.disabled = true;
     if (input.value.trim() === text) input.value = "";
     try {
@@ -1497,6 +1500,7 @@ export function createAssistant(app, { api, say }) {
         bar.classList.remove("is-busy");
         picker.disabled = false;
         busy = false;
+        setBusy("assistant", false);
       }
     }
   }

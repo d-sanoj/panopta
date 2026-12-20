@@ -8,6 +8,7 @@
 
 import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
+import { busyWhile } from "./busy.js";
 import { getJSON } from "./net.js";
 
 const REFRESH_MS = 30000;
@@ -67,8 +68,8 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
     request = new AbortController();
     if (!contacts.length) summary.textContent = "Looking around…";
     try {
-      const data = await getJSON(`${api}/awareness?lat=${centre.lat.toFixed(4)}&lon=${centre.lon.toFixed(4)}`,
-        { signal: request.signal });
+      const data = await busyWhile("awareness", getJSON(`${api}/awareness?lat=${centre.lat.toFixed(4)}&lon=${centre.lon.toFixed(4)}`,
+        { signal: request.signal }));
       render(data, centre);
     } catch (error) {
       if (error.name === "AbortError") return;
