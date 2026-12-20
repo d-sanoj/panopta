@@ -255,6 +255,7 @@ export function createLabels(earth) {
     c.h = Math.ceil(parseFloat(font.match(/(\d+(?:\.\d+)?)px/)[1]) * 1.15);
   }
 
+  let placedBoxes = [];
   function place() {
     const width = scene.canvas.clientWidth, height = scene.canvas.clientHeight;
     const eye = viewer.camera.positionWC;
@@ -279,6 +280,7 @@ export function createLabels(earth) {
     const order = candidates.filter((c) => c.seen).sort((a, b) => b.score - a.score);
     for (const c of candidates) if (!c.seen && c.on) { c.node.classList.remove("is-on"); c.on = false; }
     const boxes = [];
+    placedBoxes = boxes;
     const namedStreets = new Set();
     const namedFeatures = new Map();
     let addresses = 0;
@@ -385,6 +387,8 @@ export function createLabels(earth) {
   document.addEventListener("earth:labels", refreshView);
 
   return {
+    container: layer,
+    get boxes() { return placedBoxes; },
     get ready() { return !visible() || wanted.some((key) => tiles.has(key) && tiles.get(key) !== "loading"); },
     get count() { return candidates.filter((c) => c.on).length; },
     shownNames: () => candidates.filter((c) => c.on).map((c) => c.name),

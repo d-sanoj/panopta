@@ -4,10 +4,11 @@
 // settles somewhere that needs other cells, never while the camera moves.
 
 import { Cesium } from "./scene.js";
+import { curtains } from "./aurora.js";
 import * as icons from "./icons.js";
 import { glyphFor, featureKind, hasKinds } from "./glyphmap.js";
 import { kindColor } from "./palette.js";
-import { FAR_LIFT, LIFT_BELOW, cellSize, clusterGrid, countLabel, heatImage, hexbin, hexCorners, normalize, rampAt, rampStops, valueOf } from "./stylemodel.js";
+import { FAR_LIFT, LIFT_BELOW, cellSize, clusterGrid, countLabel, heatImage, heatBounds, hexResolution, hexbin, hexCorners, normalize, rampAt, rampStops, valueOf } from "./stylemodel.js";
 import { pointTint } from "./layermodel.js";
 
 // The colour of the kinds a cluster has too few of to show one by one.
@@ -70,9 +71,9 @@ export function createStyler(earth, { place, unplace, settle }) {
     const agg = st.agg;
     if (!agg) return;
     agg.token = null;
+    agg.removeCurtains?.();
     if (agg.billboards) scene.primitives.remove(agg.billboards);
-    if (agg.ground) scene.groundPrimitives.remove(agg.ground);
-    if (agg.pending) scene.groundPrimitives.remove(agg.pending);
+    if (agg.ground) agg.collection.remove(agg.ground);
     if (agg.imagery) release(agg.imagery);
     st.agg = null;
     scene.requestRender();
@@ -85,14 +86,31 @@ export function createStyler(earth, { place, unplace, settle }) {
       const [lon, lat] = feature.geometry.coordinates;
       return [lon, lat, valueOf(feature, valueKey)];
     });
-    const agg = st.agg && st.agg.style === style ? st.agg : (clear(st), st.agg = { style });
+    clear(st);
+    const agg = st.agg = { style };
     agg.rows = rows;
     agg.points = points;
     agg.plan = plan;
     agg.tint = tint;
-    agg.covered = null;
-    agg.rect = null;
-    agg.size = null;
+
+    if (style === "aurora") {
+      agg.removeCurtains = curtains(earth, rows, st.opacity ?? 1);
+      return;
+    }
+    if (style === "heat") {
+      agg.area = heatBounds(rows);
+      if (!agg.area) return;
+      const span = Math.max(agg.area.east - agg.area.west, agg.area.north - agg.area.south);
+      agg.detailHeight = Math.min(300000, Math.max(1000, span * 7000));
+    }
+    if (style.startsWith("hex")) {
+      agg.collection = style === "hex3d" ? scene.primitives : scene.groundPrimitives;
+      let size = hexResolution(rows);
+      let bins = hexbin(rows, size);
+      while (bins.length > MAX_HEXES) { size *= 2; bins = hexbin(rows, size); }
+      agg.size = size;
+      drawHexes(st, agg, bins, size);
+    }
     draw(st);
   }
 
@@ -100,23 +118,33 @@ export function createStyler(earth, { place, unplace, settle }) {
     const agg = st.agg;
     if (!agg) return;
     const height = earth.cameraHeight();
+    if (agg.style === "aurora") return;
+    // Keep the grid fixed. Once a cell fills much of the view reveal the
+    // underlying observations, with bubbles only for overlapping markers.
+    if (agg.style !== "cluster") {
+      const detail = height < (agg.style === "heat" ? agg.detailHeight : Math.min(300000, agg.size * 260000));
+      agg.detail = detail;
+      if (agg.ground) agg.ground.show = !detail;
+      if (agg.imagery) agg.imagery.show = !detail;
+      if (agg.billboards) agg.billboards.show = detail;
+      if (!detail) {
+        if (agg.style === "heat" && agg.area && !agg.imagery && !agg.token) return drawHeat(st, agg);
+        return;
+      }
+    }
     const view = viewRect(0);
-    if (agg.style === "heat") return drawHeat(st, agg, view);
-    // Clusters use bigger cells than hexagons: a bubble needs room around it to be read, and fewer,
-    // fuller bubbles read better than a field of twos and threes.
-    const size = cellSize(height) * (agg.style === "cluster" ? 2 : 0.8);
+    const size = cellSize(height) * (agg.style === "cluster" ? 2 : 0.45);
     // The same cells over the same ground: nothing to rebuild.
     const lifted = agg.style === "cluster" && height > LIFT_BELOW;
-    if (agg.size === size && agg.lifted === lifted && (covers(agg.covered, view) || agg.covered?.world)) return;
+    if (agg.clusterSize === size && agg.lifted === lifted && (covers(agg.covered, view) || agg.covered?.world)) return;
     agg.lifted = lifted;
     const covered = viewRect(0.6);
     const world = height > REGIONAL;
     const keep = [];
     for (let i = 0; i < agg.rows.length; i++) if (world || inside(covered, agg.rows[i][0], agg.rows[i][1])) keep.push(i);
-    agg.size = size;
+    agg.clusterSize = size;
     agg.covered = world ? { world: true } : covered;
-    if (agg.style === "cluster") drawClusters(st, agg, keep, size);
-    else drawHexes(st, agg, keep, size);
+    drawClusters(st, agg, keep, size);
   }
 
   function drawClusters(st, agg, keep, size) {
@@ -169,11 +197,9 @@ export function createStyler(earth, { place, unplace, settle }) {
     scene.requestRender();
   }
 
-  function drawHexes(st, agg, keep, size) {
-    let bins = hexbin(keep.map((i) => agg.rows[i]), size);
-    // Too many cells for one batch: use bigger ones (each step quarters the count, roughly).
-    while (bins.length > MAX_HEXES) { size *= 2; bins = hexbin(keep.map((i) => agg.rows[i]), size); agg.size = size; }
-    const byValue = agg.style === "hexvalue" && agg.plan;
+  function drawHexes(st, agg, bins, size) {
+    const raised = agg.style === "hex3d";
+    const byValue = agg.plan?.average;
     const stops = rampStops(byValue ? agg.plan.ramp : "heat", agg.tint);
     const counts = byValue ? [] : bins.map((bin) => bin.count).sort((a, b) => a - b);
     const top = counts[Math.floor(counts.length * 0.97)] || 1;
@@ -182,51 +208,35 @@ export function createStyler(earth, { place, unplace, settle }) {
     for (const bin of bins) {
       if (byValue && !bin.valued) continue;
       const mean = byValue ? bin.sum / bin.valued : null;
-      const t = byValue ? normalize(mean, agg.plan.low, agg.plan.high) : Math.log1p(bin.count) / Math.log1p(top);
+      const t = byValue ? normalize(mean, agg.plan.low, agg.plan.high) : Math.min(1, Math.log1p(bin.count) / Math.log1p(Math.max(3, top)));
       const corners = hexCorners(bin, size);
       const color = Cesium.Color.fromBytes(...rampAt(stops, 0.12 + t * 0.88), Math.round(255 * opacity));
-      const lons = corners.map((c) => c[0]), lats = corners.map((c) => c[1]);
+      const surface = raised ? scene.globe.getHeight(Cesium.Cartographic.fromDegrees(bin.lon, bin.lat)) ?? 0 : 0;
       instances.push(new Cesium.GeometryInstance({
-        geometry: new Cesium.PolygonGeometry({ polygonHierarchy: new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(corners.flat())) }),
+        geometry: new Cesium.PolygonGeometry({
+          ...(raised ? { height: surface, extrudedHeight: surface + size * 111000 * Math.cos(bin.lat * Math.PI / 180) * (0.05 + t * 0.82),
+            vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT } : {}),
+          polygonHierarchy: new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(corners.flat())) }),
         attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
         id: { kind: "cluster", layerId: st.layer.id, count: bin.count, mean, samples: byValue ? bin.valued : bin.count,
-          west: Math.min(...lons), east: Math.max(...lons), south: Math.min(...lats), north: Math.max(...lats) },
+          hexSize: size, west: bin.west, east: bin.east, south: bin.south, north: bin.north },
       }));
     }
-    if (agg.pending) scene.groundPrimitives.remove(agg.pending);
-    if (!instances.length) {
-      if (agg.ground) { scene.groundPrimitives.remove(agg.ground); agg.ground = null; }
-      scene.requestRender();
-      return;
-    }
-    // The new cells are built off the main thread; the old ones stay until they are ready, so a zoom
-    // never flashes an empty map.
-    const next = scene.groundPrimitives.add(new Cesium.GroundPrimitive({
-      geometryInstances: instances, classificationType: Cesium.ClassificationType.BOTH, asynchronous: true,
-      appearance: new Cesium.PerInstanceColorAppearance({ flat: true, translucent: true }),
+    if (!instances.length) return;
+    const Primitive = raised ? Cesium.Primitive : Cesium.GroundPrimitive;
+    agg.ground = agg.collection.add(new Primitive({
+      geometryInstances: instances, asynchronous: true,
+      classificationType: Cesium.ClassificationType.TERRAIN,
+      appearance: new Cesium.PerInstanceColorAppearance({ flat: !raised, translucent: true, closed: raised }),
     }));
-    agg.pending = next;
-    const swap = () => {
-      if (agg.pending !== next) { remove(); return; }
-      if (!next.ready) { scene.requestRender(); return; }
-      remove();
-      if (agg.ground) scene.groundPrimitives.remove(agg.ground);
-      agg.ground = next;
-      agg.pending = null;
-      scene.requestRender();
-    };
-    const remove = scene.postRender.addEventListener(swap);
     scene.requestRender();
   }
 
-  async function drawHeat(st, agg, view) {
-    const rect = viewRect(0.35);
-    if (agg.imagery && (agg.rect?.world ? earth.cameraHeight() > REGIONAL : covers(agg.rect, view))) return;
-    const world = earth.cameraHeight() > REGIONAL;
-    const area = world ? WORLD : rect;
-    const width = world ? 1024 : 768;
+  async function drawHeat(st, agg) {
+    const area = agg.area;
     const aspect = (area.north - area.south) / Math.max(1e-6, area.east - area.west);
-    const height = Math.max(64, Math.min(1024, Math.round(width * aspect * (world ? 1 : 1.15))));
+    const width = Math.max(128, Math.round(1024 / Math.max(1, aspect)));
+    const height = Math.max(128, Math.round(1024 * Math.min(1, aspect)));
     const plan = agg.plan;
     const scale = plan?.average ? { low: plan.low, high: plan.high } : null;
     const rows = agg.rows.filter(([lon, lat, value]) => (!scale || value !== null) && inside(area, lon, lat))
@@ -234,7 +244,12 @@ export function createStyler(earth, { place, unplace, settle }) {
     const token = {};
     agg.token = token;
     const picture = await heat(rows, area, width, height, rampStops(scale ? plan.ramp : "heat", agg.tint), scale);
-    if (st.agg !== agg || agg.token !== token || !picture) return;
+    if (st.agg !== agg || agg.token !== token) return;
+    if (!picture) {
+      agg.token = null;
+      if (workerFailed) void drawHeat(st, agg);
+      return;
+    }
     // The worker usually hands back an encoded PNG. Raw pixels (no OffscreenCanvas) go through a canvas
     // that Cesium takes as it is, so nothing is encoded on the main thread either way.
     let url;
@@ -244,19 +259,16 @@ export function createStyler(earth, { place, unplace, settle }) {
       node.width = width; node.height = height;
       node.getContext("2d").putImageData(new ImageData(picture, width, height), 0, 0);
       url = await new Promise((resolve) => node.toBlob((blob) => resolve(blob && URL.createObjectURL(blob)), "image/png"));
-      if (!url || st.agg !== agg || agg.token !== token) return;
+      if (!url) return;
+      if (st.agg !== agg || agg.token !== token) { URL.revokeObjectURL(url); return; }
     }
     const provider = new Cesium.SingleTileImageryProvider({
       url, tileWidth: width, tileHeight: height,
       rectangle: Cesium.Rectangle.fromDegrees(area.west, area.south, area.east, area.north),
     });
-    const layer = new Cesium.ImageryLayer(provider, { alpha: st.opacity ?? 0.9 });
+    const layer = new Cesium.ImageryLayer(provider, { alpha: st.opacity ?? 1, show: !agg.detail });
     layer.panoptaUrl = url;
-    const old = agg.imagery;
     agg.imagery = place(st, layer);
-    agg.rect = world ? { world: true } : area;
-    // The new picture fades in over the old one, then the old goes.
-    if (old) setTimeout(() => { release(old); scene.requestRender(); }, 600);
     scene.requestRender();
   }
 
@@ -265,7 +277,7 @@ export function createStyler(earth, { place, unplace, settle }) {
     /** Rebuilds what the new view needs; called when the camera settles. */
     refresh(states) { for (const st of states) if (st.selected && st.agg) draw(st); },
     setOpacity(st, alpha) {
-      if (st.agg?.imagery) { st.agg.imagery.alpha = alpha; scene.requestRender(); return true; }
+      if (st.agg?.imagery && !st.agg.billboards) { st.opacity = alpha; st.agg.imagery.alpha = alpha; scene.requestRender(); return true; }
       return false;
     },
   };

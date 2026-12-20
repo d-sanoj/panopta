@@ -20,6 +20,7 @@ import { createDroneCheck } from "./dronecheck.js";
 import { createRadioTuner } from "./radiotuner.js";
 import { createSonar } from "./sonar.js";
 import { createSdr } from "./sdr.js";
+import { createFeatureLabels } from "./feature-labels.js";
 import { createLabels } from "./labels.js";
 import { createBootSequence } from "./boot.js";
 import { createCctvGizmo } from "./cctvgizmo.js";
@@ -175,7 +176,7 @@ async function boot() {
     say(tf("3D model not available right now: {name}. Showing OpenStreetMap 3D buildings instead.", { name }));
   };
   let ui;
-  const nav = createNavigation(earth, { api, say, onTilt: () => ui?.enableDefaultBuildings(),
+  const nav = createNavigation(earth, { api, say, space, onTilt: () => ui?.enableDefaultBuildings(),
     onBasemap: (id) => ui?.setBasemap(id, false),
     onLabels: (on) => ui?.setMapLabels(on),
     streetBlocked: (point) => buildings.onGround([Cesium.Math.toDegrees(point.longitude), Cesium.Math.toDegrees(point.latitude)]),
@@ -257,7 +258,12 @@ async function boot() {
   // The selection ring copies the place of whatever it marks just before each frame, so it never settles
   // at another height than the icon inside it, however the terrain under them sharpens.
   let ring = null; // { collection, billboard, target, icon, from }
+  // Zooming through an airborne symbol must use its altitude, not the
+  // ground hundreds of kilometres behind it.
+  nav.selectedPoint = () => ring?.billboard.show && ["satellite", "aircraft"].includes(ring.target.kind)
+    ? ring.billboard.position : null;
   function clearRing() {
+    if (ring?.target.kind === "satellite") space.markAltitude(null);
     if (ring) scene.primitives.remove(ring.collection);
     ring = null;
   }
@@ -265,8 +271,8 @@ async function boot() {
   const ringGround = new Cesium.Cartographic(), ringSpot = new Cesium.Cartesian3();
   function ringPosition() {
     const { kind, key, layer, feature } = ring.target;
-    if (kind === "aircraft") return air.positionOf(key);
-    if (kind === "satellite") return space.positionOf(feature);
+    if (kind === "aircraft") return air.positionOf(key, true, layer.id);
+    if (kind === "satellite") return space.positionOf(feature, true);
     if (kind === "sky") return sky.positionOf(feature.sky);
     // A redraw (new data, another zoom) replaces the layer's icons: find this one again, once per redraw.
     const drawn = layer?.id ? layers.iconsOf(layer.id) : null;
@@ -285,10 +291,12 @@ async function boot() {
   function placeRing() {
     if (!ring) return;
     const position = ringPosition();
+    if (ring.target.kind === "satellite") space.markAltitude(position);
     ring.billboard.show = Boolean(position);
     if (position) ring.billboard.position = position;
   }
   scene.preRender.addEventListener(placeRing);
+  createFeatureLabels(earth, layers, () => ring, earth.labels);
 
   function ringAt(target) {
     clearRing();
@@ -525,7 +533,7 @@ async function boot() {
     space.stopRide();
     if (target.kind === "satellite") void space.showOrbit(target.feature);
     else space.clearOrbit();
-    if (target.kind === "aircraft") void air.showSelectedPath(target.feature);
+    if (target.kind === "aircraft") void air.showSelectedPath(target.feature, target.layer.id);
     else air.clearSelectedPath();
     viewshed.clear();
     const isCamera = target.layer.category === "Cameras" && target.feature.geometry?.type === "Point";

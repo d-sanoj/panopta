@@ -955,7 +955,8 @@ export function createLayers(earth, { api, say }) {
       const measure = plan?.label?.toLowerCase();
       return (states.get(id)?.styleOptions ?? []).map((style, index) => ({
         id: style, best: index === 0,
-        name: style === "hexvalue" ? `Average ${measure}`
+        name: style === "hex3d" && plan?.average ? `3D hexagons · average ${measure}`
+          : style === "hexvalue" ? `Average ${measure}`
           : style === "heat" ? (plan?.average ? `Average ${measure} heat map` : "Density heat map") : STYLE_NAMES[style],
       }));
     },
@@ -987,6 +988,15 @@ export function createLayers(earth, { api, say }) {
         const value = target.mean.toLocaleString(undefined, { maximumFractionDigits: plan.decimals });
         const samples = target.samples.toLocaleString();
         say(`Average ${plan.label.toLowerCase()} ${value}${plan.unit ? ` ${plan.unit}` : ""} from ${samples} ${target.samples === 1 ? "reading" : "readings"}.`);
+      }
+      if (target.hexSize) {
+        const lon = (target.west + target.east) / 2, lat = (target.south + target.north) / 2;
+        const extent = Math.max((target.east - target.west) * Math.cos(Cesium.Math.toRadians(lat)), target.north - target.south);
+        const range = Math.min(280000, target.hexSize * 240000, Math.max(1200, extent * 195000));
+        const ground = scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat)) ?? 0;
+        viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, ground + range),
+          orientation: { heading: viewer.camera.heading, pitch: -Math.PI / 2, roll: 0 }, duration: 1.1 });
+        return;
       }
       const pad = Math.max(0.02, (target.east - target.west) * 0.4, (target.north - target.south) * 0.4);
       const rect = Cesium.Rectangle.fromDegrees(Math.max(-180, target.west - pad), Math.max(-89, target.south - pad), Math.min(180, target.east + pad), Math.min(89, target.north + pad));

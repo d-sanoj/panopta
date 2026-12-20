@@ -1,7 +1,5 @@
-// The new sidebar lists every layer by topic. Drawing style and opacity expand beneath the layer row. It sits where the classic rail and drawer were and can be
-// switched back to them at any time (ui.js loads this module only when it is used). The tools that
-// are not about layers (directions, 3D, time, Director, keys) open the classic drawer beside it.
-
+import { cssOf, planFor, rampStops } from "./stylemodel.js";
+import { createDock } from "./workspace-dock.js";
 import * as icons from "./icons.js";
 import { hasArchiveDate } from "./layermodel.js";
 import { CATEGORIES, PICK_FROM, placeLayers } from "./sidebar-topics.js";
@@ -17,14 +15,8 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-const TOOLS = [
-  { id: "navigate", name: "Directions", glyph: "compass" },
-  { id: "globe", name: "3D", glyph: "globe" },
-  { id: "imagery", name: "Time", glyph: "clock" },
-];
-// The "More" menu: every classic panel that is not a layer group.
 const MORE = [
-  ["active", "On the map and Smart layers"], ["context", "View context"], ["library", "Data Library"],
+  ["active", "On the map and Smart layers"], ["library", "Data Library"],
   ["workflows", "Analysis workflows"], ["director", "Director"], ["stories", "Stories"], ["keys", "API keys"],
 ];
 
@@ -43,26 +35,34 @@ export function createSidebar({ layers, ui }) {
   let focus = null; // layer row whose settings are open
   let infoRow = null;
   let infoTimer = 0;
-  let menuOpen = false;
+
 
   const icon = (glyph, color, size = 18) => icons.glyphSvg(glyph, color, size) ?? el("span", { class: "side-a-dot", style: `background:${color}`, "aria-hidden": "true" });
   const onIn = (topic) => topic.available.filter((id) => layers.state(id).selected);
 
   // --- Skeleton ---------------------------------------------------------------------------------
-  const search = el("input", { "data-control": "layers.search", type: "search", class: "side-a-search", placeholder: `Search ${layers.catalog.filter((l) => l.mode !== "reference").length} layers and topics`,
+  const search = el("input", { "data-control": "layers.search", type: "search", class: "side-a-search", placeholder: `Search ${layers.catalog.filter((l) => l.mode !== "reference").length} layers`,
     "aria-label": "Search layers and topics", oninput: () => { query = search.value.trim().toLowerCase(); focus = null; closeInfo(); paintOnMap(); paintBody(); } });
   const onMap = el("div", { class: "side-a-on", "aria-label": "On the map" });
   const jumps = el("nav", { class: "side-a-jumps", "aria-label": "Categories" });
   const body = el("div", { class: "side-a-body" });
   const menu = el("div", { class: "side-a-menu", hidden: true, role: "menu" });
-  const tools = el("nav", { class: "side-a-tools", "aria-label": "Tools" },
-    ...TOOLS.map((tool) => el("button", { "data-control": "panel.tool", type: "button", class: "side-a-tool", "data-glyph": tool.glyph, onclick: () => ui.toggle(tool.id) }, el("span", { class: "side-a-tool-icon" }), tool.name)),
-    el("button", { "data-control": "sidebar.more", type: "button", class: "side-a-tool", "data-glyph": "nodes", "aria-haspopup": "menu", onclick: () => { menuOpen = !menuOpen; paintMenu(); } }, el("span", { class: "side-a-tool-icon" }), "More"));
   const root = el("aside", { class: "side-a", "aria-label": "Layers" },
     el("div", { class: "side-a-head" }, search,
-      el("button", { "data-control": "app.layout", type: "button", class: "icon-button side-a-switch", title: "Switch to the classic sidebar", "aria-label": "Switch to the classic sidebar", onclick: () => ui.setLayout("classic") }, "⇆")),
-    onMap, jumps, body, tools, menu);
+      el("button", { "data-control": "sidebar.expand", type: "button", class: "icon-button side-expand", "aria-label": "Expand layers", "aria-expanded": "false",
+        onclick: (event) => {
+          const tall = root.classList.toggle("is-expanded");
+          event.currentTarget.setAttribute("aria-expanded", String(tall));
+          event.currentTarget.setAttribute("aria-label", tall ? "Collapse layers" : "Expand layers");
+        } }, "⌃"),
+      el("button", { "data-control": "panel.close", type: "button", class: "icon-button side-close", "aria-label": "Close layers" }, "×")),
+    onMap, jumps, body);
   document.body.append(root);
+  menu.append(...MORE.map(([id, name]) => el("button", { "data-control": "sidebar.menu-item", type: "button",
+    role: "menuitem", class: "side-a-menu-item", onclick: () => dock.open(id) }, name)), el("hr"),
+    el("button", { "data-control": "app.layout", type: "button", role: "menuitem", class: "side-a-menu-item",
+      onclick: () => ui.setLayout("classic") }, "Switch to the classic sidebar"));
+  const dock = createDock(ui, root, menu, paintAll);
 
   // --- On the map: one chip per layer that is on ----------------------------------------------
   function countText(st) {
@@ -75,6 +75,7 @@ export function createSidebar({ layers, ui }) {
   function paintOnMap() {
     if (focus && !layers.state(focus.id)?.selected) focus = null;
     const active = layers.active();
+    dock.count(active.length);
     onMap.hidden = !active.length;
     onMap.replaceChildren(...active.map((st) => el("span", { class: `side-a-chip${focus?.id === st.layer.id ? " is-focus" : ""}${st.status === "error" ? " is-error" : ""}` },
       el("button", { "data-control": "layers.chip-settings", type: "button", class: "side-a-chip-main", title: `${st.layer.name}: choose how it is drawn`, onclick: () => openFromChip(st.layer.id) },
@@ -155,6 +156,7 @@ export function createSidebar({ layers, ui }) {
   }
 
   function openFromChip(id) {
+    dock.open("layers");
     const topic = topics.find(item => item.members.includes(id));
     if (!topic) return;
     query = search.value = "";
@@ -189,6 +191,23 @@ export function createSidebar({ layers, ui }) {
 
   // A layer that mixes kinds (fuel, hazard, crime, ...) shows which colour and icon is which.
   function legend(id) {
+    const style = layers.styleOf(id);
+    if (style === "aurora") {
+      return el("p", { class: "side-a-meta" }, "Brighter curtains indicate a higher forecast probability. Motion and height are illustrative. Choose Heat map for the probability surface.");
+    }
+    if (style === "heat" || style?.startsWith("hex")) {
+      const plan = planFor(id);
+      const measured = plan?.average;
+      const stops = rampStops(measured ? plan.ramp : "heat", layers.state(id).layer.color);
+      const low = measured ? plan.low + " " + plan.unit : "Sparse";
+      const high = measured ? plan.high + " " + plan.unit : "Dense";
+      const caption = measured ? "Average " + plan.label.toLowerCase() : style === "heat" ? "Relative density" : "Count per cell";
+      return el("div", { class: "side-a-meta" },
+        el("span", {}, caption + (style === "hex3d" ? " · colour and height" : "")),
+        el("div", { class: "summary-ramp", style: "background:linear-gradient(90deg," + stops.map(cssOf).join(",") + ")" }),
+        el("div", { class: "summary-scale" }, el("span", {}, low), el("span", {}, high)),
+        el("span", {}, "Zoom in for individual reports."));
+    }
     const kinds = layers.kindsOf(id);
     if (kinds.length < 2) return null;
     return el("ul", { class: "side-a-legend", "aria-label": "Legend" },
@@ -349,29 +368,10 @@ export function createSidebar({ layers, ui }) {
     markJump();
   }
 
-  function paintMenu() {
-    menu.hidden = !menuOpen;
-    if (!menuOpen) return;
-    menu.replaceChildren(...MORE.map(([id, name]) => el("button", { "data-control": "sidebar.menu-item", type: "button", role: "menuitem", class: "side-a-menu-item", onclick: () => { menuOpen = false; paintMenu(); ui.toggle(id); } }, name)),
-      el("hr"),
-      el("button", { "data-control": "app.layout", type: "button", role: "menuitem", class: "side-a-menu-item", onclick: () => ui.setLayout("classic") }, "Switch to the classic sidebar"));
-  }
-  document.addEventListener("pointerdown", (event) => {
-    if (menuOpen && !menu.contains(event.target) && !event.target.closest?.(".side-a-tool")) { menuOpen = false; paintMenu(); }
-  });
-
-  function paintToolIcons() {
-    for (const button of tools.querySelectorAll(".side-a-tool")) {
-      const holder = button.querySelector(".side-a-tool-icon");
-      if (!holder.firstChild) { const svg = icons.glyphSvg(button.dataset.glyph, "#ebe8e1", 16); if (svg) holder.append(svg); }
-    }
-  }
-
   function paintAll() {
     paintOnMap();
     paintJumps();
     paintBody();
-    paintToolIcons();
   }
 
   // Layers change often (every refresh); repaint at most a few times a second, and never the field
@@ -383,6 +383,7 @@ export function createSidebar({ layers, ui }) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (pressing) return;
+      if (document.body.dataset.pane !== "layers") { dock.count(layers.active().length); return; }
       paintOnMap();
       paintBody();
     }, 150);
@@ -400,13 +401,12 @@ export function createSidebar({ layers, ui }) {
   layers.onChange(repaintSoon);
   for (const tool of controls) tool.onChange?.(repaintSoon);
 
-  paintAll();
   // The icons come in once their shapes have loaded; until then rows show a coloured dot.
   layers.glyphs().then(() => { if (!root.hidden) paintAll(); });
 
   return {
-    show() { root.hidden = false; paintAll(); },
-    hide() { closeInfo(); root.hidden = true; menuOpen = false; paintMenu(); },
+    show() { root.hidden = false; dock.show(); },
+    hide() { closeInfo(); root.hidden = true; dock.hide(); },
     focus: openFromChip,
     get node() { return root; },
   };

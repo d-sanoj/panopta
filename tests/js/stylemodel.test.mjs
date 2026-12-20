@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AGGREGATE, PLANS, STYLE_NAMES, cellSize, clusterGrid, countLabel, findValueKey, heatImage, hexCorners, hexbin,
+  AGGREGATE, PLANS, STYLE_NAMES, cellSize, clusterGrid, countLabel, findValueKey, heatImage, heatBounds, hexResolution, hexCorners, hexbin,
   latOfY, mercY, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey, valueOf,
 } from "../../app/views/static/earth/stylemodel.js";
 
@@ -78,6 +78,7 @@ test("hexbin counts every point once and averages values", () => {
   assert.equal(bins.reduce((sum, bin) => sum + bin.count, 0), 3);
   const first = bins.find((bin) => bin.count === 2);
   assert.equal(first.sum / first.valued, 3);
+  assert.deepEqual([first.west, first.east, first.south, first.north], [10, 10.01, 50, 50.01]);
   // The hexagon's corners surround its centre.
   const corners = hexCorners(first, 1);
   assert.equal(corners.length, 6);
@@ -155,4 +156,24 @@ test("a reading heat map averages overlapping observations before applying the c
   assert.equal(sample([[5, 5, 0]])[0], 50);
   assert.deepEqual(sample([[5, 5, -10]]).slice(0, 3), [0, 0, 0]);
   assert.ok(sample([[5, 5, -10]])[3] > 0);
+});
+
+test("3D bins respect measured averages and curtains require a probability", () => {
+  assert.ok(stylesFor("earthquakes").includes("hex3d"));
+  assert.ok(stylesFor("weather", { hasValue: true }).includes("hex3d"));
+  assert.ok(!stylesFor("weather").includes("hex3d"));
+  assert.equal(stylesFor("aurora", { hasValue: true, count: 500 })[0], "aurora");
+  assert.ok(!stylesFor("aurora").includes("aurora"));
+});
+
+test("summary geography is independent of row order and heat preserves the basemap", () => {
+  const rows = [[-97, 32], [-97.1, 32.5], [-97.5, 32.2]];
+  const area = heatBounds(rows);
+  assert.ok(area.west < -97.5 && area.east > -97);
+  assert.equal(hexResolution(rows), hexResolution([...rows].reverse()));
+  assert.deepEqual(heatBounds([...rows].reverse()), area);
+  assert.equal(heatBounds([]), null);
+  const image = heatImage(rows, area, 128, 128, rampStops("heat"));
+  assert.ok(image.some((value,i) => i % 4 === 3 && value > 0));
+  assert.ok(image.every((value,i) => i % 4 !== 3 || value <= 174));
 });

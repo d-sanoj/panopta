@@ -16,11 +16,13 @@ export const STYLE_NAMES = {
   hexcount: "Hexagons by count",
   hexvalue: "Hexagons by average value",
   heat: "Heat map",
+  hex3d: "3D hexagons by count",
+  aurora: "Animated forecast curtains",
 };
 // Styles that replace the markers with a summary of many of them.
-export const AGGREGATE = new Set(["cluster", "hexcount", "hexvalue", "heat"]);
+export const AGGREGATE = new Set(["cluster", "hexcount", "hexvalue", "heat", "hex3d", "aurora"]);
 // Styles that need a number on each feature.
-const NEEDS_VALUE = new Set(["size", "ring", "column", "altitude", "hexvalue"]);
+const NEEDS_VALUE = new Set(["size", "ring", "column", "altitude", "hexvalue", "aurora"]);
 // Views from the design that are drawn the same way here: a heading arrow is the icon style (moving
 // things already turn to their course), and a smooth surface is the heat map.
 const ALIAS = { heading: "icon", surface: "heat", trail: "icon", track: "icon", cone: "icon" };
@@ -43,7 +45,7 @@ export const PLANS = {
   "aquatic-invasive-reports": [["hexcount","heat","icon"],null,"",0,1,0,"seq"],
   "argo-floats": [["icon","trail","cluster"],null,"",0,1,0,"seq"],
   "atmospheric-co2": [["label","hexvalue","icon"],"CO₂","ppm",425,428,1,"seq","Latest monthly mean (ppm)"],
-  "aurora": [["surface","hexvalue","heat"],"Probability","%",5,90,0,"aurora"],
+  "aurora": [["aurora","surface","hexvalue","heat"],"Probability","%",5,90,0,"aurora"],
   "austin-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],
   "autobahn": [["icon","pulse","label"],"Delay","min",5,60,0,"heat"],
   "avalanche-danger": [["fill","label"],"Danger","",1,5,0,"heat"],
@@ -263,7 +265,7 @@ export const RAMPS = {
   aurora: ["#0f4a38", "#1fae6b", "#7cf2a0", "#f0ffc0"],
   sky: ["#f5c542", "#d0873d", "#5468b8", "#2a3f9e"],
   green: ["#8c6d62", "#d7b44a", "#8fd16a", "#2fb36b"],
-  heat: ["#5a1a6b", "#c0304f", "#f07a2f", "#ffd24a", "#fff6c0"],
+  heat: ["#40347c", "#8160b3", "#ca5380", "#ed7556", "#ffc266"],
 };
 
 const hexToRgb = (css) => {
@@ -383,6 +385,7 @@ export function stylesFor(layerId, { count = 0, hasValue = false, specialist = f
     if (id === "heat" && plan?.average && !hasValue) continue;
     seen.add(id);
     out.push(id);
+    if (id === "hexcount" || id === "hexvalue") out.push("hex3d");
   }
   return out;
 }
@@ -392,6 +395,31 @@ const RAD = Math.PI / 180;
 const MAX_LAT = 85;
 export const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * RAD) / 2)) / RAD;
 export const latOfY = (y) => (2 * Math.atan(Math.exp(y * RAD)) - Math.PI / 2) / RAD;
+
+// Keep the kernel and density scale tied to the loaded data, so panning
+// and zooming never move a hotspot or recolour a sparse neighbourhood.
+export function heatBounds(rows) {
+  let west = 180, east = -180, south = 90, north = -90;
+  for (const [lon, lat] of rows) {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    west = Math.min(west, lon); east = Math.max(east, lon);
+    south = Math.min(south, lat); north = Math.max(north, lat);
+  }
+  if (west > east) return null;
+  const pad = Math.max(0.01, Math.max(east - west, north - south) / 32);
+  return { west: Math.max(-180, west - pad), east: Math.min(180, east + pad),
+    south: Math.max(-90, south - pad), north: Math.min(90, north + pad) };
+}
+
+// Size hexagons from the data extent, never the camera. Quantize the
+// resolution to avoid changing the grid with every small feed update.
+export function hexResolution(rows) {
+  const extent = heatBounds(rows);
+  if (!extent) return 1;
+  const span = Math.max(extent.east - extent.west, extent.north - extent.south);
+  if (span <= 0.021) return 0.125; // A single location has no extent to scale from.
+  return 2 ** Math.round(Math.log2(Math.max(1 / 256, Math.min(2, span / 96))));
+}
 
 /** Cell size in degrees for clusters and hexagons at a camera height: about 60 pixels on screen. */
 export function cellSize(cameraHeight) {
@@ -423,9 +451,15 @@ export function hexbin(points, size) {
     let bin = bins.get(key);
     if (!bin) {
       const cx = h * Math.sqrt(3) * (q + r / 2), cy = h * 1.5 * r;
-      bin = { lon: cx, lat: latOfY(cy), cy, count: 0, sum: 0, valued: 0, q, r };
+      bin = { lon: cx, lat: latOfY(cy), cy, count: 0, sum: 0, valued: 0, q, r, west: lon, east: lon, south: lat, north: lat };
       bins.set(key, bin);
     }
+    // Clicking the cell should frame its actual readings, including a
+    // single point sitting at the edge of the hexagon.
+    bin.west = Math.min(bin.west, lon);
+    bin.east = Math.max(bin.east, lon);
+    bin.south = Math.min(bin.south, lat);
+    bin.north = Math.max(bin.north, lat);
     bin.count += 1;
     if (Number.isFinite(value)) { bin.sum += value; bin.valued += 1; }
   }
@@ -541,7 +575,7 @@ export function heatImage(points, rect, width, height, stops, radius = Math.max(
     const t = coverage ? normalize(v / coverage[i], scale.low, scale.high) : Math.min(1, Math.sqrt(v / top));
     const [r, g, b] = rampAt(stops, t);
     rgba[i * 4] = r; rgba[i * 4 + 1] = g; rgba[i * 4 + 2] = b;
-    rgba[i * 4 + 3] = Math.round(255 * Math.min(0.85, 0.15 + (coverage ? Math.sqrt(Math.min(1, coverage[i])) : t) * 0.8));
+    rgba[i * 4 + 3] = Math.round(255 * 0.68 * (coverage ? Math.sqrt(Math.min(1, coverage[i])) : t));
   }
   return rgba;
 }

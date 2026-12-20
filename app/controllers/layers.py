@@ -12,7 +12,7 @@ from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import ais_replay, rasters
 from app.services.selections import ResultSets
-from app.services import aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
+from app.services import addresses, aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
@@ -689,11 +689,11 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
         local = await run_in_threadpool(places.local_places, q, near=point_near)
     except CoordinateError as error:
         raise HTTPException(422, str(error)) from error
-    if bundled or local and (local[0].properties.get("Kind") == "coordinates" or not normalized_address(q)[0]):
+    if bundled or local and (local[0].properties.get("Kind") == "coordinates" or not addresses.normalize(q)[0]):
         return local
     client = request.app.state.feed_client
     try:
-        snapshot = await client.snapshot(("place-v2", q.casefold(), suggest), 300 if suggest else 3600,
+        snapshot = await client.snapshot(("place-v3", q.casefold(), suggest), 300 if suggest else 3600,
             lambda: remote_place_results(client, q, suggest=suggest))
     except FeedError as error:
         raise HTTPException(404 if "No place" in str(error) else 502, str(error)) from error
@@ -721,25 +721,6 @@ async def region_outline(request: Request, q: Annotated[str, Query(min_length=2,
         raise HTTPException(502, "The region lookup (OpenStreetMap Nominatim) did not answer.") from error
 
 
-ADDRESS_NUMBER = re.compile(r"^(\d+[a-z]?)\s+(?=[\w])", re.IGNORECASE)
-STREET_SUFFIXES = {
-    "ave": "avenue", "blvd": "boulevard", "ct": "court", "dr": "drive", "ln": "lane",
-    "pkwy": "parkway", "rd": "road", "st": "street", "ter": "terrace",
-}
-STREET_SUFFIX = re.compile(r"\b(" + "|".join(STREET_SUFFIXES) + r")\.?(?=,|\s|$)", re.IGNORECASE)
-
-
-def expand_street_suffixes(text):
-    return STREET_SUFFIX.sub(lambda suffix: STREET_SUFFIXES[suffix[1].casefold()], text)
-
-
-def normalized_address(query):
-    number = ADDRESS_NUMBER.match(query)
-    if not number or not any(ch.isalpha() for ch in query[number.end():]):
-        return None, query
-    return number[1].casefold(), expand_street_suffixes(" ".join(query.split()))
-
-
 async def remote_place_results(client, q, *, suggest=False):
     remote, note = await remote_places(client, q, suggest=suggest)
     if not remote:
@@ -764,7 +745,7 @@ async def nominatim_places(client, q):
         if number and street:
             name = f"{number} {street}"
             locality = address.get("city") or address.get("town") or address.get("village")
-            rest = ", ".join(filter(None, (locality, address.get("state"), address.get("postcode"))))
+            rest = ", ".join(filter(None, (locality, address.get("state"), address.get("postcode"), address.get("country"))))
         features.append(surface.point(lon, lat, name, rest or row.get("type", "Place"),
             Kind=row.get("addresstype") or row.get("type") or "place",
             Zoom=17 if number and street else 15, **{"House number": number, "Street": street}))
@@ -772,12 +753,14 @@ async def nominatim_places(client, q):
 
 
 async def remote_places(client, q, *, suggest=False):
-    number, query = normalized_address(q)
+    number, query = addresses.normalize(q)
     providers = [surface.place_search]
     if not suggest:
         providers.append(nominatim_places)
     tasks = [asyncio.create_task(asyncio.wait_for(provider(client, query), 7)) for provider in providers]
     failures = 0
+    candidates = []
+    choices = []
     try:
         for finished in asyncio.as_completed(tasks):
             try:
@@ -786,17 +769,24 @@ async def remote_places(client, q, *, suggest=False):
                 failures += 1
                 continue
             if number:
-                search_street = query.partition(" ")[2].casefold()
-                features = [feature for feature in features
-                            if str(feature.properties.get("House number", "")).casefold() == number
-                            and (street := feature.properties.get("Street"))
-                            and re.match(re.escape(expand_street_suffixes(street.casefold())) + r"(?=$|[ ,])",
-                                         search_street)]
+                candidates.extend(features)
+                matches = [f for f in features if addresses.match(f, number, query)]
+                verified = [f for f in matches if f.properties["Locality verified"]]
+                if verified:
+                    return verified, None
+                choices.extend(matches)
+                continue
             if features:
                 return features, None
     finally:
         for task in tasks:
             task.cancel()
+    if choices:
+        return list({tuple(f.geometry["coordinates"]): f for f in choices}.values()), None
+    if number and not suggest and candidates:
+        matches = await addresses.nearby_match(client, candidates, number, query)
+        if matches:
+            return matches, None
     if failures == len(tasks):
         return [], "The place search services did not answer. Try again in a moment."
     return [], None

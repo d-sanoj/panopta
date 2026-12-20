@@ -3,6 +3,7 @@
 import math
 from datetime import UTC, datetime
 
+import pytest
 from sgp4.api import WGS72, Satrec
 
 from app.services.feeds import orbits
@@ -34,3 +35,23 @@ def test_elliptical_ring_keeps_real_heights():
     ring = orbits.orbit_ring(model, datetime(2026, 12, 9, 12, tzinfo=UTC), period)
     heights = [point[2] / 1000 for point in ring]
     assert min(heights) < 2_000 and max(heights) > 30_000  # not one height all round
+
+
+@pytest.mark.asyncio
+async def test_multi_day_orbit_samples_both_apsides_in_single_and_class_views(monkeypatch):
+    # Synthetic 60-hour ellipse starting near apogee. One day misses perigee entirely.
+    lines = (MOLNIYA[0], MOLNIYA[1].replace(" 10.0000  2.00600000", "180.0000  0.40000000"))
+    model = Satrec.twoline2rv(*lines, WGS72)
+    epoch = datetime(2026, 12, 9, 12, tzinfo=UTC)
+
+    async def rows(client, layer_id, ids):
+        return [("Test ellipse", *lines)]
+
+    monkeypatch.setattr(orbits, "_rows_for", rows)
+    ring = orbits.orbit_ring(model, epoch, 2 * math.pi / model.no_kozai)
+    group = await orbits.class_rings(None, "sat-gnss", epoch)
+    flat = group["rings"][0]["points"]
+    for points in (ring, [flat[i:i + 3] for i in range(0, len(flat), 3)]):
+        assert points[0] == points[-1]
+        assert min(p[2] for p in points) < 20_000_000
+        assert max(p[2] for p in points) > 120_000_000

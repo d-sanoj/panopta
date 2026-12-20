@@ -1,18 +1,19 @@
 // The one search box in the top bar. It finds places, views, layers, aircraft and coordinates as you type,
 // offers the places you went to lately when it is empty, and can hand what you typed to the assistant. Without an AI
 // it is basic search: places by name and one layer's switch (basic.js), and the rest of this file's rows are left out.
-// It never guesses from the words whether they are a request: a row whose name is what you typed (a place,
-// layer, view, flight or coordinates) comes first, and otherwise the assistant does, which reads anything,
-// misspellings included. ranked(), named() and readPoint() are pure, so they are tested without a page.
+// Local names and coordinates take priority. Questions go to the configured assistant, while
+// house numbers need an explicit, full address lookup even after suggestions have finished.
 
-import { getJSON, isShortPlusCode, placeSearchUrl } from "./net.js";
+import { getJSON, isShortPlusCode, placeSearchUrl, addressQuery } from "./net.js";
 import { control } from "./controls.js";
 import { createBasic, STATUS } from "./basic.js";
 
 const RECENT_KEY = "panopta.recentPlaces";
 const MAX_RECENT = 5;
 const MAX_ROWS = 8;
-const addressQuery = (text) => /^\d+[a-z]?\s+.*[a-z]/i.test(text);
+const unified = () => document.body.classList.contains("layout-new");
+const basicOpen = () => unified() && document.body.classList.contains("has-ask");
+const directRequest = (q) => q.length > 100 || /^(?:show me|please|what|where|how|which|why|when|can you|could you|highlight|compare|isolate|draw|mark|find the)\b/i.test(q);
 
 // Simple line icons, 24 units square.
 const ICONS = {
@@ -83,8 +84,10 @@ export function createSearch({ earth, layers, air, say, api }) {
   const input = form.querySelector("input");
   const list = document.querySelector("#search-results");
   form.prepend(lineIcon("search"));
+  let markAddress;
   let ask = null, hasAI = () => false, refreshAI = () => {}; // set by the assistant; hasAI reads its real state
   let rows = [], active = -1, timer = 0, controller = null;
+  let focusing = false;
   let searching = false, runWhenReady = false, arrowed = false; // arrowed: the marked row was picked with the arrow keys
 
   // --- What each kind of row does -------------------------------------------------------------
@@ -97,9 +100,10 @@ export function createSearch({ earth, layers, air, say, api }) {
 
   function flyToPlace(place) {
     const recent = [place, ...readRecent().filter((other) => other.title !== place.title || other.sub !== place.sub)].slice(0, MAX_RECENT);
-    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* storage blocked */ }
+    try { if (!place.address) localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* storage blocked */ }
     const { lon, lat, zoom } = place;
-    earth.flyTo({ lon, lat, range: Math.max(600, 40075016 / 2 ** zoom * 1.4), pitch: zoom > 13 ? -35 : -55, heading: zoom > 13 ? 20 : 0 });
+    if (place.address) markAddress?.({ name: place.title, subtitle: place.sub, lat, lon, kind: "address" });
+    earth.flyTo({ lon, lat, range: place.address ? 220 : Math.max(600, 40075016 / 2 ** zoom * 1.4), pitch: place.address ? -72 : zoom > 13 ? -35 : -55, heading: zoom > 13 ? 20 : 0 });
   }
 
   const viewRow = (view) => ({ kind: "view", title: view.name, hint: "View", run: () => flyToView(view) });
@@ -130,6 +134,8 @@ export function createSearch({ earth, layers, air, say, api }) {
   // --- The list -------------------------------------------------------------------------------
   const isOpen = () => !list.hidden;
   function close() {
+    clearTimeout(timer);
+    controller?.abort();
     list.hidden = true;
     input.setAttribute("aria-expanded", "false");
     setActive(-1);
@@ -145,10 +151,9 @@ export function createSearch({ earth, layers, air, say, api }) {
 
   function choose(row) {
     runWhenReady = false;
-    clearTimeout(timer);
-    controller?.abort();
     close();
     input.blur();
+    if (unified()) input.value = "";
     row.run();
   }
 
@@ -192,18 +197,48 @@ export function createSearch({ earth, layers, air, say, api }) {
       { heading: "Go to", rows: views().slice(0, recent.length ? 3 : 6).map(viewRow) }], { ready: false });
   }
 
-  function showFound(q, places = [], submitted = false) {
+  function showFound(q, places = []) {
     const found = ranked([...localRows(q), ...places], q).slice(0, MAX_ROWS);
-    const address = addressQuery(q);
     // Ask waits until the places are in, so rows do not move under the pointer. Then it comes first unless a
     // row is named by what was typed: "Paris" flies, "quakes in chile" and "efiel tower" go to the assistant.
     const question = ask && !searching ? [askRow(q)] : [];
     const first = question.length && !found.some((row) => named(row, q));
     const note = searching ? "Searching…" : found.length || q.length < 3 ? ""
-      : address ? (submitted ? "No exact address found." : "Press Enter to look up this address.")
       : "No place, layer or flight has that name.";
     show([{ rows: first ? [...question, ...found] : [...found, ...question] }], { note });
   }
+
+  // A house number needs the submitted geocoder query. Never send a miss to a model
+  // or treat the first result in another town as a confirmed address.
+  async function addressLookup(q) {
+    clearTimeout(timer);
+    controller?.abort();
+    if (q.length > 100) {
+      show([], { note: "Shorten the address to 100 characters. Leave out the apartment number." });
+      return;
+    }
+    const mine = controller = new AbortController();
+    show([], { note: "Checking the house number and street…" });
+    try {
+      const data = await getJSON(placeSearchUrl(api, q), { signal: mine.signal });
+      if (mine.signal.aborted || input.value.trim() !== q) return;
+      const matches = (Array.isArray(data) ? data : data.features ?? []).filter(f =>
+        f.geometry?.type === "Point" && f.properties?.["House number"] && f.properties.Street);
+      const choices = matches.map(({ properties: p, geometry }) => placeRow({
+        title: p.title, sub: p.subtitle, lon: geometry.coordinates[0], lat: geometry.coordinates[1], zoom: 18, address: true,
+      }));
+      if (choices.length === 1 && matches[0].properties["Locality verified"]) {
+        choose(choices[0]);
+        say("Located " + choices[0].title + " · " + choices[0].sub);
+        return;
+      }
+      offered = q;
+      show([{ rows: choices }], { ready: false, note: choices.length ? "Confirm the city and street before flying." : addressMiss });
+    } catch (error) {
+      if (!mine.signal.aborted) show([], { note: error.status === 404 ? addressMiss : error.message });
+    }
+  }
+  const addressMiss = "No matching house number. Check the street, city and postal code, or try coordinates.";
 
   async function searchPlaces(q, { submitted = false } = {}) {
     controller?.abort();
@@ -219,7 +254,7 @@ export function createSearch({ earth, layers, air, say, api }) {
     } catch { /* no place matched, or the search is down: layers and call signs still show */ }
     if (controller !== mine || mine.signal.aborted || input.value.trim() !== q) return;
     searching = false;
-    showFound(q, places, submitted);
+    showFound(q, places);
     if (runWhenReady && rows.length) choose(rows[0]);
     runWhenReady = false;
   }
@@ -244,9 +279,21 @@ export function createSearch({ earth, layers, air, say, api }) {
     runWhenReady = false;
     const q = input.value.trim();
     offered = null;
+    arrowed = false;
+    if (addressQuery(q)) {
+      searching = false;
+      show([], { note: "Add a city or postal code, then press Enter to find the building." });
+      return;
+    }
+    if (hasAI() && directRequest(q)) {
+      searching = false;
+      show([{ rows: [askRow(q)] }]);
+      return;
+    }
     if (!q) { showStart(); return; }
     if (!hasAI()) {
       searching = false;
+      show([], { ready: false });
       if (q.length >= 2) timer = setTimeout(() => searchBasic(q), 200);
       return;
     }
@@ -255,21 +302,33 @@ export function createSearch({ earth, layers, air, say, api }) {
     if (searching) timer = setTimeout(() => searchPlaces(q), 260);
   });
   input.addEventListener("focus", () => { refreshAI(); });
-  input.addEventListener("focus", () => { if (input.value.trim()) input.dispatchEvent(new Event("input")); else showStart(); });
+  input.addEventListener("focus", () => { if (focusing) return; if (input.value.trim()) input.dispatchEvent(new Event("input")); else showStart(); });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const row = rows[Math.max(0, active)];
     const q = input.value.trim();
     if (!q && active < 0) return;
+    if (addressQuery(q)) {
+      if (offered === q && active >= 0 && arrowed) choose(rows[active]);
+      else void addressLookup(q);
+      return;
+    }
+    if (hasAI() && directRequest(q) && !arrowed) { choose(askRow(q)); return; }
+    if (!hasAI() && basicOpen() && q && !arrowed) {
+      clearTimeout(timer);
+      close();
+      ask?.(q);
+      return;
+    }
     if (!hasAI()) {
       clearTimeout(timer);
       if (active >= 0 && rows[active] && (offered === q || arrowed || !q)) choose(rows[active]);
       else if (q.length >= 2) void searchBasic(q, true);
       return;
     }
-    // Enter with nothing picked waits for the full place search (it finds addresses the suggestions do not),
+    // Enter with nothing picked waits for the full place search,
     // then takes the first row: a named match, or the assistant.
-    const lookUp = searching || !row || (row.kind !== "ask" && !named(row, q));
+    const lookUp = searching || !row || (row.kind === "ask" && row.title !== q) || (row.kind !== "ask" && !named(row, q));
     if (q.length >= 3 && !readPoint(q) && lookUp && active <= 0) {
       clearTimeout(timer);
       runWhenReady = true;
@@ -281,7 +340,7 @@ export function createSearch({ earth, layers, air, say, api }) {
     if (row) choose(row);
   });
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { close(); input.blur(); }
+    if (event.key === "Escape") { if (isOpen()) event.preventDefault(); close(); input.blur(); }
     arrowed = (event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length > 0 || (arrowed && event.key === "Enter");
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length) {
       event.preventDefault();
@@ -295,7 +354,13 @@ export function createSearch({ earth, layers, air, say, api }) {
   document.addEventListener("pointerdown", (event) => { if (!form.contains(event.target)) close(); });
 
   return {
-    onAsk(handler, { ready = () => false, refresh = () => {} } = {}) { ask = handler; hasAI = ready; refreshAI = refresh; },
+    focusComposer() { focusing = true; input.focus(); focusing = false; close(); },
+    onAsk(handler, { ready = () => false, refresh = () => {}, mark } = {}) {
+      ask = handler;
+      hasAI = ready;
+      refreshAI = refresh;
+      markAddress = mark;
+    },
     basic,
     /** What is typed now, taken out of the box (the Ask button sends it along). */
     take() { const text = input.value.trim(); input.value = ""; close(); return text; },

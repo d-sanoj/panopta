@@ -29,3 +29,9 @@ test("coordinates are read only when they are on Earth", () => {
   assert.equal(readPoint("127, 86"), null);
   assert.equal(readPoint("Paris"), null);
 });
+
+test("numbered addresses are distinct from map commands and coordinates", async () => {
+  const { addressQuery } = await import("../../app/views/static/earth/net.js");
+  for (const text of ["1600 Pennsylvania Ave NW, Washington DC", "12A High St", "10-14 Baker Road"]) assert.equal(addressQuery(text), true);
+  for (const text of ["40 N, 74 W", "32.5, -96.5", "5 fastest aircraft", "150 km of Dallas", "5 flights in India"]) assert.equal(addressQuery(text), false);
+});

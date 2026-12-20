@@ -279,9 +279,10 @@ def orbit_ring(model, epoch, period_min, steps=360):
     satellite stays on it. The ring drifts only by the slow J2 precession."""
     jd0, fraction0 = julian(epoch)
     sidereal = gmst(jd0, fraction0)
-    span = min(period_min, 24 * 60) * 60
+    # Only the Earth-relative forecast is limited to a day. CXO takes over two.
+    span = period_min * 60
     ring = []
-    for step in range(steps + 1):
+    for step in range(steps):
         moment = epoch + timedelta(seconds=span * (step / steps - 0.5))
         jd, fraction = julian(moment)
         error, position, _ = model.sgp4(jd, fraction)
@@ -289,6 +290,9 @@ def orbit_ring(model, epoch, period_min, steps=360):
             continue
         lat, lon, alt = geodetic(position, sidereal)
         ring.append([round(lon, 4), round(lat, 4), round(alt * 1000)])
+    # Repeat the first vertex so orbital precession leaves no visible seam.
+    if len(ring) == steps and ring:
+        ring.append(ring[0].copy())
     return ring
 
 
@@ -483,14 +487,16 @@ async def class_rings(client, layer_id, when, steps=96, limit=MAX_CLASS_RINGS):
     rings = []
     for index in order:
         model = models[index]
-        period = min(2 * math.pi / model.no_kozai, 24 * 60) * 60  # seconds
-        offsets = (np.arange(steps + 1) / steps - 0.5) * period / 86400.0
-        errors, positions, _ = model.sgp4_array(np.full(steps + 1, jd0), fraction0 + offsets)
+        period = 2 * math.pi / model.no_kozai * 60  # seconds
+        offsets = (np.arange(steps) / steps - 0.5) * period / 86400.0
+        errors, positions, _ = model.sgp4_array(np.full(steps, jd0), fraction0 + offsets)
         good = (errors == 0) & np.isfinite(positions).all(axis=1)
         if good.sum() < steps * 0.8:
             continue
         lat, lon, alt = _geodetic_many(positions[good], sidereal)
         flat = np.column_stack([np.round(lon, 3), np.round(lat, 3), np.round(alt * 1000)]).ravel().tolist()
+        if good.all():
+            flat.extend(flat[:3])
         rings.append({"id": model.satnum, "name": names[index], "alt_km": round(float(np.median(alt)), 1), "points": flat})
     return {"layer": layer_id, "epoch": when.timestamp(), "total": total, "shown": len(rings), "rings": rings}
 

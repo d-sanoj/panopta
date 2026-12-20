@@ -458,3 +458,33 @@ async def test_search_of_a_large_area_skips_sentinel2(feed):
     result, calls = await run(latest.search, feed, [0, 40, 8, 46], 30, routes=[("GET", r"cmr\.earthdata", answer({"items": []}))])
     assert all(call.request.method == "GET" for call in calls.calls)
     assert "zoom in under 400 km" in result["notes"][0] and result["best"].startswith("viirs:")
+
+
+def test_address_number_direction_and_postcode(app_with):
+    rows = [{"geometry": {"type": "Point", "coordinates": [-77.0365, 38.8976]},
+             "properties": {"housenumber": number, "street": road, "city": "Washington",
+                            "state": "District of Columbia", "postcode": code}}
+            for number, road, code in [("1600", "Pennsylvania Avenue Northwest", "20500"),
+                                       ("1601", "Pennsylvania Avenue Northwest", "20500"),
+                                       ("1600", "Pennsylvania Avenue Southeast", "20500"),
+                                       ("1600", "Pennsylvania Avenue Northwest", "12345")]]
+    client = app_with(("GET", r"photon\.komoot\.io", answer({"features": rows})), ("GET", r"nominatim", answer([])))
+    query = "1600 Pennsylvania Ave. NW, Suite 45, Washington, DC 20500"
+    match, = client.get("/api/v1/places", params={"q": query}).json()
+    assert match["properties"]["Locality verified"] is True
+    assert match["properties"]["Zoom"] == 18
+    assert all("Suite" not in call.request.url.params.get("q", "") for call in client.calls)
+
+
+def test_address_street_only_requires_matching_house_from_tiles(app_with, monkeypatch):
+    road = {"geometry": {"type": "Point", "coordinates": [-77.036, 38.897]},
+            "properties": {"name": "Pennsylvania Avenue Northwest", "type": "street"}}
+    client = app_with(("GET", r"photon\.komoot\.io", answer({"features": [road]})), ("GET", r"nominatim", answer([])))
+    tile = point(-77.0365, 38.8976, "1600 Pennsylvania Avenue Northwest", "Washington, 20500, US",
+                 street="Pennsylvania Avenue Northwest", address="1600 Pennsylvania Avenue Northwest")
+    monkeypatch.setattr(places, "overture_addresses", returns([tile]))
+    query = "1600 Pennsylvania Ave NW, Washington 20500"
+    found, = client.get("/api/v1/places", params={"q": query}).json()
+    assert found["geometry"]["coordinates"] == [-77.0365, 38.8976]
+    assert found["properties"]["Locality verified"]
+    assert client.get("/api/v1/places", params={"q": query.replace("1600", "1602")}).status_code == 404

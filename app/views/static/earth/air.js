@@ -213,12 +213,12 @@ export function createAir(earth, layers, { api, say }) {
     scene.requestRender();
   }
 
-  function addSelectedPath(name, coordinates) {
+  function addSelectedPath(name, coordinates, livePositions) {
     selectedPath.push(viewer.entities.add({
       name, show: !replaying && !follow,
       polyline: {
-        positions: Cesium.Cartesian3.fromDegreesArrayHeights(coordinates),
-        width: 4,
+        positions: livePositions ?? Cesium.Cartesian3.fromDegreesArrayHeights(coordinates),
+        width: 3,
         material: new Cesium.PolylineOutlineMaterialProperty({
           color: Cesium.Color.fromCssColorString("#f2c14e"),
           outlineColor: Cesium.Color.fromCssColorString("#301d09"),
@@ -272,12 +272,22 @@ export function createAir(earth, layers, { api, say }) {
   }
   document.addEventListener("earth:results", clearRoutes);
 
-  async function showSelectedPath(feature) {
+  async function showSelectedPath(feature, layerId) {
     clearSelectedPath();
-    // The live icon keeps its reported position.
-    const coordinates = routeArc(feature);
-    if (coordinates) {
-      addSelectedPath("Estimated flight route", coordinates);
+    // The airports describe an estimate, not a track. Join two geodesic
+    // legs at the actual moving symbol, including its displayed altitude.
+    const p = feature.properties;
+    if (planeFrom(feature).route) {
+      const key = keyOf(feature);
+      const from = Cesium.Cartesian3.fromDegrees(p._from_lon, p._from_lat);
+      const to = Cesium.Cartesian3.fromDegrees(p._to_lon, p._to_lat);
+      const positions = new Cesium.CallbackProperty(() => {
+        const item = byLayer.get(layerId)?.planes.get(key);
+        if (!item) return [];
+        const [lon, lat, alt] = positionAt(item.plane, document.timeline.currentTime ?? performance.now());
+        return [from, Cesium.Cartesian3.fromDegrees(lon, lat, alt * exaggeration), to];
+      }, false);
+      addSelectedPath("Estimated flight route", null, positions);
       return;
     }
     // Without both airports, show the reported flight track if available.
@@ -591,7 +601,8 @@ export function createAir(earth, layers, { api, say }) {
 
   function now3() {
     if (!follow) return null;
-    const t = performance.now();
+    // The tracked camera, model callbacks and reticle must sample one frame time.
+    const t = document.timeline.currentTime ?? performance.now();
     const [lon, lat, alt] = positionAt(follow.plane, t);
     const c = follow.correction;
     if (!c) return [lon, lat, alt];
@@ -937,10 +948,9 @@ export function createAir(earth, layers, { api, say }) {
     setExaggeration(value) { exaggeration = value; },
     setReplaying,
     get replaying() { return replaying; },
-    // Where an aircraft is drawn now, for markers that sit on it.
-    // Computed fresh each frame from the same motion as the drawn aircraft (the followed one included,
-    // with its smoothing), so a ring on it never lags or wobbles.
-    positionOf(key) {
+    // The ring follows the drawn icon. Other callers may need a fresh position
+    // even for off-screen aircraft skipped by moveAll.
+    positionOf(key, drawSelection = false, layerId) {
       if (follow?.key === key) {
         const here = now3();
         if (here) return Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration);
@@ -948,6 +958,11 @@ export function createAir(earth, layers, { api, say }) {
       for (const entry of byLayer.values()) {
         const item = entry.planes.get(key);
         if (!item) continue;
+        if (layerId && entry !== byLayer.get(layerId)) continue;
+        if (drawSelection) {
+          place(item, document.timeline.currentTime ?? performance.now());
+          return item.billboard.position;
+        }
         const [lon, lat, alt] = positionAt(item.plane, performance.now());
         return Cesium.Cartesian3.fromDegrees(lon, lat, alt * exaggeration);
       }

@@ -232,6 +232,8 @@ async def place_search(client, query):
         props = row["properties"]
         name, number, street = props.get("name"), props.get("housenumber"), props.get("street")
         subtitle = ", ".join(str(props[key]) for key in ("city", "state", "country") if props.get(key))
+        if number and street and props.get("postcode"):
+            subtitle = f"{subtitle}, {props['postcode']}"
         if number and street:
             name = f"{number} {street}"
         features.append(shape(row.get("geometry"), name, subtitle, Kind=props.get("type"),

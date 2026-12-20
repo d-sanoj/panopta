@@ -41,11 +41,38 @@ export function createAssistant(app, { api, say }) {
   const form = bar.querySelector("form");
   const input = bar.querySelector("input");
   const mic = bar.querySelector(".ask-mic");
+  const shared = document.querySelector("#search-input");
+  const unified = () => document.body.classList.contains("layout-new");
+  const history = control("assistant.history", document.createElement("button"));
+  history.type = "button";
+  history.className = "ask-history";
+  function expand(on) {
+    bar.classList.toggle("show-history", on);
+    history.setAttribute("aria-expanded", String(on));
+    history.textContent = on ? "Compact" : "Details";
+    thread.scrollTop = on ? thread.scrollHeight : 0;
+  }
+  history.addEventListener("click", () => expand(!bar.classList.contains("show-history")));
+  bar.querySelector(".ask-new").before(history);
   const output = bar.querySelector(".ask-reply"); // always the newest reply; earlier ones are kept above it
   const thread = bar.querySelector(".ask-thread");
   const opening = bar.querySelector(".ask-start");
   const fresh = bar.querySelector(".ask-new");
   const foot = bar.querySelector(".ask-foot");
+  const originalPlaceholder = shared.placeholder;
+  function syncComposer() {
+    if (unified()) {
+      history.before(mic);
+      shared.placeholder = ready() ? "Ask or search places, addresses, layers" : "Search addresses, places, layers";
+      shared.maxLength = 600;
+    } else {
+      form.querySelector(".ask-send").before(mic);
+      shared.placeholder = originalPlaceholder;
+      shared.maxLength = 200;
+    }
+  }
+  const layoutToggle = document.querySelector("#layout-toggle");
+  if (layoutToggle) new MutationObserver(syncComposer).observe(layoutToggle, { attributeFilter: ["aria-pressed"] });
   mic.append(lineIcon("mic"));
   bar.querySelector(".ask-send").append(lineIcon("send"));
   fresh.append(lineIcon("fresh"));
@@ -173,6 +200,7 @@ export function createAssistant(app, { api, say }) {
   const mode = () => (ready() ? "ai" : `basic ${provider} ${provider === "local" ? local.state : cloudStates[provider]?.state}`);
   function paintStart() {
     painted = mode();
+    syncComposer();
     input.placeholder = ready() ? "Ask, or say what to show" : "Find a place, or turn a layer on or off";
     if (!ready()) {
       const how = provider === "local" && !["error", "disabled"].includes(local.state) ? "The local AI is getting ready. What you type now is searched, not kept for it."
@@ -222,7 +250,7 @@ export function createAssistant(app, { api, say }) {
   }
   paintStart();
 
-  const follow = () => { thread.scrollTop = thread.scrollHeight; };
+  const follow = () => { thread.scrollTop = unified() && !bar.classList.contains("show-history") ? 0 : thread.scrollHeight; };
   new MutationObserver(follow).observe(output, { childList: true, characterData: true, subtree: true });
 
   function bubble(className, text) {
@@ -234,6 +262,7 @@ export function createAssistant(app, { api, say }) {
   function beginTurn(text) {
     opening.hidden = true;
     fresh.hidden = false;
+    expand(false);
     if (output.textContent.trim()) output.before(bubble("ask-past", output.textContent));
     for (const node of [...thread.children].slice([...thread.children].indexOf(output) + 1)) if (node !== steps) output.before(node);
     output.before(bubble("ask-said", text));
@@ -257,7 +286,9 @@ export function createAssistant(app, { api, say }) {
     output.textContent = "";
     opening.hidden = false;
     fresh.hidden = true;
-    input.focus();
+    expand(true);
+    if (unified()) ui.search.focusComposer();
+    else input.focus();
   });
 
   function showBar(on) {
@@ -274,19 +305,31 @@ export function createAssistant(app, { api, say }) {
   bar.querySelector(".ask-close").addEventListener("click", closeBar);
   // The search box hands its words over, by its Ask row or the Ask button beside them.
   function take(text) {
-    openBar();
+    if (unified()) {
+      showBar(true);
+      expand(!ready());
+    } else {
+      openBar();
+      input.value = text;
+    }
     voiceUsed = false;
-    input.value = text;
-    ask(text);
+    if (!ready()) { void basicAsk(text); return; }
+    submitText(text);
   }
-  ui.search?.onAsk(take, { ready, refresh: refreshProviders });
+  ui.search?.onAsk(take, { ready, refresh: refreshProviders, mark: placemarks.mark });
 
   function openBar() {
     showBar(true);
-    input.focus();
+    expand(true);
+    if (unified()) ui.search.focusComposer();
+    else input.focus();
     warm();
   }
   button.addEventListener("click", () => {
+    if (unified() && shared.value.trim()) {
+      shared.form.requestSubmit();
+      return;
+    }
     const typed = ui.search?.take();
     if (typed) take(typed);
     else if (bar.hidden) openBar();
@@ -311,7 +354,7 @@ export function createAssistant(app, { api, say }) {
     placemarks.mark(place);
     const city = place.kind === "city" || place.kind === "country" || place.kind === "state";
     // A whole country or state is seen from high up, not from above the field at its middle.
-    const range = view === "street" ? 700 : place.kind === "country" ? 2.6e6 : place.kind === "state" ? 8e5 : view === "overview" ? 6e5 : view === "city" && city ? 12000 : view === "city" ? 2500 : 6000;
+    const range = place.kind === "address" ? 220 : view === "street" ? 700 : place.kind === "country" ? 2.6e6 : place.kind === "state" ? 8e5 : view === "overview" ? 6e5 : view === "city" && city ? 12000 : view === "city" ? 2500 : 6000;
     earth.flyTo({ lon: place.lon, lat: place.lat, range, pitch: view === "overview" ? -70 : -35,
       duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1.15 });
     return place;
@@ -1423,7 +1466,8 @@ export function createAssistant(app, { api, say }) {
       const finished = (lastRun?.request === text ? lastRun.rounds : []).flatMap((round) => round.calls).filter((call) => call.status === "done").map((call) => call.label);
       const note = [error.message, finished.length ? `Done before it stopped: ${finished.join("; ")}.` : "Nothing was changed."].join(" ");
       output.textContent = note;
-      input.value ||= text;
+      if (unified()) shared.value ||= text;
+      else input.value ||= text;
       readAt = 0;
       showOrb(error.message, false);
       setTimeout(() => { if (!listening) orb.hidden = true; }, 4500);
@@ -1440,8 +1484,11 @@ export function createAssistant(app, { api, say }) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     voiceUsed = false;
-    // During a live voice session, typing joins that conversation.
-    const text = input.value.trim();
+    submitText(input.value.trim());
+  });
+
+  // Both the classic form and the shared search field join a live conversation when one is running.
+  function submitText(text) {
     if (!text) return;
     const before = output.textContent;
     if (realtime?.sendText(text)) {
@@ -1451,7 +1498,7 @@ export function createAssistant(app, { api, say }) {
       return;
     }
     ask(text);
-  });
+  }
 
   // The orb says what is heard and answered while the panel is closed; the open panel shows it itself.
   function showOrb(text, thinking) {
@@ -1567,7 +1614,7 @@ export function createAssistant(app, { api, say }) {
   const inControl = () => document.activeElement?.isContentEditable ||
     document.activeElement?.closest("input, textarea, select, button, summary, [role=button]");
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !bar.hidden) closeBar();
+    if (event.key === "Escape" && !event.defaultPrevented && !bar.hidden) closeBar();
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); openBar(); }
     if (event.code === "Space" && !event.repeat && !event.defaultPrevented && !inControl() && !conversation && !realtime.active && Recognition) {
       event.preventDefault();

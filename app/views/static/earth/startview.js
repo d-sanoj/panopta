@@ -1,10 +1,15 @@
-// Where the globe opens when the address names no view: the whole Earth, turned to face the visitor.
+// Where the globe opens when the address names no view: Earth turned to face the visitor.
 // It opens at once on a guess from the browser's time zone (no prompt, nothing sent anywhere), then asks the
 // browser for its location and, if the answer comes before the visitor has moved the camera, turns the globe
 // there. The answer is kept in this browser only, so later visits open on it straight away.
 
-/** Camera height for the opening view: the whole disc with a margin of space around it. */
-export const START_HEIGHT = 3.0e7;
+// The reference globe spans 960 pixels on a 1440 × 900 screen. Solve for
+// the distance to the tangent of the globe using the shorter viewport axis.
+export function openingHeight({ fovy, aspectRatio }, radius) {
+  const tangent = Math.tan(fovy / 2) * Math.min(1, aspectRatio) * (960 / 900);
+  return radius * (Math.hypot(1, 1 / tangent) - 1);
+}
+
 const SAVED_KEY = "panopta.start-place";
 const SAVED_FOR_MS = 30 * 24 * 3600 * 1000;
 // Past these latitudes the opening view would show mostly ice and the globe's edge.
@@ -43,8 +48,9 @@ function readSaved(storage) {
  * @param {{ Cesium: any, viewer: any, home: {longitude:number, latitude:number}, geolocation?: Geolocation, storage?: Storage }} deps
  */
 export function openFacingVisitor({ Cesium, viewer, home, geolocation = globalThis.navigator?.geolocation, storage = globalThis.localStorage }) {
+  const height = openingHeight(viewer.camera.frustum, Cesium.Ellipsoid.WGS84.maximumRadius);
   const start = guessStart({ offsetMinutes: new Date().getTimezoneOffset(), saved: readSaved(storage), home });
-  viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(start.lon, start.lat, START_HEIGHT) });
+  viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(start.lon, start.lat, height) });
   if (!geolocation?.getCurrentPosition) return start;
   const opened = Cesium.Cartesian3.clone(viewer.camera.positionWC);
   geolocation.getCurrentPosition((fix) => {
@@ -52,7 +58,7 @@ export function openFacingVisitor({ Cesium, viewer, home, geolocation = globalTh
     try { storage?.setItem(SAVED_KEY, JSON.stringify({ lon: place.lon, lat: place.lat, at: Date.now() })); } catch { /* private mode */ }
     // Once the visitor has moved the globe, the view is theirs: never pull it back.
     if (Cesium.Cartesian3.distance(opened, viewer.camera.positionWC) > 1) return;
-    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(place.lon, place.lat, START_HEIGHT), duration: 1.6 });
+    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(place.lon, place.lat, height), duration: 1.6 });
   }, () => { /* refused or unavailable: the time-zone guess stands */ },
   { enableHighAccuracy: false, timeout: 10000, maximumAge: 3600 * 1000 });
   return start;

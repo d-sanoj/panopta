@@ -53,7 +53,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   const orbitalExtra = detailSection("More details", detailRows([]));
   const orbitalRegistration = detailSection("Registration details", detailRows([]));
   orbitalPanel.append(orbitalTracking, orbitalExtra, orbitalRegistration);
-  // All live altitude stems share a single depth-tested line batch.
+  // Only the selection has a line to its ground point.
   const stems = scene.primitives.add(new LinePrimitive({ radius: 6e7 }));
   const lightStem = [235, 248, 255];
   const darkStem = [44, 50, 68];
@@ -138,17 +138,48 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
 
   const scratch = new Cesium.Cartesian3(), foot = new Cesium.Cartesian3();
   const ground = new Cesium.Cartographic();
-  const groundOccluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84);
-  const footBounds = new Cesium.BoundingSphere(Cesium.Cartesian3.ZERO, 10000);
+  const horizon = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84);
+  const screenFoot = new Cesium.Cartesian2();
+  const subpoint = document.createElement("span");
+  subpoint.className = "satellite-subpoint";
+  subpoint.setAttribute("aria-hidden", "true");
+  viewer.container.append(subpoint);
+  // Project the line endpoint with the final ride camera. The marker stays
+  // whole even when the terrain cuts across its screen-space footprint.
+  scene.postRender.addEventListener(() => {
+    if (!stems.show) return;
+    horizon.cameraPosition = viewer.camera.positionWC;
+    const surface = ground.height < 0
+      ? Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, 0, undefined, scratch) : foot;
+    const point = horizon.isPointVisible(surface) &&
+      Cesium.SceneTransforms.worldToWindowCoordinates(scene, foot, screenFoot);
+    const ridingOffscreen = riding && (!point || point.y > scene.canvas.clientHeight - 88);
+    subpoint.classList.toggle("is-below", Boolean(ridingOffscreen));
+    const visible = Boolean(point || ridingOffscreen);
+    if (subpoint.hidden === visible) subpoint.hidden = !visible;
+    if (!visible) return;
+    // A close orbit looks toward the horizon. Point down the altitude line
+    // above the navigation dock instead of inventing a surface location.
+    const x = ridingOffscreen ? scene.canvas.clientWidth / 2 : point.x;
+    const y = ridingOffscreen ? scene.canvas.clientHeight - 88 : point.y;
+    subpoint.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%)`;
+  });
 
-  function stemInView(planes, tip) {
-    for (const { x, y, z, w } of planes) {
-      // Allow for the change in terrain height at the foot, up to the highest mountaintops.
-      if (x * foot.x + y * foot.y + z * foot.z + w < -footBounds.radius
-          && x * tip.x + y * tip.y + z * tip.z + w < 0) return false;
+  function markAltitude(position) {
+    stems.show = Boolean(position);
+    if (!position) {
+      subpoint.hidden = true;
+      return;
     }
-    return true;
+    Cesium.Cartographic.fromCartesian(position, undefined, ground);
+    ground.height = scene.globe.getHeight(ground) ?? 0;
+    Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, ground.height, undefined, foot);
+    stems.buffer.reset();
+    stems.buffer.segment(foot, position, earth.basemapId === "osm" ? darkStem : lightStem, 115, 115);
+    stems.commit();
   }
+  markAltitude(null);
+
   function at(item, wall, out) {
     let lon = item.lon, lat = item.lat, alt = item.alt;
     if (item.start) {
@@ -209,16 +240,6 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
 
   function moveAll() {
     const wall = clockNow();
-    const height = earth.cameraHeight();
-    stems.show = height < 6e7;
-    const buffer = stems.buffer;
-    const stemColor = earth.basemapId === "osm" ? darkStem : lightStem;
-    buffer.reset();
-    // The terrain height is useful in regional views. From orbit the ellipsoid is below one pixel.
-    const camera = viewer.camera;
-    const view = stems.show ? camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC) : null;
-    const sampleTerrain = height < 2e6;
-    if (sampleTerrain) groundOccluder.cameraPosition = camera.positionWC;
     for (const entry of byLayer.values()) {
       for (const item of entry.items) {
         if (item.duplicate) continue;
@@ -227,21 +248,8 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
         item.now[0] = here.lon;
         item.now[1] = here.lat;
         item.now[2] = here.alt;
-        if (!view || !(here.alt > 0)) continue;
-        Cesium.Cartographic.fromDegrees(here.lon, here.lat, 0, ground);
-        Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, 0, undefined, foot);
-        if (!stemInView(view.planes, here.position)) continue;
-        if (sampleTerrain && groundOccluder.isPointVisible(foot)) {
-          Cesium.Cartesian3.clone(foot, footBounds.center);
-          if (view.computeVisibility(footBounds) !== Cesium.Intersect.OUTSIDE) {
-            ground.height = scene.globe.getHeight(ground) ?? 0;
-            if (ground.height) Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, ground.height, undefined, foot);
-          }
-        }
-        buffer.segment(foot, here.position, stemColor, 115, 115);
       }
     }
-    stems.commit();
   }
 
   let last = 0;
@@ -501,9 +509,9 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   function stopRide() {
     if (!riding) return;
     riding = null;
+    markAltitude(null);
     hideSatelliteModel();
     orbitalPanel.hidden = true;
-    scene.screenSpaceCameraController.enableInputs = true;
     viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
     governor.release("orbital-view");
   }
@@ -511,6 +519,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   function cameraMode(mode) {
     if (!riding) return;
     riding.mode = mode;
+    riding.resetView = true;
     for (const button of orbitalPanel.querySelectorAll("[data-view]")) button.setAttribute("aria-pressed", String(button.dataset.view === mode));
   }
 
@@ -540,14 +549,23 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     const blend = 1 - fraction * fraction * (3 - 2 * fraction);
     Cesium.Cartesian3.multiplyByScalar(riding.correction, blend, rideOffset);
     Cesium.Cartesian3.add(rideTarget, rideOffset, riding.position);
+    markAltitude(riding.position);
     Cesium.Cartographic.fromCartesian(riding.position, undefined, rideLocation);
     const altitude = rideLocation.height;
     const down = riding.mode === "ground";
     const target = down ? Cesium.Cartesian3.fromRadians(rideLocation.longitude, rideLocation.latitude, 0, undefined, rideTarget)
       : riding.position;
-    ridePitch.pitch = down ? -Math.PI / 2 : -25 * RAD;
-    ridePitch.range = down ? Math.max(2000, altitude) : Cesium.Math.clamp(altitude * 0.065, 2500, 1e6);
-    viewer.camera.lookAt(target, ridePitch);
+    // Apply presets once. Cesium keeps drag, pinch and wheel changes in the
+    // local frame, so move its origin without resetting the user's offset.
+    riding.target = target;
+    if (riding.resetView) {
+      ridePitch.pitch = down ? -Math.PI / 2 : -25 * RAD;
+      ridePitch.range = down ? Math.max(2000, altitude) : Cesium.Math.clamp(altitude * 0.065, 2500, 1e6);
+      viewer.camera.lookAt(target, ridePitch);
+      riding.resetView = false;
+    } else {
+      viewer.camera.lookAt(target, Cesium.Cartesian3.clone(viewer.camera.position, rideOffset));
+    }
     if (orbitalTracking.open && now - lastReading > 400) {
       lastReading = now;
       orbitalReadout.textContent =
@@ -575,10 +593,20 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     clearClassRings,
     get classRings() { return classRings && { layerId: classRings.layerId, total: classRings.total, shown: classRings.shown }; },
     stopRide,
+    markAltitude(position) { if (!riding) markAltitude(position); },
+    get rideAnchor() { return riding?.target; },
     get riding() { return riding ? { norad: riding.feature.properties["NORAD ID"] ?? null, title: riding.feature.properties.title, layerId: riding.layerId } : null; },
-    positionOf(feature) {
+    positionOf(feature, drawSelection = false) {
       const current = find(feature);
-      return current ? Cesium.Cartesian3.fromDegrees(...current.item.now) : null;
+      if (!current) return null;
+      const { item } = current;
+      const tracked = riding?.item === item ? riding.position : null;
+      // Advance only the selected icon between fleet updates, including while
+      // its ride model is loading or unavailable.
+      if (drawSelection && item.billboard.show) {
+        item.billboard.position = tracked ?? at(item, clockNow(), scratch).position;
+      }
+      return tracked ?? item.billboard.position;
     },
     ride(feature) {
       const current = find(feature);
@@ -586,7 +614,6 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       riding = { feature, layerId: current.layerId, correction: new Cesium.Cartesian3() };
       void showSatelliteModel(feature);
       viewer.camera.cancelFlight();
-      scene.screenSpaceCameraController.enableInputs = false;
       orbitalPanel.querySelector("h2").textContent = feature.properties.title || "Satellite";
       const groups = featureDetails(feature.properties, { registered: true });
       orbitalExtra.hidden = !groups.extra.length;

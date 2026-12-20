@@ -56,6 +56,12 @@ export function isShortPlusCode(text) {
   return /^(?:[23456789CFGHJMPQRVWX]{2}){0,3}\+[23456789CFGHJMPQRVWX]{2,7}(?:\s|$)/i.test(String(text ?? "").trim());
 }
 
+export function addressQuery(text) {
+  if (/^\d+\s+[NS]\s*[, ]\s*\d+\s+[EW]$/i.test(text.trim())) return false;
+  return /^\d+[a-z]?(?:-\d+[a-z]?)?\s+.*\p{L}/iu.test(text.trim()) &&
+    !/^\d+\s+(?:km|mi|miles?|flights?|aircraft|planes?|ships?|satellites?|earthquakes?|fastest|highest|nearest|largest|closest)\b/i.test(text.trim());
+}
+
 export function placeSearchUrl(api, text, near, { suggest = false } = {}) {
   const params = new URLSearchParams({ q: text.slice(0, 100) });
   if (suggest) params.set("suggest", "true");
@@ -72,7 +78,8 @@ export async function resolvePlace(api, name, hint = null, { within = 40 } = {})
   const text = String(name ?? "").trim();
   const coordinate = /^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/.exec(text);
   if (coordinate && Math.abs(+coordinate[1]) <= 90 && Math.abs(+coordinate[2]) <= 180) return { name: text, lat: +coordinate[1], lon: +coordinate[2] };
-  const near = usable(hint) ? { lat: Number(hint.lat), lon: Number(hint.lon) } : null;
+  const address = addressQuery(text);
+  const near = !address && usable(hint) ? { lat: Number(hint.lat), lon: Number(hint.lon) } : null;
   if (text.length < 2) {
     if (near) return { name: text || "There", ...near };
     throw new Error("Which place?");
@@ -85,7 +92,10 @@ export async function resolvePlace(api, name, hint = null, { within = 40 } = {})
     if (near && error.status !== 422) return { name: text, ...near, approximate: true };
     throw new Error(error.status === 404 ? `I could not find a place called “${text}”.` : error.message);
   }
-  const found = features.map((f) => ({ name: f.properties?.title ?? text, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], kind: f.properties?.Kind, subtitle: f.properties?.subtitle }));
+  if (address && (features.length !== 1 || !features[0].properties?.["Locality verified"])) {
+    throw new Error("I could not confirm one building. Add the city and postal code, or choose a search result.");
+  }
+  const found = features.map((f) => ({ name: f.properties?.title ?? text, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], kind: address ? "address" : f.properties?.Kind, subtitle: f.properties?.subtitle }));
   if (near) {
     const best = found[0];
     if (best && (best.kind === "coordinates" || distanceKm(best, near) <= within)) return best;

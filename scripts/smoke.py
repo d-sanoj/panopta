@@ -3005,6 +3005,35 @@ def flight_replay(base, page, ctx):
 
 
 @check
+def long_orbit_ring(base, page, ctx):
+    status, data = api(base, "/api/v1/satellites/25867/orbit")
+    assert status == 200 and data["properties"]["Period (min)"] > 1440
+    ring = data["ring"]
+    assert len(ring) == 361 and ring[0] == ring[-1]
+    assert min(p[2] for p in ring) < 40_000_000 and max(p[2] for p in ring) > 100_000_000
+    page.goto(base + "/?welcome=0&sidebar=new&buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.evaluate("""async data => {
+      const {earth,space,Cesium:C} = window.earth;
+      const feature = {properties:{...data.properties,"Altitude (km)":data.ring[180][2]/1000}};
+      await space.showOrbit(feature);
+      const points = C.Cartesian3.fromDegreesArrayHeights(data.ring.flat());
+      const sphere = C.BoundingSphere.fromPoints(points);
+      const V = C.Cartesian3;
+      const normal = V.normalize(V.cross(points[0],points[90],new V()),new V());
+      const destination = V.add(sphere.center,V.multiplyByScalar(normal, sphere.radius*3.5,new V()),new V());
+      const direction = V.negate(normal,new V());
+      const up = V.normalize(V.cross(direction,V.UNIT_X,new V()),new V());
+      earth.viewer.camera.setView({destination,orientation:{direction,up}});
+      earth.scene.requestRender();
+    }""", data)
+    page.wait_for_timeout(600)
+    page.screenshot(path=str(OUT / "cxo-orbit.png"))
+    assert not page.locator(".cesium-widget-errorPanel").count()
+    return "CXO spans its full multi-day ellipse"
+
+
+@check
 def orbit_ring(base, page, ctx):
     # The orbit is a closed ring in space at real heights, not the ground track lifted to one height.
     status, data = api(base, "/api/v1/satellites/25544/orbit")
@@ -3835,7 +3864,7 @@ def reference_markers_and_standard_map(base, page, ctx):
             const routeColor = line.polyline.material.color.getValue(earth.viewer.clock.currentTime);
             return routeColor.equals(Cesium.Color.fromCssColorString("#f2c14e")) &&
                    Cesium.Cartographic.fromCartesian(points[0]).height < 1 &&
-                   Cesium.Cartographic.fromCartesian(points[6]).height > 20000;
+                   Cesium.Cartesian3.distance(points[1], window.earth.ring.billboard.position) < 50;
         }""")
         page.evaluate("""() => new Promise(resolve => {
             const scene = window.earth.earth.scene;
@@ -3877,6 +3906,411 @@ def reference_markers_and_standard_map(base, page, ctx):
 
 
 @check
+def glass_address_search(base, page, ctx):
+    calls = []
+    def geocode(route, request):
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query)
+        calls.append(params)
+        if params["q"][0].startswith("1601"):
+            route.fulfill(status=404, json={"detail": "No matching house"})
+            return
+        row = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-77.036552, 38.897639]},
+               "properties": {"title": "1600 Pennsylvania Avenue Northwest", "Street": "Pennsylvania Avenue Northwest",
+                              "House number": "1600", "subtitle": "Washington, DC 20500",
+                              "Locality verified": "20500" in params["q"][0]}}
+        route.fulfill(json=[row])
+
+    places = "**/api/v1/places?*"
+    page.route(places, geocode)
+    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
+    try:
+        page.goto(base + "/?welcome=0&sidebar=new", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        box = page.locator("#search-input")
+        box.fill("1600 Pennsylvania Ave NW")
+        page.wait_for_timeout(400)
+        assert not calls
+        box.press("Enter")
+        page.locator(".search-note").filter(has_text="Confirm the city").wait_for(timeout=5000)
+        assert not page.locator(".place-mark").count()
+        box.fill("1601 Pennsylvania Ave NW, Washington DC 20500")
+        box.press("Enter")
+        page.locator(".search-note").filter(has_text="No matching house").wait_for(timeout=5000)
+        box.fill("1600 Pennsylvania Ave NW, Washington DC 20500")
+        page.locator("#ask-button").click()
+        page.locator(".place-mark-label").filter(has_text="1600 Pennsylvania").wait_for(timeout=10000)
+        page.wait_for_function("Math.abs(window.earth.earth.center().lat - 38.8976) < .001", timeout=12000)
+        assert len(calls) == 3 and all("suggest" not in params for params in calls)
+        assert page.locator("#ask").is_hidden()
+        assert "Pennsylvania" not in page.evaluate("localStorage.getItem('panopta.recentPlaces') || ''")
+        page.screenshot(path=str(OUT / "glass-address.png"))
+    finally:
+        page.unroute(places)
+        page.unroute(PROVIDERS)
+    return "Address lookup waits for submission, confirms incomplete locations and pins a verified building"
+
+
+@check
+def glass_workspace(base, page, ctx):
+    page.goto(base + "/?welcome=0&sidebar=new", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.locator(".side-a").wait_for()
+    page.screenshot(path=str(OUT / "glass.png"))
+    page.locator('[data-tab="globe"]').click()
+    assert page.locator("#drawer").is_visible() and not page.locator(".side-a").is_visible()
+    page.locator("#ask-button").click()
+    assert page.locator("#ask").is_visible() and page.locator("#drawer").is_visible()
+    page.locator('[data-tab="layers"]').click()
+    assert page.locator(".side-a").is_visible() and page.locator("#ask").is_visible()
+    page.locator(".ask-close").click()
+    page.locator(".workspace-focus").click()
+    assert not page.locator(".workspace-dock").is_visible()
+    page.locator(".workspace-focus").click()
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        page.wait_for_timeout(350)
+        page.locator(".toast").first.wait_for(state="hidden", timeout=6000)
+        page.screenshot(path=str(OUT / "glass-phone.png"))
+        page.locator(".side-expand").click()
+        assert page.locator(".side-a.is-expanded").is_visible()
+        page.locator('[data-tab="tools"]').click()
+        page.locator(".side-a-menu .locale-picker").wait_for()
+    finally:
+        page.set_viewport_size({"width": 1440, "height": 900})
+    return "Glass dock switches panes, keeps controls accessible on mobile and restores clean view"
+
+
+@check
+def visualization_detail(base, page, ctx):
+    page.goto(base + "/?welcome=0&sidebar=new&buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.evaluate("""() => {
+      const {earth,layers,select} = window.earth;
+      window.problems = [];
+      earth.scene.renderError.addEventListener((_,e) => problems.push(String(e)));
+      const feature = (coordinates, properties) => ({type:'Feature',geometry:{type:'Point',coordinates}, properties});
+      const plane = feature([-97.3,32.8], {title:"TEST42","ICAO address":"abc123","Ground speed (kt)":460,
+        "Track (°)":95,"Barometric altitude (ft)":30000,_from_lon:-99,_from_lat:32,_to_lon:-95,_to_lat:32});
+      layers.pin("flights",[plane],{keep: () => true});
+      select({layer:layers.state("flights").layer,feature:plane,kind:"aircraft",key:"abc123"});
+      window.fixturePoint = feature;
+    }""")
+    def aim(lon, lat, distance, pitch):
+        page.evaluate("""([lon,lat,distance,pitch]) => {
+          const {earth,Cesium:C} = window.earth;
+          const camera = earth.viewer.camera;
+          camera.lookAt(C.Cartesian3.fromDegrees(lon,lat),new C.HeadingPitchRange(0,pitch,distance));
+          camera.lookAtTransform(C.Matrix4.IDENTITY);
+          camera.moveEnd.raiseEvent();
+          earth.scene.requestRender();
+        }""", [lon,lat,distance,pitch])
+        page.wait_for_timeout(500)
+
+    aim(-97.3, 32.8, 350000, pitch=-.95)
+    movement = page.evaluate("""async () => {
+      const {earth,ring,Cesium:C} = window.earth;
+      const line = earth.viewer.entities.values.find(e=>e.name==="Estimated flight route");
+      const first = C.Cartesian3.clone(ring.billboard.position);
+      let gap = 0;
+      for (let i=0;i<6;i++) {
+        await new Promise(resolve => {
+          const off = earth.scene.postRender.addEventListener(() => {
+            off();
+            gap = Math.max(gap,C.Cartesian3.distance(line.polyline.positions.getValue()[1],ring.billboard.position));
+            resolve();
+          });
+          earth.scene.requestRender();
+        });
+      }
+      return [gap,C.Cartesian3.distance(first,ring.billboard.position)];
+    }""")
+    assert movement[0] < .01 and movement[1] > 1, movement
+    page.screenshot(path=str(OUT / "route-detail.png"))
+    page.evaluate("""() => {
+      const {layers} = window.earth;
+      layers.setLayer("flights",false);
+      layers.pin("earthquakes",Array.from({length:700},(_,i)=>fixturePoint(
+        [-97.3+Math.sin(i)*i/1500,32.8+Math.cos(i*3.86)*i/1500],{title:"Event "+i,Magnitude:3})));
+      layers.setStyle("earthquakes","hex3d");
+      window.density = () => layers.state("earthquakes").agg;
+    }""")
+    aim(-97.3, 32.8, 36000, pitch=-.55)
+    page.wait_for_function("density()?.ground?.ready || problems.length",timeout=10000)
+    assert not page.evaluate("problems")
+    page.screenshot(path=str(OUT / "hex-detail.png"))
+    page.evaluate("void (window.fixedGrid = density().ground)")
+    aim(-97.3, 32.8, 140000, pitch=-.65)
+    assert page.evaluate("fixedGrid === density().ground")
+    page.evaluate("window.earth.layers.setStyle('earthquakes','heat')")
+    page.wait_for_function("density()?.imagery",timeout=8000)
+    page.wait_for_timeout(900)
+    page.screenshot(path=str(OUT / "heat-detail.png"))
+    page.evaluate("void (window.fixedHeat = density().imagery)")
+    aim(-97.3, 32.8, 60000, pitch=-1.3)
+    assert page.evaluate("fixedHeat === density().imagery && fixedHeat.show")
+    aim(-97.3, 32.8, 6000, pitch=-1.4)
+    page.wait_for_function("density().billboards?.length && !density().imagery.show",timeout=6000)
+    page.screenshot(path=str(OUT / "heat-points.png"))
+    page.evaluate("""() => {
+      const {layers} = window.earth;
+      layers.setLayer("earthquakes",false);
+      layers.setStyle("earthquakes","size");
+      layers.pin("aurora", Array.from({length:120},(_,i)=>fixturePoint(
+        [-120+2*(i%40),64+2*Math.floor(i/40)+2*Math.round(Math.sin(i%40/5))],
+        {title:"Aurora probability","Probability (%)":30+i%64})));
+    }""")
+    aim(-82, 66, 2200000, pitch=-.55)
+    page.wait_for_timeout(1500)
+    assert not page.evaluate("problems"), page.evaluate("problems")
+    assert page.evaluate("window.earth.layers.styleOf('aurora')") == "aurora"
+    page.screenshot(path=str(OUT / "aurora-preview.png"))
+    page.evaluate("window.earth.layers.setLayer('aurora',false)")
+    assert page.evaluate("!window.earth.layers.state('aurora').agg")
+    return "Aircraft anchor, raised bins, density handoff and forecast curtains"
+
+
+@check
+def opening_zoom(base, page, ctx):
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(base + "/?welcome=0&sidebar=new", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    diameter = page.evaluate("""() => {
+      const {earth, Cesium:C} = window.earth;
+      const camera = earth.viewer.camera;
+      const angle = Math.asin(C.Ellipsoid.WGS84.maximumRadius / C.Cartesian3.magnitude(camera.positionWC));
+      return earth.scene.canvas.clientHeight * Math.tan(angle) / Math.tan(camera.frustum.fovy / 2);
+    }""")
+    page.screenshot(path=str(OUT / "opening-zoom.png"))
+    assert abs(diameter - 960) < 6, diameter
+    assert page.locator(".side-a").bounding_box()["width"] <= 273
+    assert page.locator("#camera-coordinates").bounding_box()["y"] > 800
+    assert page.locator(".nav-map:visible,.nav-orbit:visible").count() == 0
+    labels = page.locator(".nav-labels")
+    before = labels.get_attribute("aria-pressed")
+    labels.click()
+    assert labels.get_attribute("aria-pressed") != before
+    labels.click()
+    page.locator(".nav-3d").click()
+    page.wait_for_timeout(900)
+    page.locator('[data-control="view.top-down"]').wait_for(state="visible", timeout=3000)
+    angle = page.evaluate("""() => {
+      const {scene,viewer} = window.earth.earth;
+      const C = window.earth.Cesium;
+      const target = viewer.camera.pickEllipsoid(new C.Cartesian2(720,450));
+      const local = C.Matrix4.inverseTransformation(C.Transforms.eastNorthUpToFixedFrame(target),new C.Matrix4());
+      const heading = () => {
+        const pos = C.Matrix4.multiplyByPoint(local,viewer.camera.positionWC,new C.Cartesian3());
+        return Math.atan2(pos.y,pos.x);
+      };
+      const start = heading();
+      for (const [type, rotation] of [["gesturestart",0], ["gesturechange",20], ["gesturechange",30], ["gestureend",30]]) {
+        scene.canvas.dispatchEvent(Object.assign(new Event(type, {cancelable:true}), {rotation,scale:1}));
+      }
+      return Math.cos(heading() - start);
+    }""")
+    assert abs(angle - 0.866) < .04, angle
+    page.locator('[data-control="view.top-down"]').click(timeout=4000)
+    page.locator(".nav-3d").wait_for(state="visible", timeout=3000)
+    page.wait_for_timeout(600)
+    height = page.evaluate("""() => {
+      const {scene,viewer} = window.earth.earth;
+      for (const [type, scale] of [["gesturestart",1], ["gesturechange",1.2], ["gestureend",1.2]]) {
+        scene.canvas.dispatchEvent(Object.assign(new Event(type, {cancelable:true}), {scale,rotation:0,clientX:720,clientY:450}));
+      }
+      return viewer.camera.positionCartographic.height;
+    }""")
+    page.wait_for_function("h => window.earth.earth.viewer.camera.positionCartographic.height < h * .96", arg=height, timeout=3000)
+    return f"Opening globe spans {diameter:.0f}px at 1440 × 900"
+
+
+@check
+def moving_selection(base, page, ctx):
+    page.goto(base + "/?welcome=0&sidebar=new&buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    orbit = "**/api/v1/satellites/32903/orbit*"
+    page.route(orbit, lambda route: route.fulfill(json={"ring": [[-98,36,549000],[-97,36,549000],[-96,36,549000]], "ring_epoch": time.time()}))
+    try:
+        page.evaluate("""() => {
+          const {layers, select, space} = window.earth;
+          const feature = {type:"Feature",geometry:{type:"Point",coordinates:[-97,36]},
+            properties:{title:"STARLINK-32903","NORAD ID":32903,"Altitude (km)":549,
+              _time:Date.now()/1000,_next_lon:-93,_next_lat:37,_next_alt_km:550,_next_seconds:60}};
+          layers.pin("sat-starlink",[feature, {...feature, geometry:{type:"Point",coordinates:[-96,36]},
+            properties:{title:"Neighbor","NORAD ID":32904,"Altitude (km)":550}}]);
+          const primitives = window.earth.earth.scene.primitives;
+          window.altitudeLine = Array.from({length:primitives.length}, (_,i) => primitives.get(i))
+            .find(p => p.buffer?.segment && p._bounds?.radius === 6e7);
+          if (window.altitudeLine.show) throw Error("Unselected satellite has a line");
+          select({layer:layers.state("sat-starlink").layer,feature,kind:"satellite"});
+          const {earth, Cesium:C} = window.earth;
+          earth.viewer.camera.lookAt(C.Cartesian3.fromDegrees(-97,36),
+            new C.HeadingPitchRange(0,-1.25,2000000));
+          earth.viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+        }""")
+        def check_endpoint():
+            page.locator(".satellite-subpoint:not(.is-below)").wait_for(state="visible", timeout=4000)
+            gap = page.evaluate("""() => {
+              const {earth, Cesium:C} = window.earth;
+              const {high,low} = altitudeLine.buffer;
+              const foot = new C.Cartesian3(high[0]+low[0],high[1]+low[1],high[2]+low[2]);
+              const point = C.SceneTransforms.worldToWindowCoordinates(earth.scene,foot);
+              const box = document.querySelector(".satellite-subpoint").getBoundingClientRect();
+              return Math.hypot(box.x+box.width/2-point.x,box.y+box.height/2-point.y);
+            }""")
+            assert gap < 1, gap
+
+        page.wait_for_timeout(1200)
+        check_endpoint()
+        page.screenshot(path=str(OUT / "satellite-oklahoma.png"))
+        page.evaluate("""() => {
+          window.earth.space.ride(window.earth.ring.target.feature);
+        }""")
+        page.wait_for_function("window.earth.space.selectedModel?.shown", timeout=12000)
+        def view():
+            return page.evaluate("""() => {
+              const {earth,space,ring,Cesium:C} = window.earth;
+              const cam = earth.viewer.camera;
+              const point = ring.billboard.computeScreenSpacePosition(earth.scene);
+              return [C.Cartesian3.magnitude(cam.position), Math.atan2(cam.position.x,cam.position.y),
+                Math.hypot(point.x-earth.scene.canvas.clientWidth/2, point.y-earth.scene.canvas.clientHeight/2), !!space.riding];
+            }""")
+        assert page.evaluate("altitudeLine.show && altitudeLine.buffer.count === 2")
+        initial = view()
+        page.mouse.move(810, 430)
+        page.mouse.wheel(0, -400)
+        page.wait_for_timeout(700)
+        closer = view()
+        assert closer[0] < initial[0] and closer[2] < 1, (initial, closer)
+        page.mouse.down()
+        page.mouse.move(970, 490, steps=12)
+        page.mouse.up()
+        page.wait_for_timeout(500)
+        rotated = view()
+        assert abs(rotated[1]-closer[1]) > .01 and rotated[2] < 1 and rotated[3], rotated
+        marker = page.locator(".satellite-subpoint.is-below")
+        bounds = marker.bounding_box(timeout=3000)
+        assert bounds and 0 < bounds["y"] < page.viewport_size["height"] - 70
+        page.screenshot(path=str(OUT / "moving-ride.png"))
+        page.locator('[data-control="view.zoom-out"]:visible').first.click()
+        page.wait_for_timeout(800)
+        assert view()[0] > rotated[0]
+        page.locator('[data-view="ground"]:visible').first.click()
+        page.wait_for_timeout(300)
+        assert page.evaluate("window.earth.earth.viewer.camera.pitch < -1.5")
+        check_endpoint()
+        page.screenshot(path=str(OUT / "satellite-ground.png"))
+        page.locator('[data-control="view.tilt-3d"]:visible').first.click()
+        page.wait_for_timeout(300)
+        assert page.evaluate("window.earth.earth.viewer.camera.pitch > -1")
+        check_endpoint()
+        page.screenshot(path=str(OUT / "satellite-ground-angled.png"))
+        page.locator('[data-view="orbit"]:visible').first.click()
+        page.wait_for_timeout(300)
+        page.mouse.move(800, 420)
+        page.mouse.wheel(130, 0)
+        page.wait_for_timeout(300)
+        assert abs(view()[1]) > .1 and view()[2] < 1
+        page.keyboard.press("Escape")
+        assert not page.evaluate("window.earth.space.riding")
+        page.evaluate("""() => {
+          const {layers, select, air} = window.earth;
+          const feature = {type:"Feature", geometry:{type:"Point",coordinates:[-90,24]},
+            properties:{title:"SMOKE842","ICAO address":"abc123","Track (°)":122,
+              "Barometric altitude (ft)":39000,"Ground speed (kt)":505}};
+          layers.pin("flights",[feature]);
+          select({layer:layers.state("flights").layer,feature,kind:"aircraft",key:"abc123"});
+          air.follow("flights",feature);
+        }""")
+        page.wait_for_function("!!window.earth.earth.viewer.trackedEntity")
+        page.wait_for_timeout(900)
+        assert not page.evaluate("altitudeLine.show")
+        assert page.locator(".satellite-subpoint").is_hidden()
+        gaps = []
+        for _ in range(12):
+            page.wait_for_timeout(45)
+            gaps.append(view()[2])
+        page.screenshot(path=str(OUT / "moving-flight.png"))
+        assert max(gaps) < 1, gaps
+    finally:
+        page.unroute(orbit)
+    return "Ride zoom and drag persist and both moving reticles stay centered"
+
+
+@check
+def glass_point_labels(base, page, ctx):
+    page.goto(base + "/?welcome=0&sidebar=new", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.locator(".side-a-search").fill("Earthquake")
+    page.evaluate("""() => {
+      const {layers, earth} = window.earth;
+      const {lon, lat} = earth.center();
+      layers.pin("earthquakes", [[lon,lat],[lon+180, -lat]].map((coordinates, i) => ({
+        type:"Feature", geometry:{type:"Point", coordinates}, properties:{title:i ? "Hidden test" : "Test epicentre", Magnitude:5}
+      })));
+    }""")
+    label = page.locator(".feature-label:visible")
+    label.first.wait_for(timeout=8000)
+    assert label.all_text_contents() == ["Test epicentre"]
+    page.evaluate("""() => {
+      const {layers, select} = window.earth;
+      select({layer:layers.state("earthquakes").layer,feature:layers.features("earthquakes")[0]});
+    }""")
+    page.locator(".feature-label.is-selected:visible").wait_for(timeout=5000)
+    page.wait_for_timeout(350)
+    page.screenshot(path=str(OUT / "glass-selection.png"))
+    page.get_by_role("button", name="Military context").click()
+    page.locator(".awareness-panel").wait_for(state="visible", timeout=5000)
+    page.wait_for_timeout(350)
+    assert page.evaluate("""() => {
+      const stack = document.querySelector("#panels");
+      const style = getComputedStyle(stack);
+      stack.scrollTop = stack.scrollHeight;
+      return style.scrollbarWidth === "none" && style.backgroundColor === "rgba(0, 0, 0, 0)";
+    }""")
+    page.screenshot(path=str(OUT / "glass-context.png"))
+    page.get_by_role("button", name="Close military context").click()
+    assert page.locator(".side-a-search").input_value() == "Earthquake"
+    top = page.locator(".side-a").bounding_box()
+    bottom = page.locator(".info-panel").bounding_box()
+    assert top["y"] + top["height"] <= bottom["y"]
+    page.locator('[data-tab="inspect"]').click()
+    assert page.locator(".info-panel").is_hidden()
+    page.locator('[data-tab="inspect"]').click()
+    assert page.locator(".info-panel").is_visible()
+    page.evaluate("window.earth.layers.setLayer('earthquakes',false)")
+    label.first.wait_for(state="hidden", timeout=5000)
+    orbit = "**/api/v1/satellites/32903/orbit*"
+    import math
+    ring = [[lon, 24 * math.cos(math.radians(lon + 90)), 549000] for lon in range(-180, 181, 2)]
+    page.route(orbit, lambda route: route.fulfill(json={"ring": ring, "ring_epoch": time.time()}))
+    try:
+        page.evaluate("""() => {
+          const { layers, select } = window.earth;
+          const feature = {type:"Feature",geometry:{type:"Point",coordinates:[-90,24]},
+            properties:{title:"STARLINK-32903", "NORAD ID":32903, "Altitude (km)":549, "Period (min)":95.5, "Inclination (°)":53.2}};
+          layers.pin("sat-starlink", [feature]);
+          select({layer:layers.state("sat-starlink").layer,feature,kind:"satellite"});
+        }""")
+        page.locator(".feature-label.is-selected:visible").filter(has_text="STARLINK-32903").wait_for(timeout=5000)
+        page.wait_for_timeout(400)
+        assert page.locator(".satellite-sketch").evaluate("img => img.naturalWidth > 0")
+        assert not page.locator(".cesium-widget-errorPanel").count()
+        page.screenshot(path=str(OUT / "glass-satellite.png"))
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(300)
+        top = page.locator(".side-a").bounding_box()
+        bottom = page.locator(".info-panel").bounding_box()
+        assert top["y"] + top["height"] <= bottom["y"]
+        page.screenshot(path=str(OUT / "glass-split-phone.png"))
+        page.locator(".info-head button").click()
+        assert page.locator(".side-a-search").input_value() == "Earthquake"
+        page.set_viewport_size({"width": 1440, "height": 900})
+    finally:
+        page.unroute(orbit)
+    return "Point captions respect horizon, selection, pane switching and layer visibility"
+
+
+@check
 def new_sidebar_and_styles(base, page, ctx):
     # The new sidebar finds and turns on a layer, its card switches the drawing style and opacity,
     # a cluster click zooms in, and the switch goes back to the classic rail and forward again.
@@ -3915,7 +4349,8 @@ def new_sidebar_and_styles(base, page, ctx):
           layers.zoomToCluster(id); return true; }""")
         assert clicked
         page.wait_for_function(f"window.earth.earth.viewer.camera.positionCartographic.height < {before} * 0.8", timeout=10000)
-        sidebar.get_by_role("button", name="Switch to the classic sidebar").first.click()
+        page.locator('[data-tab="tools"]').click()
+        page.get_by_role("menuitem", name="Switch to the classic sidebar").click()
         page.wait_for_function("!document.body.classList.contains('layout-new')")
         page.get_by_role("button", name="Switch to the new sidebar").click()
         page.wait_for_function("document.body.classList.contains('layout-new')")
@@ -4215,7 +4650,7 @@ def without_ai_only_places_and_switches(base, page, ctx):
         page.locator("#ask-button").click()
         panel, reply = page.get_by_role("region", name="Assistant"), page.locator("[data-basic] .ask-note")
         panel.get_by_text("Basic search · Places and layer switches only").first.wait_for()
-        box = panel.get_by_role("textbox", name="Ask the globe")
+        box = page.locator("#search-input")
         assert panel.locator(".ask-examples button").count() == 0, "examples only an AI can read"
         page.screenshot(path=str(OUT / "basic-start.jpg"), type="jpeg", quality=85)
 
@@ -4721,14 +5156,18 @@ def search_and_assistant_panel(base, page, ctx):
         box.press("Enter")
         panel = page.get_by_role("region", name="Assistant")
         panel.locator(".ask-reply").get_by_text("It is 594 m deep.").wait_for()
-        ask_box = panel.get_by_role("textbox", name="Ask the globe")
+        ask_box = page.locator("#search-input")
         ask_box.fill("earthquakes near crater lake")
         ask_box.press("Enter")
         page.wait_for_function("window.earth.layers.state('earthquakes').selected")
+        assert page.locator("#ask-input").is_hidden()
+        assert panel.locator(".ask-past").first.is_hidden()
+        panel.locator(".ask-history").click()
         assert panel.locator(".ask-said").all_inner_texts() == ["how deep is that lake?", "earthquakes near crater lake"]
         assert panel.locator(".ask-past").all_inner_texts() == ["It is 594 m deep."]
         gap = page.evaluate("document.querySelector('#ask').getBoundingClientRect().left - document.querySelector('.side-a').getBoundingClientRect().right")
         assert gap > 0, gap
+        panel.locator(".ask-history").click()
         page.screenshot(path=str(OUT / "assistant-panel.jpg"), type="jpeg", quality=85)
         page.set_viewport_size({"width": 390, "height": 800})
         page.wait_for_timeout(300)

@@ -325,6 +325,23 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     const body = el("div", null, "info-body");
     const groups = featureDetails(p, { aircraft, coordinates: feature.geometry?.coordinates,
       registered: p.MMSI != null || p["NORAD ID"] != null });
+    if (p["NORAD ID"] != null && document.body.classList.contains("layout-new")) {
+      const illustration = el("img", null, "satellite-sketch");
+      illustration.alt = "";
+      illustration.src = new URL("./satellite.svg", import.meta.url).href;
+      head.prepend(illustration);
+      const metrics = el("div", null, "satellite-metrics");
+      const keys = new Set(["Altitude (km)", "Period (min)", "Inclination (°)", "Speed (km/s)"]);
+      groups.tracking = groups.tracking.filter(([key, value]) => {
+        if (!keys.has(key)) return true;
+        const [name, unit] = key.slice(0, -1).split(" (");
+        const item = el("div");
+        item.append(el("small", name), el("strong", String(value)), el("small", unit));
+        metrics.append(item);
+        return false;
+      });
+      if (metrics.childElementCount) body.append(metrics);
+    }
     if (groups.primary.length) body.append(detailRows(groups.primary));
     if (p._source_player) {
       const sourcePlayer = sourceButton(p.url, "Open official source ↗");

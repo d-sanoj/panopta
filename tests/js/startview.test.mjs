@@ -1,12 +1,19 @@
 // Where the globe opens: a remembered spot, else the time zone's longitude, and a browser fix clamped for the view.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { guessStart, START_HEIGHT, startFromFix } from "../../app/views/static/earth/startview.js";
+import { guessStart, openingHeight, startFromFix } from "../../app/views/static/earth/startview.js";
 
 const home = { longitude: 7, latitude: 24 };
 
-test("the opening view is wider than the old 16,000 km", () => {
-  assert.ok(START_HEIGHT > 1.6e7 && START_HEIGHT <= 3.5e7);
+test("opening globe fills the short side in landscape and portrait", () => {
+  const radius = 6378137;
+  for (const aspectRatio of [1.6, 1, 0.5, 2]) {
+    const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / Math.max(1, aspectRatio));
+    const height = openingHeight({ fovy, aspectRatio }, radius);
+    const angle = Math.asin(radius / (radius + height));
+    const fraction = Math.tan(angle) / Math.tan(fovy / 2) / Math.min(1, aspectRatio);
+    assert.ok(Math.abs(fraction - 960 / 900) < 0.001);
+  }
 });
 
 test("time zone sets the longitude", () => {

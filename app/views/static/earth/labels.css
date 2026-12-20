@@ -33,3 +33,11 @@
 .globe-label.is-water { color: var(--map-label-region); font-style: italic; }
 .globe-label.is-poi, .globe-label.is-park { color: var(--map-label-local); }
 .globe-label.is-address { font-size: 9px; color: var(--map-label-local); }
+
+.feature-label {
+  position: absolute; left: 0; top: 0; padding: 4px 9px; max-width: 190px; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; border-radius: 20px; font: 600 11px/14px var(--font);
+  color: #a6eeff; background: #061122dd; border: 1px solid #80ddff80;
+}
+.feature-label.is-selected { background: #191c24ed; color: #ffda8c; border-color: #ffca61; padding: 5px 12px; }
+body:not(.layout-new) .feature-label, .is-clean .feature-label { display: none; }

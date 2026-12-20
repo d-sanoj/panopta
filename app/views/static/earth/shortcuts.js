@@ -205,8 +205,19 @@ export function createShortcuts(app, { say = () => {} } = {}) {
     director.orbit();
   }
 
+  const focusButton = control("app.clean", document.createElement("button"));
+  focusButton.type = "button";
+  focusButton.className = "workspace-focus";
+  focusButton.title = "Clean view (V)";
+  focusButton.setAttribute("aria-label", focusButton.title);
+  focusButton.setAttribute("aria-pressed", "false");
+  focusButton.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>';
+  focusButton.addEventListener("click", () => setClean());
+  document.body.append(focusButton);
+
   function setClean(on = !document.body.classList.contains("is-clean")) {
     document.body.classList.toggle("is-clean", on);
+    focusButton.setAttribute("aria-pressed", String(on));
     if (on) say("Clean view. Press V to bring the panels back.", { ttl: 2400 });
   }
 
