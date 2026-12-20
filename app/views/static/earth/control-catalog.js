@@ -91,7 +91,6 @@ export const CONTROLS = [
     { id: "panel.open", input: "press", does: "Open a panel from the rail", voice: "open_panel",
       partly: "View context, Data Library, Analysis workflows and Stories cannot be opened" },
     { id: "panel.close", input: "press", does: "Close the open panel", voice: "open_panel" },
-    { id: "sidebar.expand", input: "press", does: "Expand or collapse the phone layer sheet" },
     { id: "panel.tool", input: "press", does: "Open a workspace panel from the dock", voice: "open_panel" },
     { id: "panel.all-on", input: "press", does: "Turn on every layer in a panel", voice: "set_layers" },
     { id: "panel.all-off", input: "press", does: "Turn off every layer in a panel", voice: "set_layers" },

@@ -71,7 +71,17 @@ export function createDock(ui, root, menu, refreshLayers) {
   row.append(dock);
   const mapControls = document.querySelector(".nav-controls");
   if (mapControls) row.append(mapControls);
+  const mapCredit = document.querySelector("#map-attribution");
+  if (mapCredit) row.append(mapCredit);
   body.append(row, menu);
+  // The top bar ends 8 px before the clock group, whose width follows its text.
+  const status = document.querySelector(".statusbar");
+  if (status && "ResizeObserver" in window) {
+    const measure = () => body.style.setProperty("--top-end", `${Math.round(innerWidth - status.getBoundingClientRect().left + 8)}px`);
+    new ResizeObserver(measure).observe(status);
+    addEventListener("resize", measure);
+    measure();
+  }
   const extras = [...document.querySelectorAll(".topbar > :is(#share-view,.top-link,.locale-picker)")];
   // Follow keyboard shortcuts, map picks and programmatic selections as well as dock clicks.
   const observer = new MutationObserver((changes) => {

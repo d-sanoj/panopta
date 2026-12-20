@@ -49,12 +49,6 @@ export function createSidebar({ layers, ui }) {
   const menu = el("div", { class: "side-a-menu", hidden: true, role: "menu" });
   const root = el("aside", { class: "side-a", "aria-label": "Layers" },
     el("div", { class: "side-a-head" }, search,
-      el("button", { "data-control": "sidebar.expand", type: "button", class: "icon-button side-expand", "aria-label": "Expand layers", "aria-expanded": "false",
-        onclick: (event) => {
-          const tall = root.classList.toggle("is-expanded");
-          event.currentTarget.setAttribute("aria-expanded", String(tall));
-          event.currentTarget.setAttribute("aria-label", tall ? "Collapse layers" : "Expand layers");
-        } }, "⌃"),
       el("button", { "data-control": "panel.close", type: "button", class: "icon-button side-close", "aria-label": "Close layers" }, "×")),
     onMap, jumps, body);
   document.body.append(root);

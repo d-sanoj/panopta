@@ -476,7 +476,7 @@ export function createAir(earth, layers, { api, say }) {
   const mapCanvas = navDisplay.querySelector(".cockpit-map");
   // Sit just right of the rail and zoom buttons, whatever their size.
   function placeNavDisplay() {
-    if (navDisplay.hidden || innerWidth <= 720) { navDisplay.style.left = ""; return; }
+    if (navDisplay.hidden) { navDisplay.style.left = ""; return; }
     const edge = Math.max(...[...document.querySelectorAll('#rail, [role="group"][aria-label="Zoom"]')]
       .map((node) => node.getBoundingClientRect()).filter((box) => box.width && box.bottom > innerHeight / 2).map((box) => box.right), 0);
     navDisplay.style.left = `${Math.round(edge + 12)}px`;

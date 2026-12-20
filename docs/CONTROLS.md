@@ -60,7 +60,6 @@ The app makes 244 controls in 34 files. They are 241 kinds of control, each tagg
 
 **Panels and sidebar**
 
-- `sidebar.expand`: Expand or collapse the phone layer sheet
 - `sidebar.tool-open`: Expand a sidebar tool (traffic, wind, planets, watchlists, Street View, receiver)
 - `library.fly-coverage`: Fly to where a source has data
 - `space.watchlists`: Open the Near-Earth watchlists

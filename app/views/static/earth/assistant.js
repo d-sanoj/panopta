@@ -511,8 +511,8 @@ export function createAssistant(app, { api, say }) {
   }
   const textOf = (feature) => Object.entries(feature.properties ?? {}).filter(([key]) => !key.startsWith("_")).map(([, value]) => String(value ?? "")).join(" ").toLowerCase();
 
-  // What covers the globe now: the sidebar, the assistant, the cards on the right and the bars. A phone's sheet covers
-  // most of the screen and is left out, because nothing fits beside it.
+  // What covers the globe now: the sidebar, the assistant, the cards on the right and the bars. A box that covers
+  // most of the screen is left out, because nothing fits beside it.
   function covered() {
     const { left, top, width, height } = earth.scene.canvas.getBoundingClientRect();
     return [...document.querySelectorAll(".topbar, .statusbar, .ask, .side-a, .rail, .drawer, .panels > *")].map((node) => node.getBoundingClientRect())

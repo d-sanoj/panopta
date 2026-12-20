@@ -883,10 +883,6 @@ def place_names_and_marks(base, page, ctx):
         assert labels.get_attribute("aria-pressed") == "true"
         card.get_by_role("button", name="Close").click()
         page.screenshot(path=str(OUT / "place-names.jpg"), type="jpeg", quality=85)
-        page.set_viewport_size({"width": 390, "height": 844})
-        bounds = labels.bounding_box()
-        assert bounds and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 390, bounds
-        page.set_viewport_size({"width": 1440, "height": 900})
         reply = page.evaluate("() => window.earth.assistant.actions.mark_place({ place: 'Taj Mahal' })")
         assert reply.startswith("Marked Taj Mahal (Tomb, IN)"), reply
         assert page.evaluate("() => window.earth.assistant.placemarks.count") == 1
@@ -2627,29 +2623,22 @@ def matching_glass_toolbars(base, page, ctx):
     page.goto(base + "/?welcome=0&buildings=0")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     rail = page.get_by_role("navigation", name="Panels")
-    original = page.viewport_size
-    try:
-        for width, height in ((1440, 900), (390, 780)):
-            page.set_viewport_size({"width": width, "height": height})
-            layout = rail.evaluate("""(rail) => {
-              const a = getComputedStyle(rail), b = getComputedStyle(document.querySelector(".nav-controls"));
-              const properties = ["background", "borderColor", "backdropFilter", "boxShadow"];
-              return {
-                width: rail.getBoundingClientRect().width,
-                sameGlass: properties.every((key) => a[key] === b[key]),
-                buttonHeight: rail.querySelector("button").getBoundingClientRect().height,
-              };
-            }""")
-            assert layout == {"width": 46, "sameGlass": True, "buttonHeight": 44}, layout
-            rail.get_by_role("button", name="Cameras", exact=True).click()
-            drawer = page.locator("#drawer")
-            assert drawer.is_visible() and drawer.bounding_box()["x"] >= rail.bounding_box()["x"] + layout["width"]
-            drawer.get_by_role("button", name="Close panel").click()
-            page.screenshot(path=str(OUT / f"glass-toolbars-{width}.jpg"), type="jpeg", quality=85)
-    finally:
-        if original:
-            page.set_viewport_size(original)
-    return "left toolbar is 46 px wide and shares the horizontal controls' glass on desktop and mobile"
+    layout = rail.evaluate("""(rail) => {
+      const a = getComputedStyle(rail), b = getComputedStyle(document.querySelector(".nav-controls"));
+      const properties = ["background", "borderColor", "backdropFilter", "boxShadow"];
+      return {
+        width: rail.getBoundingClientRect().width,
+        sameGlass: properties.every((key) => a[key] === b[key]),
+        buttonHeight: rail.querySelector("button").getBoundingClientRect().height,
+      };
+    }""")
+    assert layout == {"width": 46, "sameGlass": True, "buttonHeight": 44}, layout
+    rail.get_by_role("button", name="Cameras", exact=True).click()
+    drawer = page.locator("#drawer")
+    assert drawer.is_visible() and drawer.bounding_box()["x"] >= rail.bounding_box()["x"] + layout["width"]
+    drawer.get_by_role("button", name="Close panel").click()
+    page.screenshot(path=str(OUT / "glass-toolbars.jpg"), type="jpeg", quality=85)
+    return "left toolbar is 46 px wide and shares the horizontal controls' glass"
 
 
 @check
@@ -2854,10 +2843,6 @@ def camera_tilt_and_street_level(base, page, ctx):
     page.keyboard.press("Escape")
     page.wait_for_function("!document.querySelector('canvas.street-camera') && window.streetEye().height > 10")
     assert page.evaluate("window.earth.earth.scene.screenSpaceCameraController.enableCollisionDetection")
-    page.set_viewport_size({"width": 390, "height": 844})
-    toolbar = page.get_by_role("group", name="Map controls").bounding_box()
-    page.set_viewport_size({"width": 1440, "height": 900})
-    assert toolbar["x"] >= 0 and toolbar["x"] + toolbar["width"] <= 390, toolbar
     return "Custom orbit tilt, street-level sky view, walking, and return to the original camera"
 
 
@@ -4073,18 +4058,8 @@ def glass_workspace(base, page, ctx):
     page.locator(".workspace-focus").click()
     assert not page.locator(".workspace-dock").is_visible()
     page.locator(".workspace-focus").click()
-    page.set_viewport_size({"width": 390, "height": 844})
-    try:
-        page.wait_for_timeout(350)
-        page.locator(".toast").first.wait_for(state="hidden", timeout=6000)
-        page.screenshot(path=str(OUT / "glass-phone.png"))
-        page.locator(".side-expand").click()
-        assert page.locator(".side-a.is-expanded").is_visible()
-        page.locator('[data-tab="tools"]').click()
-        page.locator(".side-a-menu .locale-picker").wait_for()
-    finally:
-        page.set_viewport_size({"width": 1440, "height": 900})
-    return "Glass dock switches panes, keeps controls accessible on mobile and restores clean view"
+    assert page.locator(".workspace-dock").is_visible()
+    return "Glass dock switches panes and restores clean view"
 
 
 @check
@@ -4405,15 +4380,8 @@ def glass_point_labels(base, page, ctx):
         assert page.locator(".satellite-sketch").evaluate("img => img.naturalWidth > 0")
         assert not page.locator(".cesium-widget-errorPanel").count()
         page.screenshot(path=str(OUT / "glass-satellite.png"))
-        page.set_viewport_size({"width": 390, "height": 844})
-        page.wait_for_timeout(300)
-        top = page.locator(".side-a").bounding_box()
-        bottom = page.locator(".info-panel").bounding_box()
-        assert top["y"] + top["height"] <= bottom["y"]
-        page.screenshot(path=str(OUT / "glass-split-phone.png"))
         page.locator(".info-head button").click()
         assert page.locator(".side-a-search").input_value() == "Earthquake"
-        page.set_viewport_size({"width": 1440, "height": 900})
     finally:
         page.unroute(orbit)
     return "Point captions respect horizon, selection, pane switching and layer visibility"
@@ -5285,13 +5253,7 @@ def search_and_assistant_panel(base, page, ctx):
         assert page.locator("#ask-input").is_visible()
         panel.locator(".ask-history").click()
         page.screenshot(path=str(OUT / "assistant-panel.jpg"), type="jpeg", quality=85)
-        page.set_viewport_size({"width": 390, "height": 800})
-        page.wait_for_timeout(300)
-        sheet = panel.bounding_box()
-        assert sheet["x"] >= 0 and sheet["x"] + sheet["width"] <= 390, sheet
-        page.screenshot(path=str(OUT / "assistant-phone.jpg"), type="jpeg", quality=85)
-        # A phone's compact bar keeps only Details and close; a new conversation starts from the details.
-        assert panel.get_by_role("button", name="New conversation").is_hidden()
+        # A new conversation can also start from the details.
         panel.locator(".ask-history").click()
         panel.get_by_role("button", name="New conversation").click()
         assert panel.locator(".ask-said").count() == 0 and panel.locator(".ask-examples button").first.is_visible()
@@ -5301,11 +5263,10 @@ def search_and_assistant_panel(base, page, ctx):
         # Ending a voice conversation is the AI's call too: an action, not a list of phrases.
         assert page.evaluate("window.earth.assistant.actions.stop_listening()") == "Nothing was listening."
     finally:
-        page.set_viewport_size({"width": 1440, "height": 900})
         page.unroute(places)
         page.unroute(code)
         page.unroute(PROVIDERS)
-    return "search waits for places, puts the assistant first unless a row is named by the words, and lies over the sidebar; requests open a conversation that fits a phone"
+    return "search waits for places, puts the assistant first unless a row is named by the words, and lies over the sidebar; requests open a conversation under the same bar"
 
 
 @check
@@ -5569,7 +5530,7 @@ def main():
                 failures += 1
                 print(f"FAIL  {fn.__name__}: {str(error)[:300]}", flush=True)
                 results.append((fn.__name__, False, str(error)[:300], time.monotonic() - started))
-                # A check that stopped halfway leaves its phone-sized window, reduced motion or faked answers behind, and
+                # A check that stopped halfway leaves a resized window, reduced motion or faked answers behind, and
                 # the checks after it would fail for that. They start again on a page like the first one.
                 page.close()
                 page = fresh()

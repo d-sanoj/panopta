@@ -42,7 +42,10 @@ env -u GEMINI_API_KEY uv run --env-file .env fastapi dev --port 4173
 > its own round pill; a click on a compact answer clears the bar for typing; "Details" opens under the same row with a
 > follow-up box), the glass is clear and neutral (`--glass`, `--frost`), the layers list and the dock's panes sit in
 > the bottom of the left side, details of a selection in the bottom of the right, and the dock and the map controls
-> share one thin row (`.bottom-row`, made in `workspace-dock.js`).
+> share one thin row (`.bottom-row`, made in `workspace-dock.js`) with the coordinates first and the map credit last.
+> The pill rows sit 12 px from the top and 16 px from the bottom, every pill 8 px from the next. Panopta is desktop
+> only: the phone layout, its media queries, the phone layer sheet and the phone steps of the browser checks were
+> removed, and the page asks phones for a 1280 px wide view. Device budgets (memory, touch) still lower detail.
 >
 > The diagnosis below describes the code before this, and the note above about uncommitted assistant work is also old.
 

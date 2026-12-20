@@ -408,10 +408,6 @@ body.is-following .info-panel { display: none; }
   background: linear-gradient(transparent calc(50% - 1px), var(--hud) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px));
 }
 .cockpit-reticle { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 18px; height: 18px; border: 2px solid currentColor; border-radius: 50%; box-shadow: 0 0 6px var(--hud-halo); }
-@media (max-width: 760px) {
-  .cockpit-instruments { top: 33%; width: min(84vw, 440px); gap: 5px; }
-  .cockpit-heading, .cockpit-tape, .cockpit-detail { padding: 4px 6px; }
-}
 
 /* --- Status bar, toasts ---------------------------------------------------------------------- */
 .statusbar { position: fixed; left: 0; right: 0; bottom: 0; height: var(--status); z-index: 20; display: flex; align-items: center; gap: 18px; padding: 0 14px; font: 11.5px var(--mono); color: var(--muted);
@@ -431,12 +427,6 @@ body.is-following .info-panel { display: none; }
 .toasts { position: fixed; bottom: calc(var(--status) + 14px); left: 50%; transform: translateX(-50%); z-index: 40; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
 .toast { margin: 0; padding: 8px 14px; border-radius: 10px; background: var(--glass-strong); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow) 40%, transparent); font-size: 13px; animation: rise 0.2s ease; transition: opacity 0.4s; max-width: 70vw; }
 .toast.is-out { opacity: 0; }
-
-@media (max-width: 860px) {
-  :root { --drawer: calc(100vw - var(--rail) - 30px); }
-  .quick, .top-link { display: none; }
-  .panels { left: 12px; width: auto; top: auto; max-height: 55vh; }
-}
 .flight-hud-route small { margin-left: 10px; }
 
 /* Assistant */
@@ -582,7 +572,6 @@ body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer
 .weather-timeline input { width: min(300px, 40vw); accent-color: var(--accent); }
 .weather-play { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); cursor: pointer; font-size: 11px; }
 .weather-time { min-width: 128px; color: var(--text); }
-@media (max-width: 720px) { .weather-timeline { bottom: calc(var(--status) + 76px); } .weather-time { min-width: 0; } }
 
 /* Search results (assistant): a scrollable list in the right column; the globe shows only these. */
 .results-panel { display: flex; flex-direction: column; min-height: 0; max-height: 46%; flex-shrink: 0; background: var(--glass); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(16px); box-shadow: 0 20px 50px color-mix(in srgb, var(--shadow) 45%, transparent); overflow: hidden; animation: rise 0.2s ease; }
@@ -625,34 +614,11 @@ body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer
 .nav-view[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
 .nav-map { width: 42px; }
 .nav-labels { width: 48px; }
-@media (max-width: 420px) {
-  .nav-controls { gap: 1px; }
-  .nav-button { width: 30px; }
-  .nav-map { width: 36px; }
-}
 
-@media (max-width: 380px) {
-  .nav-controls { gap: 0; padding-inline: 4px; }
-  .nav-button { width: 23px; }
-  .nav-map { width: 31px; }
-  .nav-labels { width: 44px; }
-}
 
 /* On a phone the conversation is a sheet along the bottom. */
-@media (max-width: 860px) {
-  .search-key { display: none; }
-  .ask, body.has-drawer .ask { left: 10px; right: 10px; top: auto; bottom: calc(var(--status) + 10px); width: auto; max-height: 58vh; z-index: 30; }
-  body.has-ask .nav-controls, body.has-ask.has-drawer .nav-controls { left: 50%; }
-}
 
 /* Narrow top bar: the sidebar has its own switch, and a search in progress takes the whole row. */
-@media (max-width: 700px) {
-  .topbar { gap: 8px; padding: 0 10px; }
-  .search { flex: 1 1 0; }
-  body.layout-new #layout-toggle { display: none; }
-  .topbar:has(.search:focus-within) > :not(.brand, .search) { display: none; }
-  .topbar .locale-picker { width: 64px; }
-}
 
 /* Interface language picker (top bar) */
 .locale-picker { background: color-mix(in srgb, var(--bg) 72%, transparent); color: var(--muted); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
@@ -684,7 +650,6 @@ html[dir="rtl"] .statusbar, html[dir="rtl"] #viewer, html[dir="rtl"] .rail { dir
 .cockpit-brief p { margin: 0; overflow-wrap: anywhere; }
 .cockpit-brief:empty { display: none; }
 @media (max-height: 720px) { .cockpit-brief { font-size: 9px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } }
-@media (max-width: 720px) { .cockpit-nd { left: 8px; right: 8px; width: auto; bottom: 30px; } .cockpit-brief { display: none; } }
 
 /* Keyboard shortcuts sheet (placeholder styling in Panopta's existing look; the owner decides the design). */
 .shortcut-sheet { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(2px); }
@@ -831,7 +796,6 @@ body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .sto
 .first-run footer { display: flex; align-items: center; margin-top: 12px; font-size: 12px; color: var(--muted); }
 .first-run footer label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 .first-run-explore { margin-left: auto; background: none; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); color: inherit; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; }
-@media (max-width: 520px) { .first-run-missions { grid-template-columns: 1fr; } }
 
 /* Radio tuner (placeholder look; the owner decides the design). */
 .radio-tuner { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 30; width: min(440px, calc(100vw - 140px));
