@@ -448,6 +448,13 @@ body.is-clean .ask { display: none; }
 .ask-code pre { margin: 4px 0 0; padding: 8px; max-height: 220px; overflow: auto; border-radius: 6px; background: rgba(255, 255, 255, 0.05);
   color: var(--text); font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
 .ask-evidence a { color: var(--text); }
+.ask-evidence li ul { margin-top: 2px; list-style: none; padding-left: 4px; }
+.ask-drawing img { vertical-align: -4px; }
+.ask-link { padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ask-link:hover { color: var(--accent); }
+.ask-figure { margin: 0; max-width: 95%; }
+.ask-figure img { display: block; width: 100%; border-radius: 10px; background: #fff; }
+.ask-figure figcaption { margin-top: 4px; color: var(--muted); font-size: 12px; }
 .ask-reply:empty { display: none; }
 .ask.is-busy .ask-reply { color: var(--muted); animation: pulse 0.8s infinite alternate; }
 .ask-start { display: grid; gap: 10px; color: var(--muted); }
@@ -571,9 +578,9 @@ body.has-drawer .weather-timeline { left: calc(50% + (var(--rail) + var(--drawer
 .results-list { list-style: none; margin: 0; padding: 4px 6px 8px; overflow-y: auto; scrollbar-width: thin; min-height: 0; }
 .results-list li { display: flex; align-items: center; gap: 6px; border-radius: 8px; }
 .results-list li:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.results-row { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; padding: 7px 10px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.results-row { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(45%, 1fr) minmax(0, auto); gap: 1px 10px; padding: 7px 10px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; font: inherit; }
 .results-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.results-detail { font: 11.5px var(--mono); color: var(--accent); white-space: nowrap; }
+.results-detail { font: 11.5px var(--mono); color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .results-sub { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .results-follow { margin-right: 6px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
 .results-follow:hover { color: var(--accent); border-color: var(--accent); }

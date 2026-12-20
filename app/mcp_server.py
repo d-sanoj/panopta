@@ -31,8 +31,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
 
-from app.models.workspace import Criteria
-from app.services.capabilities import MapStep
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.workspace import AreaPart, Criteria
 
 GLOBE_URL = os.environ.get("GLOBE_URL", "http://127.0.0.1:4173").rstrip("/")
 API = f"{GLOBE_URL}/api/v1"
@@ -45,12 +46,14 @@ server = MCPServer(
     instructions=(
         "Read live public-data layers from the Panopta globe (aircraft, satellites, earthquakes, fires, cameras and more), "
         "search places, and add annotations that appear on every open globe. Most tools take either a place name or lat/lon. "
-        "For any question about data use query_layer: it searches inside real borders, ranks the whole layer before limiting, and "
+        "For any question about data use query_layer: it searches inside real borders (countries, states, and continents such as Africa, so never draw one yourself), ranks the whole layer before limiting, and "
         "says whether the source covers the area. describe_layer lists a layer's fields. Use a result_id in query_layer's within for follow-ups. "
         "An empty answer means none only when coverage.complete is true. "
         "A border ends at the shore: off_coast counts what lies at sea beside it, such as earthquakes off Japan, so mention it. select_region and select_radius also give a link to an exact map; "
-        "a link changes nothing until someone opens it. To change a map that is already open, its owner must share it: ask them for the code "
-        "from \"share this map\" in Panopta's assistant, then use connect_globe and control_globe, and report only what it says was done."
+        "a link changes nothing until someone opens it. Asked to show, mark or highlight something without a connection, give that link at once: it opens a map with exactly those things on it. "
+        "To change a map that is already open, its owner must allow it: they press Ask, then \"Connect another AI app\", and read you the code, which works once, within five minutes. "
+        "Then connect_globe gives you the assistant's own tools for that map (find, show, draw any marker, line, area, label or symbol of your own, follow, layers, every button and setting), "
+        "and control_globe uses them. Report only what it says was done."
     ),
 )
 
@@ -151,14 +154,16 @@ async def get_layer_features(layer_id: str, lat: float | None = None, lon: float
 
 @tool("Search, count, filter, rank or group any data layer. place: a country, state or city is searched inside its real border, any other "
       "place within radius_km (50 if not given, and the answer says so). Or give lat, lon and radius_km, or polygon as [lon, lat] points, or "
-      "nothing for the whole world. within: a result_id, to search only what an earlier call found. criteria: filters, sort, order, limit, "
+      "nothing for the whole world. areas: several areas in one call, such as [{\"region\":\"India\"},{\"region\":\"Japan\"}]; each can also be lat, lon and radius_km, "
+      "a bbox, a polygon, any or all of other areas, and have without. The answer then counts each area and all of them together, every thing once, and "
+      "criteria.limit_each takes the limit in every area on its own. within: a result_id, to search only what an earlier call found. criteria: filters (also nested any, all and none), sort, order, limit, "
       "last_hours, group_by, measure, select. matched is the full count and items the rows returned; result_id is for follow-ups.")
 async def query_layer(layer: str | None = None, place: str | None = None, lat: float | None = None, lon: float | None = None,
                       radius_km: float | None = None, polygon: list[list[float]] | None = None, within: str | None = None,
-                      name: str | None = None, criteria: Criteria | None = None) -> dict[str, Any]:
+                      name: str | None = None, areas: list[AreaPart] | None = None, criteria: Criteria | None = None) -> dict[str, Any]:
     options = criteria.model_dump(mode="json", exclude_unset=True) if criteria else {}
     return await ask("query_layer", layer=layer, place=place, lat=lat, lon=lon, radius_km=radius_km, polygon=polygon, within=within, name=name,
-                     save=True, **{"geometry": False, **options})
+                     areas=[area.model_dump(mode="json", exclude_unset=True) for area in areas] if areas else None, save=True, **{"geometry": False, **options})
 
 
 @tool("What one layer holds right now: its fields with units and ranges, shapes, time field, coverage and refresh. Use it before filtering on a field "
@@ -182,23 +187,32 @@ async def list_capabilities() -> dict[str, Any]:
 
 # --- One open map, shared by the person at it ------------------------------------------------------------
 
-@tool("Connect to a Panopta map that is open in a browser. The person at the map must ask Panopta's assistant to share this map and read you the code. "
-      "Returns a connection to pass to control_globe. It works for 30 minutes, on that map only.", changes=True)
+@tool("Connect to a Panopta map that is open in a browser. The person presses Ask, then \"Connect another AI app\", and reads you the code. "
+      "Returns a connection for control_globe, which works for 30 minutes on that map only, with the map's tools, their arguments and how to work with them.", changes=True)
 async def connect_globe(code: str) -> dict[str, Any]:
     return await call("POST", "/live/connect", json={"code": code})
 
 
-@tool("Carry out steps on a connected map and report what it really did. The person sees every step. It can show and count data, fly, follow, highlight, "
-      "undo and clear the assistant's own marks; it cannot run code or change settings. Send the same request_id after a timeout: nothing runs twice.", changes=True)
-async def control_globe(connection: str, steps: list[MapStep], request_id: str | None = None) -> dict[str, Any]:
+class GlobeCall(BaseModel):
+    """One use of one of the map's tools."""
+    model_config = ConfigDict(extra="forbid")
+    tool: str = Field(description="look_at_map, find_capability, describe_layer, query_data, read_rows, show_results, draw, move_camera, follow, set_layer, use_capability or remove.")
+    arguments: dict[str, Any] = Field(default_factory=dict, description="As connect_globe described them for that tool.")
+
+
+@tool("Use the tools of a connected map, one or several in order, and hear what each really did. The person sees every one. Finding (query_data) gives result ids such as r1, "
+      "which show_results puts on the globe and draw marks: {\"tool\": \"draw\", \"arguments\": {\"title\": \"Strongest quakes\", \"marks\": [{\"type\": \"marker\", \"at\": [\"r1\"], \"color\": \"red\", "
+      "\"meaning\": \"Strongest earthquakes\", \"label\": \"M{magnitude} {title}\"}]}}. A failed call says why, so it can be corrected; the others still run. "
+      "It cannot run code in the map or use switches that only the person may. Send the same request_id after a timeout: nothing runs twice.", changes=True)
+async def control_globe(connection: str, calls: list[GlobeCall], request_id: str | None = None) -> dict[str, Any]:
     key = request_id or uuid4().hex
-    result = await call("POST", "/live/run", json={"connection": connection, "request_id": key, "steps": [step.model_dump(mode="json", exclude_unset=True) for step in steps]})
+    result = await call("POST", "/live/run", json={"connection": connection, "request_id": key, "calls": [one.model_dump(mode="json") for one in calls]})
     return {"request_id": key, **result}
 
 
-@tool("What a connected map shows now: result groups with their numbering, the thing in focus, and what is being followed.")
+@tool("What a connected map shows now: the camera, layers, results and drawings with their ids, and what is selected or followed.")
 async def globe_state(connection: str) -> dict[str, Any]:
-    return (await call("POST", "/live/run", json={"connection": connection, "request_id": uuid4().hex, "steps": []}))["state"]
+    return (await call("POST", "/live/run", json={"connection": connection, "request_id": uuid4().hex, "calls": []}))["state"]
 
 
 @tool("Give up a connection to a map.", changes=True)
@@ -413,6 +427,12 @@ async def select_region(layer_id: str, region: str, criteria: Criteria | None = 
     if not region.strip() or region.strip().casefold() in {"world", "worldwide", "global", "earth"}:
         raise ValueError("Give a named region with a boundary.")
     return await scoped_selection(layer_id, {"region": region}, criteria)
+
+
+@tool("Show what lies in several areas at once on an exact map, such as [{\"region\":\"India\"},{\"region\":\"Japan\"}]. Returns the count of each "
+      "area and of all together, and a temporary map link. The link changes nothing until someone opens it.")
+async def select_areas(layer_id: str, areas: list[AreaPart], criteria: Criteria | None = None) -> dict[str, Any]:
+    return await scoped_selection(layer_id, {"areas": [one.model_dump(mode="json", exclude_unset=True) for one in areas]}, criteria)
 
 
 @tool("Show only points within an explicit distance of a place. For fastest aircraft use flights "

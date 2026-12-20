@@ -92,7 +92,8 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       entry = { collection: scene.primitives.add(new Cesium.BillboardCollection({ scene })), items: [], byFeature: new Map(), byNorad: new Map() };
       byLayer.set(st.layer.id, entry);
       const tint = st.layer.id === "satellites" ? "#e599f7" : st.layer.id === "iss" ? "#e2e8f0" : st.layer.color || "#e599f7";
-      const image = icons.hasGlyphs() ? icons.glyph("satellite", tint, 24) : icons.satellite(tint, 24);
+      const redraw = (color) => (icons.hasGlyphs() ? icons.glyph("satellite", color, 24) : icons.satellite(color, 24));
+      const image = redraw(tint);
       for (const feature of features) {
         if (feature.geometry?.type !== "Point") continue;
         const p = feature.properties;
@@ -115,6 +116,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
           scaleByDistance: big ? new Cesium.NearFarScalar(1e5, 1.4, 1.5e8, 0.6) : new Cesium.NearFarScalar(1e5, 1, 1.2e8, 0.40),
           translucencyByDistance: features.length > 3000 ? new Cesium.NearFarScalar(3e7, 1, 1.5e8, 0.55) : undefined,
         });
+        item.billboard._icon = { redraw, color: tint };
         entry.items.push(item);
         entry.byFeature.set(feature, item);
         if (p["NORAD ID"] != null) entry.byNorad.set(p["NORAD ID"], item);

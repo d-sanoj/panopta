@@ -20,8 +20,8 @@ from smoke import ARGS, chromium
 
 RUN = """() => {
   const run = window.earth.assistant.lastRun;
-  return { answer: document.querySelector(".ask-reply").textContent, ok: run?.ok, timings: run?.timings, usage: run?.usage,
-    plan: run?.rounds?.at(-1)?.calls.map((call) => call.step ?? call.name), tries: (run?.refused ?? run?.rounds?.[0]?.attempts ?? []) };
+  return { answer: document.querySelector(".ask-reply").textContent, ok: run?.ok, provider: run?.provider, timings: run?.timings, usage: run?.usage,
+    calls: (run?.rounds ?? []).flatMap((round) => round.calls.map((call) => ({ tool: call.name, args: call.args, status: call.status, note: call.note }))) };
 }"""
 
 
@@ -86,7 +86,7 @@ CASES = {
     "one": [("show me one aircraft over Texas", holds(lambda state, *_: len(state["on"].get("flights", [])) == 1 and state["peak"]["flights"] == 1, "not exactly one"))],
     "france": [
         ("show the three slowest aircraft over France above 20,000 ft", only("flights", SLOW)),
-        ("highlight the second one", holds(lambda state, *_: state["lit"] == SLOW[1], "the wrong one is lit")),
+        ("highlight the second one", holds(lambda state, *_: state["marked"] == [SLOW[1]], "the wrong one is marked")),
         ("fly to it", holds(lambda state, run, before: state["camera"] != before["camera"], "the camera stayed")),
         ("follow it", holds(lambda *now: now[0]["following"], "nothing is followed")),
         ("stop following", holds(lambda *now: not now[0]["following"], "still following")),
@@ -104,7 +104,7 @@ CASES = {
     "ships": [("count the ships near Stockholm by type", says("Tanker 1"))],
     "fires": [("how many fires are there in California in the last 12 hours?", says("8")), ("compare that with the 12 hours before", says("8", "11"))],
     "none": [("show flights over Iceland", holds(lambda state, run, before: not state["on"].get("flights"), "something is shown")),
-             ("highlight it", holds(lambda state, *_: not state["lit"], "it lit something"))],
+             ("highlight it", holds(lambda state, *_: not state["marks"], "it marked something"))],
     "spelling": [("shw me plains ovr indai", only("flights", INDIA))],
     "other words": [("which jets above Texas are doing more than 400 knots?", holds(lambda state, run, before: any(str(number) in run["answer"] for number in (sum(
         1 for one in ROWS["flights"] if one["_made_for"] == "Texas" and (one["properties"]["Ground speed (kt)"] or 0) > 400),)), "the wrong count"))],
@@ -113,8 +113,9 @@ CASES = {
     "radar": [("show the radar here", holds(lambda state, *_: state["opacity"] is not None, "the radar is off")),
               ("make it half see-through", holds(lambda state, *_: abs((state["opacity"] or 0) - 0.5) < 0.01, "not at half")),
               ("put it back how it was", holds(lambda state, run, before: state["opacity"] != before["opacity"], "still at half"))],
-    "two things": [("show planes over india and highlight the fastest one", both(only("flights", INDIA), holds(lambda state, *_: state["lit"] == INDIA[29], "the wrong one is lit")))],
+    "two things": [("show planes over india and highlight the fastest one", both(only("flights", INDIA), holds(lambda state, *_: INDIA[29] in state["marked"], "the fastest is not marked")))],
     "then the strongest": [("show earthquakes in japan then fly to the strongest one", holds(lambda state, *_: abs(state["camera"][0] - 139.75) < 1 and len(state["on"]["earthquakes"]) == 3, "not at the strongest"))],
+    "top two": [("mark the top two earthquakes", holds(lambda state, run, before: state["marked"] == ["Kamchatka, Russia", "East of Hokkaido, Japan"] and state["camera"] == before["camera"], "not those two marked, or the view moved"))],
     "nearest": [("show the 2 nearest airports to Tokyo", only("airports", ["Haneda", "Narita"]))],
     "two places": [("how many planes are over India and how many over France?", says(str(len(INDIA)), str(len(FRANCE))))],
     "average": [("what is the average speed of planes over France?", says(f"{sum(one['properties']['Ground speed (kt)'] for one in FRANCE) / len(FRANCE):.0f}"))],
@@ -140,7 +141,7 @@ CASES = {
                 ("ok stop", holds(lambda state, *_: not state["following"], "still following"))],
     "switch subject": [("show quakes in Japan", only("earthquakes", JAPAN)), ("now flights over india instead", only("flights", INDIA))],
     "fire power": [("which fire in california is the most powerful?", says("17"))],
-    "place": [("wheres the eifel tower", holds(lambda state, *_: abs(state["camera"][0] - 2.29) < 0.3 and abs(state["camera"][1] - 48.86) < 0.3 and not state["on"], "not in Paris"))],
+    "place": [("take me to the eifel tower", holds(lambda state, *_: abs(state["camera"][0] - 2.29) < 0.3 and abs(state["camera"][1] - 48.86) < 0.3 and not state["on"], "not in Paris"))],
     "german": [("zeige mir alle flüge über frankreich", only("flights", named(FRANCE)))],
     "nothing there": [("how many planes are over Iceland?", says("no"))],
     "highest": [("find the 3 highest planes above France", only("flights", named(sorted(FRANCE, key=lambda one: -(one["properties"]["Barometric altitude (ft)"] or 0))[:3])))],
@@ -155,7 +156,7 @@ CASES = {
     "french": [("combien d'avions survolent l'Inde ?", says(str(len(INDIA))))],
     "after nothing": [("show earthquakes in Portugal", holds(lambda state, *_: not state["on"].get("earthquakes"), "something is shown")),
                         ("fly to the biggest one", holds(lambda state, run, before: state["camera"] == before["camera"], "it flew somewhere"))],
-    "where": [("where is mount fuji", holds(lambda state, *_: abs(state["camera"][0] - 138.73) < 0.3 and abs(state["camera"][1] - 35.36) < 0.3 and not state["on"], "not at Fuji"))],
+    "where": [("mark mount fuji", holds(lambda state, run, before: any(abs(lon - 138.73) < 0.3 and abs(lat - 35.36) < 0.3 for lon, lat in state["spots"]) and state["camera"] == before["camera"], "Fuji is not marked, or the view moved"))],
 }
 
 # Written after the assistant's instructions were settled and never used to adjust them: how it does on requests nobody
@@ -164,7 +165,7 @@ HELD_OUT = {
     "u lowest": [("show me the two lowest flying planes over texas", holds(lambda state, *_: len(state["on"].get("flights", [])) == 2 and state["peak"]["flights"] == 2, "not two"))],
     "u weakest": [("what was the weakest quake in Japan this week?", says("4.7"))],
     "u count fires": [("number of active fires in california", says("19"))],
-    "u follow up": [("show flights over India", only("flights", INDIA)), ("how fast is the third one", holds(lambda state, run, before: state["on"] == before["on"] and "kt" in run["answer"], "no speed, or the map changed")),
+    "u follow up": [("show flights over India", only("flights", INDIA)), ("how fast is the third one", holds(lambda state, run, before: state["on"] == before["on"] and f"{ROWS['flights'][[one['properties']['title'] for one in ROWS['flights']].index(INDIA[2])]['properties']['Ground speed (kt)']:.0f}" in run["answer"], "not the speed of the third, or the map changed")),
                     ("zoom to it", holds(lambda state, run, before: state["camera"] != before["camera"], "the camera stayed"))],
     "u km": [("aircraft less than 40 km away from Dallas", only("flights", named(near_dallas(40))))],
     "u place": [("go to sydney opera house", holds(lambda state, *_: abs(state["camera"][0] - 151.21) < 0.3 and abs(state["camera"][1] + 33.86) < 0.3, "not in Sydney"))],
@@ -182,6 +183,7 @@ def main():
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--held-out", action="store_true", help="the requests the assistant was never adjusted to")
     parser.add_argument("--live", action="store_true", help="live feeds: check the shape of what happened, not the rows")
+    parser.add_argument("--provider", default="local", help="local, or a cloud model whose key is set (its requests count against that key)")
     parser.add_argument("--out", default=str(Path(__file__).parent / "out" / "assistant-eval.jsonl"))
     options = parser.parse_args()
     cases = {name: case for name, case in (HELD_OUT if options.held_out else CASES).items() if not options.only or any(word in name for word in options.only)}
@@ -195,7 +197,14 @@ def main():
                 fixed = None if options.live else FixedGlobe(page).__enter__()
                 page.goto(f"{options.base}/?welcome=0", wait_until="domcontentloaded")
                 page.locator("#splash").wait_for(state="detached", timeout=40000)
-                page.wait_for_function("async () => (await (await fetch('/api/v1/assistant/providers')).json()).local.state === 'ready'", timeout=120000)
+                if options.provider == "local":
+                    page.wait_for_function("async () => (await (await fetch('/api/v1/assistant/providers')).json()).local.state === 'ready'", timeout=120000)
+                page.evaluate("() => window.earth.assistant.open()")
+                page.wait_for_function("(name) => [...document.querySelectorAll('.ask-provider select option')].some((one) => one.value === name)", arg=options.provider, timeout=30000)
+                page.evaluate("""(name) => { const pick = document.querySelector('.ask-provider select');
+                  if (pick.value !== name) { pick.value = name; pick.dispatchEvent(new Event('change', { bubbles: true })); } }""", options.provider)
+                # Until the chosen AI is ready, Ask is basic search, and that would be scored instead.
+                page.wait_for_function("(local) => { const said = document.querySelector('.ask-provider span')?.textContent ?? ''; return local ? /^Ready/.test(said) : said && !/Basic|Checking|…/.test(said); }", arg=options.provider == "local", timeout=60000)
                 for text, test in case:
                     page.evaluate(WATCH)
                     before = page.evaluate(STATE)

@@ -51,13 +51,13 @@ def keyed(identifier, name, category, coverage, description, sources, variable, 
             f"{description} Get a {'paid' if paid else 'free'} key, add {variable} to .env and restart.", sources[0][1])
 
 
-add("flights", "Aircraft", "Flights & space", "Worldwide, live near the map center",
+add("flights", "All airborne aircraft", "Flights & space", "Worldwide, live near the map center",
     "Every airborne aircraft OpenSky tracks worldwide, with live community ADS-B positions around the map center. Coverage varies over oceans and remote areas.",
     [("OpenSky Network", "https://opensky-network.org/"), ("adsb.lol", "https://www.adsb.lol/"), ("adsbdb", "https://www.adsbdb.com/"),
      ("Planespotters", "https://www.planespotters.net/")],
     loader=aviation.flights, local=True, refresh=30, min_zoom=0, color="#68e0ef")
-add("satellites", "Satellites", "Flights & space", "Global",
-    "SGP4 subpoints for CelesTrak stations and visually bright objects. Altitude is in the object card.",
+add("satellites", "Brightest satellites", "Flights & space", "Global",
+    "Only the stations and the roughly 160 objects bright enough to see with the naked eye, not every satellite. Altitude is in the object card.",
     [("CelesTrak", "https://celestrak.org/NORAD/documentation/gp-data-formats.php")],
     loader=aviation.satellites, refresh=15, color="#ab9afc")
 add("iss", "International Space Station", "Flights & space", "Global",
@@ -65,7 +65,7 @@ add("iss", "International Space Station", "Flights & space", "Global",
     [("CelesTrak", "https://celestrak.org/"), ("NASA", "https://www.nasa.gov/international-space-station/")],
     loader=aviation.iss, refresh=25, color="#e6efff")
 
-add("earthquakes", "Earthquakes", "Hazards", "Global",
+add("earthquakes", "Earthquakes worldwide (USGS)", "Hazards", "Global",
     "Magnitude 2.5 and above, past seven days.", [("USGS", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php")],
     loader=hazards.earthquakes, refresh=180, color="#ffd08a")
 add("natural-events", "Natural events", "Hazards", "Global",
@@ -312,15 +312,14 @@ add("gnss-interference", "GNSS interference", "Flights & space", "Worldwide wher
     [("GPSJAM", "https://gpsjam.org/"), ("ADS-B Exchange", "https://www.adsbexchange.com/")],
     loader=world.gnss_interference, refresh=21600, color="#ff6b6b")
 for class_id, (class_name, _groups) in orbits.CLASSES.items():
-    ungrouped = class_id == orbits.UNGROUPED
-    add(class_id, class_name if ungrouped else f"Satellites · {class_name}", "Flights & space", "Global",
-        "Active CelesTrak satellites outside Panopta’s other satellite layers. Select one for its orbit and passes."
-        if ungrouped else f"SGP4 positions for the CelesTrak {class_name.lower()} groups. Select one for its orbit and passes.",
+    add(class_id, class_name, "Flights & space", "Global",
+        "Every working satellite that none of the other satellite layers lists: research, military, amateur, communication and more. Select one for its orbit and passes."
+        if class_id == orbits.UNGROUPED else f"{class_name}: predicted (SGP4) positions from CelesTrak. Select one for its orbit and passes.",
         [("CelesTrak", "https://celestrak.org/NORAD/elements/")],
         loader=partial(orbits.satellite_class, layer_id=class_id), refresh=30 if class_id in ("sat-starlink", "sat-active") else 20,
         color={"sat-active": "#9fd8ff", "sat-stations": "#e6efff", "sat-imaging": "#7ff0c3", "sat-weather": "#8fc9ff", "sat-gnss": "#ffe27a",
                "sat-telecom": "#c99bff", "sat-starlink": "#b8c4d6", "sat-debris": "#ff8f8f"}[class_id])
-add(orbits.CLASSIFIED, "Satellites · Classified (amateur-tracked)", "Flights & space", "Global",
+add(orbits.CLASSIFIED, "Classified satellites (amateur-tracked)", "Flights & space", "Global",
     "Military and intelligence satellites missing from the public catalogues (USA, NROL, NOSS, Mentor...), placed from "
     "element sets that amateur visual observers keep. Only objects observed in the last 30 days; positions can be off by minutes.",
     [("Amateur Optical Tracking (SeeSat-L)", "https://www.mmccants.org/"), ("Mike McCants' element sets", "https://www.mmccants.org/tles/")],
@@ -602,7 +601,7 @@ ref("carbon-worldwide", "Grid carbon worldwide", "Infrastructure", "Worldwide", 
     "Electricity Maps carbon intensity. The free tier covers a single zone.", "https://portal.electricitymaps.com/")
 
 # Society and places -----------------------------------------------------------------------------
-add("airports", "Airports", "Flights & space", "Worldwide",
+add("airports", "Large and medium airports", "Flights & space", "Worldwide",
     "Large and medium airports with codes and elevation.", [("OurAirports (public domain)", "https://ourairports.com/data/")],
     loader=more.airports, refresh=7 * 86400, color="#d0e4ee")
 add("uk-crime", "Street crime", "Society", "England, Wales and Northern Ireland, near the map center",

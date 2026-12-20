@@ -13,9 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.controllers.layers import read_layer
 from app.core.config import API_PREFIX, VIEWS_DIR
-from app.services import code_agent, finder, planner, realtime
+from app.services import agent, finder, lookup, model, realtime
 from app.services.feeds import premium
-from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
 
 router = APIRouter(prefix=API_PREFIX, tags=["Keyed features"])
@@ -103,50 +102,9 @@ class Turn(BaseModel):
     content: str = Field(max_length=2000)
 
 
-class CodeStep(BaseModel):
-    code: str = Field(max_length=6000)
-    result: str = Field(max_length=6000)
-
-
-class CodeRequest(BaseModel):
-    """One model reply for the code agent: the request, its map state, the scripts it has already run and what they
-    returned, and the browser's control catalog (checked and shortened before it reaches the model)."""
-    request: str = Field(min_length=1, max_length=600)
-    context: dict = Field(default_factory=dict)
-    history: list[Turn] = Field(default_factory=list, max_length=12)
-    steps: list[CodeStep] = Field(default_factory=list, max_length=5)
-    final: bool = False
-    controls: list[dict] = Field(default_factory=list, max_length=420)
-    provider: Literal["local", "gemini", "openai"] | None = None
-    locale: str = Field(default="en", max_length=12)
-
-
 class WarmRequest(BaseModel):
     locale: str = Field(default="en", max_length=12)
     controls: list[dict] = Field(default_factory=list, max_length=420)
-
-
-class PlanResult(BaseModel):
-    plan: dict
-    result: str = Field(max_length=6000)
-
-
-class PlanRequest(BaseModel):
-    """One request for a typed plan. `context` is what the page shows: numbered results, the focus, the last search."""
-    request: str = Field(min_length=1, max_length=600)
-    context: dict = Field(default_factory=dict)
-    history: list[Turn] = Field(default_factory=list, max_length=12)
-    results: list[PlanResult] = Field(default_factory=list, max_length=3)
-    controls: list[dict] = Field(default_factory=list, max_length=420)
-    provider: Literal["local", "gemini", "openai"] | None = None
-    locale: str = Field(default="en", max_length=12)
-
-
-class PhraseRequest(BaseModel):
-    request: str = Field(min_length=1, max_length=600)
-    answer: str = Field(min_length=1, max_length=2000)
-    provider: Literal["local", "gemini", "openai"] | None = None
-    locale: str = Field(default="en", max_length=12)
 
 
 class FindPlan(BaseModel):
@@ -174,8 +132,8 @@ class FindPlan(BaseModel):
 @router.get("/assistant", summary="Which model answers the globe assistant, if any")
 async def assistant_status(request: Request) -> dict:
     local = request.app.state.local_assistant
-    if local_browser(request) and local.state == "ready":
-        return {"provider": "local", "model": local.model}
+    if local_browser(request) and local.enabled:
+        return {"provider": "local" if local.state == "ready" else None, "model": local.model if local.state == "ready" else None}
     provider = premium.assistant_provider()
     return {"provider": provider, "model": premium.OPENAI_MODEL if provider == "openai" else premium.GEMINI_MODEL if provider == "gemini" else None}
 
@@ -188,10 +146,16 @@ def local_browser(request):
 
 
 @router.get("/assistant/providers", summary="Read local AI setup and configured cloud model options")
-async def assistant_providers(request: Request) -> dict:
+async def assistant_providers(request: Request, check: Literal["local", "gemini", "openai"] | None = None) -> dict:
+    """`check` names the provider the person has chosen, so its real state is read and no other provider is contacted."""
     local = request.app.state.local_assistant
-    return {"local": local.status() if local_browser(request) else {"state": "disabled"},
-            "cloud": premium.cloud_models(), "preferred_cloud": premium.assistant_provider()}
+    here = local_browser(request)
+    if here and check in (None, "local"):
+        await local.check()
+    cloud = premium.cloud_models()
+    states = {check: await model.cloud_state(request.app.state.feed_client, check)} if check in cloud else {}
+    return {"local": local.status() if here else {"state": "disabled"}, "cloud": cloud, "cloud_state": states,
+            "preferred_cloud": premium.assistant_provider()}
 
 
 @router.post("/assistant/local", summary="Prepare the local assistant for this browser")
@@ -207,7 +171,7 @@ async def prepare_local_assistant(request: Request, retry: bool = False) -> dict
 async def warm_local_assistant(request: Request, body: WarmRequest) -> dict:
     local = _ready_local(request)
     try:
-        return {"warm": True, "ms": await planner.warm(local)}
+        return {"warm": True, "ms": await agent.warm(local)}
     except RuntimeError as error:
         raise HTTPException(502, "Local AI could not load. Try again in a moment.") from error
 
@@ -247,18 +211,18 @@ async def gemini_live(request: Request, response: Response, body: LiveRequest):
     except FeedError as error:
         raise HTTPException(502, str(error)) from error
     response.headers["Cache-Control"] = "no-store"
-    return {"token": token, "setup": realtime.gemini_setup(premium.LANGUAGES.get(body.locale))}
+    return {"token": token, "setup": realtime.gemini_setup(body.locale)}
 
 
 @router.post("/assistant/realtime", summary="Start an optional local OpenAI Realtime voice session")
-async def realtime_secret(request: Request, response: Response):
+async def realtime_secret(request: Request, response: Response, body: LiveRequest = LiveRequest()):  # noqa: B008
     origin = f"{request.url.scheme}://{request.url.netloc}"
     if not local_browser(request) or request.headers.get("origin") != origin:
         raise HTTPException(403, "Realtime voice is available from the local Panopta page.")
     if not realtime.KEY:
         raise HTTPException(503, "Set OPENAI_REALTIME_API_KEY to enable realtime voice.")
     try:
-        secret = await realtime.create_secret(request.app.state.feed_client)
+        secret = await realtime.create_secret(request.app.state.feed_client, body.locale)
     except realtime.RealtimeBusy as error:
         raise HTTPException(429, str(error)) from error
     except FeedError as error:
@@ -267,40 +231,21 @@ async def realtime_secret(request: Request, response: Response):
     return {"secret": secret}
 
 
-def _layers():
-    return [{"id": layer.id, "name": layer.name} for layer in LAYERS.values() if layer.mode != "reference"]
-
-
 def _provider(request, provider):
-    """The model that answers: the one asked for, else the local AI when this computer runs it, else a cloud model."""
+    """The model that answers: the one asked for, else the local AI where it is enabled, else the cloud model whose key
+    is set. One that is not ready is an error the person sees; another is never used in its place."""
     local = request.app.state.local_assistant
-    if provider is None and local_browser(request) and local.state == "ready":
+    if provider is None and local_browser(request) and local.enabled:
         provider = "local"
     if provider == "local":
         if not local_browser(request) or request.headers.get("sec-fetch-site") == "cross-site":
             raise HTTPException(403, "Local AI is available from the local app.")
         if local.state != "ready":
-            local.start()
-            raise HTTPException(503, local.detail or "Local AI is getting ready. Try again once the model is ready.")
+            raise HTTPException(503, f"{local.detail or 'Local AI is not ready.'} {model.NOTICE}", headers={"X-Error-Code": "needs_ai"})
         return provider
     if (provider and provider not in premium.cloud_models()) or (not provider and not premium.assistant_provider()):
-        raise HTTPException(404, "The assistant needs an AI: use the local AI, or add OPENAI_API_KEY or GEMINI_API_KEY to .env.")
+        raise HTTPException(404, model.NOTICE, headers={"X-Error-Code": "needs_ai"})
     return provider or premium.assistant_provider()
-
-
-@router.post("/assistant/code", summary="The Director: one model reply for a request, as JavaScript to run in the sandbox or as the answer")
-async def assistant_code(request: Request, body: CodeRequest) -> dict:
-    provider = _provider(request, body.provider)
-    if "layers_on" in body.context and "workspace" not in body.context:
-        raise HTTPException(409, "The assistant has been updated. Reload this tab before asking again.")
-    if len(json.dumps(body.context)) > 20_000:
-        raise HTTPException(422, "The map context is too large.")
-    locale = body.locale if body.locale in premium.LANGUAGES else "en"
-    system = code_agent.instructions(_layers(), body.controls, locale)
-    conversation = code_agent.messages(body.request, body.context, [turn.model_dump() for turn in body.history],
-                                       [step.model_dump() for step in body.steps], final=body.final)
-    return await _answer(request, provider, code_agent.think(request.app.state.feed_client, provider, system, conversation,
-                                                             local=request.app.state.local_assistant))
 
 
 async def _answer(request, provider, thinking):
@@ -320,6 +265,9 @@ async def _answer(request, provider, thinking):
         raise
     except Exception as error:
         status = getattr(getattr(error, "response", None), "status_code", None)
+        model.failed(provider)
+        if isinstance(error, agent.TurnFailed):
+            raise HTTPException(502, str(error)) from error
         if provider == "local":
             raise HTTPException(502, "Local AI could not answer. Try again in a moment.") from error
         if status in (401, 403):
@@ -327,39 +275,59 @@ async def _answer(request, provider, thinking):
         raise HTTPException(502, f"The assistant could not answer ({type(error).__name__}{f' {status}' if status else ''}).") from error
 
 
-@router.post("/assistant/phrase", summary="Reword a finished answer in the person's language")
-async def assistant_phrase(request: Request, body: PhraseRequest) -> dict:
+class TurnRequest(BaseModel):
+    """The conversation so far, as the page keeps it: the person's words, the model's own replies and what its tool
+    calls returned. Nothing of it is stored here."""
+    messages: list[dict] = Field(min_length=1, max_length=200)
+    tools: bool = True
+    provider: Literal["local", "gemini", "openai"] | None = None
+    locale: str = Field(default="en", max_length=12)
+
+
+MAX_CONVERSATION = 1_500_000  # characters
+
+
+@router.post("/assistant/turn", summary="One reply of the assistant's model: words, tool calls for the page to carry out, or both")
+async def assistant_turn(request: Request, body: TurnRequest) -> dict:
     provider = _provider(request, body.provider)
-    return await _answer(request, provider, planner.phrase(
-        request.app.state.feed_client, provider, body.request, body.answer, body.locale, request.app.state.local_assistant))
+    if any(message.get("role") not in ("user", "assistant", "tool") for message in body.messages):
+        raise HTTPException(422, "Each message must be from the user, the assistant or a tool.")
+    if len(json.dumps(body.messages)) > MAX_CONVERSATION:
+        raise HTTPException(422, "This conversation is too long. Start a new one.")
+    return await _answer(request, provider, _turn(agent.turn(
+        request.app.state.feed_client, provider, body.messages, locale=body.locale if body.locale in premium.LANGUAGES else "en",
+        local=request.app.state.local_assistant, tools=body.tools)))
 
 
-@router.post("/assistant/plan", summary="Turn a request into checked, typed steps. Nothing is run here")
-async def assistant_plan(request: Request, body: PlanRequest) -> dict:
-    provider = _provider(request, body.provider)
-    if len(json.dumps(body.context)) > 20_000:
-        raise HTTPException(422, "The map context is too large.")
-    return await _answer(request, provider, planner.plan(
-        request.app.state.feed_client, provider, body.request, body.context, history=[turn.model_dump() for turn in body.history],
-        controls=body.controls, results=[done.model_dump() for done in body.results],
-        locale=body.locale if body.locale in premium.LANGUAGES else "en", local=request.app.state.local_assistant))
+async def _turn(thinking):
+    """A provider's short pause is not a failure: the page tells the person, waits it out and goes on."""
+    try:
+        return await thinking
+    except agent.TurnFailed as error:
+        if not error.wait:
+            raise
+        return {"wait": error.wait, "note": str(error)}
 
 
-@router.get("/assistant/actions", summary="Each assistant action's arguments: order, required ones and allowed choices")
-async def assistant_actions() -> dict:
-    return code_agent.argument_specs()
+@router.get("/assistant/tools", summary="The assistant's tools, the named actions they can use and which layers make up a whole subject")
+async def assistant_tools() -> dict:
+    return {"tools": agent.schemas(), "actions": agent.actions(), "datasets": {name: list(parts) for name, parts in lookup.DATASETS.items()}, "whole": lookup.WHOLE}
 
 
-# The sandbox the AI's code runs in. Its own security policy is the wall: no fetch, socket or import may leave it
-# (connect-src and script-src 'none'), and only evaluating the AI's code is allowed. The worker also removes the
-# network functions itself, in case a browser ignores a worker's policy.
-SANDBOX = {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-eval'", "Cache-Control": "no-cache",
-           "X-Content-Type-Options": "nosniff"}
+# The sandbox the assistant's own code runs in. This security policy is the wall: no fetch, socket or import may leave
+# it, and only evaluating the assistant's code is allowed. The worker also removes the network functions itself, in case
+# a browser ignores a worker's policy.
+SANDBOX = {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-eval'", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
 
 
 @router.get("/assistant/sandbox.js", include_in_schema=False)
 async def assistant_sandbox() -> FileResponse:
     return FileResponse(VIEWS_DIR / "static" / "earth" / "agent-sandbox.js", media_type="text/javascript", headers=SANDBOX)
+
+
+@router.get("/assistant/actions", summary="Each assistant action's arguments: order, required ones and allowed choices")
+async def assistant_actions() -> dict:
+    return agent.actions()
 
 
 @router.post("/assistant/find", summary="Find exactly what a request names in the map's data, and keep the matches for follow-ups")

@@ -712,12 +712,28 @@ export async function createScene(container, config) {
       return { lon: Cesium.Math.toDegrees(point.longitude), lat: Cesium.Math.toDegrees(point.latitude) };
     },
     cameraHeight() { return viewer.camera.positionCartographic.height; },
+    /** Where the camera is now, as a function that puts it back. */
+    keepView() {
+      const { camera } = viewer, destination = camera.positionWC.clone(), orientation = { heading: camera.heading, pitch: camera.pitch, roll: camera.roll };
+      return () => { camera.cancelFlight(); camera.setView({ destination, orientation }); };
+    },
+    /** Whether a spot is on this side of the globe, inside the window and not behind a panel. */
+    sees({ lon, lat, height = 0 }) {
+      const position = Cesium.Cartesian3.fromDegrees(lon, lat, height);
+      if (!new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, viewer.camera.positionWC).isPointVisible(position)) return false;
+      const at = Cesium.SceneTransforms.worldToWindowCoordinates(scene, position);
+      if (!at || at.x < 0 || at.y < 0 || at.x > scene.canvas.clientWidth || at.y > scene.canvas.clientHeight) return false;
+      const box = scene.canvas.getBoundingClientRect(), top = document.elementFromPoint(at.x + box.left, at.y + box.top);
+      return !top?.closest("#ask, #drawer, .sidebar, .results, .card");
+    },
     // Rough equivalent of a web-map zoom level from the camera height, for layers that are tuned to zooms.
     zoom() {
       const height = Math.max(1, viewer.camera.positionCartographic.height);
       return Math.max(0, Math.min(22, Math.log2(40075016.686 / (height * 1.2)) - 1));
     },
     async flyTo({ lon, lat, height = 15000, heading = 0, pitch = -45, duration = 1.35, range }) {
+      // Asked before the ground is measured: by the time that is done, what wanted to fly may be long over.
+      if (earth.staying) return;
       earth.leaveStreetView?.();
       const request = ++navigationRequest;
       // True when the camera gets there, false when something else takes it over first.
@@ -1016,7 +1032,11 @@ function createPrefetch(earth) {
   }
 
   const flyTo = camera.flyTo.bind(camera);
+  // While something works that would fly somewhere only to show what it made, and nobody asked to go there, the view stays.
+  earth.staying = 0;
+  earth.stay = async (work) => { earth.staying++; try { return await work(); } finally { earth.staying--; } };
   camera.flyTo = (options) => {
+    if (earth.staying) return void options.complete?.();
     if (!usingSphere) {
       try {
         const destination = options.destination;
@@ -1029,6 +1049,7 @@ function createPrefetch(earth) {
   };
   const flyToSphere = camera.flyToBoundingSphere.bind(camera);
   camera.flyToBoundingSphere = (sphere, options = {}) => {
+    if (earth.staying) return void options.complete?.();
     try {
       const position = Cesium.Cartographic.fromCartesian(sphere.center);
       prioritize(Cesium.Math.toDegrees(position.longitude), Cesium.Math.toDegrees(position.latitude),

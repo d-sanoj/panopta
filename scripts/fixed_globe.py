@@ -19,10 +19,12 @@ from pydantic_core import to_json
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app.controllers.capabilities import REGISTRY  # noqa: E402
 from app.controllers.layers import _info  # noqa: E402
 from app.models.layers import Feature, LayerSnapshot  # noqa: E402
 from app.models.workspace import DataQuery  # noqa: E402
-from app.services import workspace  # noqa: E402
+from app.services import lookup, workspace  # noqa: E402
+from app.services.capabilities import CODES, CapabilityError, Context  # noqa: E402
 from app.services.feeds.http import FeedClient, FeedError  # noqa: E402
 from app.services.selections import ResultSets  # noqa: E402
 
@@ -64,9 +66,16 @@ def planes():
     add(-93.0, 31.0, "outside", 870)                            # Louisiana
     add(-100.5, 28.0, "outside", 860)                           # Mexico
     for i in range(30):
-        add(75 + i % 6, 18 + i // 6, "India", 420 + i)
+        add(75 + i % 6, 18 + i // 6, "India", 420 + i, 24500 + i * 500)
     add(92.75, 11.65, "India", 350)                             # Port Blair, 1,200 km from the mainland
     add(93.8, 7.0, "India", 340)                                # Great Nicobar, nearer to Sumatra than to India
+    for i in range(9):
+        add(138.5 + (i % 3) / 2, 35.6 + (i // 3) / 2, "Japan", 430 + i, 28000 + i * 1000)
+    add(127.75, 26.3, "Japan", 440, 37000)                      # Okinawa
+    for i in range(12):
+        add(142 + i % 4, -34 + i // 4, "Australia", 400 + i * 10, 27500 + i * 1000)
+    add(147.3, -42.2, "Australia", 380, 33000)                  # Tasmania
+    add(127.0, 37.4, "outside", 700)                            # Seoul, inside Japan's box
     for lon, lat in ((84.1, 28.3), (70.0, 30.2), (80.7, 7.6), (90.4, 23.8), (96.1, 21.0)):
         add(lon, lat, "outside", 700)                           # Nepal, Pakistan, Sri Lanka, Bangladesh, Myanmar
     for i, (speed, altitude) in enumerate(((210, 12000), (250, 21000), (260, 24000), (270, 30000), (390, 36000), (455, 38000), (200, None), (240, 20000))):
@@ -109,6 +118,15 @@ FIRES = [row(-120.5 + i / 20, 37 + i / 20, "Satellite fire detection", "Californ
 ROWS = {"flights": planes(), "earthquakes": quakes(), "airports": AIRPORTS, "baltic-ais": SHIPS, "active-fires": FIRES}
 
 
+# Other live sources of the same things. They do not answer here, or real earthquakes would mix with the made ones.
+ELSEWHERE = {"emsc-quakes", "japan-quakes", "nz-quakes"}
+
+
+def ours(layer):
+    """Whether this world answers for a layer, or for a whole subject such as all-aircraft."""
+    return layer in ROWS or layer in ELSEWHERE or any(part in ROWS for part in lookup.DATASETS.get(layer, ()))
+
+
 def titles(layer, made_for):
     return [one["properties"]["title"] for one in ROWS[layer] if one[HIDDEN] == made_for]
 
@@ -128,7 +146,7 @@ class FixedGlobe:
     def __init__(self, page):
         self.page, self.down, self.slow, self.seen = page, set(), {}, []
         self.results, self.pool = ResultSets(), ThreadPoolExecutor(1)
-        self.patterns = [("**/api/v1/layers/*/query", self._query), ("**/api/v1/layers/*/features*", self._features)]
+        self.patterns = [("**/api/v1/capabilities/query_layer", self._capability), ("**/api/v1/layers/*/query", self._query), ("**/api/v1/layers/*/features*", self._features)]
 
     def __enter__(self):
         for pattern, handler in self.patterns:
@@ -141,7 +159,7 @@ class FixedGlobe:
         self.pool.shutdown()
 
     def snapshot(self, layer):
-        if layer in self.down:
+        if layer in self.down or layer in ELSEWHERE:
             raise FeedError(f"{layer} did not answer.")
         rows = [Feature(geometry={"type": "Point", "coordinates": [one["lon"], one["lat"]]}, properties=one["properties"]) for one in ROWS.get(layer, [])]
         return LayerSnapshot(features=rows, fetched_at=datetime.now(UTC), note="A fixed world for testing.")
@@ -165,7 +183,7 @@ class FixedGlobe:
     def _query(self, route):
         body = route.request.post_data_json
         layer = self._layer(route)
-        if layer not in ROWS and layer != "vessels":
+        if not ours(layer):
             route.fallback()  # not part of this world: the app answers
             return
         self.seen.append((layer, body))
@@ -181,9 +199,36 @@ class FixedGlobe:
                 await client.http.aclose()
         self._reply(route, lambda: self.pool.submit(asyncio.run, answer()).result())
 
+    def _capability(self, route):
+        """The page's own searches go through the app's registry, so this does too, over the rows above."""
+        body = route.request.post_data_json
+        layer = body.get("layer")
+        if not ours(layer):
+            route.fallback()
+            return
+        if layer in self.slow:
+            self.page.wait_for_timeout(self.slow[layer])
+        self.seen.append((layer, body))
+
+        async def read(part, lat, lon, day=None):
+            return self.snapshot(part)
+
+        async def find_place(text):
+            return []
+
+        async def answer():
+            client = FeedClient()
+            try:
+                return await REGISTRY.call("query_layer", body, Context(client, read, _info, self.results, find_place), "app")
+            except CapabilityError as error:
+                raise (FeedError if CODES.get(error.code, 400) >= 500 else ValueError)(str(error)) from error
+            finally:
+                await client.http.aclose()
+        self._reply(route, lambda: self.pool.submit(asyncio.run, answer()).result())
+
     def _features(self, route):
         layer = self._layer(route)
-        if layer not in ROWS:
+        if not ours(layer) and not any(layer in parts and ours(name) for name, parts in lookup.DATASETS.items()):
             route.fallback()
             return
         self.seen.append((layer, "whole layer"))
@@ -200,11 +245,11 @@ WATCH = """() => {
   }, 8);
 }"""
 STATE = """() => {
-  const { layers, earth, air, info } = window.earth, camera = earth.viewer.camera.positionCartographic;
-  const sources = earth.viewer.dataSources;
+  const { layers, earth, air, info, assistant } = window.earth, camera = earth.viewer.camera.positionCartographic;
+  const drawings = assistant.canvas.list().map(({ id }) => assistant.canvas.get(id)), markers = drawings.flatMap((drawing) => drawing.markers);
   return { peak: window.peak, on: Object.fromEntries(layers.active().filter((st) => st.layer.mode === "data").map((st) => [st.layer.id, (st.features ?? []).map((row) => row.properties.title)])),
     camera: [camera.longitude * 57.29578, camera.latitude * 57.29578, camera.height / 1000].map((value) => +value.toFixed(3)),
-    marks: Array.from({ length: sources.length }, (_, i) => sources.get(i).name).filter((name) => name?.startsWith("Assistant")),
+    marks: drawings.map((drawing) => drawing.title), marked: markers.map((mark) => mark.item?.title ?? null), spots: markers.map((mark) => [mark.lon, mark.lat]),
     opacity: layers.state("world-radar")?.selected ? layers.opacityOf("world-radar") : null,
     following: air.following?.key ?? null, lit: layers.spotlight?.label ?? null, card: info.current?.feature?.properties?.title ?? null,
     sea: document.querySelector('[data-control="globe.seafloor"]')?.checked ?? null, fps: document.querySelector('[data-control="globe.frame-rate"]')?.checked ?? null,

@@ -109,7 +109,7 @@ async def test_what_cannot_be_done_says_why(context):
         await ask(context, "ships_everywhere")
     assert caught.value.code == "unsupported"
     with pytest.raises(cap.CapabilityError, match="runs in an open Panopta map"):
-        await ask(context, "map.show")
+        await ask(context, "map.draw")
 
 
 async def test_describe_layer_lists_units_and_ranges(context):
@@ -152,8 +152,8 @@ def test_every_catalog_layer_is_classified(app_client):
     rows = app_client.get("/api/v1/capabilities/layers").json()
     assert len(rows) > 300 and all(row["operations"] or row["reason"] for row in rows)
     listed = app_client.get("/api/v1/capabilities", params={"surface": "mcp"}).json()["capabilities"]
-    assert {"query_layer", "map_steps", "run_workflow"} <= {row["name"] for row in listed}
-    assert not any(row["name"].startswith(("action.", "map.script")) for row in listed)
+    assert {"query_layer", "map.draw", "run_workflow"} <= {row["name"] for row in listed}
+    assert not any(row["name"].startswith(("action.", "map.run_code")) for row in listed)
 
 
 def test_the_route_gives_the_code_and_the_reason(app_client):
@@ -180,14 +180,26 @@ def page(app_client, monkeypatch):
     return post
 
 
-def test_flat_steps_become_the_chats_own_steps(page):
-    flat = [{"do": "show", "layer": "planes", "inside": "Texas", "rank_by": "ground_speed_kt", "limit": 5}, {"do": "highlight", "target": "2"}]
-    ready = page("/assistant/steps", {"steps": flat}).json()["steps"]
-    assert ready[0]["scope"] == {"kind": "region", "name": "Texas"} and ready[0]["query"] == {"sort": "ground_speed_kt", "order": "desc", "limit": 5}
-    assert ready[1] == {"do": "highlight", "target": {"kind": "item", "number": 2}}
-    for wrong, said in (({"do": "script"}, "Input should be"), ({"do": "highlight", "target": "it"}, "nothing is selected"), ({"do": "show", "layer": "flights", "code": "x"}, "Extra inputs")):
-        answer = page("/assistant/steps", {"steps": [wrong]})
-        assert answer.status_code == 422 and said in str(answer.json()["detail"])
+async def test_a_connected_app_gets_the_tools_and_uses_them_on_that_map(page):
+    from app.controllers import capabilities as routes
+    board = routes.LIVE
+    opened = board.open()
+    joined = page("/live/connect", {"code": opened["code"]}).json()
+    tools = {tool["name"]: tool["parameters"] for tool in joined["tools"]}
+    assert {"query_data", "draw", "show_results", "use_capability"} <= set(tools) and not {"run_code", "show_figure"} & set(tools)
+    assert "marks" in tools["draw"]["properties"] and "Working with the map" in joined["how_to_work"] and "run_code" not in joined["how_to_work"]
+    calls = [{"tool": "query_data", "arguments": {"layer": "flights"}}]
+    sent = asyncio.ensure_future(asyncio.to_thread(page, "/live/run", {"connection": joined["connection"], "request_id": "request-9", "calls": calls}))
+    assert (await board.next(opened["session"]))["calls"] == calls
+    board.report(opened["session"], "request-9", {"ok": True})
+    assert (await sent).json() == {"ok": True}
+
+
+@pytest.mark.parametrize("call", [{"tool": "run_code", "arguments": {"code": "1"}}, {"tool": "show_figure"}, {"tool": "eval"}, {"tool": "draw", "ai": True}])
+def test_code_and_unknown_tools_never_reach_a_map(page, call):
+    from app.controllers import capabilities as routes
+    held = routes.LIVE.claim(routes.LIVE.open()["code"])["connection"]
+    assert page("/live/run", {"connection": held, "request_id": "request-9", "calls": [call]}).status_code == 422
 
 
 def test_only_the_page_can_share_and_only_this_computer_can_connect(page, monkeypatch):
@@ -206,7 +218,7 @@ async def test_a_code_works_once_and_a_command_runs_once():
     held = board.claim(opened["code"].lower())["connection"]
     with pytest.raises(cap.CapabilityError, match="not valid"):
         board.claim(opened["code"])
-    command = {"steps": [{"do": "undo"}]}
+    command = {"calls": [{"tool": "remove", "arguments": {"what": "last_change"}}]}
     sent = [asyncio.ensure_future(board.run(held, "request-1", command)) for _ in range(2)]
     got = await board.next(opened["session"])
     assert got["request_id"] == "request-1"
@@ -214,24 +226,24 @@ async def test_a_code_works_once_and_a_command_runs_once():
     assert [answer["note"] for answer in await asyncio.gather(*sent)] == ["Undid showing Aircraft."] * 2
     assert (await board.run(held, "request-1", command))["ok"] and board.sessions[opened["session"]].queue.empty()
     with pytest.raises(cap.CapabilityError, match="something else"):
-        await board.run(held, "request-1", {"steps": []})
+        await board.run(held, "request-1", {"calls": []})
 
 
 async def test_a_map_that_stops_sharing_or_goes_quiet_is_not_reported_as_done(monkeypatch):
     board = live.Live()
     opened = board.open()
     held = board.claim(opened["code"])["connection"]
-    waiting = asyncio.ensure_future(board.run(held, "request-2", {"steps": []}))
+    waiting = asyncio.ensure_future(board.run(held, "request-2", {"calls": []}))
     await asyncio.sleep(0)
     board.close(opened["session"])
     assert (await waiting)["code"] == "unavailable"
     with pytest.raises(cap.CapabilityError, match="ended"):
-        await board.run(held, "request-3", {"steps": []})
+        await board.run(held, "request-3", {"calls": []})
     opened = board.open()
     held = board.claim(opened["code"])["connection"]
     board.sessions[opened["session"]].seen -= live.GONE_SECONDS + 1
     with pytest.raises(cap.CapabilityError, match="not answering"):
-        await board.run(held, "request-4", {"steps": []})
+        await board.run(held, "request-4", {"calls": []})
 
 
 async def test_guessing_codes_is_stopped_and_connections_expire(monkeypatch):
@@ -246,4 +258,4 @@ async def test_guessing_codes_is_stopped_and_connections_expire(monkeypatch):
     held = board.claim(opened["code"])["connection"]
     board.sessions[opened["session"]].until = 0
     with pytest.raises(cap.CapabilityError, match="ended"):
-        await board.run(held, "request-5", {"steps": []})
+        await board.run(held, "request-5", {"calls": []})

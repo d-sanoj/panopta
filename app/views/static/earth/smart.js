@@ -22,7 +22,6 @@ const RETRY_LAST_MS = 300_000;
 const LIGHT_FLOOR_MB = 12;
 export const MAX_AUTO = { desktop: 10, constrained: 6 };
 export const BUDGET_MB = { desktop: 300, constrained: 130 };
-const STORAGE_KEY = "panopta:smart-layers";
 
 export function bandFor(height) {
   if (!Number.isFinite(height)) return null;
@@ -195,7 +194,7 @@ export function createSmartLayers(earth, layers, { api, protectedIds = () => new
   const hydrated = new Set();
   const failures = new Map(); // id → { count, until }
   const listeners = new Set();
-  let enabled = readEnabled();
+  let enabled = false; // every visit starts with nothing on; the switch is for this visit only
   let band = null;
   let applying = false;
   let settleTimer = 0;
@@ -203,13 +202,7 @@ export function createSmartLayers(earth, layers, { api, protectedIds = () => new
   let transitFeeds = null;
   const expected = new Map(); // id → selected state Smart layers last left it in
 
-  function readEnabled() {
-    try { return localStorage.getItem(STORAGE_KEY) === "1"; } catch { return false; }
-  }
-
-  function writeEnabled(on) {
-    try { localStorage.setItem(STORAGE_KEY, on ? "1" : "0"); } catch { /* private mode */ }
-  }
+  try { localStorage.removeItem("panopta:smart-layers"); } catch { /* private mode */ } // an older version remembered it
 
   const notify = () => { for (const listener of listeners) listener(); };
 
@@ -330,7 +323,6 @@ export function createSmartLayers(earth, layers, { api, protectedIds = () => new
     get owned() { return [...auto]; },
     setEnabled(on) {
       enabled = Boolean(on);
-      writeEnabled(enabled);
       if (enabled) {
         band = null;
         evaluate();

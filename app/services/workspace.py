@@ -15,8 +15,8 @@ import operator
 import numpy as np
 
 from app.models.layers import LayerSnapshot
-from app.models.workspace import DataQuery
-from app.services import fields, finder, geography, lookup
+from app.models.workspace import AllOf, AnyOf, DataQuery, NoneOf, rules_in
+from app.services import computed, fields, finder, geography, lookup, scopes
 from app.services.feeds.geo import finite
 from app.services.feeds.http import FeedError
 from app.services.fields import field_name  # noqa: F401 - the name other modules know it by
@@ -28,16 +28,43 @@ MAP_ROWS = 5000  # the most rows one map selection draws
 
 
 def matches(value, rule):
+    """Whether a value passes one rule, or None when the row does not say: unknown is neither yes nor no."""
+    if rule.op in ("exists", "missing"):
+        return (value not in (None, "")) == (rule.op == "exists")
     if value is None:
-        return False
+        return None
     if rule.op in COMPARISONS:
         a, b = finite(value), finite(rule.value)
-        return a is not None and b is not None and COMPARISONS[rule.op](a, b)
+        return None if a is None or b is None else COMPARISONS[rule.op](a, b)
+    if rule.op == "between":
+        number, ends = finite(value), sorted(float(end) for end in rule.value)
+        return None if number is None else ends[0] <= number <= ends[1]
     if rule.op == "contains":
         return str(rule.value).casefold() in str(value).casefold()
-    equal = (finite(value) == rule.value if isinstance(rule.value, float)
-             else str(value).casefold() == str(rule.value).casefold())
-    return equal if rule.op == "=" else not equal
+    if rule.op == "starts":
+        return str(value).casefold().startswith(str(rule.value).casefold())
+    equal = any(finite(value) == one if isinstance(one, float) else str(value).casefold() == str(one).casefold()
+                for one in (rule.value if rule.op == "in" else [rule.value]))
+    return equal if rule.op != "!=" else not equal
+
+
+def holds(rule, get):
+    """A nested rule for one row: True, False, or None when a missing measurement leaves it open."""
+    if not isinstance(rule, (AnyOf, AllOf, NoneOf)):
+        return matches(get(rule.field), rule)
+    found = [holds(one, get) for one in (rule.all if isinstance(rule, AllOf) else rule.any if isinstance(rule, AnyOf) else rule.none)]
+    if isinstance(rule, AllOf):
+        return False if False in found else None if None in found else True
+    some = True if True in found else None if None in found else False
+    return some if isinstance(rule, AnyOf) or some is None else not some
+
+
+def _told(rule):
+    """A rule as the answer repeats it."""
+    for kind in ("any", "all", "none"):
+        if hasattr(rule, kind):
+            return {kind: [_told(one) for one in getattr(rule, kind)]}
+    return {"field": rule.field, "op": rule.op, "value": rule.value, "unit": rule.unit}
 
 
 def _area(value):
@@ -93,45 +120,6 @@ def _scope(query, region):
     return areas, centres, about
 
 
-def _located(rows, areas, centres, radius, want_distance, around=None):
-    """(mask, distance or None) for every row. Points must be inside; lines and areas must touch."""
-    count = len(rows)
-    keep, distance = np.ones(count, bool), np.full(count, np.nan)
-    kinds = [row.geometry.get("type") for row in rows]
-    points = np.array([at for at, kind in enumerate(kinds) if kind == "Point"], dtype=int)
-    if len(points):
-        spots = np.array([rows[at].geometry["coordinates"][:2] for at in points], dtype=float)
-        for area in areas:
-            if around:
-                gap = geography.edge_distances_km(area, spots[:, 0], spots[:, 1], around)
-                keep[points] &= np.isfinite(gap)
-                distance[points] = gap
-            else:
-                keep[points] &= geography.inside(area, spots[:, 0], spots[:, 1])
-        if centres and (radius or want_distance):
-            chosen = points[keep[points]]
-            distance[chosen] = geography.distances_km(spots[keep[points], 0], spots[keep[points], 1], centres)
-            if radius:
-                keep[chosen] &= distance[chosen] <= radius
-    for at, kind in enumerate(kinds):
-        if kind == "Point":
-            continue
-        shape = rows[at].geometry
-        if kind not in ("LineString", "MultiLineString", "Polygon", "MultiPolygon"):
-            keep[at] = False
-            continue
-        try:
-            if around and areas:
-                raise ValueError("Distance from an outline works for points only.")
-            keep[at] = all(geography.touches(area, shape) for area in areas)
-            if keep[at] and centres and (radius or want_distance):
-                distance[at] = min(geography.shape_distance_km(shape, lon, lat) for lon, lat in centres)
-                keep[at] = not radius or distance[at] <= radius
-        except (ValueError, TypeError, IndexError):
-            keep[at] = False  # a malformed outline matches nothing
-    return keep, distance
-
-
 def _off_coast(rows, keep, area, reach, passing, value, order):
     """What the search left out because it lies at sea, up to `reach` km from the outline. Never part of the matches."""
     near = [at for at in np.flatnonzero(~keep) if rows[at].geometry.get("type") == "Point"]
@@ -141,7 +129,7 @@ def _off_coast(rows, keep, area, reach, passing, value, order):
         near, spots = [at for at, one in zip(near, close) if one], spots[close]
     if near:
         near = [at for at, country in zip(near, geography.countries_of(spots[:, 0], spots[:, 1])) if not country]
-    near, _ = passing(near)
+    near, *_ = passing(near)
     about = {"within_km": reach, "matched": len(near)}
     ranked = sorted(((number, at) for at in near if value and (number := value(at)) is not None), reverse=order == "desc")
     if ranked:
@@ -149,54 +137,96 @@ def _off_coast(rows, keep, area, reach, passing, value, order):
     return about
 
 
-def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km=0):
-    rows, seen, duplicates = [], set(), 0
-    for row in snapshot.features:
+def _unique(features):
+    """Every thing once. Of two reports of one aircraft, ship or event the newer one stands."""
+    place, rows, again = {}, [], []
+    for row in features:
         known = fields.identity(row.properties)
-        if known and known in seen:
-            duplicates += 1  # one aircraft heard by two receivers is one aircraft
+        if known and known in place:
+            again.append((place[known], row))
             continue
-        seen.add(known)
+        if known:
+            place[known] = len(rows)
         rows.append(row)
+    when = fields.time_field(rows, fields.names_of(rows)) if again else None
+    if when:
+        key = fields.names_of(rows)[when]
+        for at, row in again:
+            old, new = fields.parse_time(rows[at].properties.get(key)), fields.parse_time(row.properties.get(key))
+            if new and (not old or new > old):
+                rows[at] = row
+    return rows, len(again)
+
+
+def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km=0, parts=()):
+    """`parts` are the settled areas (scopes.py) of a question about several areas at once."""
+    rows, duplicates = _unique(snapshot.features)
     names = fields.names_of(rows)
     shapes = Counter(row.geometry.get("type") for row in rows)
     areas, centres, scope = _scope(query, _area(region))
+    good = [part for part in parts if not part.error]
+    measured = bool(centres) or any(part.measured for part in good)
+    if parts:
+        scope = {"type": "areas", "areas": [part.summary() for part in parts]}
     time_field = query.time_field
     if (query.last_hours and not time_field) or time_field == "auto":
         time_field = fields.time_field(rows, names)
         if rows and not time_field:
-            raise ValueError("This layer does not say when its observations happened, so it cannot be searched by time.")
+            raise ValueError("This layer does not say when its observations happened, so it cannot be searched by time. It holds what is there now: leave last_hours out to search that.")
 
-    requested = [query.sort, query.measure, query.group_by, time_field, *query.select, *(p.field for p in query.filters)]
+    requested = [query.sort, query.measure, query.group_by, time_field, *query.select, *(rule.field for rule in rules_in(query.filters))]
     aliases, countries = {}, None
     if query.group_by and field_name(query.group_by) == "country" and not fields.match("country", names) and shapes.get("Point"):
         countries = {}  # worked out from each point's position, once the matches are known
+    worked_out = {}  # fields read off the rows themselves, such as the airline in a call sign
     for name in filter(None, requested):
+        if name_of := computed.field(field_name(name), names):
+            worked_out[field_name(name)] = name_of
+            continue
         if countries is not None and field_name(name) == "country":
             continue
-        if not rows or field_name(name) in names or (centres and name == "distance_km"):
+        if not rows or field_name(name) in names or (measured and name == "distance_km"):
             continue
         meant = fields.match(name, names)
         if not meant:
-            raise ValueError(f"Unknown field {name}. Available fields: {', '.join(list(names)[:80])}")
+            where = " To search in a country, state or city, name it as an area instead of a filter." if field_name(name) in {"country", "state", "city", "region"} else ""
+            raise ValueError(f"Unknown field {name}. Available fields: {', '.join(list(names)[:80])}.{where}")
         aliases[field_name(name)] = meant
 
     def column(name):
         key = field_name(name)
         return aliases.get(key, key)
 
-    rules = []
-    for rule in query.filters:
-        if rule.op in COMPARISONS and finite(rule.value) is None:
+    def exact(rule):
+        """The rule with its number in the field's own unit, and its name written the way the field writes it."""
+        inner = next((kind for kind in ("any", "all", "none") if hasattr(rule, kind)), None)
+        if inner:
+            return rule.model_copy(update={inner: [exact(one) for one in getattr(rule, inner)]})
+        if name := worked_out.get(field_name(rule.field)):
+            same = [computed.wanted(name, one) for one in rule.value] if isinstance(rule.value, list) else computed.wanted(name, rule.value)
+            return rule.model_copy(update={"value": same, "unit": None, "op": "=" if rule.op in ("contains", "starts") and name == "airline" else rule.op})
+        numbers = rule.value if rule.op == "between" else [rule.value]
+        if rule.op in (*COMPARISONS, "between") and any(finite(one) is None for one in numbers):
             raise ValueError(f"Use a number for {rule.field} {rule.op}.")
-        if rule.unit and rows and finite(rule.value) is not None:
+        if rule.unit and rows and all(finite(one) is not None for one in numbers) and rule.op not in ("exists", "missing"):
             own = "km" if rule.field == "distance_km" else fields.unit_of(names[column(rule.field)])
-            rule = rule.model_copy(update={"value": fields.convert(float(rule.value), rule.unit, own), "unit": own})
-        rules.append(rule)
+            turned = [fields.convert(float(one), rule.unit, own) for one in numbers]
+            return rule.model_copy(update={"value": turned if rule.op == "between" else turned[0], "unit": own})
+        return rule
+
+    rules = [exact(rule) for rule in query.filters]
 
     projected = {column(name) for name in query.select}
     shown = {name: key for name, key in names.items() if not projected or name in projected or name == "title" or name in fields.IDENTITIES}
-    keep, distance = _located(rows, areas, centres, query.radius_km, "distance_km" in requested or bool(centres and query.sort), query.around_km)
+    by_distance = "distance_km" in requested or bool(measured and query.sort)
+    keep, distance = scopes.located(rows, areas, centres, query.radius_km, by_distance, query.around_km)
+    member = None  # which of the areas each row lies in, one line per area
+    if good:
+        found_in = [scopes.locate(part, rows, by_distance) for part in good]
+        member = np.array([mask for mask, _ in found_in], dtype=bool).reshape(len(good), len(rows))
+        keep &= member.any(axis=0)
+        if any(part.measured for part in good):
+            distance = np.fmin.reduce([gap for _, gap in found_in])
     name_match = None
     if query.name:
         chosen, how, similar = named(rows, query.name)
@@ -206,8 +236,10 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
         keep &= only
 
     def get(at, name):
-        if name == "distance_km" and centres:
+        if name == "distance_km" and measured:
             return None if np.isnan(distance[at]) else float(distance[at])
+        if known := worked_out.get(field_name(name)):
+            return computed.value(known, rows[at].properties)
         code = column(name)
         row = rows[at]
         if code in {"lat", "lon"} and names.get(code) in {"Latitude", "Longitude"}:
@@ -223,10 +255,12 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
         keep &= np.array([(fields.identity(row.properties) or ("", ""))[1] in wanted for row in rows], dtype=bool)
 
     def passing(candidates):
-        """(rows that pass the filters and the time window, how many had no time)"""
-        passed, undated = [], 0
+        """(rows that pass the filters and the time window, how many had no time, how many do not say)"""
+        passed, undated, silent = [], 0, 0
         for at in map(int, candidates):
-            if rules and not all(matches(get(at, rule.field), rule) for rule in rules):
+            told = [holds(rule, lambda name, at=at: get(at, name)) for rule in rules]
+            if False in told or None in told:
+                silent += False not in told
                 continue
             if time_field:
                 stamp = fields.parse_time(get(at, time_field))
@@ -236,9 +270,9 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
                 if (since and stamp < since) or (until and stamp > until):
                     continue
             passed.append(at)
-        return passed, undated
+        return passed, undated, silent
 
-    found, undated = passing(np.flatnonzero(keep))
+    found, undated, silent = passing(np.flatnonzero(keep))
 
     if countries is not None:
         points = [at for at in found if rows[at].geometry.get("type") == "Point"]
@@ -266,15 +300,32 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
     if expanded and query.sort:
         ordered = ordered + sorted(set(found) - set(ordered))  # nothing is dropped for lacking the measurement; it comes last
     limit = MAP_ROWS if expanded else query.limit
+    if query.limit_each and member is not None:
+        # The first few of each area, area by area. One thing in two areas is listed once.
+        # The nearest of each is measured from that area's own point, not from whichever point is closer.
+        def first(number, line):
+            inside = [at for at in ordered if line[at]]
+            if query.sort == "distance_km" and good[number].measured:
+                inside.sort(key=lambda at: found_in[number][1][at], reverse=query.order == "desc")
+            return inside[:limit]
+        tops = [first(number, line) for number, line in enumerate(member)]
+        chosen = list(dict.fromkeys(at for top in tops for at in top))
+    elif member is not None and unlimited and len(ordered) > limit and (expanded or not query.sort):
+        chosen = _fair(ordered, member, limit)
+    else:
+        chosen = ordered[query.offset:query.offset + limit]
     items, size, raw = [], 0, []
-    for at in ordered[query.offset:query.offset + limit]:
+    for at in chosen:
         row = rows[at]
         if query.raw:
             raw.append({"type": "Feature", "geometry": row.geometry, "properties": row.properties,
-                        **({} if not centres or np.isnan(distance[at]) else {"distance_km": round(float(distance[at]), 3)})})
+                        **({} if not measured or np.isnan(distance[at]) else {"distance_km": round(float(distance[at]), 3)}),
+                        **({} if member is None else {"areas": _in(parts, good, member, at)})})
             continue
         item = {name: row.properties[key] for name, key in shown.items() if key in row.properties}
-        if centres and not np.isnan(distance[at]):
+        if member is not None:
+            item["in_areas"] = [parts[one].name for one in _in(parts, good, member, at)]
+        if measured and not np.isnan(distance[at]):
             item["distance_km"] = round(float(distance[at]), 3)
         if row.geometry.get("type") == "Point":
             item["lon"], item["lat"] = row.geometry["coordinates"][:2]
@@ -296,12 +347,21 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
                   limited=not unlimited, scope=scope, items=items, fetched_at=snapshot.fetched_at, stale=snapshot.stale, note=snapshot.note)
     if query.raw:
         result["features"] = raw
+    if silent:
+        result["without_value"] = silent  # in the area, but the row does not report what a rule asks about
+    if parts:
+        listed = chosen[:len(items) or len(raw)]
+        if query.limit_each:
+            result["limit_each"] = True
+        result["areas"] = [_one_area(part, None if part.error else member[good.index(part)], found, listed, query, get) for part in parts]
+        if member is not None and (shared := int((member[:, found].sum(axis=0) > 1).sum())):
+            result["in_several_areas"] = shared
     if duplicates:
         result["duplicates_removed"] = duplicates
     if query.sort:
         result.update(ranked_by=column(query.sort), order=query.order, rankable=rankable, without_measurement=len(found) - rankable)
     if rules:
-        result["applied_filters"] = [{"field": column(r.field) if rows else r.field, "op": r.op, "value": r.value, "unit": r.unit} for r in rules]
+        result["applied_filters"] = [{**_told(rule), **({"field": column(rule.field)} if rows and hasattr(rule, "field") else {})} for rule in rules]
     if time_field:
         result["time_window"] = {"field": time_field, "since": since, "until": until, "without_time": undated,
                                  "oldest": min((stamp for row in rows if (stamp := fields.parse_time(row.properties.get(names.get(time_field, time_field))))), default=None)}
@@ -311,8 +371,9 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
         result["resolved_fields"] = aliases
     if name_match:
         result["name_match"] = name_match
-    if countries is not None:
-        result["computed_fields"] = {"country": "from each point's position"}
+    if countries is not None or worked_out:
+        result["computed_fields"] = {**({"country": "from each point's position"} if countries is not None else {}),
+                                     **{name: computed.FIELDS[name][2] for name in worked_out.values()}}
     if areas:
         if region:
             result["region"] = areas[0].label
@@ -320,7 +381,12 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
             result["outline"] = areas[0].outline()
     if query.save:
         # The rows "those" will mean: the ones returned when a number was asked for, otherwise every match.
-        result["kept"] = [rows[at] for at in (ordered[query.offset:query.offset + limit] if not unlimited else found)]
+        keeping = chosen if not unlimited else found
+        result["kept"] = [rows[at] for at in keeping]
+        for about, part in zip(result.get("areas", []), parts):
+            if not part.error:
+                line = member[good.index(part)]
+                about["kept"] = [rows[at] for at in keeping if line[at]]
     if query.measure:
         result["stats"] = dict(field=query.measure, count=len(values), minimum=min(values, default=None), maximum=max(values, default=None),
                                mean=total / len(values) if values else None, total=total if values else None)
@@ -330,22 +396,64 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
     return result
 
 
+def _in(parts, good, member, at):
+    """The numbers of the areas a row lies in, counted over every area asked about, also one that failed."""
+    return [parts.index(part) for part, line in zip(good, member) if line[at]]
+
+
+def _fair(ordered, member, most):
+    """Too many rows to draw: every area gives its rows in turn, so none is dropped because another was listed first."""
+    queues = [iter([at for at in ordered if line[at]]) for line in member]
+    picked = {}
+    while queues and len(picked) < most:
+        for queue in list(queues):
+            at = next((at for at in queue if at not in picked), None)
+            if at is None:
+                queues.remove(queue)
+            elif len(picked) < most:
+                picked[at] = True
+    return [at for at in ordered if at in picked]
+
+
+def _one_area(part, line, found, listed, query, get):
+    """What one area of several holds. An area that failed has a reason and no count: it is not an empty one."""
+    if line is None:
+        return {"name": part.name, "error": part.error, "matched": None, "returned": 0}
+    mine = [at for at in found if line[at]]
+    about = {**part.summary(), "matched": len(mine), "returned": sum(1 for at in listed if line[at]), "frame": part.boxes()}
+    if query.sort:
+        values = [(value, at) for at in mine if (value := finite(get(at, query.sort))) is not None]
+        about["rankable"] = len(values)
+        if values:
+            value, at = max(values) if query.order == "desc" else min(values)
+            about["first"] = {"title": get(at, "title"), "value": value}
+    if query.measure and (numbers := [value for at in mine if (value := finite(get(at, query.measure))) is not None]):
+        about["stats"] = {"count": len(numbers), "minimum": min(numbers), "maximum": max(numbers), "mean": sum(numbers) / len(numbers)}
+    return about
+
+
 async def answer(client, layer_id, query, *, read, info, results):
     """Run one query: settle the area, read the source or sources, analyze, and say what the sources cover.
 
     `read(layer_id, lat, lon)` returns a snapshot. `layer_id` may be a dataset several layers make up."""
     lat, lon = query.lat, query.lon
-    if query.within:
-        snapshot, layer = results.get(query.within)
-        if not snapshot:
-            raise ValueError("Those results have expired. Run the search again.")
-        if layer != layer_id:
-            raise ValueError(f"Those results are {layer}, not {layer_id}.")
+    settled, earlier = await scopes.settle(client, query.areas, results, layer_id) if query.areas else ((), ())
+    if query.within or (settled and all(one.saved() for one in settled if not one.error)):
+        if query.within:
+            snapshot, layer = results.get(query.within)
+            if not snapshot:
+                raise ValueError("Those results have expired. Run the search again.")
+            if layer != layer_id:
+                raise ValueError(f"Those results are {layer}, not {layer_id}.")
+        else:
+            snapshot = _together(earlier)
         region = await boundary(client, query.region) if query.region else None
-        result = await asyncio.to_thread(analyze, snapshot, query, region)
-        result["coverage"] = {"complete": True, "reason": "", "source_area": "the earlier results", "stale": snapshot.stale,
-                              "age_seconds": _age(snapshot)}
+        result = await asyncio.to_thread(analyze, snapshot, query, region, 0, settled)
+        result["coverage"] = _with_failures({"complete": True, "reason": "", "source_area": "the earlier results", "stale": snapshot.stale,
+                                             "age_seconds": _age(snapshot)}, settled)
         return _keep(result, snapshot, layer_id, results)
+    if query.areas:
+        return await _many_areas(client, layer_id, query, settled, earlier, read=read, info=info, results=results)
     # The area is settled before any feed is read: a local feed must be asked about the area, not the view.
     region = await boundary(client, query.region) if query.region else None
     parts = lookup.DATASETS.get(layer_id, (layer_id,))
@@ -367,11 +475,7 @@ async def answer(client, layer_id, query, *, read, info, results):
     if len(parts) == 1:
         result["coverage"] = coverage(infos[0], snapshot, region, query, result.get("time_window"))
     else:
-        areas = [one.coverage for part, one in zip(parts, infos) if part not in missing]
-        reason = f"No source covers every sea. These were checked: {'; '.join(areas)}."
-        if missing:
-            reason += f" Not answering now: {', '.join(info(part).name for part in missing)}."
-        result["coverage"] = {"complete": False, "reason": reason, "source_area": "; ".join(areas), "stale": snapshot.stale, "age_seconds": _age(snapshot)}
+        result["coverage"] = _merged_coverage(layer_id, parts, infos, missing, snapshot)
     if any(one and one.local for one in infos):
         result["source_center"] = {"lat": lat, "lon": lon}
     if not result["coverage"]["complete"]:
@@ -379,6 +483,105 @@ async def answer(client, layer_id, query, *, read, info, results):
         result["note"] = f"{result['coverage']['reason']} {snapshot.note}".strip()
     result["sources"] = [source.model_dump() if hasattr(source, "model_dump") else source for part, one in zip(parts, infos) if part not in missing for source in one.sources[:2]]
     return _keep(result, snapshot, layer_id, results)
+
+
+MOST_SPOTS = 8  # how many places one question may ask a local feed about
+
+
+async def _many_areas(client, layer_id, query, settled, earlier, *, read, info, results):
+    """One question over several areas: one reading of a worldwide source, or one per area of a local source."""
+    sources = lookup.DATASETS.get(layer_id, (layer_id,))
+    infos = [info(source) for source in sources]
+    missing, partial = [], ""
+
+    async def once(source, spot=(None, None)):
+        return await read(source, spot[1], spot[0])
+
+    async def around(source):
+        """A local source asked about each area on its own. An area whose reading failed is failed, not empty."""
+        spots, owner = [], {}
+        for at, one in enumerate(settled):
+            for lon, lat in (one.spots() if not one.error else []):
+                spot = (round(float(lon), 4), max(-85.0, min(85.0, round(float(lat), 4))))
+                owner.setdefault(spot, set()).add(at)
+                spots += [spot] if spot not in spots else []
+        kept = spots[:MOST_SPOTS]
+        answers = await asyncio.gather(*(once(source, spot) for spot in kept), return_exceptions=True)
+        for at, one in enumerate(settled):
+            tried = [reply for spot, reply in zip(kept, answers) if at in owner[spot]]
+            if tried and all(isinstance(reply, BaseException) for reply in tried) and len(sources) == 1:
+                one.error = str(tried[0])
+        good = [reply for reply in answers if not isinstance(reply, BaseException)]
+        if not good:
+            raise next((reply for reply in answers if isinstance(reply, BaseException)), FeedError("There is no area to read this source around."))
+        said = "Local coverage may be partial across these areas."
+        if len(spots) > len(kept):
+            said += f" Only {len(kept)} of {len(spots)} places were read."
+        return _together(good), said
+
+    readings = []
+    for source, one in zip(sources, infos):
+        try:
+            if one and one.local and source != "flights":
+                snapshot, partial = await around(source)
+            else:
+                # The flights feed is worldwide; a position only matters when its worldwide source is down.
+                snapshot = await once(source, (0.0, 0.0) if source == "flights" else (None, None))
+                if source == "flights" and "orldwide positions are unavailable" in (snapshot.note or ""):
+                    snapshot, _ = await around(source)
+                    partial = "Worldwide aircraft positions are unavailable right now, so only aircraft near the centre of each area were checked."
+            readings.append((source, snapshot))
+        except FeedError:
+            if len(sources) == 1:
+                raise
+            missing.append(source)
+    snapshot = _merged_parts(layer_id, readings) if len(sources) > 1 else readings[0][1]
+    if earlier:
+        snapshot = _together([snapshot, *earlier])
+    result = await asyncio.to_thread(analyze, snapshot, query, None, 0, settled)
+    if len(sources) > 1:
+        about = _merged_coverage(layer_id, sources, infos, missing, snapshot)
+    else:
+        about = coverage(infos[0], snapshot, None, query, result.get("time_window"))
+        if partial:
+            about |= {"complete": False, "reason": partial}
+    result["coverage"] = _with_failures(about, settled)
+    if not result["coverage"]["complete"]:
+        result["partial_coverage"] = True
+        result["note"] = f"{result['coverage']['reason']} {snapshot.note}".strip()
+    result["sources"] = [source.model_dump() if hasattr(source, "model_dump") else source for name, one in zip(sources, infos) if name not in missing for source in one.sources[:2]]
+    return _keep(result, snapshot, layer_id, results)
+
+
+def _merged_coverage(layer_id, parts, infos, missing, snapshot):
+    """Whether several sources together speak for the whole subject. One that is down, or a known gap, means they do not."""
+    covered = "; ".join(dict.fromkeys(one.coverage for part, one in zip(parts, infos) if part not in missing))
+    reason = f"{gap} These were checked: {covered}." if (gap := lookup.DATASET_GAPS.get(layer_id)) else ""
+    if missing:
+        reason += f" Not answering now: {', '.join(one.name for part, one in zip(parts, infos) if part in missing)}."
+    return {"complete": not reason, "reason": reason.strip(), "source_area": covered, "stale": snapshot.stale, "age_seconds": _age(snapshot)}
+
+
+def _with_failures(about, settled):
+    """Coverage that names every area that could not be searched, so the rest is never taken for the whole answer."""
+    failed = [f"{one.name} was not searched: {one.error}" for one in settled if one.error]
+    return {**about, "complete": False, "reason": " ".join(filter(None, [*failed, about["reason"]]))} if failed else about
+
+
+def _together(snapshots):
+    """Several readings of one source as one. A row without an ID of its own counts once by its title and spot."""
+    if len(snapshots) == 1:
+        return snapshots[0]
+    rows, seen = [], set()
+    for snapshot in snapshots:
+        for row in snapshot.features:
+            if not fields.identity(row.properties):
+                key = scopes.row_key(row)
+                if key in seen:
+                    continue
+                seen.add(key)
+            rows.append(row)
+    return snapshots[0].model_copy(update={"features": rows, "fetched_at": min(one.fetched_at for one in snapshots), "stale": any(one.stale for one in snapshots)})
 
 
 def _age(snapshot):
@@ -389,6 +592,10 @@ def _keep(result, snapshot, layer_id, results):
     rows = result.pop("kept", None)
     if rows:
         result["result_id"] = results.save(snapshot.model_copy(update={"features": rows}), layer_id)
+    for area in result.get("areas", []):
+        # Each area on its own, so "the fastest of those in Japan" and "take Japan away" have something exact to mean.
+        if own := area.pop("kept", None):
+            area["result_id"] = results.save(snapshot.model_copy(update={"features": own}), layer_id)
     return result
 
 
@@ -397,6 +604,10 @@ async def _merged(layer_id, parts, infos, read, lat, lon):
     answers = await asyncio.gather(*(read(part, lat, lon) for part in parts), return_exceptions=True)
     missing = [part for part, one in zip(parts, answers) if isinstance(one, BaseException)]
     good = [(part, one) for part, one in zip(parts, answers) if not isinstance(one, BaseException)]
+    return _merged_parts(layer_id, good), missing
+
+
+def _merged_parts(layer_id, good):
     if not good:
         raise FeedError(f"None of the {lookup.DATASET_NAMES.get(layer_id, layer_id)} sources answered.")
     same = lookup.SAME_FIELDS.get(layer_id, {})
@@ -404,7 +615,7 @@ async def _merged(layer_id, parts, infos, read, lat, lon):
             for part, one in good for row in one.features]
     first = good[0][1]
     return first.model_copy(update={"features": rows, "fetched_at": min(one.fetched_at for _, one in good),
-                                    "stale": any(one.stale for _, one in good), "note": ""}), missing
+                                    "stale": any(one.stale for _, one in good), "note": ""})
 
 
 async def boundary(client, name):

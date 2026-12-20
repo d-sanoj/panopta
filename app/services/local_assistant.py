@@ -42,6 +42,12 @@ class LocalAssistant:
     def status(self):
         return {"state": self.state, "model": self.model, "detail": self.detail, "progress": self.progress}
 
+    async def check(self):
+        """Whether a model that was ready still answers. One whose runtime has gone is not called ready."""
+        if self.state == "ready" and not await self._available():
+            self.state, self.detail = "idle", ""
+            self.start()
+
     def start(self, *, retry=False):
         if not self.enabled or self.state == "ready" or (self.task and not self.task.done()):
             return

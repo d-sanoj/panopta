@@ -252,6 +252,69 @@ export function createLayers(earth, { api, say }) {
     return extra ? [...own, extra] : own;
   }
 
+  // --- Colours of groups -------------------------------------------------------------------------
+  // What the assistant was asked to colour ("the ones in India green"). A group keeps its colour while its things move
+  // and refresh. A spotlight goes over it: its matches grow and keep their group's colour, the rest fade.
+  let tints = [], keyOf = () => null; // [{ layers, color, keys: Set, paint }]
+
+  function setTints(next, key = keyOf) {
+    const before = tints;
+    tints = next.map((tint) => ({ ...tint, paint: Cesium.Color.fromCssColorString(tint.color) })).filter((tint) => tint.paint);
+    keyOf = key;
+    for (const st of states.values()) {
+      if (st.selected && [...before, ...tints].some((tint) => tint.layers.includes(st.layer.id))) { paintTints(st); paintSpotlight(st); }
+    }
+    scene.requestRender();
+  }
+
+  function paintTints(st) {
+    const mine = tints.filter((tint) => tint.layers.includes(st.layer.id));
+    for (const collection of collectionsOf(st)) {
+      for (let i = 0; i < collection.length; i++) {
+        const billboard = collection.get(i), feature = billboard.id?.feature;
+        if (!feature || (!mine.length && !billboard._tint)) continue;
+        const key = mine.length ? keyOf(feature, st.layer.id) : null;
+        // The last group that holds a thing is the one seen, so two overlapping groups always look the same.
+        const tint = mine.findLast((one) => one.keys.has(key));
+        const icon = billboard._icon;
+        if (icon) {
+          // The same symbol drawn in the group's colour: tinting a coloured symbol would turn red on blue into black.
+          if (tint || billboard._tint) billboard.image = icon.redraw(tint ? tint.paint.toCssHexString() : icon.color);
+          billboard._tint = tint?.color ?? null;
+          continue;
+        }
+        const own = billboard._tintBase ?? Cesium.Color.clone(billboard._spotBase?.color ?? billboard.color);
+        const color = tint ? tint.paint.withAlpha(own.alpha) : own;
+        billboard._tintBase = tint ? own : null;
+        billboard._tint = tint?.color ?? null;
+        if (billboard._spotBase) billboard._spotBase.color = Cesium.Color.clone(color);
+        else billboard.color = color;
+      }
+    }
+  }
+
+  /** The colour a drawn thing has from its group, for checking what is really on the globe. */
+  function tintOf(id, key) {
+    const st = states.get(id);
+    for (const collection of st ? collectionsOf(st) : []) {
+      for (let i = 0; i < collection.length; i++) {
+        const billboard = collection.get(i);
+        if (billboard._tint && billboard.id?.feature && keyOf(billboard.id.feature, id) === key) return billboard._tint;
+      }
+    }
+    return null;
+  }
+
+  /** The things a layer really holds icons for, or its features when it draws lines, areas or summaries. */
+  function held(id) {
+    const st = states.get(id);
+    if (!st?.selected) return [];
+    const features = st.filter ? (st.features ?? []).filter(st.filter) : st.features ?? [];
+    const icons = [];
+    for (const collection of st.agg ? [] : collectionsOf(st)) for (let i = 0; i < collection.length; i++) if (collection.get(i).id?.feature) icons.push(collection.get(i).id.feature);
+    return icons.length ? [...icons, ...features.filter((feature) => feature.geometry?.type !== "Point")] : features;
+  }
+
   function paintSpotlight(st) {
     const applies = spotlight && (!spotlight.layerIds || spotlight.layerIds.has(st.layer.id));
     let matched = 0;
@@ -270,7 +333,7 @@ export function createLayers(earth, { api, say }) {
           billboard.scale = base.scale;
           billboard._spotBase = null;
         } else if (spotlight.match(feature)) {
-          billboard.color = spotGreen;
+          billboard.color = billboard._tint ? base.color : spotGreen;
           billboard.scale = base.scale * MATCH_SCALE;
           matched += 1;
         } else {
@@ -318,6 +381,7 @@ export function createLayers(earth, { api, say }) {
 
   function drawFeatures(st, features) {
     draw(st, features);
+    if (tints.length) paintTints(st);
     if (spotlight || st.spotlit != null) paintSpotlight(st);
   }
 
@@ -405,23 +469,24 @@ export function createLayers(earth, { api, say }) {
         // Unclamped markers start clear of the terrain (FAR_LIFT); liftNearView sets them on it up close.
         const position = Cesium.Cartesian3.fromDegrees(lon, lat, lift || (clamp ? 0 : FAR_LIFT));
         const heading = headingOf(feature.properties);
-        let image, scale = 1, rotation = 0, alignedAxis = Cesium.Cartesian3.ZERO;
+        let image, redraw, scale = 1, rotation = 0, alignedAxis = Cesium.Cartesian3.ZERO;
         const kind = isCamera ? null : featureKind(layer.id, feature.properties, lat);
         const color = pointTint(feature.properties, kindColor(kind?.glyph, tint));
         if (isCamera) {
-          image = icons.camera(color, isLive(feature));
+          redraw = (other) => icons.camera(other, isLive(feature));
           scale = 0.95;
         } else if (heading !== null) {
-          image = icons.arrow(color);
+          redraw = (other) => icons.arrow(other);
           rotation = -Cesium.Math.toRadians(heading);
           alignedAxis = northAt(position);
         } else {
-          image = icons.glyph(kind?.glyph ?? layerGlyph, color, ICON_SIZE);
+          redraw = (other) => icons.glyph(kind?.glyph ?? layerGlyph, other, ICON_SIZE);
         }
+        image = redraw(color);
         if (style === "size") scale *= 0.65 + 1.15 * t;
         const alpha = opacity * (style === "fade" ? 0.25 + 0.75 * age(feature) : 1);
         const heightReference = clamp ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE;
-        st.billboards.add({
+        const billboard = st.billboards.add({
           position, image, width: image.width / 2, height: image.height / 2, scale, rotation, alignedAxis,
           color: alpha < 1 ? Cesium.Color.WHITE.withAlpha(alpha) : undefined,
           id: { layerId: layer.id, feature },
@@ -430,6 +495,7 @@ export function createLayers(earth, { api, say }) {
           scaleByDistance: isCamera ? new Cesium.NearFarScalar(2e3, 1.15, 1.2e7, 0.45) : new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.35),
           disableDepthTestDistance: isCamera ? TO_HORIZON : clamp ? 6e3 : 3e5,
         });
+        billboard._icon = { redraw, color }; // for a group's own colour
         if (!st.extras) continue;
         const shade = stops ? Cesium.Color.fromBytes(...rampAt(stops, t), 255) : Cesium.Color.fromCssColorString(color);
         if (style === "ring" || (style === "pulse" && (timeOf(feature.properties) ?? -Infinity) >= pulseFrom)) {
@@ -717,6 +783,8 @@ export function createLayers(earth, { api, say }) {
       st.shown = null;
       st.status = "off";
       document.dispatchEvent(new CustomEvent("earth:layeroff", { detail: { id, batch: batching } }));
+      // A spotlight on layers that are all off would go on naming things nobody can see.
+      if (spotlight?.layerIds && ![...spotlight.layerIds].some((other) => states.get(other)?.selected)) setSpotlight(null);
       if (!batching) scene.requestRender();
     }
     notify();
@@ -937,6 +1005,8 @@ export function createLayers(earth, { api, say }) {
     },
     // Light up matching features and dim the rest (spec: { match, field, op, value, layers }); null clears.
     setSpotlight,
+    // Colours of the groups the assistant was asked to paint, and what is really drawn, by identity.
+    setTints, tintOf, held,
     get spotlight() { return spotlight ? { ...spotlight.spec, count: spotlightCount() } : null; },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     timedLayers: () => [...states.values()].filter((st) => st.selected && isTimed(st.layer)).map((st) => st.layer),

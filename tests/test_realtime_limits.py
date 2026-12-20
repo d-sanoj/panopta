@@ -3,7 +3,7 @@
 import json
 import pytest
 
-from app.services import realtime
+from app.services import agent, realtime
 
 
 def test_sessions_per_hour_cap(monkeypatch):
@@ -23,8 +23,19 @@ def test_bad_setting_falls_back(monkeypatch):
     assert realtime._per_hour() == 20
 
 
-def test_voice_uses_the_same_typed_steps_as_the_chat():
-    names = {tool[0] for tool in realtime.TOOLS}
-    assert {"map_steps", "show_on_map", "navigate"} <= names and not {"analyst_query", "set_layers"} & names
-    text = json.dumps(realtime._STEPS)
-    assert "$ref" not in text and "anyOf" not in text
+def test_voice_has_the_same_tools_as_the_chat_but_no_place_for_code():
+    assert {tool["name"] for tool in realtime.TOOLS} == set(agent.TOOLS) - agent.OWN
+    text = json.dumps(realtime.gemini_setup()["tools"])
+    assert "$ref" not in text and "anyOf" not in text and "additionalProperties" not in text
+
+
+def test_every_value_a_live_tool_takes_has_a_type():
+    def typed(schema):
+        assert schema["type"].isupper(), schema
+        for part in (*schema.get("properties", {}).values(), *([schema["items"]] if "items" in schema else [])):
+            typed(part)
+        if schema["type"] == "ARRAY":
+            assert "items" in schema
+    for tool in realtime.gemini_setup()["tools"][0]["functionDeclarations"]:
+        if "parameters" in tool:
+            typed(tool["parameters"])

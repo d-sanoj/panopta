@@ -7,8 +7,7 @@ from app.core.clock import monotonic
 import httpx
 
 from app.services.feeds.http import FeedError
-from app.services import capabilities, planner
-from app.services.feeds import premium
+from app.services import agent
 
 KEY = os.getenv("OPENAI_REALTIME_API_KEY", "").strip()
 MODEL = os.getenv("OPENAI_REALTIME_MODEL", "").strip() or "gpt-realtime-2.1"
@@ -19,18 +18,9 @@ GEMINI_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "").strip() or "gemini-2.5-flash-native-audio-latest"
 _last_gemini = float("-inf")
 
-# Voice asks for data and map changes with the same typed steps as the chat; the older one-purpose data actions
-# are left out, so a spoken question cannot get a different answer from a typed one.
-_STEPS = capabilities.plain_schema(capabilities.MapSteps)
-TOOLS = [("map_steps", "Show, count, rank, follow, highlight, fly to or compare live data on the map, and report what really happened. "
-          "Use this for every question about aircraft, ships, earthquakes, fires, satellites and other layers.", _STEPS["properties"], ["steps"]),
-         *(tool for tool in premium.TOOLS if tool[0] in ("read_map_state", "find_map_layers") or tool[0] not in planner.COVERED)]
-
-INSTRUCTIONS = ("You are the voice of Panopta, a live 3D globe. Use its tools when asked to move or change the map. "
-                "Read the map state for questions about what is selected, what is in view or what the user is pointing at "
-                "(\"what's this?\", \"fly there\"). Say only what the tools report: never turn a failed or partial answer into zero. "
-                "Speak briefly and distinguish estimates from live measurements.")
-
+# A spoken request is answered with the same tools and the same way of working as a typed one. Code and figures are left
+# out: a conversation has no place to show them.
+TOOLS = agent.schemas(without=agent.OWN)
 
 
 class RealtimeBusy(FeedError):
@@ -61,26 +51,23 @@ def take_session_slot(now=None):
     _started.append(now)
 
 
-async def create_secret(client):
+async def create_secret(client, locale="en"):
     global _last_request
     now = monotonic()
     if now - _last_request < 15:
         raise RealtimeBusy("Wait a few seconds before starting another voice session.")
     take_session_slot(now)
     _last_request = now
-    tools = [{"type": "function", "name": name, "description": description,
-              "parameters": {"type": "object", "properties": properties, **({"required": required} if required else {})}}
-             for name, description, properties, required in TOOLS]
     session = {
         "type": "realtime",
         "model": MODEL,
-        "instructions": INSTRUCTIONS,
+        "instructions": agent.instructions(locale, voice=True),
         "audio": {
             "input": {"turn_detection": {"type": "server_vad", "interrupt_response": True},
                       "transcription": {"model": "gpt-4o-mini-transcribe"}},
             "output": {"voice": "marin"},
         },
-        "tools": tools,
+        "tools": [{"type": "function", **tool} for tool in TOOLS],
     }
     try:
         response = await client.http.post("https://api.openai.com/v1/realtime/client_secrets",
@@ -96,10 +83,11 @@ async def create_secret(client):
 
 
 def _gemini_schema(schema):
-    """JSON-schema tool parameters in the upper-case type names the Live API expects."""
+    """JSON-schema tool parameters in the upper-case type names the Live API expects. It wants a type for everything, so
+    a value that may be of several kinds is asked for as text, which the tool reads as the number or word it is."""
     if not isinstance(schema, dict):
         return schema
-    out = {}
+    out = {} if "type" in schema else {"type": "STRING"}
     for key, value in schema.items():
         if key == "type" and isinstance(value, str):
             out[key] = value.upper()
@@ -112,18 +100,17 @@ def _gemini_schema(schema):
     return out
 
 
-def gemini_setup(language=None):
+def gemini_setup(locale="en"):
     declarations = []
-    for name, description, properties, required in TOOLS:
-        declaration = {"name": name, "description": description}
-        if properties:
-            declaration["parameters"] = _gemini_schema({"type": "object", "properties": properties, "required": required})
+    for tool in TOOLS:
+        declaration = {"name": tool["name"], "description": tool["description"]}
+        if tool["parameters"]["properties"]:  # the Live API refuses an object without any
+            declaration["parameters"] = _gemini_schema(tool["parameters"])
         declarations.append(declaration)
-    speak = f" Speak {language}." if language and language != "English" else ""
     return {
         "model": f"models/{GEMINI_LIVE_MODEL}",
         "generationConfig": {"responseModalities": ["AUDIO"]},
-        "systemInstruction": {"parts": [{"text": INSTRUCTIONS + speak}]},
+        "systemInstruction": {"parts": [{"text": agent.instructions(locale, voice=True)}]},
         "tools": [{"functionDeclarations": declarations}],
         "inputAudioTranscription": {},
         "outputAudioTranscription": {},

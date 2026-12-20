@@ -157,7 +157,7 @@ export function createSonar(earth, layers) {
   addEventListener("earth:layeroff", refresh);
   addEventListener("resize", () => { if (on) resize(); });
 
-  function persist() { try { localStorage.setItem(STORE, JSON.stringify({ on, settings })); } catch { /* private mode */ } }
+  function persist() { try { localStorage.setItem(STORE, JSON.stringify({ settings })); } catch { /* private mode */ } }
 
   function set(next) {
     on = Boolean(next);
@@ -169,8 +169,6 @@ export function createSonar(earth, layers) {
     for (const listener of listeners) listener(on);
     return on;
   }
-
-  try { if (JSON.parse(localStorage.getItem(STORE) || "{}").on) set(true); } catch { /* off */ }
 
   return {
     set,

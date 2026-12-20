@@ -40,7 +40,10 @@ function numberOf(feature, field) {
 
 /** A predicate for a spotlight spec, or null when the spec asks for nothing. */
 export function matcherFor({ exact = null, match = "", field = null, op = null, value = null } = {}) {
-  if (exact) return (feature) => String(feature.properties?.[exact.key] ?? "").toLowerCase() === exact.value;
+  if (exact) {
+    const wanted = new Set(exact.values ?? [exact.value]);
+    return (feature) => wanted.has(String(feature.properties?.[exact.key] ?? "").toLowerCase());
+  }
   let text = String(match ?? "").toLowerCase().trim();
   const prefixes = [];
   // Longest airline names first, so "air canada" wins over "canada".

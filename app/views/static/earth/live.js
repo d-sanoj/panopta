@@ -1,6 +1,6 @@
 // Lets another app on this computer control this map for a while (services/live.py). Nothing runs until the person
-// asks to share; then the page waits for commands, carries each one out as a normal assistant request the person can
-// see, and reports what happened. Stopping, closing the tab or half an hour ends it.
+// asks to share; then the page waits for commands, uses the assistant's own tools as it asks, each where the person can
+// see it, and reports what happened. Stopping, closing the tab or half an hour ends it.
 import { getJSON } from "./net.js";
 
 const body = (value) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
@@ -15,7 +15,7 @@ export function createLiveLink({ api, carryOut, onEnd }) {
         const { command } = await getJSON(`${api}/live/next`, { ...body({ session: mine.key }), signal: AbortSignal.any([mine.stop.signal, AbortSignal.timeout(40000)]) });
         misses = 0;
         if (!command || session !== mine) continue;
-        const result = await carryOut(command).catch((error) => ({ ok: false, code: "failed", note: error.message }));
+        const result = await carryOut(command, mine.key).catch((error) => ({ ok: false, code: "failed", note: error.message }));
         await getJSON(`${api}/live/report`, { ...body({ session: mine.key, request_id: command.request_id, result }), signal: AbortSignal.timeout(15000) });
       } catch (error) {
         if (session !== mine) return;

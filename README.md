@@ -40,7 +40,7 @@ The app lives in `app/views/static/earth/` and uses the backend's API for every 
 - **Imagery time machine** (⧗). Esri Wayback (every release since 2014), yearly Sentinel-2 mosaics, NASA HLS (30 m) and VIIRS daily imagery. A before/after swipe divider compares any two of them. Planet monthly basemaps and Sentinel Hub band combinations and radar appear when their keys are set.
 - **Directions** (➤). Driving, cycling and walking routes with turn-by-turn steps, or a flight arc for long trips, and a camera that can fly the route.
 - **Director** (✎). Draw pins, paths and areas, measure distances, record camera shots and play them as a tour, or orbit a point. Save the whole scene (camera, layers, imagery dates, drawings, tour) as a file or a link.
-- **Assistant** (✦ Ask, Ctrl+K). Type or speak "show wildfires in California", "earthquakes in Japan above 4", "flights from JFK to London", "follow UA 837 in cockpit", "loop the radar" or "simulate traffic". Gemini or OpenAI (`ASSISTANT_PROVIDER`) turns the request into globe actions. A search shows **only** what matched, with the region outlined and a scrollable results list on the right (filter box, click a row to fly there, Follow for flights); × clears it. Regions come from OpenStreetMap Nominatim (`GET /api/v1/regions?q=`); flight origins and destinations from the Virtual Radar Server route table.
+- **Assistant** (✦ Ask, Ctrl+K). Type or say what you want to see or know: "show satellites over the USA", "mark the top two earthquakes", "flights over India and Pakistan in different colors", "which country has the most wildfires?", "put a volcano symbol on the five tallest volcanoes", "loop the radar". The local model, Gemini or OpenAI works on it with tools: it searches every layer, shows exactly what matched, and draws any mark, line, area, symbol or chart, also with code of its own that runs in a sealed worker. Your view moves only when you ask for it. [How it works](docs/ASSISTANT-WORKSPACE.md).
 - **Optics.** Night vision, thermal, CRT and black-and-white post-processing.
 - **API keys panel** (⚿). Lists every optional key, whether it is set, its tier (free, metered or paid), what it unlocks and where to get it (`GET /api/v1/keys`; values never leave the server).
 
@@ -71,12 +71,12 @@ uv run python -m app.mcp_server
 ```
 
 It speaks stdio; `--http 4174` serves the same tools at `http://127.0.0.1:4174/mcp`, for this computer only. There are
-58 tools. A country or state is searched inside its border, and an answer says when its source does not cover the area:
+59 tools. A country or state is searched inside its border, and an answer says when its source does not cover the area:
 
 - **Any layer:** `query_layer` (filter, rank, count, follow up), `describe_layer`, `run_workflow` (compare places,
-  what is near events, an area brief), `select_region`, `select_radius`, `read_selection`, `list_capabilities`.
-- **An open map:** `connect_globe`, `control_globe`, `globe_state`, `disconnect_globe`. The person at the map asks the
-  Assistant to "share this map" and gives you the code ([how it works](docs/ASSISTANT-WORKSPACE.md#letting-another-app-control-your-map)).
+  what is near events, an area brief), `select_region`, `select_radius`, `select_areas`, `read_selection`, `list_capabilities`.
+- **An open map:** `connect_globe`, `control_globe`, `globe_state`, `disconnect_globe`. The person at the map presses
+  "Connect another AI app" in Ask and gives you the code ([how it works](docs/ASSISTANT-WORKSPACE.md#connecting-another-ai-app-mcp)).
 
 - **Air and space:** `aircraft_in_area` (with `military` and `group_by`), `find_aircraft`, `get_aircraft_track`,
   `get_aircraft_info`, `flight_route`, `get_flight_briefing`, `next_satellite_pass`, `satellite_passes`,

@@ -29,14 +29,14 @@ UNGROUPED = "sat-active"
 
 # One map layer per class. Values are CelesTrak GP groups.
 CLASSES = {
-    "sat-stations": ("Stations", ("stations",)),
-    "sat-imaging": ("Imaging", ("resource", "planet", "spire")),
-    "sat-weather": ("Weather", ("weather",)),
-    "sat-gnss": ("Navigation (GNSS)", ("gnss",)),
-    "sat-telecom": ("Telecom (GEO)", ("geo",)),
-    "sat-starlink": ("Starlink", ("starlink",)),
-    "sat-debris": ("Debris", ("cosmos-2251-debris", "iridium-33-debris", "fengyun-1c-debris", "cosmos-1408-debris")),
-    UNGROUPED: ("Ungrouped satellites", ("active",)),
+    "sat-stations": ("Space stations and visiting craft", ("stations",)),
+    "sat-imaging": ("Earth-imaging satellites", ("resource", "planet", "spire")),
+    "sat-weather": ("Weather satellites", ("weather",)),
+    "sat-gnss": ("Navigation satellites (GPS and others)", ("gnss",)),
+    "sat-telecom": ("Telecom satellites (geostationary)", ("geo",)),
+    "sat-starlink": ("Starlink satellites", ("starlink",)),
+    "sat-debris": ("Satellite debris", ("cosmos-2251-debris", "iridium-33-debris", "fengyun-1c-debris", "cosmos-1408-debris")),
+    UNGROUPED: ("Other working satellites", ("active",)),
 }
 
 # Satellites the public catalogues leave out (USA-xxx, NROL, NOSS...), from amateur visual observers.
@@ -129,7 +129,7 @@ async def ungrouped_elements(client):
                 amateur_elements(client),
             )
         except FeedError as error:
-            raise FeedError("Satellite membership is temporarily unavailable. Ungrouped satellites will retry when the catalogs return.") from error
+            raise FeedError("Satellite membership is temporarily unavailable. Other working satellites will retry when the catalogs return.") from error
         excluded = {from_alpha5(row[2][2:7]) for group in named for row in group}
         excluded.add(25544)  # The dedicated ISS layer has its own card.
         return [row for row in active if from_alpha5(row[2][2:7]) not in excluded]
@@ -157,7 +157,7 @@ def ahead(model, now, seconds=AHEAD_SECONDS):
 
 
 async def satellite_class(client, *_, layer_id):
-    label = "Classified (amateur-tracked)" if layer_id == CLASSIFIED else CLASSES[layer_id][0]
+    label = "Classified satellites (amateur-tracked)" if layer_id == CLASSIFIED else CLASSES[layer_id][0]
     rows = await _rows_for(client, layer_id, [])
     sizes = await satcat.table(client)
     now = datetime.now(UTC)
@@ -188,8 +188,8 @@ async def satellite_class(client, *_, layer_id):
         return features, (f"{len(features):,} objects the public catalogues leave out, from element sets kept by amateur "
                           "observers (SeeSat-L, Mike McCants). Positions are SGP4 predictions and can be off by minutes.")
     if layer_id == UNGROUPED:
-        return features, f"{len(features):,} active satellites outside Panopta’s other satellite layers. Positions are SGP4 predictions."
-    return features, f"{len(features):,} {label.lower()} objects from CelesTrak. Positions are SGP4 predictions."
+        return features, f"{len(features):,} working satellites that no other satellite layer lists. Positions are SGP4 predictions."
+    return features, f"{len(features):,} {label} from CelesTrak. Positions are SGP4 predictions."
 
 
 async def elements_for(client, norad):

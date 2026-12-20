@@ -134,7 +134,8 @@ export function createAir(earth, layers, { api, say }) {
       const now = performance.now();
       const seen = new Set();
       const tint = st.layer.id === "flights" ? "#4fd1e8" : st.layer.color || "#4fd1e8";
-      const image = icons.hasGlyphs() ? icons.glyph("plane", tint, 23) : icons.plane(tint, 23);
+      const redraw = (color) => (icons.hasGlyphs() ? icons.glyph("plane", color, 23) : icons.plane(color, 23));
+      const image = redraw(tint);
       for (const feature of features) {
         if (feature.geometry?.type !== "Point") continue;
         const key = keyOf(feature);
@@ -160,6 +161,7 @@ export function createAir(earth, layers, { api, say }) {
         } else if (item.billboard.image !== image.src) {
           item.billboard.image = image;
         }
+        item.billboard._icon = { redraw, color: tint };
         item.plane = plane;
         item.feature = feature;
         item.billboard.show = follow?.key !== key || follow.layerId !== st.layer.id;

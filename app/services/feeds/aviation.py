@@ -190,6 +190,7 @@ def estimated_aircraft(row, now):
             "Track (°)": round(track) if track is not None else None,
             "Vertical rate (ft/min)": round(row[11] * 196.85) if len(row) > 11 and row[11] is not None else None,
             "Position": f"estimated from an OpenSky report {round(age / 60)} min ago",
+            "_country": str(row[2] or "").strip() or None,  # where its address is registered; the subtitle may name its type instead
         },
     )
 
@@ -262,7 +263,10 @@ async def flights(client, lat, lon):
         for row in rows[:900]:
             feature = aircraft(row)
             if feature:
-                features[feature.properties["ICAO address"]] = feature
+                address = feature.properties["ICAO address"]
+                if address in features and (country := features[address].properties.get("_country")):
+                    feature.properties["_country"] = country  # the live row is newer, but does not say it
+                features[address] = feature
         notes.append(f"live {regional_source} positions within {REGIONAL_NM} nautical miles of the map center")
     if not features and not notes:
         raise FeedError("Aircraft data was missing.")

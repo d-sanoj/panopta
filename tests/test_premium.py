@@ -119,7 +119,7 @@ def test_providers_follow_the_preference(monkeypatch):
 
 
 @pytest.mark.parametrize(("model", "price"), [("gemini-flash-lite-latest", (0.10, 0.40)), ("gemini-2.5-flash", (0.30, 2.50)),
-                                              ("gemini-2.5-flash-lite", (0.10, 0.40)), ("gemini-3-pro-preview", (1.25, 10.0)),
+                                              ("gemini-2.5-flash-lite", (0.10, 0.40)), ("gemini-3.5-flash-lite", (0.30, 2.50)), ("gemini-3-pro-preview", (1.25, 10.0)),
                                               ("gpt-5-mini", (0.25, 2.0)), ("gpt-5", (1.25, 10.0)), ("mystery-model", None)])
 def test_price_picks_the_longest_prefix(model, price):
     assert premium._price(model) == price
@@ -145,8 +145,10 @@ def test_routes_say_what_is_not_configured(app_with):
 def test_assistant_reports_the_configured_model_and_the_old_tool_route_is_gone(app_with, monkeypatch):
     monkeypatch.setattr(premium, "OPENAI_KEY", "sk-test")
     client = app_with()
+    assert client.get("/api/v1/assistant").json()["provider"] is None  # the local AI is the choice here, and it is not ready
+    client.app.state.local_assistant.enabled = False
     assert client.get("/api/v1/assistant").json() == {"provider": "openai", "model": premium.OPENAI_MODEL}
-    # Every request goes through the code agent (/assistant/code); the tool-calling routes no longer exist.
+    # Every request becomes a checked plan (/assistant/plan); the tool-calling routes no longer exist.
     assert client.post("/api/v1/assistant", json={"text": "hello"}).status_code == 405
     assert client.post("/api/v1/assistant/continue", json={"token": "x" * 32, "results": []}).status_code == 404
 
@@ -199,7 +201,7 @@ def test_realtime_secret_route(app_with, monkeypatch):
     monkeypatch.setattr(realtime, "KEY", "rt-test")
     monkeypatch.setattr(realtime, "GEMINI_KEY", "")
 
-    async def secret(client):
+    async def secret(client, locale="en"):
         return {"value": "ek_test", "expires_at": 1}
 
     monkeypatch.setattr(realtime, "create_secret", secret)
@@ -208,16 +210,16 @@ def test_realtime_secret_route(app_with, monkeypatch):
     assert client.get("/api/v1/assistant/realtime").json() == {"available": True, "providers": ["openai"]}
     assert client.post("/api/v1/assistant/realtime").status_code == 403  # no origin: not our page
     response = client.post("/api/v1/assistant/realtime", headers=origin)
-    assert response.json() == {"secret": {"value": "ek_test", "expires_at": 1}} and response.headers["Cache-Control"] == "no-store"
+    assert response.json()["secret"] == {"value": "ek_test", "expires_at": 1} and response.headers["Cache-Control"] == "no-store"
     assert client.post("/api/v1/assistant/realtime/gemini", headers=origin, json={}).status_code == 503
 
-    async def busy(client):
+    async def busy(client, locale="en"):
         raise realtime.RealtimeBusy("Wait a moment.")
 
     monkeypatch.setattr(realtime, "create_secret", busy)
     assert client.post("/api/v1/assistant/realtime", headers=origin).status_code == 429
 
-    async def broken(client):
+    async def broken(client, locale="en"):
         raise FeedError("OpenAI refused.")
 
     monkeypatch.setattr(realtime, "create_secret", broken)

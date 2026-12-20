@@ -54,7 +54,7 @@ One commit per item, author Sanoj D, never pushed. Each has a smoke check.
 |---|---|---|
 | 1 Fleet models | d8c786b | Transit vehicles (tram, bus, articulated bus, ferry) join aircraft and ships as procedural GLBs adapted from MIT-licensed models. |
 | 2 MCP tools | f3fe842 | 47 tools in `app/mcp_server.py`; `/aircraft/search`, `/vessels/{id}/track` (in-memory trails, `tracks.py`). |
-| 3 Smart layers | b20c49f | `smart.js`: layers switch on and off by altitude band with hysteresis, coverage boxes and a budget; off by default; "auto" chips pin. |
+| 3 Smart layers | b20c49f | `smart.js`: layers switch on and off by altitude band with hysteresis, coverage boxes and a budget; every visit starts with it off; "auto" chips pin. |
 | 4 Detection | f114fd3 | `tactical.js`: density stops 0–100 with per-kind budgets, HUD band and track count, FPS meter. |
 | 5 Import, spotlight, roofs | c8646f9, 06abefd | `geoimport.js` (GeoJSON/GPX/KML/KMZ read in the browser, no remote fetches, limits); `spotlight.js` ("highlight Delta flights"); domes, onions, pyramids, gabled, hipped and skillion roofs from `/buildings/landmarks` in `buildings.js`. |
 | 8 Shortcuts | fa949a3 | `shortcuts.js` owns every single key; `?` panel and a status-bar button. |
@@ -101,7 +101,7 @@ unless the owner adds a key; every key path has a daily or per-hour cap and read
 
 | Item | Commit | What |
 |---|---|---|
-| 24 Analyst queries | d5abcad | `analyst.js`: "how many X near Y", superlatives, "which of those is …" over loaded features, as the `analyst_query` action the AI's code calls. |
+| 24 Analyst queries | d5abcad | Replaced by the assistant's `query_data`. `analyst.js`: "how many X near Y", superlatives, "which of those is …" over loaded features, as the `analyst_query` action the AI's code calls. |
 | 23 Realtime voice | e418c4b | Spending guards on the existing voice mode: `REALTIME_SESSIONS_PER_HOUR` (default 20), hang-up after 90 s of silence. |
 | 25 Data Library | 7eef2bb, a0756eb | User entries from `MAP_LIBRARY_DIR`, GeoJSONL, GeoParquet (range reads, partition index), terrarium relief (`relief.js`). |
 | 26 Scene data packs | 559c757 | `/packs`, `packs.js`, sha256-checked manifests; bundled Noto 2024 pack from USGS; director shots carry packs. `docs/SCENE-PACKS.md`. |
@@ -227,8 +227,8 @@ app/services/feeds/        one module per family of upstream feeds; http.py = Fe
 app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
                            ephemeris (Astronomy Engine), buildings (OSM roofs), keys (key registry)
 app/data/                  bundled data: cities, airports, camera packs, infrastructure, transit sources
-app/mcp_server.py          MCP server over stdio or local HTTP, 58 tools, all on the shared capabilities
-app/services/planner.py    a request to a checked plan; grounding.py (the checks), lookup.py (names), geography.py (outlines)
+app/mcp_server.py          MCP server over stdio or local HTTP, 59 tools, all on the shared capabilities
+app/services/agent.py      the assistant: how it works, its tools, one model turn; lookup.py (names), geography.py (outlines)
 app/services/capabilities.py  one registry of abilities for chat, voice, MCP and the app; live.py shares an open map
 app/services/tracks.py     vessel trails recorded from the AIS layers (for get_vessel_track)
 app/views/templates/earth.html   the only page
@@ -247,12 +247,14 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
   director.js, optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
   boot.js       boot stages on the splash (timings in window.earth.boot)
-  analyst.js, packs.js, sonar.js, relief.js, adsb.js + sdr.js + sdr.worker.js (browser SDR)
+  agent.js      the assistant's loop and memory; agent-tools.js (its tools), globe-results.js (exact rows on the globe),
+                canvas.js (anything it draws), figure.js (charts), code-runner.js + agent-sandbox.js (its own code)
+  packs.js, sonar.js, relief.js, adsb.js + sdr.js + sdr.worker.js (browser SDR)
 ```
 
 ### The assistant
 
-**Current flow:** the model writes a typed plan, code checks it against the request, searches and draws it, and reports what happened. The Director (code in a sandbox) is now only the fallback for work no typed step covers. Voice and MCP use the same steps and searches. [Assistant workspace](ASSISTANT-WORKSPACE.md) describes all of it and how to check it. The paragraphs below describe the parts it was built on.
+**Current flow:** the model works in a loop: it calls tools, the page carries them out on the open map and says what really happened, and the model goes on until it is done. Nothing in the app reads or routes the request. It can draw anything on the globe, with its own symbols and with code that runs in a sealed worker. Ask, voice and MCP use the same tools. Without a ready model, search finds places and switches one layer, and nothing else (`basic.py`, `basic.js`). [Assistant workspace](ASSISTANT-WORKSPACE.md) describes all of it, what it replaced and how to check it. The paragraphs below describe the parts it was built on.
 
 `app/services/feeds/premium.py` holds the system prompt and shared tool schemas for text and realtime
 voice. Fully parsed commands such as current weather and directions run in the browser without a
@@ -262,15 +264,17 @@ final answer. The assistant can discover the layer catalog and sample snapshots 
 feed cache, including layers that are off. Neither discovery nor sampling changes the map.
 
 **Exact requests** ("show me TV99", "live TV in Telangana", "flights from the USA to India", "earthquakes in Chile")
-are one action, `show_on_map`. The AI's code fills in a small search plan; `POST /assistant/find`
+are one action, `show_on_map`. The plan step fills in a small search; `POST /assistant/find`
 (`services/finder.py`) runs it on the cached feeds without turning layers on, and keeps the matches on a scratchpad for
 30 minutes so "only the Air India ones" narrows the same list. `assistant.js` (`showOnMap`) pins just the matches
 (`layers.pin`), hides the other data layers until the results close, and always flies there: one channel plays, one
-flight is followed, several are listed. The search plan is data: the server runs nothing from it. The AI's own code runs only in the browser sandbox (see the Director below).
+flight is followed, several are listed. The search plan is data: the server runs nothing from it.
 
 **Control catalog.** Every button, switch, slider, list and field carries `data-control="<id>"`, its name in `app/views/static/earth/control-catalog.js` (tagged with `control(id, node)` from `controls.js`, or a `"data-control"` attribute). Each entry says what the control does, what using it takes, and which assistant actions already do the same. `tests/js/controls.test.mjs` fails when a control has no name, a name has no entry, or an entry names an action that does not exist; the smoke check `every_control_is_named` does the same on screen. `node scripts/controls_report.mjs` writes `docs/CONTROLS.md`, the list of what the assistant cannot operate yet. This is phase 1 of the hands-free assistant: later phases let a director agent and its task agents operate any control by name.
 
-**Assistant: the AI writes code (the Director).** Every request goes to the AI; nothing decides in front of it (no phrase tables, keyword commands or word matching; the owner's rule). `agent-director.js` sends the request to `POST /api/v1/assistant/code` (`app/services/code_agent.py`), whose instructions list the app's functions, every action (`premium.TOOLS`, as `app.<name>(args)`), every layer id and every catalog control. The model replies with one JavaScript block; `agent-runner.js` runs it in `agent-sandbox.js`, a Web Worker served from `/api/v1/assistant/sandbox.js` with `Content-Security-Policy: default-src 'none'; script-src 'unsafe-eval'` (no fetch, socket, import or page; the worker also deletes the network functions) and a 25 s limit. The code reaches the globe only through `app`: `app.use(id, value)` (the Operator, `agent-operator.js`: opens the control's panel, refuses controls the catalog leaves to the person, holds confirm controls until a later request), `app.<action>(args)` (plain arguments fill the first one; `app.time.speed(60)` is the control `time.speed`), `app.state()` (the State Reader, `agent-state.js`), `app.features(layer)` (loaded items with field names as code writes them, `depth_km`) and `app.place(name)`. A returned sentence is the answer; returned data or an error goes back to the model with the layer fields it read, for up to five rounds, the last one asking for a plain answer. The ask panel lists each call and shows the code. Without a running AI the assistant says so: it has no keyless fallback. The older tool-calling routes (`POST /api/v1/assistant`, `/continue`) and their word rules are gone. Nothing reads the words before the AI: the search box (`searchbox.js`) puts a result first only when its name is what was typed (`named`: "Paris", a layer's name, coordinates, a call sign) and otherwise offers the assistant first, and a hands-free voice conversation ends when the AI calls `stop_listening` (the map state's `voice` says one is on), however the person says it. Tests: `tests/js/agents.test.mjs`, `tests/test_code_agent.py`, smoke `agent_sandbox_is_sealed`, `agent_understands_misspellings` (real local model) and `assistant_grounded_workflow` (scripted model).
+**The page's dispatcher.** Every request goes to the AI when one is ready; nothing decides in front of it (no phrase tables, keyword commands or word matching; the owner's rule). `dispatch.js` is the one way a checked plan, a voice session or a connected app reaches the page: an action from the server's list (`GET /assistant/actions`) with the arguments that list allows, or a control from the catalog through the Operator (`agent-operator.js`), which opens the control's panel, refuses controls the catalog leaves to the person and holds confirm controls until a later request. The search box (`searchbox.js`) puts a result first only when its name is what was typed and otherwise offers the assistant first, and a hands-free conversation ends when the AI calls `stop_listening`, however the person says it. Tests: `tests/js/agents.test.mjs`, `tests/js/plan.test.mjs`, `tests/test_model.py`, smoke `a_plan_can_only_do_listed_things`, `without_ai_only_places_and_switches`, `two_countries_are_one_answer` and `agent_understands_misspellings` (real local model).
+
+(An earlier version let the model write JavaScript for a sandbox. The measurements below are from that version.)
 
 Measured on an Apple M5 (16 GB), 20 misspelled requests scored against the globe and the live data (seven of them questions over layer data): qwen3:4b-instruct got 16 to 18 right with a median of 2.3 s, qwen3:8b 16 to 17 with a median of 4.4 s, so the 4B stays the default (`PANOPTA_LOCAL_MODEL=qwen3:8b` switches; the 8B kept closer to the data it read, the 4B once invented a temperature). The instructions are about 8,300 tokens in a 16k context, read once (6 to 10 s) and reused. What raised the scores was the app, not the model size: plain arguments, controls written as calls, field names code can use (`depth_km`, accepted by `analyst_query` too), argument checks that name the allowed choices, and the layer fields shown after a read. Both still slip on some data questions ("undefined people", deepest confused with strongest).
 

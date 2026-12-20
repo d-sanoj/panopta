@@ -679,7 +679,8 @@ async def reverse_addresses(request: Request, response: Response, lat: Latitude,
 async def search_places(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)],
                         near: Annotated[str | None, Query(description="lat,lon: rank matches by distance from here "
                                                           "(many places share a name)")] = None,
-                        suggest: bool = False) -> list[Feature]:
+                        suggest: bool = False,
+                        bundled: Annotated[bool, Query(description="Only the index that ships with the app: instant, and asks no one")] = False) -> list[Feature]:
     q = q.strip()
     if len(q) < 2:
         raise HTTPException(422, "Enter at least two characters.")
@@ -688,7 +689,7 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
         local = await run_in_threadpool(places.local_places, q, near=point_near)
     except CoordinateError as error:
         raise HTTPException(422, str(error)) from error
-    if local and (local[0].properties.get("Kind") == "coordinates" or not normalized_address(q)[0]):
+    if bundled or local and (local[0].properties.get("Kind") == "coordinates" or not normalized_address(q)[0]):
         return local
     client = request.app.state.feed_client
     try:

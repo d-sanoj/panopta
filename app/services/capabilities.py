@@ -11,20 +11,26 @@ from dataclasses import dataclass
 import inspect
 import json
 from time import monotonic
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from app.models import plan as plans
-from app.models.workspace import ClosedModel, Criteria, DataQuery, Latitude, Longitude, Name, Predicate
-from app.services import fields, geography, lookup, workspace
+from app.models.workspace import ClosedModel, Criteria, DataQuery, Latitude, Longitude, Name
+from app.services import agent, fields, geography, lookup, workspace
 from app.services.feeds import premium
 from app.services.feeds.http import FeedError
 
 ASSUMED_KM = 50  # "near Tokyo" without a distance; the answer says it was assumed
 MAX_DEPTH, MAX_CALLS = 3, 24  # how deep capabilities may call each other, and how many calls one request may make
 SURFACES = ("chat", "voice", "mcp", "app")
-CODES = {"invalid_arguments": 422, "unknown": 404, "unsupported": 422, "expired": 410, "unavailable": 502, "timeout": 504, "busy": 409, "too_much": 422}
+CODES = {"invalid_arguments": 422, "forbidden": 403, "unknown": 404, "unsupported": 422, "expired": 410, "unavailable": 502, "timeout": 504, "busy": 409, "too_much": 422}
+
+
+EFFECTS = {"read": "Changes nothing.", "map": "Changes one map. Undo takes it back.", "shared": "Changes what every open globe shows."}
+PERMISSION = {"read": "None: the data is public.", "map": "The open map itself, or an app its owner has given a code to. Nothing a caller says about itself counts.",
+              "shared": "The annotations token, when the server has one."}
+VERIFIED = {"read": "coverage says whether the source reached the whole area, so an empty answer is not taken for none.",
+            "map": "The map reports back after comparing the exact things it holds with the ones that were found.", "shared": "The stored record is returned."}
 
 
 class CapabilityError(ValueError):
@@ -48,6 +54,8 @@ class Capability:
     most: str = ""                  # how much one answer can hold
     reason: str = ""                # why it is not available, when it is not
     version: int = 1
+    output: Any = None              # a Pydantic model of the answer, for callers that want to know its fields
+    needs: tuple = ()               # other capabilities it calls
 
     def schema(self):
         if inspect.isclass(self.input):
@@ -57,6 +65,9 @@ class Capability:
     def about(self):
         return {"name": self.name, "version": self.version, "purpose": self.purpose, "kind": self.kind, "surfaces": list(self.surfaces),
                 "service": self.service, "timeout_seconds": self.timeout, "limits": self.most, "runs_in": "server" if self.run else "browser",
+                "effect": EFFECTS[self.kind], "permission": PERMISSION[self.kind], "verified_by": VERIFIED[self.kind], "needs": list(self.needs),
+                "cancel": "Closing the request stops the work." if self.run else "A newer request, or the person at the map, stops it between steps.",
+                "output": self.output.model_json_schema() if self.output else None,
                 "available": not self.reason, "reason": self.reason, "input": self.schema()}
 
 
@@ -160,7 +171,7 @@ class LayerQuery(DataQuery):
     def one_place(self):
         if not self.layer and not self.within:
             raise ValueError("Name a layer, or give a result_id in within.")
-        if self.place and (self.region or self.bbox or self.polygon or self.centers or self.lat is not None):
+        if self.place and (self.areas or self.region or self.bbox or self.polygon or self.centers or self.lat is not None):
             raise ValueError("Give one area: place, region, bbox, polygon or lat and lon.")
         return self
 
@@ -188,7 +199,7 @@ async def settle(context, place, radius_km=None):
 
 
 def the_layer(name):
-    found, others = lookup.layer(name)
+    found, others = lookup.subject(name)
     if not found:
         hint = f" It could be: {', '.join(others)}." if others else " Use find_layers to search for one."
         raise CapabilityError("invalid_arguments", f"No single layer is called {name}.{hint}")
@@ -197,10 +208,45 @@ def the_layer(name):
     return found
 
 
+class Coverage(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    complete: bool   # False: an empty answer does not mean there are none
+    reason: str
+    stale: bool
+    age_seconds: float | None
+
+
+class AreaAnswer(BaseModel):
+    """What one of several areas gave. `error` means it was not searched, and then matched is null and not zero."""
+    model_config = ConfigDict(extra="allow")
+    name: str
+    matched: int | None
+    returned: int
+    error: str | None = None
+    result_id: str | None = None
+
+
+class QueryAnswer(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    layer: str
+    examined: int
+    matched: int        # everything that fits, each thing counted once
+    returned: int       # how many of them are in items
+    items: list[dict]
+    fields: dict
+    coverage: Coverage
+    areas: list[AreaAnswer] | None = None
+    in_several_areas: int | None = None
+    result_id: str | None = None  # for follow-ups among these results
+    fetched_at: Any
+    stale: bool
+
+
 @capability("query_layer", "Search, count, filter, rank or group one data layer. A named country, state or city is searched inside its real border; "
-            "use radius_km for a distance around a point. Filters and ranking run over the whole snapshot before any limit. "
+            "use radius_km for a distance around a point. areas takes several at once, joined (any), overlapped (all) or with parts left out (without), and answers "
+            "for each of them and for all together. Filters and ranking run over the whole snapshot before any limit. "
             "matched is the full count; items are the rows returned. Check coverage before calling an empty answer zero.",
-            LayerQuery, service="workspace.answer", most="100 rows, or 5,000 for a map selection")
+            LayerQuery, service="workspace.answer", version=2, output=QueryAnswer, most="100 rows, or 5,000 for a map selection")
 async def query_layer(context, query):
     decided = None
     if query.within and not query.layer:
@@ -231,16 +277,20 @@ class LayerName(ClosedModel):
             LayerName, service="fields.profile", most="one layer")
 async def describe_layer(context, args):
     layer = the_layer(args.layer)
-    part = lookup.DATASETS.get(layer, (layer,))[0]
-    info = context.info(part)
+    parts = lookup.DATASETS.get(layer, (layer,))
+    info = context.info(parts[0])
     if info.local and args.lat is None and layer != "flights":
         raise CapabilityError("invalid_arguments", f"{info.name} is read around a point. Give lat and lon.")
-    snapshot = await context.read(part, args.lat if args.lat is not None else 0.0, args.lon if args.lon is not None else 0.0, None)
+    read = await asyncio.gather(*(context.read(part, args.lat if args.lat is not None else 0.0, args.lon if args.lon is not None else 0.0, None) for part in parts), return_exceptions=True)
+    answered = [one for one in read if not isinstance(one, BaseException)]
+    if not answered:
+        raise read[0]
+    snapshot, features = answered[0], [row for one in answered for row in one.features]
     shapes = {}
-    for row in snapshot.features:
+    for row in features:
         shapes[row.geometry.get("type")] = shapes.get(row.geometry.get("type"), 0) + 1
-    return {**classify(info), "dataset": layer, "rows": len(snapshot.features), "shapes": shapes, "fetched_at": snapshot.fetched_at, "stale": snapshot.stale,
-            "note": snapshot.note, **await asyncio.to_thread(fields.profile, snapshot.features)}
+    return {**classify(info), "dataset": layer, **({"name": lookup.layer_name(layer), "covers": list(parts)} if len(parts) > 1 else {}), "rows": len(features), "shapes": shapes, "fetched_at": snapshot.fetched_at, "stale": snapshot.stale,
+            "note": snapshot.note, **await asyncio.to_thread(fields.profile, features)}
 
 
 class Words(ClosedModel):
@@ -429,109 +479,11 @@ async def carry_out(flow, inputs, context):
 
 
 # --- What an open map can do -----------------------------------------------------------------------------
+# The assistant's own tools (agent.py), which voice and a connected app use too, and the app's named actions.
 
-MAP_STEPS = ("show", "read", "again", "compare", "fly_to", "follow", "highlight", "isolate", "label", "shaking_outline", "circle", "next_pass", "details",
-             "stop_following", "undo", "clear_marks", "go", "layer")  # what a paired app may ask of a map
-
-
-class MapStep(ClosedModel):
-    """One step for an open map, in the flat form voice models and other apps write. It becomes the same typed step
-    Panopta's own model writes (models/plan.py), and is checked and carried out the same way."""
-    do: Literal[MAP_STEPS] = Field(description="show: put exactly the matches on the map. read: answer from the data, map untouched. again: the last search with only the given parts changed. "
-                                   "go: fly to a place. fly_to, follow, highlight, isolate, label, details, next_pass, shaking_outline, circle: act on a target. layer: a whole layer on, off, opacity or restore. "
-                                   "compare: with the period before. undo: the latest change. clear_marks: everything the assistant added.")
-    layer: Name | None = Field(None, description="Layer id or name, such as flights, vessels, earthquakes, active-fires, satellites, airports.")
-    inside: Name | None = Field(None, description="Search inside the border of this country, state or city.")
-    near: Name | None = Field(None, description="Search around this place, with distance_km.")
-    distance_km: float | None = Field(None, gt=0, le=20000)
-    area: Literal["world", "same", "results", "near_results", "view", "drawn"] | None = Field(None, description="same: the last area. results: among what was found. near_results: around what was found, with distance_km.")
-    rank_by: Name | None = Field(None, description="A field, such as ground_speed_kt, barometric_altitude_ft, magnitude, distance_km.")
-    order: Literal["desc", "asc"] = "desc"
-    limit: int | None = Field(None, ge=1, le=100, description="Only when the person gave a number.")
-    filters: list[Predicate] = Field(default_factory=list, max_length=6)
-    last_hours: float | None = Field(None, gt=0, le=24 * 366)
-    group_by: Name | None = None
-    measure: Name | None = None
-    keep: bool = Field(False, description="Keep the earlier results on the map too.")
-    target: Name | None = Field(None, description="it, those, a result number such as 2, or the exact name of one thing (then also give layer).")
-    place: Name | None = Field(None, description="For go.")
-    setting: Literal["on", "off", "opacity", "restore"] | None = None
-    percent: float | None = Field(None, ge=0, le=100)
-    color: Name | None = None
-
-    def planned(self):
-        """The same step as Panopta's own model would write it. `said` quotes a person there; this caller speaks for itself."""
-        said, out = "-", {"do": self.do}
-        if self.do in ("show", "read", "again"):
-            if self.inside:
-                scope = {"kind": "around" if self.distance_km else "region", "name": self.inside, "said": said}
-                scope = scope if scope["kind"] == "region" else {"kind": "near", "name": self.inside, "distance": self.distance_km, "unit": "km", "said": said}
-            elif self.near:
-                scope = {"kind": "near", "name": self.near, "distance": self.distance_km, "unit": "km" if self.distance_km else None, "said": said}
-            elif self.area == "near_results":
-                scope = {"kind": "near_results", "distance": self.distance_km, "unit": "km" if self.distance_km else None}
-            else:
-                scope = {"kind": self.area} if self.area or self.do != "again" else None
-                if scope and not scope["kind"]:
-                    scope = {"kind": "world"}
-            rank = {"by": self.rank_by, "order": self.order, "said": said} if self.rank_by else None
-            when = {"last": self.last_hours, "unit": "hours", "said": said} if self.last_hours else None
-            where = [{"field": rule.field, "op": rule.op, "value": rule.value, "unit": rule.unit, "said": said} for rule in self.filters]
-            out |= {"layer": self.layer, "scope": scope, "rank": rank, "when": when, "limit": self.limit}
-            if where or self.do != "again":
-                out["where"] = where
-            if self.do == "show":
-                out |= {"keep": said if self.keep else None, "color": self.color}
-            if self.do == "read":
-                out |= {"group_by": self.group_by, "measure": self.measure}
-        elif self.do == "go":
-            out |= {"place": self.place or self.near or self.inside, "said": said}
-        elif self.do == "layer":
-            out |= {"layer": self.layer, "set": self.setting, "percent": self.percent}
-        elif self.do == "compare":
-            out["with"] = "previous_window"
-        elif self.do not in ("undo", "clear_marks", "stop_following"):
-            name = self.target or "it"
-            out["target"] = ({"kind": name} if name in ("it", "those") else {"kind": "item", "number": int(name)} if name.isdigit() and not self.layer
-                             else {"kind": "named", "layer": self.layer, "name": name})
-            out |= {"color": self.color} if self.color else {}
-            out |= {"distance": self.distance_km, "unit": "km"} if self.do == "circle" else {}
-        return out
-
-
-class MapSteps(ClosedModel):
-    steps: Annotated[list[MapStep], Field(min_length=1, max_length=8)]
-
-
-def plain_schema(model):
-    """A model's JSON schema without references or unions, which some voice services cannot read."""
-    whole = model.model_json_schema()
-
-    def simple(part):
-        if "$ref" in part:
-            part = {**whole["$defs"][part["$ref"].rsplit("/", 1)[1]], **{key: value for key, value in part.items() if key != "$ref"}}
-        if "anyOf" in part:
-            kinds = [simple(one) for one in part["anyOf"] if one.get("type") != "null"]
-            part = {**(kinds[0] if len(kinds) == 1 else {"type": "string"}), **{key: value for key, value in part.items() if key in ("description",)}}
-        out = {key: part[key] for key in ("type", "description", "enum", "required") if key in part}
-        if "properties" in part:
-            out["properties"] = {name: simple(value) for name, value in part["properties"].items()}
-        if "items" in part:
-            out["items"] = simple(part["items"])
-        return out
-    return simple(whole)
-
-
-REGISTRY.add(Capability("map_steps", "Carry out one to eight steps on an open map and report what really happened.", MapSteps.model_json_schema(), kind="map",
-                        surfaces=("voice", "mcp"), service="plan-runner.js", timeout=60, most="8 steps"))
-
-for _model in get_args(get_args(plans.Step)[0]):
-    for _name in get_args(_model.model_fields["do"].annotation):
-        if _name in ("say", "ask", "look_up"):
-            continue  # how the model talks, not something the map does
-        REGISTRY.add(Capability(f"map.{_name}", " ".join((_model.__doc__ or _name.replace("_", " ")).split()), _model.model_json_schema(), kind="read" if _name in ("read", "details", "next_pass", "compare") else "map",
-                                surfaces=("chat",),
-                                service="plan-runner.js", most="5,000 drawn rows" if _name == "show" else ""))
+for _tool in agent.schemas():
+    REGISTRY.add(Capability(f"map.{_tool['name']}", _tool["description"], _tool["parameters"], kind="map" if agent.TOOLS[_tool["name"]][2] else "read",
+                            surfaces=("chat",) if _tool["name"] in agent.OWN else ("chat", "voice", "mcp"), service="agent-tools.js", timeout=60))
 for _name, _about, _properties, _required in premium.TOOLS:
     REGISTRY.add(Capability(f"action.{_name}", _about, {"type": "object", "properties": _properties, "required": _required, "additionalProperties": False},
                             kind="read" if _name.startswith(("read_", "find_", "resolve_")) else "map", surfaces=("chat", "voice"), service="assistant.js"))

@@ -6,7 +6,6 @@ import {
   AGGREGATE, PLANS, STYLE_NAMES, cellSize, clusterGrid, countLabel, findValueKey, heatImage, hexCorners, hexbin,
   latOfY, mercY, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey, valueOf,
 } from "../../app/views/static/earth/stylemodel.js";
-import { runQuery } from "../../app/views/static/earth/analyst.js";
 
 test("every plan names known views and a sane value range", () => {
   for (const [id, [views, , , low, high]] of Object.entries(PLANS)) {
@@ -156,15 +155,4 @@ test("a reading heat map averages overlapping observations before applying the c
   assert.equal(sample([[5, 5, 0]])[0], 50);
   assert.deepEqual(sample([[5, 5, -10]]).slice(0, 3), [0, 0, 0]);
   assert.ok(sample([[5, 5, -10]])[3] > 0);
-});
-
-test("analyst calculations distinguish measurements, bearings, counts and additive quantities", () => {
-  const rows = [350, 10].map((bearing, i) => ({ properties: {
-    "Air (°C)": i * 20, "Wind direction (°)": bearing, "Bikes free": i + 2,
-  } }));
-  const aggregate = (op, field) => runQuery(rows, { aggregate: { op, field } }).aggregate;
-  assert.deepEqual(aggregate("sum", "Air (°C)"), { op: "avg", field: "Air (°C)", value: 10, count: 2 });
-  assert.equal(aggregate("avg", "Wind direction").value, 0);
-  assert.equal(aggregate("count").value, 2);
-  assert.equal(aggregate("sum", "Bikes free").value, 5);
 });

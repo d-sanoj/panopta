@@ -1,192 +1,248 @@
 # Assistant workspace
 
-How a request in the Assistant, in voice or from another app becomes something on the globe, and how to check it.
+How a request typed in Ask, spoken, or sent by another AI app becomes something on the globe, and what happens when
+there is no AI at all.
+
+## Three ways in, one engine
+
+```mermaid
+flowchart TB
+  subgraph A["Ask and voice: a model is ready"]
+    R[Request] --> M["Local model, or a cloud model you chose"]
+    M <-->|"tool calls, and what really came back"| LOOP["The loop: agent.js"]
+  end
+  subgraph B["Another AI app"]
+    C[MCP client] --> S["MCP server: app/mcp_server.py"]
+  end
+  subgraph N["No model is ready"]
+    T[Typed text] --> L["Basic search: places, one layer on or off"]
+  end
+  LOOP --> D["The tools: agent-tools.js"]
+  S -->|questions about data| Q["Registry: app/services/capabilities.py"]
+  S -->|the same tool calls, for a map you shared| P["Paired tab: live.py, live.js"] --> D
+  D --> Q
+  Q --> W["One search: workspace.py, scopes.py"]
+  D --> V["Globe: globe-results.js, canvas.js"]
+  D --> K["Sealed worker for the model's own code"] --> D
+  L --> X["Place index, layer switch"]
+```
+
+- **Ask works with the MCP server stopped.** They are two doors to the same handlers, not a chain.
+- **An MCP client works with no model in Panopta.** Connecting one does not turn basic search into an assistant.
+- **Basic search cannot reach the engine.** It is given a place finder and a layer switch and nothing else.
+
+## What you can do, in short
+
+| You have | Type | You get |
+|---|---|---|
+| No AI | `Osaka`, `Texas`, `turn on volcanoes`, `turn off radar` | The place, or that one layer switched |
+| No AI | anything else | "This needs an AI assistant…", your words kept, nothing changed |
+| Local or cloud AI | `Show flights in India and Japan only` | Both countries together, drawn once, with a count for each |
+| | `Make the flights in India green and those in Japan blue` | A color for each group |
+| | `Show me satellites over the USA` | Every satellite there, from all nine lists |
+| | `Mark the top two earthquakes` | Two numbered, labelled marks. Your view stays where it is |
+| | `Draw an arrow from Hyderabad to London`, `Put a volcano symbol on the five tallest volcanoes` | Any line, shape, symbol, column or picture, also ones the app does not have |
+| | `Compare them in a chart` | A chart in the conversation |
+| | `Take me there`, `Undo`, `Clear your marks` | The view moves only for words like these; one step back; a clean map |
+| | `Aircraft above 30,000 feet and either faster than 500 knots or operated by Emirates` | "And" and "or" as written |
+| | `Aircraft over Texas except within 50 km of Dallas` | One area without another |
+| | `Flights between India and Japan` | The route, not everything over both countries |
+| Another AI app | ask it in its own window | It searches the same data, and changes your map only after you give it a code |
+
+To turn AI on, open Ask and choose the local model (no key, nothing leaves the computer) or a cloud model whose key you
+added. Panopta never moves from local to cloud by itself.
 
 ## From a request to the globe
 
+Nothing in the app reads the request: no word list, no routing, no plan format. The model gets the request, what is on the
+map, and a way of working (`PROMPT` in `app/services/agent.py`), and then works in a loop.
+
 | Step | Where | What happens |
 |---|---|---|
-| 1. Understand | `app/services/planner.py`, `POST /api/v1/assistant/plan` | The chosen model reads the request and a short note of what is on the map, and writes a typed plan (`app/models/plan.py`). Nothing reads the request before the model does. |
-| 2. Check | `app/services/grounding.py` | Every number, place, order, time and "keep both" in the plan must be in the person's words, and every number in the request must be used. A plan that adds or drops something goes back to the model with the reason, at most three times. After that the assistant says what it was unsure of and changes nothing. Data that no word of the request names is questioned once (it may be another word or language), and a part of the request that no step covers is handed back by name. |
-| 3. Settle | `planner.prepare`, `lookup.py`, `geography.py`, `fields.py` | Code turns names into exact layers, controls, outlines, fields and kilometres. |
-| 4. Search | `app/services/workspace.py`, `POST /api/v1/layers/{id}/query` | The whole snapshot is filtered, then ranked, then limited. The answer keeps examined, matched, rankable and returned apart, and says whether the source covers the area. |
-| 5. Draw | `plan-runner.js` | Only the matching rows are put on the globe, then counted there. The whole layer is never switched on to find them. Each change can be undone. |
-| 6. Report | `plan-text.js` | The answer is written by code from what happened, not by the model. |
+| 1. Think | `POST /api/v1/assistant/turn`, `agent.py` | The chosen model answers with words, tool calls or both. One reply each time; the server keeps nothing. |
+| 2. Act | `agent-tools.js` | The page carries the calls out on the open map and says what really happened: counts, ids, what is missing, what failed and what would work. |
+| 3. Look | `agent.js` | That goes back to the model, which goes on: another layer, other words, its own code. The loop ends when it has nothing left to call (at most 24 rounds, 12 for a local model, or four minutes). |
+| 4. Answer | `assistant.js` | The model's answer, the steps it took, the sources, and a list of everything it drew. |
 
-A plan step named `script` is for work no typed step covers. It goes to the Director, which lets the model write code for the sandbox (described from "Calling the workspace" on).
+### The tools
 
-The model sees names and counts, never coordinates or outlines, and its private reasoning is neither asked for nor kept. The Plan disclosure under an answer shows the steps that ran.
+| Tool | What it does |
+|---|---|
+| `look_at_map`, `find_capability`, `describe_layer` | What is on the map; everything Panopta has, by meaning; a layer's fields and ranges |
+| `query_data`, `read_rows` | Search, count, filter, rank and group (also by country). Never changes the map |
+| `show_results` | Exactly the rows found, as their own icons, with a color if asked. The exact ids drawn are compared with the ids found |
+| `draw` | Markers, words, lines, arrows, borders, circles, columns, pictures and the model's own SVG symbols (`canvas.js`) |
+| `show_figure` | A chart or a diagram in the conversation |
+| `run_code` | The model's own JavaScript, for what the other tools do not do |
+| `move_camera`, `follow` | The view, only when the person asked |
+| `set_layer`, `use_capability`, `remove` | Whole layers, every named action and control, and taking things back |
+
+The schemas are sent to the page as well (`GET /assistant/tools`), so what the model was told and what is accepted are the same.
+
+### The camera belongs to the person
+
+Finding, showing and marking never move the view. `move_camera` names the person's own words that ask for it. Those words
+must be in the request, and the model is asked once more, with nothing else in front of it, whether they ask for the view to
+move. Actions that would fly somewhere to show their answer, such as weather or a satellite pass, stay put unless the person
+asked to go there.
+
+### Marks anyone can read
+
+Every mark has a light and a dark outline, so it stands out on snow, sea and night. A few marks are at least 28 pixels
+across. Kinds differ in shape as well as color, the colors come from a palette made for color-blind readers, and the number on
+a marker is black or white, whichever reads better. Labels sit on dark plates and never cover each other. Each drawing is also
+a list in the conversation, with its meaning and a button for each named thing, so the keyboard and a screen reader reach all
+of it. Pulsing stops after a few seconds and is off when the system asks for reduced motion.
+
+### The model's own code
+
+`run_code` runs in a Web Worker served from `/assistant/sandbox.js` with a policy that blocks every request and import. The
+code has no page, storage, cookies or network. It reaches the map only by calling the tools above, which check every argument
+as usual. It can paint a picture on a canvas of its own and use it as a marker. A loop without end is stopped after ten
+seconds. Voice and connected apps do not get this tool.
+
+### Memory
+
+The page keeps the last questions and answers, the results (r1, r2, …) and the drawings (d1, …); they are gone when the page
+closes. A result holds all its rows here, and the model sees the count and the first ten, so 16,000 satellites cost no more to
+talk about than two earthquakes. When one request grows long, its oldest tool results are shortened first and keep their ids.
+
+### Small local models
+
+The local model has 16,000 tokens of room and less judgment, so it gets these helps:
+
+- Before it starts it is told the closest things Panopta has to the request, best first: places, layers, actions, controls and tools in one list (`closest` in `agent-tools.js`).
+- Before its answer counts, it is shown what it really did ("Changed on the map: nothing"), so "I have marked them" without a mark sends it back to work. If it still did nothing, the person is told so instead of reading its claim.
+- A call it writes as words ("remove everything") is run as that call.
+- When it switched a whole layer on but was asked for a part, it is asked which of the two was meant.
+
+### Names that do not collide
+
+"Satellites" is a heading in the sidebar. No layer is called that any more: **Brightest satellites** are about 160 objects
+you can see with the naked eye, and **Other working satellites** are the active ones that no other satellite layer lists. A
+request for satellites searches `all-satellites`, which is all nine lists with each satellite counted once.
 
 ### Places
 
 - A country, state or other area in `app/data/boundaries.json.gz` is its real outline, with holes and detached parts. "Over Texas" never becomes a circle.
-- "Within 150 km of Dallas" is a distance on the Earth's surface. "Near Tokyo" without a distance uses 50 km, and the answer says so.
-- "Within 200 km of Japan" is measured from the border, not from the middle.
+- "In India and Japan" is a union, "in Texas and within 100 km of Dallas" an overlap, and "except" takes an area away. These nest, and something that lies in two areas is counted once in the total.
+- "Within 150 km of Dallas" is a distance on the Earth's surface. "Within 200 km of Japan" is measured from its border.
+- "Near Tokyo" or "near Florida" without a distance uses 50 km, and the answer says so.
 - A land border ends at the shore. For earthquakes, ships and buoys the answer adds how many lie at sea beside it, without counting them in.
-- Known limit: the outlines are about a kilometre exact and leave out very small islands, such as most of Lakshadweep.
+- The outlines are about a kilometre exact and leave out very small islands, such as most of Lakshadweep.
 
-### What "it" means
+### What "it" and "those" mean
 
-The last eight result groups stay in order for the session. "It" is the one thing in focus, "the second one" counts in the newest list, "those" is the whole list, and "the fastest of them" is searched among them. After a search that failed or found nothing, "it" means nothing until something new is found.
+The map state tells the model the ids of the latest results and drawings, what is selected, followed and under the pointer.
+It works out which one "it" or "the second one" is. Something the person clicked gets an id like any other result.
 
-## One list of abilities
+## Without an AI
 
-`app/services/capabilities.py` registers everything the app can be asked to do: name, inputs, limits, which surfaces may use it, whether it only reads, and, for what is not possible, why. Duplicate names and open-ended inputs are refused when the app starts.
+`app/services/basic.py` and `basic.js` are an allowlist, not a small assistant. They can find a place by its name and
+switch one named layer on or off. Anything else gets one notice and no action, and is not sent anywhere. If a model becomes
+ready later, the refused text is not run by itself.
 
-- `GET /api/v1/capabilities?surface=chat|voice|mcp|app` lists them.
-- `GET /api/v1/capabilities/layers` says for every layer in the catalog what can be done with it, or why nothing can.
-- `POST /api/v1/capabilities/query_layer` is the search that chat, voice, MCP and the area tools share. `describe_layer`, `find_layers`, `locate_place` and `run_workflow` work the same way.
+The limit is in the code, not only on screen: `createBasic` receives two functions, and the server route
+`GET /basic/search` reads the place index and the layer list only. Text that claims to come from an AI, a forged step or a
+made-up header changes nothing, because no such input exists there. Every button and panel works as before.
 
-Voice models and other apps write a flatter form of the same steps (`MapStep`). They pass the same checks, except that there is no written request to compare them with.
+## What each way in may do
 
-Workflows run several searches as one request: `compare_areas`, `near_events` and `area_brief`. Searches that do not depend on each other run together, at most four at a time. A source that is down makes the result `partial`, and steps that needed it are skipped. The same `request_id` returns the same run.
+| | Basic search | Ask and voice | MCP, no map shared | MCP, map shared |
+|---|---|---|---|---|
+| Find a place, switch a layer | yes | yes | find only | yes |
+| Search, count, rank, group, compare | no | yes | yes | yes |
+| Several areas, "and / or / not" | no | yes | yes | yes |
+| Draw, color, follow, highlight, undo | no | yes | no: a link instead | yes, with a receipt |
+| The app's own buttons and settings | by hand | yes | no | no |
+| Pins on every open globe | no | no | yes, with the token if one is set | yes, with the token if one is set |
+| Code the model writes, in the sealed worker | no | Ask only | no | no |
+| Open any address, press any element | no | no | no | no |
+| Needs | nothing | a ready model | the app running | a code from the person at the map |
 
-## MCP
+`GET /api/v1/capabilities?surface=chat|voice|mcp|app` lists everything with its inputs, effect, permission and how the
+result is verified, and, for what is not possible, why. `GET /api/v1/capabilities/layers` says the same for every layer.
+
+## Connecting another AI app (MCP)
 
 ```sh
 uv run python -m app.mcp_server               # a client starts it and talks over stdin and stdout
 uv run python -m app.mcp_server --http 4174   # http://127.0.0.1:4174/mcp, this computer only
 ```
 
-Both offer the same 58 tools. The HTTP form listens on loopback and refuses other host names and web pages. Unknown arguments are refused, and a failure carries its reason.
+For Claude Code: `claude mcp add panopta -- uv run --directory /path/to/panopta python -m app.mcp_server`. Panopta itself
+must be running. Both forms offer the same 59 tools. The HTTP form listens on loopback and refuses other host names and web
+pages. Unknown arguments are refused, and a failure carries its reason.
 
-Start with `query_layer`. Its `result_id` goes into `within` for a follow-up. An empty answer means "none" only when `coverage.complete` is true.
+There are three different things an app can do:
 
-### Letting another app control your map
+1. **Ask about data.** `query_layer` is the main tool; `areas` takes several places at once. Its `result_id` goes into
+   `within` for a follow-up. An empty answer means "none" only when `coverage.complete` is true.
+2. **Make a link.** `select_region`, `select_radius`, `select_areas` and `show_in_panopta` return a link. Nothing is
+   displayed until someone opens it.
+3. **Change a map that is open**, after you allow it:
+   1. In Ask, press **Connect another AI app**. This needs no model. You get a code that works once, within five minutes.
+   2. Give the code to the app. It calls `connect_globe`, which tells it how to work and lists the tools, then `control_globe` with up to eight tool calls.
+   3. Each command shows in Ask as "From a connected app". The app gets back what each call did.
+   4. Press Stop, close the tab, or wait half an hour to end it.
 
-A link from `show_in_panopta`, `select_region` or `select_radius` changes nothing until someone opens it. To change a map that is already open:
+A shared map accepts the listed tools only. The permission is the handle that came from your code. Nothing an app says
+about itself counts, a command sent twice runs once, and if you ask for something while it works, your request wins.
 
-1. Ask the Assistant to "share this map". It answers with a code that works once, within five minutes.
-2. Give the code to the other app. It calls `connect_globe`, then `control_globe` with typed steps.
-3. Each command shows up in the Assistant as "From a connected app", and the other app gets back what really happened.
-4. Say "stop sharing", close the tab, or wait half an hour to end it.
+## Adding a dataset
 
-The other app can show and count data, fly, follow, highlight, undo, and clear the assistant's marks. It cannot run code, press the app's own controls or reach other tabs. If you ask something yourself while it is working, your request wins.
+1. Write the feed in `app/services/feeds/` with the shared `FeedClient`, and raise `FeedError` when the source fails.
+2. Register the layer in `app/services/feeds/catalog.py` (or in `app/services/library.py`): its ID, name, sources, how often it refreshes, and whether it is read worldwide or around a point.
+3. That is enough. `query_layer`, Ask, voice, MCP, the area tools and the layer switch of basic search all read the catalog. Fields, units and ranges are found from the rows.
+4. Only if needed: an everyday name in `lookup.py`; a field worked out from the others in `computed.py`; a stable ID in `fields.py`. Without a stable ID things are compared by their position and name, which is weaker.
+5. Add a test with recorded rows to `tests/`, and the layer's main fields to `LAYERS` in `agent.py` only if people will often ask for it, because every line costs the small local model some attention.
+
+## Adding an action
+
+- **A question the server answers:** write a closed Pydantic input and an async function in `capabilities.py` under `@capability(...)`. It is then listed for, and callable from, every surface you name.
+- **Something the map does that no tool can:** add it to `TOOLS` in `agent.py` and to `TOOLS` in `agent-tools.js`. Ask, voice and connected apps then all have it. It must put an undo entry in `workspace.journal` and say what really happened. Check first that `draw` or `run_code` cannot do it already: every tool costs the small model some attention.
+- **A function the page already has:** add it to `TOOLS` in `feeds/premium.py` with its arguments and to `ACTIONS` in `assistant.js`. The dispatcher refuses any argument the list does not name.
+- **A button or setting:** give it a name in `control-catalog.js`.
+
+The registry refuses to start with a duplicate name or an input that accepts unknown arguments.
+
+## What was replaced
+
+| Before | Now |
+|---|---|
+| One typed plan per request, checked against the words by rules (`planner.py`, `grounding.py`, `plan-runner.js`) | Removed. The model works in a loop with tools and sees what each one did. |
+| One place per search, so "India and Japan" became two searches and the second replaced the first | One search over several areas, drawn once, with a group for each |
+| The page searched through `/layers/{id}/query`, MCP through the registry | Both use `capabilities/query_layer`. The old route stays for the app's own area tools and answers the same way. |
+| Voice sent actions of its own | Voice calls the same tools |
+| Without an AI, Ask gave a plain refusal | Basic search: places and one layer switch |
+| "Share this map" needed a model to hear it | A button, "Connect another AI app" |
+| Saved queries, watches and `app.data` | Removed. Saved links, undo and the area tools stay. |
+| `near Texas` without a distance meant inside Texas | Within 50 km of it, and the answer says so |
+
+Links made by `select_region`, `select_radius` and `show_in_panopta` keep working. MCP tools kept their names and
+arguments; `select_areas` is new.
+
+## Limits
+
+- One search holds up to 5,000 drawn rows, 100 listed rows, 12 areas and 10 filters. The total count always covers the whole snapshot.
+- A command from another app has at most 8 tool calls. One drawing has at most 400 marks, and a mark can stand on every row of a result.
+- A free Gemini key allows 15 requests a minute, and one question can take five or more. Ask then says so, waits and goes on.
+- Kept results and links live in the server's memory for about ten minutes. A restart ends them.
+- The engine sees what the source sent, which can be partial, late or regional. The answer says so.
+- The country of an aircraft is where it is registered, as OpenSky reports it. A plane only the local receivers see has none, and is counted as not reporting it.
+- A small local model can still misread a request, pick a narrower layer or describe more than it did. Gemini or OpenAI do clearly better on anything with several parts.
 
 ## Checking it
 
 | Command | What it proves |
 |---|---|
-| `uv run pytest -q` | Outlines against a second method, searches, checks on plans, abilities, workflows, sharing and MCP, all offline |
-| `scripts/smoke.py --only connected_app full_layer` | Sharing a map, exact results, no extra aircraft for even a frame, a source that is down, interruptions, clean-up |
+| `uv run pytest -q` | Outlines against a second method, searches, the model turn for each provider, basic search, sharing and MCP, all offline |
+| `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'` | The loop, memory, arguments, the camera rule, marks, the sandbox's keeper, results, colors and undo |
+| `scripts/smoke.py --only two_countries without_ai connected_app sealed_off strongest_two satellites_mean assistant_` | The same in a real browser, with a scripted model and fixed data |
 | `uv run python scripts/mcp_check.py` | A real MCP client over stdio and HTTP, with live data |
 | `uv run --with playwright==1.58.0 python scripts/assistant_eval.py` | The real model, several times over, on a fixed world with known answers (`scripts/fixed_globe.py`). `--live` uses live feeds, `--held-out` asks things the assistant was never adjusted to. |
 | `uv run python scripts/source_health.py` | Which sources answer right now; writes [SOURCE-HEALTH.md](SOURCE-HEALTH.md) |
 
-A model can still misread a request. The checks turn most of those into a question, not into a wrong map; the evaluation shows how often. Judge it by the held-out requests: the regular cases have all been used to improve it. After changing the guide in `planner.py`, run every case again, because a new example can change how the small local model reads something unrelated. Where a mistake must never happen, add a check in code instead of another sentence in the guide.
-
-## The Director's data interface
-
-The Director can call `app.data(options)` from the sandbox. No second model, service, browser permission or API key is required. The application's existing provider settings still apply. The model chooses the calls. Use the step list to inspect which calls actually ran. The code it ran is under "Plan and code" below the answer.
-
-## Try it in Ask
-
-- “Find the five fastest aircraft within 150 km of Dallas. Save the results as Fast.”
-- “Highlight the first aircraft in Fast. Now follow it.”
-- “Mark the three strongest earthquakes within 500 km of Tokyo. Draw a 20 km buffer around each.”
-- “Find airports within 30 km of those points. Compare their airport codes with my previous group.”
-- “Which sources have returned errors since this server started?”
-- “Watch this group's count every two minutes. Stop watching it.”
-- “Save this query workflow as Coast. Replay Coast. Forget Coast.”
-
-These are prompts to try, not special phrases. Local models can choose the wrong tool or omit part of a request. The deterministic interface below makes individual operations testable without a model.
-
-## Architecture and runtime
-
-| Location | Responsibility |
-|---|---|
-| app/models/workspace.py | Pydantic input types, bounds and incompatible input checks |
-| app/controllers/layers.py | POST /api/v1/layers/{layer_id}/query, sharing the existing layer reader, coverage check, cache and source status |
-| app/services/workspace.py | Field discovery, predicates, time windows, point geometry tests, aggregation and bounded ranking in a worker thread |
-| app/views/static/earth/workspace.js | Session selections, joins, Cesium graphics, track binding, source status and watches |
-| app/views/static/earth/workspace-plans.js | Browser-local saved query chains and staged replay |
-| agent-sandbox.js, agent-runner.js, agent-director.js | Worker calls, sequencing, cancellation and action receipts |
-| app/services/code_agent.py | Local and optional cloud model instructions |
-
-Catalog discovery reads layer metadata only. Reference entries report access requirements. Image layers expose view settings. Registered feature feeds, including library feeds, use their own existing loaders. The query engine evaluates the complete **provider snapshot**, which can itself be partial, delayed or geographically restricted. Inspect the source note, fetched_at, stale, examined, matched, returned, fields, skipped_nonpoints and source_center when present.
-
-## Exact searches
-
-“Find the five fastest aircraft within 150 km of Dallas” uses the same query as other ranked point searches. The camera frames the returned rows and the results panel shows their measurements and distances. Aircraft ground speed is measured in knots. The snapshot stays fixed until replaced or closed so extrapolation cannot move a match beyond the radius. Closing the results restores previously visible layers.
-
-```js
-return await app.data({ action: "find", layer: "flights", near: "Dallas", radius_km: 150,
-  sort: "ground_speed_kt", order: "desc", limit: 5 });
-```
-
-Use `query` for a read without map changes. Use `nearby` for deliberately combined overlays. If a browser tab was open across a workspace upgrade, reload it once to load the matching page and sandbox.
-
-## Calling the workspace
-
-`app.nearby` runs two to five dependent steps. Each later step searches around the points returned by the preceding step. The original place is only used in step one. Later steps default to nearest first and a 50 km radius. No steps run after an empty result.
-
-```js
-return await app.nearby([
-  { action: "mark", layer: "earthquakes", near: "Tokyo", radius_km: 500, sort: "magnitude", limit: 1 },
-  { action: "mark", layer: "airports", radius_km: 200, limit: 3, color: "blue" }
-]);
-```
-
-The examples are bodies for the existing sandbox. A query reads without toggling the layer. By default the layer ID is the group name. Reusing a name replaces that group's selection after a successful operation.
-
-```js
-const planes = await app.data({
-  layer: "flights", group: "Fast", near: "Dallas", radius_km: 150,
-  filters: [{ field: "barometric_altitude_ft", op: ">", value: 10000 }],
-  sort: "ground_speed_kt", order: "desc", measure: "ground_speed_kt", limit: 5
-});
-if (!planes.items.length) return planes;
-return await app.data({ action: "highlight", group: "Fast", index: 0 });
-```
-
-```js
-const events = await app.data({
-  action: "mark", layer: "earthquakes", group: "Events",
-  near: "Tokyo", radius_km: 500, sort: "magnitude", limit: 3, labels: true
-});
-if (!events.ok) return events;
-await app.data({ action: "buffer", group: "Events", buffer_km: 20 });
-return await app.data({
-  layer: "airports", group: "Nearby", around: "Events", radius_km: 30,
-  sort: "distance_km", order: "asc", limit: 10
-});
-```
-
-| Action | Inputs and effects |
-|---|---|
-| catalog, status | Search metadata by search and offset, or get the last observed health by layer. Unused means untested. |
-| query | Supply layer, optionally select columns, filters, numeric sort, order, offset, limit, measure and group_by. Filter operators are =, !=, >, >=, <, <= and contains. Filters are combined with AND. Numeric ranking omits missing and nonnumeric values. |
-| Geographic scope | Use near, lat and lon, around a group, radius_km, region or bbox in west/south/east/north order. Regions use polygons. Point predicates skip lines and areas. Local joins evaluate a single snapshot, normally centered on the first join point. |
-| Time scope | Supply time_field with since or until as timezone-aware ISO timestamps. Filters only cover available rows. The meteor archive also supports day. |
-| list, compare | Inspect session groups or compare group and other by a shared field or native identity. Comparisons use returned selections. |
-| mark, highlight, isolate | Draw the returned selection. Optional color, labels and size. Single aircraft and satellites use native IDs for live isolation and default highlight. Custom graphics are fixed snapshots. Isolation is scoped to the target layer. |
-| fly, follow | Use a single point or zero-based index. Fly uses the stored coordinate. Follow resolves the current aircraft or satellite by native ID and engages its existing camera mode. |
-| contours, buffer | Draw published USGS intensity lines or explicitly requested distance buffers. A buffer is a user-selected distance, never an estimated damage extent. |
-| view | Read layer settings or set visible, opacity or a supported style. Enabling a layer can start asynchronous loading. Inspect status for availability. |
-| watch, stop | Refresh the query while the tab is visible and show count changes in the app. No background service. Previous graphics stay at the original time. |
-| save, plans, replay, forget | Save the named group's query and its around dependencies under plan, list names, rerun or delete. Replay commits groups together only after all steps return fresh matches. |
-| undo, clear | Undo the last workspace graphic or filter, or reset groups, watches and workspace graphics. New chat also resets session state. Regular view settings, camera modes and saved plans are separate. |
-
-## Resource and privacy limits
-
-- A query returns up to 100 results, 40 selected fields plus identity and location, and a bounded geometry payload. Use geometry=false for large outlines. Result sets and joins are bounded independently of aggregate counts.
-- Up to 10 predicates, 20 join centers, 30 reported group counts, 12 session groups and 16 graphic edits. At most three active watches. The minimum interval is the greater of 30 seconds and the layer refresh period.
-- A sandbox script allows 48 calls and a 25-second default timeout. Workspace operations run in order. Timeout aborts outstanding workspace requests. The server may complete a shared cache refresh for other viewers.
-- Saved plans use the current browser's local storage and can include locations, field values and group names. Up to 12 plans, five query steps per chain and 32,000 serialized characters overall. Saving retains query settings only. Replaying obtains new observations. No scheduled execution after closing the tab.
-- The assistant can inspect the current workspace through map context. When using an optional cloud model, context and returned data can be included in that model's requests.
-
-## Regression checks
-
-Run the Python and JS suites in AGENTS.md. The assistant_workspace smoke check uses deterministic feed fixtures and a real browser worker and globe. It verifies drawing, camera movement, proximity joins, saved replay, missing matches, watches, exact moving track identity, restoration and cleanup. The separate agent_understands_misspellings check requires a running local model.
-
-## Saved map selections
-
-| Tool | Example arguments | Result |
-|---|---|---|
-| `select_region` | `{"layer_id":"flights","region":"Texas"}` | Point observations inside the border, and a link to a map of them |
-| `select_radius` | `{"layer_id":"flights","place":"Dallas","radius_km":150,"criteria":{"sort":"ground_speed_kt","order":"desc","limit":5}}` | Ranked points inside the distance |
-| `read_selection` | `{"selection_id":"<returned ID>","offset":5,"limit":20}` | Another page of the saved snapshot |
-
-The map selection endpoint stores a fixed snapshot in this server process for up to ten minutes. Anyone with the link can read it. Restarting the server or eviction under the 32-entry or 12 MB budget invalidates links. Open the returned view to load that selection into a browser workspace and frame it. This does not broadcast commands to other tabs. Closing the results restores the prior view's layers. Use a fresh query for updated data.
-
-The MCP preview contains at most five rows. An unranked spatial map without an explicit limit retains up to 5,000 points within the 3 MB item budget. The total count still covers the full snapshot. Ranked queries and ordinary reads default to 20 rows with an explicit maximum of 100. The sandbox receives at most 100 records. For a follow-up on a large map, narrow the group or choose a zero-based index.
+Judge the model by the held-out requests: the regular cases have all been used to improve it. When it goes wrong, first look
+at what the tool told it. A clearer answer from a tool helps every model and every request; another sentence in the
+instructions helps one case and can spoil another.

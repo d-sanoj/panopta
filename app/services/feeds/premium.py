@@ -38,7 +38,10 @@ SH_SECRET = env("SENTINEL_HUB_CLIENT_SECRET")
 OPENAI_KEY = env("OPENAI_API_KEY")
 OPENAI_MODEL = env("OPENAI_MODEL") or "gpt-5-mini"
 GEMINI_KEY = env("GEMINI_API_KEY")
-GEMINI_MODEL = env("GEMINI_MODEL") or "gemini-flash-lite-latest"
+# The cheapest Gemini model a new account may use, and as quick as the newest (2.5 costs less, but Google closed it to new
+# accounts). When nobody chose a model and this one is closed too, the newest Flash-Lite takes its place (model.py).
+GEMINI_CHEAPEST, GEMINI_NEXT = "gemini-3.1-flash-lite", "gemini-flash-lite-latest"
+GEMINI_MODEL = env("GEMINI_MODEL") or GEMINI_CHEAPEST
 
 
 # --- NASA FIRMS (VIIRS) ------------------------------------------------------------------------
@@ -268,7 +271,7 @@ TOOLS = [
      {"query": {"type": "string"}}, ["query"]),
     ("read_layer_snapshot", "Read a bounded sample of a data layer, even when disabled. No camera or layer changes. "
      "Use to inspect what a feed reports or what fields it offers. Match narrows by label or property text. The count covers the provider snapshot, "
-     "not all events in the world. For counts or rankings within a named boundary or radius, use analyst_query.",
+     "not all events in the world.",
      {"layer": {"type": "string"}, "place": {"type": "string", "description": "For a local feed, sample around this place."},
       "lat": HINT_LAT, "lon": HINT_LON, "match": {"type": "string"}, "limit": {"type": "integer"}}, ["layer"]),
     ("resolve_map_place", "Look up a named place, landmark or address using the map's place search. Returns its coordinates without moving the camera.",
@@ -328,32 +331,6 @@ TOOLS = [
       "airline": {"type": "string"}, "match": {"type": "string", "description": "Words it must contain: a language, subject or type."},
       "minimum": {"type": "number", "description": "Smallest magnitude, size or power."},
       "refine": {"type": "boolean", "description": "True when the user narrows the results already shown (just, only, of those, which of these)."}}, []),
-    ("analyst_query", "Answer a counting or comparing question from the data the layers have loaded, without guessing: how many, "
-     "the biggest/highest/fastest/strongest/closest, an average or total, which value is most common (group_by), with filters on "
-     "any field. Count vehicles or events. Average comparable measurements like temperature, wind speed or wave height. "
-     "Scope it to a named region, a radius around a place, the current view, or anywhere. Set follow_up to narrow the "
-     "previous answer (\"which of those is fastest\"). Examples: \"how many flights over Texas\" (layers [flights], region Texas, "
-     "aggregate count); \"strongest earthquake near Tokyo\" (layers [earthquakes], near Tokyo, aggregate max, field magnitude); "
-     "\"which airline has the most flights here\" (scope view, group_by airline). It turns layers on and shows the matches in a list.",
-     {"layers": {"type": "array", "items": {"type": "string"}, "description": "Layer ids from the list."},
-      "region": {"type": "string", "description": "Named region (country, state, city). Omit for worldwide."},
-      "region_lat": HINT_LAT, "region_lon": HINT_LON,
-      "near": {"type": "string", "description": "A place to measure distance from (with radius_km)."},
-      "near_lat": HINT_LAT, "near_lon": HINT_LON,
-      "radius_km": {"type": "number", "description": "Radius around 'near' in km (default 50)."},
-      "scope": {"type": "string", "enum": ["view", "anywhere"], "description": "When there is no region or near: the current view or anywhere."},
-      "filters": {"type": "array", "items": {"type": "object", "properties": {
-          "field": {"type": "string", "description": "A field in plain words: altitude, speed, magnitude, airline, type, country..."},
-          "op": {"type": "string", "enum": ["=", "!=", ">", ">=", "<", "<=", "contains", "starts"]},
-          "value": {"type": "string", "description": "A number or text, e.g. '30000' or 'Delta'."}}, "required": ["field", "op", "value"]}},
-      "match": {"type": "string", "description": "Words every result must contain."},
-      "aggregate": {"type": "string", "enum": ["count", "max", "min", "avg", "sum"]},
-      "field": {"type": "string", "description": "The field for max, min, avg or sum."},
-      "group_by": {"type": "string", "description": "Count per value of this field (most first)."},
-      "sort_by": {"type": "string", "description": "A field to rank by, or 'distance' for closest first."},
-      "order": {"type": "string", "enum": ["desc", "asc"]},
-      "limit": {"type": "integer", "description": "Rows to list (default 50)."},
-      "follow_up": {"type": "boolean", "description": "Narrow the previous analyst answer instead of the layers."}}, []),
     ("follow_flight", "Follow one aircraft by call sign, flight number, registration or ICAO hex in its 3D flight view; only "
      "that aircraft and its route stay on the globe.",
      {"call_sign": {"type": "string"}, "view": {"type": "string", "enum": ["chase", "cockpit"]}}, ["call_sign"]),
@@ -432,7 +409,7 @@ LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "
 
 # Approximate list prices in US dollars per million tokens (input, output), for the cost meter only.
 # Override with ASSISTANT_PRICE="input,output" when a model's price differs.
-PRICES = {"gemini-flash-lite": (0.10, 0.40), "gemini-flash": (0.30, 2.50), "gemini-pro": (1.25, 10.0),
+PRICES = {"gemini-3.5-flash-lite": (0.30, 2.50), "gemini-3.1-flash-lite": (0.25, 1.50), "gemini-flash-lite": (0.10, 0.40), "gemini-flash": (0.30, 2.50), "gemini-pro": (1.25, 10.0),
           "gpt-5-mini": (0.25, 2.0), "gpt-5-nano": (0.05, 0.40), "gpt-5": (1.25, 10.0), "gpt-4o-mini": (0.15, 0.60)}
 
 
@@ -445,7 +422,7 @@ def _price(model):
         except ValueError:
             pass
     name = model.lower()
-    if name.startswith("gemini"):
+    if name.startswith("gemini") and not any(prefix in name for prefix in PRICES):
         name = re.sub(r"-\d+(?:\.\d+)*(?=-)", "", name)  # versioned names: gemini-2.5-flash-lite is a flash-lite
     for prefix, price in sorted(PRICES.items(), key=lambda item: -len(item[0])):
         if prefix in name:

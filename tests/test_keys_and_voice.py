@@ -131,10 +131,9 @@ async def test_openai_secret_carries_every_tool_and_is_paced(feed, fresh_voice):
             await realtime.create_secret(feed)
     sent = json.loads(route.calls[0].request.content)
     names = {tool["name"] for tool in sent["session"]["tools"]}
-    assert {"read_map_state", "find_map_layers"} <= names and len(names) == len(realtime.TOOLS) == len(sent["session"]["tools"])
+    assert {"look_at_map", "query_data", "draw"} <= names and len(names) == len(realtime.TOOLS) == len(sent["session"]["tools"])
     assert route.calls[0].request.headers["Authorization"] == "Bearer openai-test"
-    no_args = next(tool for tool in sent["session"]["tools"] if tool["name"] == "read_map_state")
-    assert "required" not in no_args["parameters"]
+    assert all(tool["type"] == "function" for tool in sent["session"]["tools"]) and "speaking aloud" in sent["session"]["instructions"]
 
 
 @pytest.mark.parametrize("answer", [httpx.Response(401), httpx.Response(200, json={}), httpx.Response(200, text="<html>")])
@@ -176,10 +175,9 @@ def test_gemini_schema_translation():
 
 
 def test_gemini_setup_language_and_tools():
-    setup = realtime.gemini_setup("French")
-    assert setup["systemInstruction"]["parts"][0]["text"].endswith("Speak French.")
-    assert realtime.gemini_setup("English")["systemInstruction"]["parts"][0]["text"] == realtime.INSTRUCTIONS
+    setup = realtime.gemini_setup("fr")
+    said = setup["systemInstruction"]["parts"][0]["text"]
+    assert "Answer in French" in said and "speaking aloud" in said
     declarations = setup["tools"][0]["functionDeclarations"]
-    plain = next(d for d in declarations if d["name"] == "read_map_state")
-    assert "parameters" not in plain
-    assert all(d.get("parameters", {"type": "OBJECT"})["type"] == "OBJECT" for d in declarations)
+    assert "parameters" not in next(one for one in declarations if one["name"] == "look_at_map")
+    assert all(one.get("parameters", {"type": "OBJECT"})["type"] == "OBJECT" for one in declarations)

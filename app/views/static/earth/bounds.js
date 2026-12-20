@@ -31,20 +31,95 @@ export function padded([west, south, east, north], share = 0.15) {
   return [wrap(west - dx), Math.max(-89, south - dy), wrap(east + dx), Math.min(89, north + dy)];
 }
 
+const RAD = Math.PI / 180, EARTH = 6371000;
+
+/** The largest empty rectangles of a screen, as { x, y, w, h }: the places between the panels, each as wide and tall
+ * as it can be. `panels` are { left, top, right, bottom } in pixels. */
+export function clearings(width, height, panels, margin = 20) {
+  let free = [{ left: 0, top: 0, right: width, bottom: height }];
+  for (const panel of panels) {
+    free = free.flatMap((room) => {
+      const p = { left: panel.left - margin, top: panel.top - margin, right: panel.right + margin, bottom: panel.bottom + margin };
+      if (p.left >= room.right || p.right <= room.left || p.top >= room.bottom || p.bottom <= room.top) return [room];
+      return [{ ...room, right: p.left }, { ...room, left: p.right }, { ...room, bottom: p.top }, { ...room, top: p.bottom }];
+    }).filter((room) => room.right - room.left >= 160 && room.bottom - room.top >= 160);
+    free = free.filter((room, at) => !free.some((other, i) => i !== at && other.left <= room.left && other.top <= room.top
+      && other.right >= room.right && other.bottom >= room.bottom && (i < at || other.right - other.left > room.right - room.left || other.bottom - other.top > room.bottom - room.top)));
+  }
+  return free.map((room) => ({ x: room.left, y: room.top, w: room.right - room.left, h: room.bottom - room.top }));
+}
+
+/** The points along the edge of a box, for framing the whole of it. */
+export function edgeOf([west, south, east, north]) {
+  const span = west <= east ? east - west : east + 360 - west;
+  return [0, 0.25, 0.5, 0.75, 1].flatMap((x) => [0, 0.5, 1].map((y) => [west + span * x, south + (north - south) * y]));
+}
+
 /**
- * The box to frame so that `box` lands in the free part of the screen, between panels that cover the shares `left`
- * and `right` of its width. `aspect` is the screen's width over its height. Very wide boxes are left as they are:
- * the whole globe cannot be moved aside.
+ * Where a camera looking straight down, north up, sees these points ([lon, lat]) between the panels:
+ * { lon, lat, height }, from the clearing that lets it come closest. Places too far apart for any one clearing
+ * (India and Japan beside an open assistant) get the view that keeps the most of them clear of the panels. Null when
+ * they go round the globe. `focal` is the distance to the picture plane in pixels.
  */
-export function framed(box, { left = 0, right = 0, aspect = 1.6 } = {}) {
-  const free = 1 - left - right;
-  if (free >= 0.98 || free < 0.15) return box;
-  const [west, south, east, north] = box;
-  const width = west <= east ? east - west : east + 360 - west;
-  const squeeze = Math.max(0.2, Math.cos(((south + north) / 2) * (Math.PI / 180)));
-  const span = Math.max(width / free, ((north - south) * aspect) / squeeze);
-  if (span > 150) return box;
-  const start = west + width / 2 - span * (left + free / 2);
-  const wrap = (lon) => (lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon);
-  return [wrap(start), south, wrap(start + span), north];
+export function viewOf(points, { width, height, focal, panels = [] }) {
+  const box = boundsOf(points, 0);
+  if (!box) return null;
+  const [west, south, east, north] = box, span = west <= east ? east - west : east + 360 - west;
+  if (span > 170) return null;
+  const every = Math.max(1, Math.floor(points.length / 240));
+  const reach = points.filter((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  const spots = [...["lon", "lat"].flatMap((_, axis) => { const order = [...reach].sort((a, b) => a[axis] - b[axis]); return [order[0], order.at(-1)]; }), ...reach.filter((_, at) => at % every === 0)]
+    .map(([lon, lat]) => [lon * RAD, lat * RAD, Math.sin(lat * RAD), Math.cos(lat * RAD)]);
+  const place = (camera, up, [lon, , sin, cos]) => {
+    const turn = Math.cos(lon - camera.lon), sinC = Math.sin(camera.lat), cosC = Math.cos(camera.lat);
+    const facing = sinC * sin + cosC * cos * turn;
+    if (facing < EARTH / (EARTH + up) + 0.02) return null; // a little inside the horizon, where things are still readable
+    const scale = focal * EARTH / (up + EARTH * (1 - facing));
+    return [width / 2 + scale * cos * Math.sin(lon - camera.lon), height / 2 - scale * (cosC * sin - sinC * cos * turn)];
+  };
+  const extent = (camera, up) => {
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const spot of spots) {
+      const at = place(camera, up, spot);
+      if (!at) return null;
+      left = Math.min(left, at[0]); right = Math.max(right, at[0]); top = Math.min(top, at[1]); bottom = Math.max(bottom, at[1]);
+    }
+    return { left, right, top, bottom };
+  };
+  const middle = { lon: (west + span / 2) * RAD, lat: ((south + north) / 2) * RAD };
+  let best = null;
+  for (const room of clearings(width, height, panels)) {
+    for (let up = 800; up < 3.2e7 && (!best || up < best.up); up *= 1.06) {
+      const camera = { ...middle };
+      let fits = null;
+      for (let turn = 0; turn < 60; turn++) {
+        fits = extent(camera, up);
+        if (!fits) break;
+        const dx = (fits.left + fits.right) / 2 - (room.x + room.w / 2), dy = (fits.top + fits.bottom) / 2 - (room.y + room.h / 2);
+        if (Math.abs(dx) + Math.abs(dy) < 2) break;
+        camera.lon += (0.8 * dx * up) / (focal * EARTH * Math.max(0.2, Math.cos(camera.lat)));
+        camera.lat = Math.max(-1.5, Math.min(1.5, camera.lat - (0.8 * dy * up) / (focal * EARTH)));
+      }
+      if (!fits || fits.left < room.x - 2 || fits.right > room.x + room.w + 2 || fits.top < room.y - 2 || fits.bottom > room.y + room.h + 2) continue;
+      best = { ...camera, up, clear: 1 };
+      break;
+    }
+  }
+  const hidden = ([x, y]) => x < 8 || x > width - 8 || y < 8 || y > height - 8 || panels.some((p) => x > p.left - 6 && x < p.right + 6 && y > p.top - 6 && y < p.bottom + 6);
+  if (!best) {
+    for (let up = 4e6; up < 2.6e7; up *= 1.15) {
+      for (let dLon = -50; dLon <= 50; dLon += 5) {
+        for (let dLat = -40; dLat <= 40; dLat += 5) {
+          const camera = { lon: middle.lon + dLon * RAD, lat: Math.max(-1.4, Math.min(1.4, middle.lat + dLat * RAD)) };
+          let shown = 0;
+          for (const spot of spots) { const at = place(camera, up, spot); if (at && !hidden(at)) shown++; }
+          const clear = shown / spots.length;
+          // A tenth of the points more is worth half as far away again.
+          const score = clear - 0.25 * Math.log(up / 4e6) / Math.log(6.5) * 0.9;
+          if (!best || score > best.score) best = { ...camera, up, clear, score };
+        }
+      }
+    }
+  }
+  return { lon: ((best.lon / RAD + 540) % 360) - 180, lat: best.lat / RAD, height: best.up, clear: best.clear };
 }

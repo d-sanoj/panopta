@@ -2,7 +2,7 @@
 // and clicking on things.
 
 import { TO_HORIZON } from "./farside.js";
-import { Cesium, createScene, groundHeight } from "./scene.js";
+import { Cesium, createScene, sampleGround } from "./scene.js";
 import { createLayers } from "./layers.js";
 import { AIR_LAYERS, createAir } from "./air.js";
 import { createBridge, VESSEL_LAYERS } from "./bridge.js";
@@ -121,7 +121,15 @@ async function boot() {
         document.addEventListener(event, interrupt, { capture: true, passive: true, signal: openingInput.signal });
       }
       openingTerrain = earth.terrainReady.then(async () => {
-        const ground = await groundHeight(viewer, linked.lon, linked.lat, 1800);
+        // The globe can still report the initial flat ellipsoid here. Sample
+        // the configured provider to keep the opening camera above ground.
+        const target = Cesium.Cartographic.fromDegrees(linked.lon, linked.lat);
+        const sampled = await Promise.race([
+          sampleGround(viewer, [target]),
+          new Promise(resolve => setTimeout(() => resolve(null), 4000)),
+        ]);
+        const ground = sampled?.[0].height ?? scene.globe.getHeight(target) ?? 0;
+        if (!Number.isFinite(ground) || ground < -500 || ground > 9000) return;
         // Terrain collision can move the opening camera on its own. Only user input takes over the view.
         if (Math.abs(ground) > 3 && !openingInput.signal.aborted) aim(ground);
       }).catch(() => {}).finally(interrupt);

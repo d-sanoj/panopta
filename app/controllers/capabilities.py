@@ -4,18 +4,18 @@ import asyncio
 import json
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import Field, ValidationError
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import Field
 
 from app.controllers.layers import _info, _results, read_layer, search_places
 from app.controllers.premium import local_browser
 from app.core.config import API_PREFIX
-from app.models.plan import Plan
 from app.models.workspace import ClosedModel
-from app.services import capabilities, library, planner
+from app.services import agent, basic, capabilities, library
 from app.services.capabilities import CODES, REGISTRY, CapabilityError
 from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
+from app.services.grid_coordinates import CoordinateError
 from app.services.live import LIVE
 
 router = APIRouter(prefix=API_PREFIX, tags=["Capabilities"])
@@ -23,6 +23,22 @@ router = APIRouter(prefix=API_PREFIX, tags=["Capabilities"])
 
 def refuse(error):
     return HTTPException(CODES.get(error.code, 422), str(error), headers={"X-Error-Code": error.code})
+
+
+@router.get("/basic/search", summary="What search can do without an AI: places by name, and one layer's switch")
+async def basic_search(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)], submitted: bool = False) -> dict:
+    async def find(text):
+        try:
+            return await search_places(request, text, suggest=not submitted)
+        except HTTPException as error:
+            if error.status_code == 404:
+                return []  # nothing has that name, which is an answer, not a failure
+            raise FeedError(str(error.detail)) from error
+
+    try:
+        return await basic.search(q, find)
+    except CoordinateError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @router.get("/capabilities", summary="Everything Panopta can be asked to do, with its inputs, and what it cannot do and why")
@@ -65,31 +81,6 @@ async def run_capability(request: Request, name: str, arguments: dict[str, Any],
         task.cancel()
 
 
-# --- Typed steps from something other than the chat box --------------------------------------------------
-
-class Steps(capabilities.MapSteps):
-    context: dict = Field(default_factory=dict)
-
-
-def checked(steps, context):
-    """Steps another model wrote, held to the same rules as the ones Panopta's own model writes."""
-    try:
-        return planner.prepare(Plan.model_validate({"steps": [step.planned() for step in steps]}), "", context)
-    except ValidationError as error:
-        raise CapabilityError("invalid_arguments", capabilities.explain(error)) from error
-    except planner.Refused as error:
-        raise CapabilityError("invalid_arguments", " ".join(error.problems)) from error
-
-
-@router.post("/assistant/steps", summary="Check typed steps written by a voice model, and settle their names. Nothing is run here")
-async def check_steps(request: Request, body: Steps) -> dict:
-    _same_computer(request)
-    try:
-        return {"steps": checked(body.steps, body.context)}
-    except CapabilityError as error:
-        raise refuse(error) from error
-
-
 # --- Controlling one open map ----------------------------------------------------------------------------
 
 class SessionKey(ClosedModel):
@@ -109,9 +100,18 @@ class Connection(ClosedModel):
     connection: Annotated[str, Field(max_length=64)]
 
 
+APP_TOOLS = tuple(one["name"] for one in agent.schemas(without=agent.OWN))
+
+
+class Call(ClosedModel):
+    """One use of the assistant's own tools. The map holds the arguments to the tool's schema, and says what is wrong."""
+    tool: Literal[APP_TOOLS]
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
 class Command(Connection):
     request_id: Annotated[str, Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
-    steps: Annotated[list[capabilities.MapStep], Field(max_length=8)] = Field(default_factory=list)  # none: only report the state
+    calls: Annotated[list[Call], Field(max_length=8)] = Field(default_factory=list)  # none: only report the state
 
 
 def _same_computer(request):
@@ -166,7 +166,8 @@ async def close_live(request: Request, body: SessionKey) -> dict:
 async def connect_live(request: Request, body: Code) -> dict:
     _same_computer(request)
     try:
-        return LIVE.claim(body.code)
+        # Everything a model needs to work the map well comes with the connection, so nothing has to be looked up first.
+        return {**LIVE.claim(body.code), "how_to_work": agent.GUIDE, "tools": agent.schemas(without=agent.OWN)}
     except CapabilityError as error:
         raise refuse(error) from error
 
@@ -180,11 +181,13 @@ async def disconnect_live(request: Request, body: Connection) -> dict:
         raise refuse(error) from error
 
 
-@router.post("/live/run", summary="Ask a connected map to carry out steps, and wait for what it did")
+@router.post("/live/run", summary="Use the assistant's tools on a connected map, and wait for what they did")
 async def run_live(request: Request, body: Command) -> dict:
     _same_computer(request)
     try:
-        # The map knows what "those" and "it" are, so it has these steps settled itself, through /assistant/steps.
-        return await LIVE.run(body.connection, body.request_id, {"steps": [step.model_dump(mode="json", exclude_unset=True) for step in body.steps]})
+        command = {"calls": [call.model_dump(mode="json") for call in body.calls]}
+        if len(json.dumps(command)) > 200_000:
+            raise CapabilityError("invalid_arguments", "That is too much for one request. Send fewer or smaller marks at a time.")
+        return await LIVE.run(body.connection, body.request_id, command)
     except CapabilityError as error:
         raise refuse(error) from error

@@ -3,9 +3,36 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
-import { buildingParts, facadeStyle, landmarkParts, roofKind, withoutCovered } from "../../app/views/static/earth/buildings.js";
+import { buildingParts, facadeStyle, landmarkParts, meshHeight, refineHeight, roofKind, withoutCovered } from "../../app/views/static/earth/buildings.js";
 import { footprintGround, gridSampler, meshOf } from "../../app/views/static/earth/building-mesh.js";
 import { boundsOf, detectFormat, displayName, ImportError, MAX_FEATURES, readGeoJson, readZip } from "../../app/views/static/earth/geoimport.js";
+
+test("zoom and pan never replace detailed foundations with coarser or noisy terrain", () => {
+  const levels = new Uint8Array(2);
+  let ground = refineHeight(levels, 0, 17, -31, -25);
+  assert.equal(ground, -25);
+  for (const [level, height] of [[14, -28], [17, -27], [18, -24.8], [19, undefined]]) {
+    ground = refineHeight(levels, 0, level, ground, height);
+    assert.equal(ground, -25);
+  }
+  assert.equal(refineHeight(levels, 1, 14, 0, 102), 102);
+  assert.equal(refineHeight(levels, 0, 19, ground, -22), -22);
+});
+
+test("terrain edge samples stay on the surface instead of the skirt below a house", () => {
+  const rectangle = { west: -1.5, east: -1.49999, south: 0.4, north: 0.40001 };
+  const tile = { rectangle, data: { renderedMesh: { minimumHeight: -26.2, maximumHeight: -25.5 } } };
+  const globe = { getHeight: ({ longitude, latitude }) =>
+    longitude > rectangle.west && longitude < rectangle.east &&
+    latitude > rectangle.south && latitude < rectangle.north ? -25.8 : -31.7 };
+  for (const lon of [rectangle.west, rectangle.east]) for (const lat of [rectangle.south, rectangle.north]) {
+    assert.equal(meshHeight(globe, tile, {}, lon, lat), -25.8);
+  }
+  globe.getHeight = () => -31.7;
+  assert.equal(meshHeight(globe, tile, {}, rectangle.west, rectangle.north), undefined);
+  globe.getHeight = () => undefined;
+  assert.equal(meshHeight(globe, tile, {}, rectangle.west, rectangle.north), undefined);
+});
 
 test("foundations keep level roofs above terrain and connect to the downhill grade", async () => {
   const ring = [0, 0, 0.0004, 0, 0.0004, 0.0004, 0, 0.0004];

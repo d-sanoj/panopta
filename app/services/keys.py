@@ -103,7 +103,7 @@ KEYS: tuple[Key, ...] = (
         "https://worldnewsapi.com/", "News and AI"),
     Key("OPENAI_API_KEY", "OpenAI", METERED, "The globe assistant: type or speak (\"show fires in California\", \"follow UAL123\") and it flies, toggles layers and compares imagery. Model: OPENAI_MODEL, default gpt-5-mini.",
         "https://platform.openai.com/api-keys", "News and AI"),
-    Key("GEMINI_API_KEY", "Google Gemini", METERED, "The same assistant through Gemini (also the fallback when OpenAI refuses). Model: GEMINI_MODEL, default gemini-flash-lite-latest (answers in under a second).",
+    Key("GEMINI_API_KEY", "Google Gemini", METERED, "The same assistant through Gemini (also the fallback when OpenAI refuses). Model: GEMINI_MODEL, default gemini-3.1-flash-lite (the cheapest open to new accounts).",
         "https://aistudio.google.com/apikey", "News and AI"),
     # Sensors and places
     Key("WORLDPOP_API_KEY", "WorldPop", FREE_KEY, "Higher rate limits for population counts around a place (they work without a key at a lower limit).",

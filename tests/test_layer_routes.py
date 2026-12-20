@@ -280,6 +280,14 @@ def test_place_search_falls_back_to_the_network(app_with, monkeypatch):
     assert client.get("/api/v1/places", params={"q": " a "}).status_code == 422
 
 
+def test_the_bundled_place_search_asks_no_one(app_with):
+    client = app_with()
+    found = client.get("/api/v1/places", params={"q": "Apple Park", "bundled": True}).json()
+    assert found[0]["properties"]["title"] == "Apple Park"
+    assert client.get("/api/v1/places", params={"q": "no such place at all", "bundled": True}).json() == []
+    assert not [one for one in client.calls if any(host in one.request.url.host for host in ("photon", "nominatim"))]
+
+
 def test_place_search_when_both_services_fail(app_with, monkeypatch):
     monkeypatch.setattr(places, "local_places", lambda q, near=None: [])
     client = app_with(("GET", r"photon\.komoot\.io", answer("<html>", 502)), ("GET", r"nominatim", answer("<html>", 503)))

@@ -44,7 +44,7 @@ class ResultSets:
 
     Rows are kept by reference and never changed. The oldest sets go first when too many rows are held."""
 
-    MOST_ROWS, MOST_SETS, KEEP = 40_000, 24, 1800
+    MOST_ROWS, MOST_SETS, KEEP = 80_000, 96, 1800
 
     def __init__(self):
         self.entries = {}

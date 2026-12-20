@@ -184,9 +184,35 @@ async function groundGrid(viewer, x, y, street, detail) {
   return Float64Array.from(heights, (height) => (validHeight(height) ? height : 0));
 }
 
-// Use the heightmap meshes Cesium has actually drawn. Interpolating a regular heightmap
+export function meshHeight(globe, tile, point, longitude, latitude) {
+  // At shared edges Cesium can hit the vertical skirt hiding the seam
+  // between tiles. Move slightly inside the chosen tile and reject any
+  // remaining skirt hit outside the surface mesh's elevation range.
+  const { west, south, east, north } = tile.rectangle;
+  const inset = Math.min(0.25 / 6378137, (east - west) / 4, (north - south) / 4);
+  point.longitude = Math.max(west + inset, Math.min(east - inset, longitude));
+  point.latitude = Math.max(south + inset, Math.min(north - inset, latitude));
+  const height = globe.getHeight(point);
+  const { minimumHeight, maximumHeight } = tile.data.renderedMesh;
+  if (height < minimumHeight - 0.5 || height > maximumHeight + 0.5) return undefined;
+  return height;
+}
+
+// Zooming out replaces local terrain with coarser parents. Keep the best
+// measurement at each grid point, including when a different corner refines.
+export function refineHeight(levels, index, level, previous, measured, placed = false) {
+  if (level <= levels[index] || !validHeight(measured)) return previous;
+  const refined = levels[index] !== 0;
+  levels[index] = level;
+  // A first measurement just outside the old viewport should not lower
+  // an existing house for sub-metre noise. Its foundation extends 2 m.
+  if (placed && previous > measured && previous - measured <= 1.25) return previous;
+  return refined && Math.abs(measured - previous) <= 0.5 ? previous : measured;
+}
+
+// Use the terrain meshes Cesium has actually drawn. Interpolating a regular heightmap
 // avoids the ray-versus-triangles work of calling Globe.getHeight for every sample.
-function drawnGround(globe, entry) {
+async function drawnGround(globe, entry) {
   const area = entry.area;
   const drawn = (globe._surface?._tilesToRender ?? []).filter(tile => {
     const { west, south, east, north } = tile.rectangle;
@@ -195,28 +221,45 @@ function drawnGround(globe, entry) {
   });
   // Use loaded parent terrain around the edge of the view so an offscreen grid
   // point beside a drawn tile still has a terrain height.
-  const ready = tile => tile.data?.renderedMesh && tile.data.terrainData instanceof Cesium.HeightmapTerrainData;
+  const ready = tile => tile.data?.renderedMesh && tile.data.terrainData;
+  const heightmap = tile => tile.data.terrainData instanceof Cesium.HeightmapTerrainData;
   const sources = drawn.filter(tile => tile.level >= Z - 2 && tile.data?.vertexArray && ready(tile));
   if (!sources.length) return null;
   const parents = new Set();
   for (const tile of sources) {
+    // Globe.getHeight follows the loaded mesh hierarchy itself. Only heightmaps
+    // need explicit parent interpolation beyond the visible edge.
+    if (!heightmap(tile)) continue;
     for (let parent = tile.parent; parent && parent.level >= Z - 2; parent = parent.parent) {
-      if (ready(parent)) parents.add(parent);
+      if (ready(parent) && heightmap(parent)) parents.add(parent);
     }
   }
   sources.sort((a, b) => b.level - a.level);
   sources.push(...[...parents].sort((a, b) => b.level - a.level));
   const meshes = sources.map(tile => tile.data.renderedMesh);
   if (entry.groundMeshes?.count === meshes.length && meshes.every(mesh => entry.groundMeshes.seen.has(mesh))) return null;
-  entry.groundMeshes = { count: meshes.length, seen: new WeakSet(meshes) };
+  const revision = { count: meshes.length, seen: new WeakSet(meshes) };
+  entry.groundMeshes = revision;
+  let deadline = performance.now() + 4;
 
   const size = entry.detail ? GRID : DRAWN_GROUND_GRID;
   const before = gridSampler(entry.ground);
-  const original = gridSampler(entry.originalGround);
+  const provider = globe.terrainProvider;
+  const levels = entry.sampleProvider === provider && entry.sampleLevels?.length === (size + 1) ** 2
+    ? entry.sampleLevels.slice() : new Uint8Array((size + 1) ** 2);
+  const point = new Cesium.Cartographic();
   const heights = new Float64Array((size + 1) ** 2);
   const west = Cesium.Math.toRadians(area.west), east = Cesium.Math.toRadians(area.east);
   let change = 0;
   for (let j = 0; j <= size; j++) {
+    // Ray tests on dense quantized meshes can take several frames. Give the
+    // camera time to move and abandon work superseded by a newer terrain pass.
+    if (performance.now() >= deadline) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (entry.cancelled || entry.groundMeshes !== revision ||
+          sources.some((tile, i) => tile.data?.renderedMesh !== meshes[i])) return null;
+      deadline = performance.now() + 4;
+    }
     const v = j / size;
     const [, lat] = toLonLat(entry.x, entry.y, 0, v, 1);
     const latitude = Cesium.Math.toRadians(lat);
@@ -224,12 +267,24 @@ function drawnGround(globe, entry) {
     for (let i = 0; i <= size; i++) {
       const u = i / size, longitude = west + (east - west) * u;
       const source = row.find(({ rectangle }) => longitude >= rectangle.west && longitude <= rectangle.east);
-      const height = source?.data.terrainData.interpolateHeight(source.rectangle, longitude, latitude);
-      const next = validHeight(height) ? height : original(u, v);
-      change = Math.max(change, Math.abs(next - before(u, v)));
-      heights[j * (size + 1) + i] = next;
+      // Quantized terrain can vary by several metres between nearby houses.
+      // Sample the actual surface inside drawn tiles, never extrapolate a
+      // correction from distant points or reset offscreen foundations.
+      const previous = before(u, v);
+      const index = j * (size + 1) + i;
+      let height;
+      if (source && source.level > levels[index]) {
+        if (heightmap(source)) height = source.data.terrainData.interpolateHeight(source.rectangle, longitude, latitude);
+        else height = meshHeight(globe, source, point, longitude, latitude);
+      }
+      const next = source ? refineHeight(levels, index, source.level, previous, height, !!entry.primitive) : previous;
+      change = Math.max(change, Math.abs(next - previous));
+      heights[index] = next;
     }
   }
+  if (globe.terrainProvider !== provider) return null;
+  entry.sampleProvider = provider;
+  entry.sampleLevels = levels;
   return change > 0.5 ? heights : null;
 }
 
@@ -484,24 +539,51 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   // The smallest footprint (m²) worth drawing, by distance: sheds add thousands of triangles and little else.
   const minAreaOf = (detail, street) => (street ? [2, 16, 60] : clearance() > 1500 ? [40, 80, 120] : [12, 24, 60])[detail];
 
+  const terrainReady = Promise.race([earth.terrainReady, new Promise(resolve => setTimeout(resolve, 4000))]);
+  // Share a bounded wait across the first close-up batch. Footprints and
+  // elevation requests run concurrently while the globe fills in the view.
+  let pendingSurface;
+  function closeSurface() {
+    if (pendingSurface) return pendingSurface;
+    pendingSurface = new Promise(resolve => {
+      const finish = () => { clearTimeout(timer); remove(); resolve(); };
+      const timer = setTimeout(finish, 3500);
+      const remove = scene.postRender.addEventListener(() => {
+        const drawn = scene.globe._surface?._tilesToRender;
+        if (drawn?.some(tile => tile.data?.vertexArray && tile.level >= Z - 2 &&
+          (tile.level >= 17 || scene.globe.tilesLoaded))) finish();
+      });
+      scene.requestRender();
+    }).finally(() => { pendingSurface = null; });
+    return pendingSurface;
+  }
   async function build(entry, bevelAt) {
     const { key, x, y, street, detail } = entry;
     const refresh = entry.status !== "loading"; // finer detail for a tile on screen, which stays until that is ready
     try {
+      const surface = !detail && wantedKeys.has(key) ? terrainReady.then(closeSurface) : null;
       const heightsAsk = street ? null : readHeights(x, y);
-      const groundAsk = groundGrid(viewer, x, y, street, detail);
+      // Start fetching footprints immediately, but avoid sampling the temporary
+      // flat ellipsoid while the configured terrain provider is connecting.
+      const groundAsk = terrainReady.then(() => entry.cancelled ? null : groundGrid(viewer, x, y, street, detail));
       const { source, bytes } = await readTile(x, y, entry.controller.signal);
       if (entry.cancelled) return;
       // Heights already on the server's disk arrive with the footprints; a cold read (several seconds) is
       // not waited for, and is ready the next time the tile loads.
       const heights = heightsAsk && await Promise.race([heightsAsk, new Promise((resolve) => setTimeout(() => resolve(null), 1500))]);
-      const ground = await groundAsk;
+      let ground = await groundAsk;
+      if (surface) await surface;
       if (entry.cancelled) return;
       const [west, north] = toLonLat(x, y, 0, 0, 1), [east, south] = toLonLat(x, y, 1, 1, 1);
       entry.area = { west, east, south, north };
       entry.ground = ground;
-      entry.originalGround = ground;
+      entry.sampleLevels = null;
       entry.groundMeshes = null;
+      if (!detail) {
+        ground = await drawnGround(scene.globe, entry) ?? ground;
+        if (entry.cancelled) return;
+        entry.ground = ground;
+      }
       const landmark = refresh ? entry.landmark
         : await landmarkMeshes.attach(key, gridSampler(ground), (lon, lat) => uvOf(x, y, lon, lat), visible() && readyToShow(key));
       if (entry.cancelled) return;
@@ -742,7 +824,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   function scheduleGroundCheck() {
     groundTimer ||= setTimeout(() => checkGround(), 150);
   }
-  function checkGround(keys = [...wantedKeys]) {
+  async function checkGround(keys = [...wantedKeys]) {
     groundTimer = 0;
     const key = keys.shift();
     if (!key || !visible() || flying()) return;
@@ -750,28 +832,12 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     groundTimer = setTimeout(() => checkGround(keys), earth.lightDetail ? 125 : 75);
     const entry = tiles.get(key);
     if (entry?.status !== "ok" || !entry.ground || entry.painting || entry.refining) return;
-    if (viewer.terrainProvider.heightsAt) {
-      const heights = drawnGround(scene.globe, entry);
-      if (heights) {
-        entry.ground = heights;
-        void repaint(entry, { ground: heights });
-      }
-      return;
+    if (entry.detail && !viewer.terrainProvider.heightsAt) return;
+    const heights = await drawnGround(scene.globe, entry);
+    if (heights && !entry.cancelled) {
+      entry.ground = heights;
+      void repaint(entry, { ground: heights });
     }
-    if (!street || entry.detail) return;
-    const current = gridSampler(entry.ground);
-    const comparison = 4;
-    const corrections = gridPlaces(entry.x, entry.y, comparison).map(([lon, lat], i) => {
-      const height = viewer.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
-      return validHeight(height) ? height - current((i % (comparison + 1)) / comparison, Math.floor(i / (comparison + 1)) / comparison) : 0;
-    });
-    if (corrections.every(delta => Math.abs(delta) <= 1.5)) return;
-    // Keep the finer elevation samples while adjusting to the terrain actually drawn.
-    const adjust = gridSampler(corrections);
-    const width = Math.sqrt(entry.ground.length), size = width - 1;
-    const now = Float64Array.from(entry.ground, (height, i) => height + adjust((i % width) / size, Math.floor(i / width) / size));
-    entry.ground = now;
-    void repaint(entry, { ground: now });
   }
   scene.globe.tileLoadProgressEvent.addEventListener((left) => {
     clearTimeout(groundTimer);
@@ -795,7 +861,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     clearTimeout(planTimer);
     planTimer = 0;
     clearTimeout(settledPlan);
-    settledPlan = setTimeout(() => { settledPlan = 0; plan(); }, 90);
+    settledPlan = setTimeout(() => { settledPlan = 0; plan(); scheduleGroundCheck(); }, 90);
   }
   viewer.camera.moveEnd.addEventListener(planWhenSettled);
   earth.zoomSettled.addEventListener(planWhenSettled);

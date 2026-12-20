@@ -34,7 +34,7 @@ const SESSION_MS = 5 * 60_000;
 // Tests may shorten the silence limit before the page loads; nothing in the app sets this.
 const IDLE_MS = Number(globalThis.__panoptaVoiceIdleMs) > 0 ? Number(globalThis.__panoptaVoiceIdleMs) : 90_000;
 
-export function createRealtimeVoice({ api, bar, output, tools, context, beforeStart }) {
+export function createRealtimeVoice({ api, bar, output, act, beforeStart }) {
   const button = control("assistant.realtime", document.createElement("button"));
   button.className = "button";
   button.type = "button";
@@ -91,20 +91,17 @@ export function createRealtimeVoice({ api, bar, output, tools, context, beforeSt
       session.called.add(call.call_id);
       let result;
       try {
-        const args = JSON.parse(call.arguments || "{}");
-        if (call.name === "read_map_state") result = context();
-        else if (Object.hasOwn(tools, call.name)) {
-          const note = await tools[call.name](args, session.transcript);
-          result = { ok: true, note: note ?? "The map action completed." };
-        } else result = { ok: false, message: "This map action is unavailable." };
+        result = await act(call.name, JSON.parse(call.arguments || "{}"), session.abort.signal);
       } catch (error) {
-        result = { ok: false, message: error.message };
+        result = { failed: error.message };
       }
       send(session, { type: "conversation.item.create", item: {
         type: "function_call_output", call_id: call.call_id, output: JSON.stringify(result),
       } });
     }
-    if (calls.length) send(session, { type: "response.create", response: { tool_choice: "none" } });
+    // The model may go on with what came back: find, then show, then answer. After a dozen rounds it has to speak.
+    session.rounds = (session.rounds ?? 0) + 1;
+    if (calls.length) send(session, { type: "response.create", ...(session.rounds >= 12 ? { response: { tool_choice: "none" } } : {}) });
   }
 
   // A session nobody speaks in still costs money, so it hangs up after IDLE_MS of silence both ways.
@@ -121,6 +118,7 @@ export function createRealtimeVoice({ api, bar, output, tools, context, beforeSt
     if (event.type === "input_audio_buffer.speech_started") {
       session.caption = "";
       session.transcript = "";
+      session.rounds = 0;
       output.textContent = "Listening…";
     } else if (event.type === "conversation.item.input_audio_transcription.completed") {
       session.transcript = String(event.transcript ?? "");
@@ -142,11 +140,9 @@ export function createRealtimeVoice({ api, bar, output, tools, context, beforeSt
       if (active !== session) return;
       let result;
       try {
-        if (call.name === "read_map_state") result = context();
-        else if (Object.hasOwn(tools, call.name)) result = { ok: true, note: (await tools[call.name](call.args ?? {}, session.transcript)) ?? "The map action completed." };
-        else result = { ok: false, message: "This map action is unavailable." };
+        result = await act(call.name, call.args ?? {}, session.abort.signal);
       } catch (error) {
-        result = { ok: false, message: error.message };
+        result = { failed: error.message };
       }
       responses.push({ id: call.id, name: call.name, response: { result } });
     }
@@ -303,7 +299,8 @@ export function createRealtimeVoice({ api, bar, output, tools, context, beforeSt
       channel.addEventListener("close", () => { if (active === session) stop("The realtime voice session closed."); });
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
-      const { secret } = await getJSON(`${api}/assistant/realtime`, { method: "POST", signal });
+      const { secret } = await getJSON(`${api}/assistant/realtime`, {
+        method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locale: currentLocale() }) });
       const response = await fetch(CALLS, {
         method: "POST", body: offer.sdp, signal,
         headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/sdp" },

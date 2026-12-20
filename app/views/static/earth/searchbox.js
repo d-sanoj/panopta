@@ -1,11 +1,13 @@
 // The one search box in the top bar. It finds places, views, layers, aircraft and coordinates as you type,
-// offers the places you went to lately when it is empty, and can hand what you typed to the assistant.
+// offers the places you went to lately when it is empty, and can hand what you typed to the assistant. Without an AI
+// it is basic search: places by name and one layer's switch (basic.js), and the rest of this file's rows are left out.
 // It never guesses from the words whether they are a request: a row whose name is what you typed (a place,
 // layer, view, flight or coordinates) comes first, and otherwise the assistant does, which reads anything,
 // misspellings included. ranked(), named() and readPoint() are pure, so they are tested without a page.
 
 import { getJSON, isShortPlusCode, placeSearchUrl } from "./net.js";
 import { control } from "./controls.js";
+import { createBasic, STATUS } from "./basic.js";
 
 const RECENT_KEY = "panopta.recentPlaces";
 const MAX_RECENT = 5;
@@ -81,9 +83,9 @@ export function createSearch({ earth, layers, air, say, api }) {
   const input = form.querySelector("input");
   const list = document.querySelector("#search-results");
   form.prepend(lineIcon("search"));
-  let ask = null; // set by the assistant once it is ready
+  let ask = null, hasAI = () => false, refreshAI = () => {}; // set by the assistant; hasAI reads its real state
   let rows = [], active = -1, timer = 0, controller = null;
-  let searching = false, runWhenReady = false;
+  let searching = false, runWhenReady = false, arrowed = false; // arrowed: the marked row was picked with the arrow keys
 
   // --- What each kind of row does -------------------------------------------------------------
   // Continents fly out to a whole-region view; cities to a low oblique 3D view along their bearing.
@@ -104,6 +106,10 @@ export function createSearch({ earth, layers, air, say, api }) {
   const placeRow = (place, icon) => ({ kind: "place", icon, title: place.title, sub: place.sub, hint: icon ? "" : "Place", run: () => flyToPlace(place) });
   const askRow = (text) => ({ kind: "ask", title: text, hint: "Ask", run: () => { input.value = ""; ask(text); } });
   const views = () => [...(earth.config.cities ?? []), ...(earth.config.viewpoints ?? [])].filter((view) => view.name);
+
+  const basic = createBasic({
+    lookUp: (text, { submitted, signal }) => getJSON(`${api}/basic/search?${new URLSearchParams({ q: text.slice(0, 100), submitted })}`, { signal }),
+    layerOf: (id) => layers.state(id), setLayer: (id, on) => layers.setLayer(id, on), flyToPlace });
 
   function localRows(q) {
     const out = [], lower = q.toLowerCase();
@@ -178,6 +184,10 @@ export function createSearch({ earth, layers, air, say, api }) {
 
   function showStart() {
     const recent = readRecent();
+    if (!hasAI()) {
+      show([{ heading: "Recent", rows: recent.map((place) => placeRow(place, "recent")) }], { note: STATUS, ready: false });
+      return;
+    }
     show([{ heading: "Recent", rows: recent.map((place) => placeRow(place, "recent")) },
       { heading: "Go to", rows: views().slice(0, recent.length ? 3 : 6).map(viewRow) }], { ready: false });
   }
@@ -214,22 +224,49 @@ export function createSearch({ earth, layers, air, say, api }) {
     runWhenReady = false;
   }
 
+  // Basic search: the server says what the text names, and Enter acts only on one exact match or the row chosen.
+  async function searchBasic(q, submitted = false) {
+    controller?.abort();
+    const mine = controller = new AbortController();
+    if (submitted) show([{ rows }], { note: "Searching…" });
+    const found = await basic.search(q, { submitted, signal: mine.signal }).catch(() => null);
+    if (!found || controller !== mine || mine.signal.aborted || input.value.trim() !== q) return;
+    const finish = (row) => ({ ...row, run: () => say(row.run()) });
+    if (submitted && found.pick) { choose(finish(found.pick)); return; }
+    offered = submitted ? q : null;
+    show([{ rows: found.rows.map(finish) }], { note: [found.note, STATUS].filter(Boolean).join(" · "), ready: submitted });
+  }
+  let offered = null; // the text whose choices are on screen after Enter, so a second Enter takes the marked one
+
   input.addEventListener("input", () => {
     clearTimeout(timer);
     controller?.abort();
     runWhenReady = false;
     const q = input.value.trim();
-    searching = q.length >= 3 && !readPoint(q);
+    offered = null;
     if (!q) { showStart(); return; }
+    if (!hasAI()) {
+      searching = false;
+      if (q.length >= 2) timer = setTimeout(() => searchBasic(q), 200);
+      return;
+    }
+    searching = q.length >= 3 && !readPoint(q);
     showFound(q);
     if (searching) timer = setTimeout(() => searchPlaces(q), 260);
   });
+  input.addEventListener("focus", () => { refreshAI(); });
   input.addEventListener("focus", () => { if (input.value.trim()) input.dispatchEvent(new Event("input")); else showStart(); });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const row = rows[Math.max(0, active)];
     const q = input.value.trim();
     if (!q && active < 0) return;
+    if (!hasAI()) {
+      clearTimeout(timer);
+      if (active >= 0 && rows[active] && (offered === q || arrowed || !q)) choose(rows[active]);
+      else if (q.length >= 2) void searchBasic(q, true);
+      return;
+    }
     // Enter with nothing picked waits for the full place search (it finds addresses the suggestions do not),
     // then takes the first row: a named match, or the assistant.
     const lookUp = searching || !row || (row.kind !== "ask" && !named(row, q));
@@ -245,6 +282,7 @@ export function createSearch({ earth, layers, air, say, api }) {
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { close(); input.blur(); }
+    arrowed = (event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length > 0 || (arrowed && event.key === "Enter");
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length) {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -257,7 +295,8 @@ export function createSearch({ earth, layers, air, say, api }) {
   document.addEventListener("pointerdown", (event) => { if (!form.contains(event.target)) close(); });
 
   return {
-    onAsk(handler) { ask = handler; },
+    onAsk(handler, { ready = () => false, refresh = () => {} } = {}) { ask = handler; hasAI = ready; refreshAI = refresh; },
+    basic,
     /** What is typed now, taken out of the box (the Ask button sends it along). */
     take() { const text = input.value.trim(); input.value = ""; close(); return text; },
   };

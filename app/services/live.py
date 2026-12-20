@@ -1,8 +1,8 @@
 """Lets another app on this computer control one open map, after the person at that map has said so.
 
 The person asks their map to share control and reads out a short code. Whoever has the code can exchange it, once and
-within five minutes, for a handle that works for half an hour on that one map. Commands are typed map steps, never
-code. Each carries a request ID, so a repeated command is answered from its first run. The map reports what it did,
+within five minutes, for a handle that works for half an hour on that one map. Commands are calls of
+the assistant's own tools, checked against their schemas, never code. Each carries a request ID, so a repeated command is answered from its first run. The map reports what it did,
 and that report, not the sending, is the answer. Codes and handles travel in request bodies, so no log has them.
 """
 

@@ -1,40 +1,40 @@
 // The globe assistant. Type, or talk: hold Space anywhere on the globe to speak (push to talk), or turn
-// on the mic for a hands-free conversation. The server's model (OpenAI or Gemini) turns each request
-// into actions this app runs, as many as a request needs and in order: fly, route, follow a flight or
-// a satellite, open a camera, turn layers on, compare imagery, change the look. Replies are spoken.
-// It remembers the last few exchanges, so "now zoom out" or "follow the other one" work.
+// on the mic for a hands-free conversation. The model (the local AI, OpenAI or Gemini) works in a loop
+// (agent.js): it thinks, uses the tools in agent-tools.js on this map, reads what really happened and goes
+// on until the request is done. This file is the panel around that: the conversation, the steps as they
+// run, what was drawn, the sources, and the app's named actions. Replies to spoken requests are spoken.
 
 import { Cesium } from "./scene.js";
 import { AIR_LAYERS } from "./air.js";
-import { boundsOf, framed, padded } from "./bounds.js";
+import { boundsOf, edgeOf, padded, viewOf } from "./bounds.js";
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { createLiveLink } from "./live.js";
 import { createRealtimeVoice } from "./realtime.js";
 import { createPlacemarks, meansLastMark } from "./placemark.js";
-import { analystFilters, codeName, createAnalyst, describe as describeAnswer, numberOf, resolveField } from "./analyst.js";
 import { currentLocale, t, tf } from "./i18n.js";
 import { lineIcon } from "./searchbox.js";
 import { satellitePasses } from "./workflows.js";
 import { control } from "./controls.js";
 import { createWorkspace } from "./workspace.js";
-import { createPlanRunner } from "./plan-runner.js";
-import { sameNumbers } from "./plan-text.js";
-import { createDirector } from "./agent-director.js";
+import { createGlobeResults } from "./globe-results.js";
+import { createCanvas, cleanSvg } from "./canvas.js";
+import { createAgentTools } from "./agent-tools.js";
+import { createAgent, stepText } from "./agent.js";
+import { clip, createCodeRunner } from "./code-runner.js";
 import { createOperator } from "./agent-operator.js";
-import { createRunner } from "./agent-runner.js";
+import { createDispatcher } from "./dispatch.js";
+import { STATUS } from "./basic.js";
 import { createStateReader } from "./agent-state.js";
-import { BY_ID, CONTROLS } from "./control-catalog.js";
 
 const RAD = Math.PI / 180;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-// Offered in an empty conversation. Each works without an AI key; the last is a question for the model.
-const EXAMPLES = ["Weather in Hyderabad", "Earthquakes near Tokyo", "Fly to Mount Everest", "Directions from Paris to Lyon"];
-const QUESTION = "Which of these earthquakes is deepest?";
+// Offered in an empty conversation, once an AI is ready to read them.
+const EXAMPLES = ["Weather in Hyderabad", "Earthquakes near Tokyo", "Fly to Mount Everest", "Directions from Paris to Lyon", "Which of these earthquakes is deepest?"];
 const SATELLITE_GROUPS = ["sat-stations", "sat-imaging", "sat-weather", "sat-gnss", "sat-telecom", "sat-starlink", "sat-active", "satellites"];
 
 export function createAssistant(app, { api, say }) {
   const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select } = app;
-  const workspace = createWorkspace(app, api, say, showMatches);
+  const workspace = createWorkspace(app, showMatches);
   const placemarks = createPlacemarks(earth);
   const button = document.querySelector("#ask-button");
   const bar = document.querySelector("#ask");
@@ -57,12 +57,20 @@ export function createAssistant(app, { api, say }) {
   clearPins.addEventListener("click", placemarks.clear);
   placemarks.onChange((count) => { clearPins.hidden = count === 0; });
   foot.append(clearPins);
+  // Another AI app controls this map only after the person at it has asked for a code, with or without an AI here.
+  const connect = Object.assign(control("assistant.connect", document.createElement("button")), { type: "button", className: "button is-quiet", textContent: t("Connect another AI app") });
+  connect.addEventListener("click", async () => {
+    connect.disabled = true;
+    try { output.textContent = await ACTIONS.share_map_control({ on: !live.on }); } catch (error) { output.textContent = error.message; }
+    connect.disabled = false;
+    connect.textContent = t(live.on ? "Stop the connected AI app" : "Connect another AI app");
+  });
+  foot.append(connect);
   const orb = Object.assign(document.createElement("div"), { className: "voice-orb", hidden: true });
   orb.setAttribute("aria-live", "polite");
   document.body.append(orb);
   let provider = null;
-  const history = [];
-  let local = { state: "disabled" }, clouds = {}, preferredCloud, poll = 0;
+  let local = { state: "disabled" }, clouds = {}, cloudStates = {}, preferredCloud, poll = 0, readAt = 0;
   const modelName = { local: "Local AI", openai: "OpenAI", gemini: "Gemini" };
   const preferenceKey = "panopta.assistant.provider";
   let preferred = null;
@@ -79,39 +87,59 @@ export function createAssistant(app, { api, say }) {
   modelRow.append(picker, modelStatus, retry);
   foot.prepend(modelRow);
 
+  /** Whether the AI the person chose can answer now. A key, a button or a connected app does not make it so. */
+  const ready = () => (provider === "local" ? local.state === "ready" : Boolean(provider) && cloudStates[provider]?.state === "ready");
+
   function updateProviderStatus() {
     modelRow.hidden = !provider;
     picker.value = provider ?? "";
-    retry.hidden = provider !== "local" || local.state !== "error";
+    const cloud = cloudStates[provider];
+    retry.hidden = provider === "local" ? local.state !== "error" : cloud?.state !== "error";
     if (provider === "local") {
       const progress = local.progress == null ? "" : ` ${local.progress}%`;
       modelStatus.textContent = ({
         idle: "Preparing…", starting: "Starting Ollama…", installing: `Installing Ollama…${progress}`,
         downloading: `Downloading model…${progress}`, ready: "Ready on this device", error: local.detail || "Local AI is unavailable.",
       })[local.state] ?? "";
-    } else modelStatus.textContent = clouds[provider] ?? "";
-    button.title = provider ? `Ask the globe (${modelName[provider]}) · Ctrl+K · hold Space to talk` : "Command the globe (Ctrl+K)";
+    } else modelStatus.textContent = cloud?.state === "error" ? cloud.detail : cloud?.state === "ready" ? clouds[provider] ?? "" : provider ? "Checking…" : "";
+    button.title = ready() ? `Ask the globe (${modelName[provider]}) · Ctrl+K · hold Space to talk` : `${STATUS} (Ctrl+K)`;
+    if (painted !== mode()) paintStart();
   }
 
   function updateProviders(data) {
     local = data.local;
     clouds = data.cloud;
+    cloudStates = { ...cloudStates, ...data.cloud_state };
     preferredCloud = data.preferred_cloud;
+    readAt = Date.now();
     const choices = [...(local.state !== "disabled" ? ["local"] : []), ...Object.keys(clouds)];
     if (choices.join() !== Array.from(picker.options, (option) => option.value).join()) {
       picker.replaceChildren(...choices.map((name) => new Option(modelName[name], name)));
     }
-    const next = choices.includes(preferred) ? preferred : choices.includes("local") ? "local" : preferredCloud ?? null;
-    if (provider !== next) { provider = next; paintStart(); }
+    // The person's choice, else the local AI where this computer runs it. One that stops working is not swapped
+    // for another: a cloud model is used only when it was chosen, or when the local AI is switched off.
+    provider = choices.includes(preferred) ? preferred : choices.includes("local") ? "local" : preferredCloud ?? null;
     updateProviderStatus();
     if (!bar.hidden) warm();
+  }
+
+  /** The chosen provider's real state, read from the server. Only that provider is asked about. */
+  async function readProviders(limit = 8000) {
+    const asked = provider;
+    updateProviders(await getJSON(`${api}/assistant/providers${asked ? `?check=${asked}` : ""}`, { signal: AbortSignal.timeout(limit) }));
+    if (provider !== asked && provider !== "local" && provider) updateProviders(await getJSON(`${api}/assistant/providers?check=${provider}`, { signal: AbortSignal.timeout(limit) }));
+  }
+  /** Before something depends on it: what was read long ago is read again. A server that does not answer is not ready. */
+  async function refreshProviders(age = 10000) {
+    if (Date.now() - readAt < age) return;
+    await readProviders().catch(() => { if (provider === "local") local = { ...local, state: "error", detail: "The server did not answer." }; else cloudStates = {}; updateProviderStatus(); });
   }
 
   function pollLocal() {
     clearTimeout(poll);
     if (local.state === "disabled" || (bar.hidden && ["ready", "error"].includes(local.state))) return;
     poll = setTimeout(async () => {
-      try { updateProviders(await getJSON(`${api}/assistant/providers`, { signal: AbortSignal.timeout(2500) })); }
+      try { await readProviders(2500); }
       catch { /* Keep the last status through a brief dev-server restart. */ }
       pollLocal();
     }, ["ready", "error"].includes(local.state) ? 8000 : 2400);
@@ -132,34 +160,65 @@ export function createAssistant(app, { api, say }) {
     provider = preferred = picker.value;
     try { localStorage.setItem(preferenceKey, provider); } catch { /* private mode */ }
     updateProviderStatus();
-    if (provider === "local" && local.state === "idle") void prepareLocal();
+    if (provider !== "local") void refreshProviders(0);
+    else if (local.state === "idle") void prepareLocal();
   });
-  retry.addEventListener("click", () => { void prepareLocal(true); });
+  retry.addEventListener("click", () => { void (provider === "local" ? prepareLocal(true) : refreshProviders(0)); });
 
-  const providerReady = getJSON(`${api}/assistant/providers`, { signal: AbortSignal.timeout(2500) }).then((data) => {
-    updateProviders(data);
-    if (provider === "local") void prepareLocal();
-  }).catch(async () => {
-    // Keep older servers and callers using the original provider endpoint working.
-    try {
-      const data = await getJSON(`${api}/assistant`, { signal: AbortSignal.timeout(2500) });
-      updateProviders({ local, cloud: data.provider ? { [data.provider]: data.model } : {}, preferred_cloud: data.provider });
-    } catch { /* Keyless commands remain available. */ }
-  });
+  const providerReady = readProviders(2500).then(() => { if (provider === "local") void prepareLocal(); })
+    .catch(() => { /* Nothing is known of any AI, so search stays basic. */ });
 
   // --- The conversation ------------------------------------------------------------------------
+  let painted = null;
+  const mode = () => (ready() ? "ai" : `basic ${provider} ${provider === "local" ? local.state : cloudStates[provider]?.state}`);
   function paintStart() {
+    painted = mode();
+    input.placeholder = ready() ? "Ask, or say what to show" : "Find a place, or turn a layer on or off";
+    if (!ready()) {
+      const how = provider === "local" && !["error", "disabled"].includes(local.state) ? "The local AI is getting ready. What you type now is searched, not kept for it."
+        : provider ? "Choose or retry a provider below to ask in your own words." : "Start the local AI, or add a provider under More, API keys, to ask in your own words.";
+      opening.replaceChildren(Object.assign(document.createElement("p"), { className: "ask-basic", textContent: STATUS }),
+        Object.assign(document.createElement("p"), { className: "ask-note", textContent: how }));
+      return;
+    }
+    basicBox.remove();
     const examples = document.createElement("div");
     examples.className = "ask-examples";
-    for (const text of [...EXAMPLES, ...(provider ? [QUESTION] : [])]) {
+    for (const text of EXAMPLES) {
       const chip = Object.assign(control("assistant.suggestion", document.createElement("button")), { type: "button", textContent: text });
       chip.addEventListener("click", () => { voiceUsed = false; ask(text); });
       examples.append(chip);
     }
-    const lead = Object.assign(document.createElement("p"), { textContent: provider ? "Ask about what is on the globe, or say what to show." : "Say what to show." });
-    opening.replaceChildren(lead, examples);
-    if (!provider) opening.append(Object.assign(document.createElement("p"), { className: "ask-note",
-      textContent: "Weather, routes and other map commands work without a model. API providers can be set under More, API keys." }));
+    opening.replaceChildren(Object.assign(document.createElement("p"), { textContent: "Ask about what is on the globe, or say what to show." }), examples);
+  }
+
+  // Without an AI, Ask is the same basic search as the search box: places and single switches, shown as plain results
+  // and one line of text. There is no conversation, so nothing is added to the thread.
+  const basicBox = Object.assign(document.createElement("div"), { className: "ask-start" });
+  basicBox.dataset.basic = "";
+  let looking = null;
+  async function basicAsk(text) {
+    looking?.abort();
+    const mine = looking = new AbortController();
+    const found = await ui.search.basic.search(text, { submitted: true, signal: mine.signal }).catch(() => null);
+    if (!found || mine.signal.aborted) return;
+    let note = found.pick ? found.pick.run() : found.note;
+    const say = Object.assign(document.createElement("p"), { className: "ask-note" });
+    say.setAttribute("aria-live", "polite");
+    const rows = document.createElement("div");
+    rows.className = "ask-examples";
+    if (!found.pick) for (const row of found.rows) {
+      const choice = Object.assign(control("search.result", document.createElement("button")), { type: "button", textContent: [row.title, row.sub, row.kind === "layer" ? row.hint : ""].filter(Boolean).join(" · ") });
+      choice.addEventListener("click", () => { say.textContent = note = row.run(); rows.remove(); });
+      rows.append(choice);
+    }
+    // The opening already says what basic search is; after a conversation it is gone, so the line is said here.
+    const about = opening.getClientRects().length ? [] : [Object.assign(document.createElement("p"), { className: "ask-basic", textContent: STATUS })];
+    basicBox.replaceChildren(...about, say, rows);
+    thread.append(basicBox);
+    say.textContent = note;
+    if (bar.hidden) { showOrb(note || STATUS, false); setTimeout(() => { if (!listening) orb.hidden = true; }, 4500); }
+    follow();
   }
   paintStart();
 
@@ -176,12 +235,12 @@ export function createAssistant(app, { api, say }) {
     opening.hidden = true;
     fresh.hidden = false;
     if (output.textContent.trim()) output.before(bubble("ask-past", output.textContent));
-    if (output.nextElementSibling?.classList.contains("ask-evidence")) output.before(output.nextElementSibling);
+    for (const node of [...thread.children].slice([...thread.children].indexOf(output) + 1)) if (node !== steps) output.before(node);
     output.before(bubble("ask-said", text));
     while (thread.querySelectorAll(".ask-said").length > 30) {
       thread.querySelector(".ask-said").remove();
-      while (thread.querySelector(".ask-said, .ask-past, .ask-evidence")?.matches(".ask-past, .ask-evidence")) {
-        thread.querySelector(".ask-past, .ask-evidence").remove();
+      while (thread.querySelector(".ask-said, .ask-past, .ask-evidence, .ask-figure")?.matches(".ask-past, .ask-evidence, .ask-figure")) {
+        thread.querySelector(".ask-past, .ask-evidence, .ask-figure").remove();
       }
     }
     output.textContent = "…";
@@ -189,11 +248,12 @@ export function createAssistant(app, { api, say }) {
   }
   fresh.addEventListener("click", () => {
     if (busy) request?.abort();
-    history.length = 0;
     workspace.clearAll();
-    planner.reset();
+    agent.reset();
+    waiting = null;
     lastPlace = null;
-    for (const node of thread.querySelectorAll(".ask-said, .ask-past, .ask-evidence")) node.remove();
+    for (const node of thread.querySelectorAll(".ask-said, .ask-past, .ask-evidence, .ask-figure")) node.remove();
+    steps.remove();
     output.textContent = "";
     opening.hidden = false;
     fresh.hidden = true;
@@ -216,9 +276,10 @@ export function createAssistant(app, { api, say }) {
   function take(text) {
     openBar();
     voiceUsed = false;
+    input.value = text;
     ask(text);
   }
-  ui.search?.onAsk(take);
+  ui.search?.onAsk(take, { ready, refresh: refreshProviders });
 
   function openBar() {
     showBar(true);
@@ -387,22 +448,24 @@ export function createAssistant(app, { api, say }) {
   }
   const textOf = (feature) => Object.entries(feature.properties ?? {}).filter(([key]) => !key.startsWith("_")).map(([, value]) => String(value ?? "")).join(" ").toLowerCase();
 
-  // The shares of the screen's width covered by the sidebar and assistant, and by the cards on the right.
+  // What covers the globe now: the sidebar, the assistant, the cards on the right and the bars. A phone's sheet covers
+  // most of the screen and is left out, because nothing fits beside it.
   function covered() {
-    const { clientWidth: width, clientHeight: height } = earth.scene.canvas;
-    const boxes = (selector) => [...document.querySelectorAll(selector)].map((node) => node.getBoundingClientRect()).filter((box) => box.width && box.height > height * 0.2 && box.width < width * 0.6);
-    const left = Math.max(0, ...boxes(".ask, .side-a, .drawer").map((box) => box.right));
-    const right = Math.max(0, ...boxes(".panels > *").map((box) => width - box.left));
-    return { left: left / width, right: right / width, aspect: width / Math.max(1, height) };
+    const { left, top, width, height } = earth.scene.canvas.getBoundingClientRect();
+    return [...document.querySelectorAll(".topbar, .statusbar, .ask, .side-a, .rail, .drawer, .panels > *")].map((node) => node.getBoundingClientRect())
+      .filter((box) => box.width && box.height && (box.width < width * 0.6 || box.height < height * 0.15))
+      .map((box) => ({ left: box.left - left, top: box.top - top, right: box.right - left, bottom: box.bottom - top }));
   }
-  /** Resolves when the camera gets there, or when something else takes it over. */
-  function flyToBox(box, pad = 0.15) {
-    const [w, s0, e, n] = framed(padded(box, pad), covered());
+  /** Show these points between the panels. Resolves when the camera gets there, or when something else takes it over. */
+  function flyToPoints(points) {
+    const { clientWidth: width, clientHeight: height } = earth.scene.canvas;
+    const view = viewOf(points, { width, height, focal: Math.max(width, height) / 2 / Math.tan((earth.viewer.camera.frustum.fov || 1) / 2), panels: covered() });
     return new Promise((resolve) => {
-      earth.viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(w, s0, e, n), complete: resolve, cancel: resolve,
-        duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 2.5 });
+      earth.viewer.camera.flyTo({ destination: view ? Cesium.Cartesian3.fromDegrees(view.lon, view.lat, view.height) : Cesium.Rectangle.fromDegrees(...padded(boundsOf(points), 0.1)),
+        complete: resolve, cancel: resolve, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 2.5 });
     });
   }
+  const flyToBox = (box, pad = 0.15) => flyToPoints(edgeOf(padded(box, pad)));
 
   async function searchSnapshot(st, centre, region) {
     if (!centre && !region && st.features && !st.filter && !results.current?.pins?.[st.layer.id]) {
@@ -464,126 +527,6 @@ export function createAssistant(app, { api, say }) {
     return found.length ? `Found ${found.length.toLocaleString()} ${noun} ${scope}.`.replace(/\s+\./, ".") : `There are no ${noun} ${scope} right now.`.replace(/\s+\./, ".");
   }
 
-  // --- Analyst queries ("how many flights over Texas", "strongest earthquake near Tokyo") ----------
-  // Answered from what the layers have already loaded (analyst.js); the rows open in the results list.
-  const analyst = createAnalyst();
-  const analystOwner = new WeakMap();
-  async function analystQuery({ layers: ids = [], layer, region: regionName, region_lat, region_lon, near, near_lat, near_lon, radius_km,
-    scope = null, filters = [], match, aggregate, field, group_by, sort_by, order, limit, follow_up = false }) {
-    const wanted = [...new Set([...(Array.isArray(ids) ? ids : [ids]), ...(layer ? [layer] : [])].filter(Boolean))];
-    const followUp = Boolean(follow_up) && analyst.last;
-    const states = followUp ? [] : wanted.map((id) => {
-      const st = layers.state(id);
-      if (!st || st.layer.mode === "reference") throw new Error(`There is no layer called ${id}.`);
-      if (st.layer.mode !== "data") throw new Error(`${st.layer.name} is an image layer, so it cannot be counted.`);
-      return st;
-    });
-    if (!followUp && !states.length) throw new Error("Which layer should I look at? For example flights, ships or earthquakes.");
-    // A global scope is not a place name. Geocoding "world" can return a single building.
-    const globalScope = ["world", "worldwide", "global", "earth"].includes(String(regionName).trim().toLowerCase());
-    const region = regionName && !globalScope ? await regionOf(regionName, hintOf(region_lat, region_lon)) : null;
-    const centre = near ? await findPlace(near, hintOf(near_lat, near_lon)) : null;
-    // One layer, with nothing only this page knows about: the same checked search every other request uses. A count
-    // leaves the globe alone, and a region is its border.
-    const own = [group_by, field, ...filters.map((rule) => rule.field)].some((name) => /^(airline|registration country)$/i.test(String(name ?? "")));
-    if (!followUp && states.length === 1 && !match && !own && (limit ?? 50) <= 100 && filters.every((rule) => rule.op !== "starts")) {
-      const closest = ["distance", "closest", "distance_km"].includes(sort_by);
-      const extreme = ["max", "min"].includes(aggregate) && field;
-      const average = ["avg", "average", "mean", "sum", "total"].includes(aggregate) && field;
-      const rank = extreme ? field : closest ? "distance_km" : sort_by;
-      const at = region ? { kind: "region", name: regionName } : near ? { kind: "near", name: near, radius_km: radius_km ?? 50, assumed: radius_km == null }
-        : { kind: scope === "view" ? "view" : closest ? "near_here" : "world" };
-      const { done, repair } = await planner.run([{ do: rank ? "show" : "read", layer: states[0].layer.id, name: states[0].layer.name, scope: at, query: { filters,
-        ...(rank ? { sort: rank, order: aggregate === "min" ? "asc" : order ?? (closest ? "asc" : "desc"), limit: extreme ? 1 : limit ?? 50 } : {}),
-        ...(average ? { measure: field } : {}), ...(group_by ? { group_by } : {}) } }], { signal: AbortSignal.timeout(20000) });
-      if (repair || !done[0].ok) throw new Error(repair ?? done[0].note);
-      return { note: done[0].note, count: done[0].value.result.matched, coverage: done[0].value.result.coverage };
-    }
-    const owner = analystOwner;
-    const snapshots = new Map();
-    const features = [];
-    for (const st of states) {
-      const snapshot = await searchSnapshot(st, centre, region);
-      snapshots.set(st.layer.id, snapshot);
-      for (const feature of snapshot.features) { owner.set(feature, st); features.push(feature); }
-    }
-    let where = "";
-    let area = { kind: "anywhere" };
-    if (region) { area = { kind: "region", name: region.name, test: regionTest(region) }; where = `in ${region.name}`; }
-    else if (centre) { const km = Math.max(1, Number(radius_km) || 50); area = { kind: "radius", lat: centre.lat, lon: centre.lon, km }; where = `within ${km} km of ${centre.name}`; }
-    else if (scope === "view") {
-      const rect = earth.viewer.camera.computeViewRectangle();
-      if (rect) {
-        const [w, s0, e, n] = [rect.west, rect.south, rect.east, rect.north].map((v) => v / RAD);
-        area = { kind: "view", test: (x, y) => y >= s0 && y <= n && (w <= e ? x >= w && x <= e : x >= w || x <= e) };
-        where = "in view";
-      }
-    }
-    const sortBy = sort_by === "closest" || sort_by === "distance" ? "distance" : sort_by;
-    // Fields the sources do not carry but people ask about: an aircraft's airline (from its call sign's
-    // ICAO prefix) and its country of registration (first part of the card's subtitle).
-    const aircraft = states.some((st) => AIR_LAYERS.has(st.layer.id)) || (followUp && analyst.last?.all.some((row) => owner.get(row.feature) && AIR_LAYERS.has(owner.get(row.feature).layer.id)));
-    const derived = aircraft ? {
-      Airline: (feature) => {
-        const prefix = /^([A-Z]{3})\d/.exec(String(feature.properties?.title ?? ""))?.[1];
-        return prefix ? AIRLINES.find((entry) => entry[1] === prefix)?.[2] ?? prefix : null;
-      },
-      "Registration country": (feature) => String(feature.properties?.subtitle ?? "").split(" · ")[0] || null,
-    } : {};
-    const result = analyst.query(features, {
-      derived,
-      followUp: Boolean(followUp), scope: followUp ? undefined : area, filters, match,
-      from: centre ?? (sortBy === "distance" ? earth.center() : null),
-      aggregate: aggregate ? { op: aggregate, field } : null,
-      groupBy: group_by || null,
-      sort: sortBy ? { field: sortBy, order: order ?? (sortBy === "distance" ? "asc" : "desc") } : null,
-      limit: Number(limit) || 50,
-    });
-    const names = [...new Set(result.all.map((row) => owner.get(row.feature)?.layer.name).filter(Boolean))];
-    const noun = (names.length ? names.join(" and ") : states.map((st) => st.layer.name).join(" and ") || "features").toLowerCase();
-    const answer = describeAnswer(result, { noun, where: followUp ? "" : where });
-    const items = result.rows.map(({ feature, distanceKm }) => {
-      const st = owner.get(feature);
-      return { feature, layer: st.layer, kind: kindOf(st, feature), key: keyOf(feature), bbox: extentOf(feature),
-        title: String(feature.properties?.title ?? st.layer.name), subtitle: distanceKm !== null ? `${distanceKm} km away` : String(feature.properties?.subtitle ?? ""),
-        detail: factsOf(feature) };
-    });
-    const pins = {};
-    for (const { feature } of result.rows) {
-      const id = owner.get(feature).layer.id;
-      const snapshot = snapshots.get(id);
-      (pins[id] ??= [[], { stale: snapshot?.stale, fetchedAt: snapshot?.fetched_at, note: snapshot?.note }])[0].push(feature);
-    }
-    results.show({ kicker: "Analysis", title: answer.split(". ")[0], region, items, summary: answer,
-      empty: answer, pins: items.length ? pins : null });
-    const pick = result.aggregate?.feature ?? (sortBy ? result.rows[0]?.feature : null);
-    const point = pick ? pointOf(pick) : null;
-    if (point) earth.flyTo({ lon: point[0], lat: point[1], range: 60000, pitch: -55, duration: 2.5 });
-    else if (region) flyToBox(region.bbox);
-    else if (sortBy && result.rows.length) {
-      const top = result.rows[0];
-      const p = pointOf(top.feature);
-      if (p) earth.flyTo({ lon: p[0], lat: p[1], range: 60000, pitch: -55, duration: 2.5 });
-    }
-    const evidence = { count: result.all.length, layers: states.map((st) => ({
-      id: st.layer.id, status: snapshots.get(st.layer.id)?.stale ? "stale" : "ok", fetched_at: snapshots.get(st.layer.id)?.fetched_at, sources: st.layer.sources?.slice(0, 2),
-    })), rows: result.rows.slice(0, 4).map(({ feature, distanceKm }) => {
-      const st = owner.get(feature);
-      const { title, fields, point } = featureFacts(feature, st?.layer);
-      return { title, fields: Object.fromEntries(Object.entries(fields).slice(0, 8)), point, distanceKm };
-    }) };
-    if (sortBy && !result.aggregate && result.rows[0]) {
-      const { feature: top, distanceKm } = result.rows[0];
-      const name = top.properties?.title ?? "one";
-      if (sortBy === "distance") return { ...evidence, note: `${answer} Closest: ${name}${distanceKm !== null ? `, ${distanceKm} km away` : ""}.` };
-      const key = resolveField(sortBy, result.fields.available.map((k) => ({ key: k })));
-      const value = key ? numberOf(top.properties?.[key]) : null;
-      const label = (key ?? sortBy).replace(/\s*\((.*?)\)/, " ($1)").toLowerCase();
-      return `${answer} ${order === "asc" ? "Lowest" : "Highest"} ${label}: ${name}${value !== null ? ` at ${(Math.round(value * 10) / 10).toLocaleString()}` : ""}.`;
-    }
-    return { ...evidence, note: answer };
-  }
-
   // --- Exact requests ("show me TV99", "live TV in Telangana", "flights from the USA to India") ---
   // The server looks through its own data (services/finder.py) and answers only the matches. They are the only
   // data on the globe until the results close, and the camera always goes there.
@@ -627,7 +570,7 @@ export function createAssistant(app, { api, say }) {
       row.detail = [metric, distance].filter(Boolean).join(" · ") || row.detail;
       return row;
     });
-    const scope = group.region ? " in " + group.region : options.near ? " within " + (options.radius_km ?? 50) + " km of " + options.near
+    const scope = group.areas?.length ? " in " + group.areas.map((area) => area.name.split(",")[0] + (area.error ? " (not searched)" : "")).join(" and ") : group.region ? " in " + group.region : options.near ? " within " + (options.radius_km ?? 50) + " km of " + options.near
       : options.radius_km && options.lat != null ? " within " + options.radius_km + " km of " + options.lat.toFixed(3) + ", " + options.lon.toFixed(3) : "";
     const title = st.layer.name + scope;
     const timestamp = fetched_at ? new Date(fetched_at).toUTCString() : "";
@@ -650,8 +593,14 @@ export function createAssistant(app, { api, say }) {
   // set is listed first, so "the second one" is the second row on screen.
   function showSets(sets, { move = true, reload = () => null } = {}) {
     const rows = [], pins = {};
+    const frame = [];
     for (const set of [...sets].reverse()) {
       const { result } = set, rank = result.ranked_by;
+      // An area is framed as it was asked about, also when nothing was found there. One that spans much of the globe
+      // (a country with islands in three oceans) is framed by what it holds.
+      for (const group of set.groups ?? []) {
+        for (const [w, s, e, n] of group.frame ?? []) if (!group.keys.size || (e - w + (w > e ? 360 : 0)) < 75) frame.push(...edgeOf([w, s, e, n]));
+      }
       for (const item of set.items) {
         const st = layers.state(item.layer);
         const row = rowOf(st, item.feature);
@@ -668,11 +617,15 @@ export function createAssistant(app, { api, say }) {
     const part = set.result.matched > set.items.length ? `${set.items.length.toLocaleString()} of ${set.result.matched.toLocaleString()}` : set.items.length.toLocaleString();
     lastFound = null;
     info.close();
-    results.show({ title: sets.map((one) => one.name).reverse().join(" + "), items: rows, pins, region: set.result.outline ? { geometry: set.result.outline } : null,
-      summary: [`${part} shown`, set.result.region, set.result.coverage?.complete === false ? "Partial coverage" : "", stamp].filter(Boolean).join(" · ") });
+    const areas = (set.groups ?? []).length > 1 ? set.groups.map((group) => `${group.name.split(",")[0]} ${group.error ? "not searched" : group.keys.size.toLocaleString()}`).join(" · ") : set.result.region;
+    results.show({ title: sets.map((one) => one.name).reverse().join(" + "), items: rows, pins,
+      summary: [`${part} shown`, areas, set.result.coverage?.complete === false ? "Partial coverage" : "", stamp].filter(Boolean).join(" · ") });
     const mine = results.current.pins;
-    const box = move && boundsOf(rows.map((row) => pointOf(row.feature)));
-    return { pins: mine, arrived: box ? flyToBox(box, 0.25) : null, close: () => { if (results.current?.pins === mine) results.close(); } };
+    const points = move ? [...frame, ...rows.map((row) => pointOf(row.feature))].filter(Boolean) : [];
+    // One thing alone still gets some room around it.
+    const tight = points.length && boundsOf(points, 0.4);
+    const arrived = points.length ? (tight[3] - tight[1] <= 0.41 ? flyToBox(tight, 0.25) : flyToPoints(points)) : null;
+    return { pins: mine, arrived, close: () => { if (results.current?.pins === mine) results.close(); } };
   }
 
   async function showOnMap(args = {}) {
@@ -872,7 +825,7 @@ export function createAssistant(app, { api, say }) {
       }
       const at = pass ? new Date(pass.peak).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
       const note = pass
-        ? `The next ${visible ? "potentially visible " : ""}${data.name} pass over ${observer.name} peaks at ${at}, ${pass.peak_elevation}° above the horizon toward ${pass.peak_direction}. ${pass.visible ? "Cloud cover can affect visibility." : ""}`.trim()
+        ? `The next ${visible ? "potentially visible " : ""}${data.name} pass over ${observer.name} peaks at ${at}, ${pass.peak_elevation}° above the horizon toward ${pass.peak_direction}. ${pass.visible ? "It can be seen with the naked eye if the sky is clear." : "It cannot be seen with the naked eye: the sky is too bright or the satellite is in shadow."}`
         : `No ${visible ? "potentially visible " : ""}${data.name} passes over ${observer.name} in the next 48 hours.`;
       return { note, pass: pass ?? null, satellite: data.name, norad: id, observer, criteria: data.note,
         sources: [{ name: "CelesTrak orbital elements", url: "https://celestrak.org/NORAD/elements/" }] };
@@ -960,7 +913,6 @@ export function createAssistant(app, { api, say }) {
       return { ...result, note: `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km).toLocaleString()} km, about ${time}.` };
     },
     show_on_map: (args) => showOnMap(args),
-    map_steps: ({ steps }) => runSteps(steps),
     share_map_control: async ({ on }) => {
       if (!on) return live.close() ? "Stopped sharing this map. The other app can no longer control it." : "This map was not being shared.";
       const { code, code_seconds } = await live.open();
@@ -968,7 +920,6 @@ export function createAssistant(app, { api, say }) {
     },
     follow_flight: (args) => followFlight(args),
     find_features: (args) => findFeatures(args),
-    analyst_query: (args) => analystQuery({ ...args, filters: analystFilters(args) }),
     spotlight: (args) => spotlight(args),
     clear_spotlight: () => { layers.setSpotlight(null); return "Spotlight cleared."; },
     clear_results: () => results.close(),
@@ -1193,7 +1144,61 @@ export function createAssistant(app, { api, say }) {
       list.append(row);
     }
     details.append(summary, list);
-    output.after(details);
+    thread.append(details);
+    follow();
+  }
+
+  // --- What was drawn ---------------------------------------------------------------------------
+  // Every drawing is also a list here: what each symbol means, how many there are, and the named things in it, which
+  // the keyboard can reach. It goes when the drawing goes.
+  const drawnLists = new Map();
+  const spoken = Object.assign(document.createElement("p"), { className: "sr-only" });
+  spoken.setAttribute("aria-live", "polite");
+  bar.append(spoken);
+  function listDrawing({ added, removed }) {
+    if (removed) { drawnLists.get(removed.id)?.remove(); drawnLists.delete(removed.id); return; }
+    const details = Object.assign(document.createElement("details"), { className: "ask-evidence ask-drawing", open: added.groups.length <= 12 });
+    details.dataset.noI18n = "";
+    const summary = control("assistant.drawing", document.createElement("summary"));
+    summary.textContent = `On the map: ${added.title}`;
+    const list = document.createElement("ul");
+    for (const group of added.groups.slice(0, 40)) {
+      const row = document.createElement("li");
+      const symbolOf = (image) => { if (!image) return; const picture = Object.assign(document.createElement("img"), { src: image, alt: "", width: 18, height: 18 }); row.append(picture, " "); };
+      symbolOf(group.image);
+      row.append([group.meaning, group.count > 1 ? `(${group.count.toLocaleString()})` : "", group.scale].filter(Boolean).join(" "));
+      for (const kind of group.kinds ?? []) { row.append(document.createElement("br")); symbolOf(kind.image); row.append(`${kind.name}: ${kind.count.toLocaleString()}`); }
+      const named = group.rows.filter((one) => one.text);
+      if (named.length && named.length <= 12 && (named.length > 1 || named[0].text !== group.meaning)) {
+        const inner = document.createElement("ul");
+        for (const one of named) {
+          const line = document.createElement("li");
+          const go = Object.assign(control("assistant.drawing-go", document.createElement("button")), { type: "button", className: "ask-link", title: t("Fly there"), textContent: `${one.number ? `${one.number}. ` : ""}${one.text.replaceAll("\n", " · ")}` });
+          go.addEventListener("click", () => { const spot = one.item ? globe.spot(one.item) : one; void earth.flyTo({ lon: spot.lon, lat: spot.lat, height: Math.max(400000, (spot.height ?? 0) * 2), pitch: -90 }); });
+          line.append(go);
+          inner.append(line);
+        }
+        row.append(inner);
+      }
+      list.append(row);
+    }
+    const off = Object.assign(control("assistant.drawing-remove", document.createElement("button")), { type: "button", className: "ask-link", textContent: t("Remove from the map") });
+    off.addEventListener("click", () => canvas.remove(added.id));
+    details.append(summary, list, off);
+    drawnLists.set(added.id, details);
+    thread.append(details);
+    spoken.textContent = `${t("Drawn on the map")}: ${added.title}. ${added.groups.slice(0, 8).map((group) => `${group.meaning}, ${group.count}`).join(". ")}`;
+    follow();
+  }
+
+  /** A chart or diagram the model drew, as a picture: an <img> runs no script and loads nothing. */
+  async function showFigure({ title, svg, description }) {
+    const picture = Object.assign(document.createElement("img"), { alt: description, src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg(svg))}` });
+    try { await picture.decode(); } catch { throw new Error("That SVG could not be drawn. Check that it is complete and has a viewBox."); }
+    const figure = Object.assign(document.createElement("figure"), { className: "ask-figure" });
+    figure.dataset.noI18n = "";
+    figure.append(picture, Object.assign(document.createElement("figcaption"), { textContent: title }));
+    thread.append(figure);
     follow();
   }
 
@@ -1218,11 +1223,9 @@ export function createAssistant(app, { api, say }) {
     return { ok: true, receipt: true, note: `${count.toLocaleString()} highlighted; the rest are dimmed.` };
   }
 
-  // --- The agents --------------------------------------------------------------------------------
-  // Every request goes to the Director (agent-director.js): the AI writes JavaScript, the sandbox
-  // (agent-sandbox.js) runs it, and its calls to `app` are carried out here by the Operator (any named control),
-  // the State Reader, the actions below, the place search and the layers' data. Nothing decides before the AI.
-  // The scratchpad of the last request is `lastRun`.
+  // --- Carrying out a request --------------------------------------------------------------------
+  // The model works through the tools in agent-tools.js. Actions and controls go through one dispatcher (dispatch.js).
+  // `lastRun` is the last request's record.
   let clockParts = {};
   const reader = createStateReader({ earth, layers, air, info, results, nav, get clock() { return clockParts.clock; } });
   const openPanel = () => document.querySelector('.rail-button[aria-expanded="true"]')?.dataset.id ?? null;
@@ -1251,104 +1254,27 @@ export function createAssistant(app, { api, say }) {
       }] : []),
     ],
   });
-  // The control catalog as the AI reads it. The same every request, so a model server keeps it read.
-  const catalog = CONTROLS.filter((entry) => !entry.self).map((entry) => ({ id: entry.id, does: entry.does, input: entry.input, ...(entry.user ? { user: true } : {}) }));
-  // A control marked confirm waits for the person's yes. The AI asks in its answer; the yes comes in the next
-  // request, so a control held back now can be used from the next request on, never in the one that raised it.
-  let held = new Set(), cleared = new Set();
   // What the actions returned this request, for the answer's sources.
   let evidence = [];
-  const flat = (feature) => {
-    const where = feature.geometry?.type === "Point" ? feature.geometry.coordinates : null;
-    // Field names as code writes them ("Depth (km)" → depth_km); fields starting with "_" are the app's own
-    // bookkeeping, not data.
-    const fields = Object.fromEntries(Object.entries(feature.properties ?? {}).filter(([key]) => !key.startsWith("_"))
-      .map(([key, value]) => [codeName(key), value]));
-    return { title: fields.title ?? null, lat: where?.[1] ?? null, lon: where?.[0] ?? null, ...fields };
-  };
-  // Each action's arguments (order, required, choices), from the server's action list.
-  let actionArgs = {};
-  providerReady.then(() => getJSON(`${api}/assistant/actions`)).then((data) => { actionArgs = data ?? {}; }).catch(() => {});
-  const runner = createRunner({
-    url: `${api}/assistant/sandbox.js`,
-    handlers: {
-      data: (input, signal) => workspace.run(input, signal),
-      state: () => ({ ...reader.read(), context: context() }),
-      use: async (id, value) => {
-        const result = await operator.operate({ control: String(id ?? ""), value: value ?? undefined, confirmed: cleared.has(id) });
-        if (result.needsConfirm) {
-          held.add(id);
-          return { ok: false, needs: "yes", note: result.note };
-        }
-        return { ok: result.ok !== false, note: result.note, now: result.after ?? null };
-      },
-      do: async (name, args) => {
-        name = String(name);
-        // app.time.speed(60): a control, written as a call.
-        if (!Object.hasOwn(ACTIONS, name) && BY_ID.has(name)) {
-          const value = args && typeof args === "object" && !Array.isArray(args) ? args.value : Array.isArray(args) ? args[0] : args;
-          return runner.handlers.use(name, value === undefined || (typeof value === "object" && value !== null) ? undefined : value);
-        }
-        if (!Object.hasOwn(ACTIONS, name)) throw new Error(`app.${name} does not exist. Actions: ${Object.keys(ACTIONS).join(", ")}. Controls: app.use(id, value) with an id from the list.`);
-        // Plain arguments, as a model often writes them: app.fly_to_place("Paris") fills the first argument.
-        const spec = actionArgs[name] ?? { order: [], required: [], choices: {} };
-        const order = spec.order ?? [];
-        if (Array.isArray(args)) args = Object.fromEntries(args.slice(0, order.length).map((value, at) => [order[at], value]));
-        else if (args == null || typeof args !== "object") args = args == null || !order.length ? {} : { [order[0]]: args };
-        // The same checks the action list states: a missing argument or a value outside its choices goes back
-        // to the AI with what is allowed, instead of doing something else.
-        const missing = (spec.required ?? []).filter((key) => args[key] == null || args[key] === "");
-        if (missing.length) throw new Error(`app.${name} needs ${missing.join(", ")}. Its arguments: ${order.join(", ")}.`);
-        for (const [key, allowed] of Object.entries(spec.choices ?? {})) {
-          const values = Array.isArray(args[key]) ? args[key] : args[key] == null ? [] : [args[key]];
-          const wrong = values.find((value) => !allowed.includes(value));
-          if (wrong !== undefined) throw new Error(`app.${name}: ${key} ${JSON.stringify(wrong)} is not allowed; use one of ${allowed.map((v) => JSON.stringify(v)).join(", ")}.`);
-        }
-        const value = await ACTIONS[name](args, lastRun?.request ?? "");
-        if (value && typeof value === "object") evidence.push(value);
-        return value ?? { ok: true };
-      },
-      features: (id, limit = 300) => {
-        const st = layers.state(String(id));
-        if (!st) throw new Error(`There is no layer called ${id}.`);
-        return (st.features ?? []).slice(0, Math.max(1, Math.min(5000, Number(limit) || 300))).map(flat);
-      },
-      place: async (name) => {
-        const found = await resolvePlace(String(name ?? ""));
-        return found ? { name: found.name, lat: found.lat, lon: found.lon, kind: found.kind ?? null } : null;
-      },
-    },
-  });
-  async function think({ request, steps: done, final = false, signal }) {
-    const data = await getJSON(`${api}/assistant/code`, {
-      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([AbortSignal.timeout(90000), ...(signal ? [signal] : [])]),
-      body: JSON.stringify({ request, steps: done, final, controls: catalog, locale: currentLocale(), context: context(),
-        history: history.slice(-8).map((turn) => ({ role: turn.role, content: String(turn.text).slice(0, 1500) })), ...(provider ? { provider } : {}) }),
-    });
-    return data;
-  }
+  let specs = null;
+  const dispatcher = createDispatcher({ actions: ACTIONS, operator, onResult: (value) => evidence.push(value),
+    specs: async () => (await toolSpecs()).actions });
+  // The tools as the server describes them to the model, with the named actions and the layers of each whole subject.
+  const toolSpecs = () => (specs ??= getJSON(`${api}/assistant/tools`, { signal: AbortSignal.timeout(8000) }).catch((error) => { specs = null; throw error; }));
   const steps = document.createElement("ol");
   steps.className = "ask-steps";
   steps.dataset.noI18n = "";
   const MARK = { waiting: "·", running: "…", done: "✓", failed: "✗" };
-  const label = (call) => call.name === "step" ? stepLabel(call.step) : call.name === "use" ? `${call.args?.[0]}${call.args?.length > 1 ? ` → ${JSON.stringify(call.args[1])}` : ""}`
-    : call.name === "data" ? [call.args?.[0]?.action ?? "query", call.args?.[0]?.layer, call.args?.[0]?.group].filter(Boolean).join(" · ")
-    : call.name === "do" ? `${call.args?.[0]}` : call.name === "features" ? `read ${call.args?.[0]}` : call.name === "place" ? `find ${call.args?.[0]}` : "read the map";
-  // What the AI's code did, as it runs: each call it made, and the code itself behind a disclosure.
+  // What the plan is doing, as it runs: one line for each step, and the plan itself behind a disclosure.
   function paintSteps(pad) {
     const rows = [];
     for (const round of pad.rounds) {
+      if (plain(round.said)) rows.push(Object.assign(document.createElement("li"), { textContent: plain(round.said).slice(0, 300) }));
       for (const call of round.calls) {
         const row = document.createElement("li");
         row.dataset.status = call.status;
         row.title = call.note ?? "";
-        row.textContent = `${MARK[call.status] ?? ""} ${label(call)}`;
-        rows.push(row);
-      }
-      if (round.status === "failed") {
-        const row = document.createElement("li");
-        row.dataset.status = "failed";
-        row.textContent = `✗ ${round.error}`;
+        row.textContent = `${MARK[call.status] ?? ""} ${call.label}`;
         rows.push(row);
       }
     }
@@ -1356,8 +1282,8 @@ export function createAssistant(app, { api, say }) {
       const code = document.createElement("li");
       code.className = "ask-code";
       const box = document.createElement("details"), head = control("assistant.code", document.createElement("summary")), pre = document.createElement("pre");
-      head.textContent = pad.rounds[0].plan ? (pad.rounds.every((round) => round.plan) ? "Plan" : "Plan and code") : `Code (${pad.rounds.length} run${pad.rounds.length > 1 ? "s" : ""})`;
-      pre.textContent = pad.rounds.map((round) => round.code).join("\n\n// next run\n");
+      head.textContent = t("How it worked");
+      pre.textContent = pad.rounds.map(workText).join("\n\n");
       box.append(head, pre);
       code.append(box);
       rows.push(code);
@@ -1367,7 +1293,9 @@ export function createAssistant(app, { api, say }) {
     if (!rows.length) steps.remove();
     follow();
   }
-  const crew = createDirector({ think, runner });
+  // What the model thought, called and got back, as it was.
+  const workText = (round) => [plain(round.thought), ...round.calls.map((call) => `${call.name} ${JSON.stringify(call.args)}${call.result === undefined ? "" : `\n  → ${JSON.stringify(call.result).slice(0, 900)}`}`)].filter(Boolean).join("\n");
+  const plain = (text) => text?.replace(/[*_`#]+/g, "").trim();
   let lastRun = null;
 
   // Warm the local model when the assistant opens, so the first request does not wait for it to load and read
@@ -1377,140 +1305,79 @@ export function createAssistant(app, { api, say }) {
     if (provider !== "local" || local.state !== "ready" || Date.now() - warmedAt < 240000) return;
     warmedAt = Date.now();
     getJSON(`${api}/assistant/local/warm`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ locale: currentLocale(), controls: catalog }), signal: AbortSignal.timeout(60000) }).catch(() => { warmedAt = 0; });
+      body: JSON.stringify({ locale: currentLocale() }), signal: AbortSignal.timeout(60000) }).catch(() => { warmedAt = 0; });
   }
 
-  // --- Plans ------------------------------------------------------------------------------------
-  // The model reads the request and writes a typed plan; the server checks it against the request and resolves its
-  // names (services/planner.py); plan-runner.js carries it out and reports what really happened. Only a request no
-  // plan step covers goes on to the Director above, which writes code.
+  // --- The assistant's parts --------------------------------------------------------------------
+  // globe-results.js draws exact results and takes them back; canvas.js draws whatever else the model wants to show;
+  // agent-tools.js is what the model can do with both and with the rest of the app; agent.js is its loop and memory.
   let pointerSpot = () => null;
-  const planner = createPlanRunner({ api, earth, layers, air, space, info, results, workspace, showSets,
-    drawnShape: () => director.drawnArea, pointer: () => pointerSpot(), unpin: (place) => placemarks.unmark(place),
-    act: async (name, args) => {
-      const value = await runner.handlers.do(name, args);
-      if (name === "clear_layers" && !value?.note) return { ...value, note: "Turned every layer off." };
-      return typeof value === "string" ? { note: value } : value;
-    },
-    use: async (id, value) => {
-      const result = await runner.handlers.use(id, value);
-      if (result.needs) waiting = { control: id, value };
-      const does = BY_ID.get(id)?.does;
-      if (result.ok && does && typeof value === "boolean") return { ...result, note: `${value ? "On" : "Off"}: ${does[0].toLowerCase()}${does.slice(1)}.` };
-      return result;
-    },
-    script: async (text) => {
-      const pad = await crew.run(text, { signal: request.signal });
-      return { ok: pad.ok, note: pad.answer, usage: pad.usage, rounds: pad.rounds };
+  const globe = createGlobeResults({ api, earth, layers, air, space, info, results, workspace, showSets, frame: (points) => flyToPoints(points) });
+  const canvas = createCanvas(earth, { onChange: listDrawing,
+    live: (item) => (item.icao_address != null ? air.positionOf(String(item.icao_address)) : item.norad_id != null && item.feature ? space.positionOf(item.feature) : null),
+    moves: (item) => Boolean(item && (item.icao_address != null || item.norad_id != null)) });
+  const tools = createAgentTools({ api, specs: toolSpecs, globe, canvas, layers, workspace, earth, results, context, showFigure,
+    drawnShape: () => director.drawnArea, pointer: () => pointerSpot(), onEvidence: (value) => evidence.push(value),
+    dispatcher: {
+      act: (name, args) => dispatcher.act(name, args, lastRun?.request ?? ""),
+      use: async (id, value) => { const result = await dispatcher.use(id, value); if (result.needs) waiting = { control: id, value }; return result; },
     } });
+  tools.runner = createCodeRunner({ url: `${api}/assistant/sandbox.js`, rows: tools.rows, picture: tools.picture,
+    call: (name, args, signal, about) => tools.call(name, args, { ...about, signal, inside: true }) });
+  const agent = createAgent({ api, tools, provider: () => provider, locale: currentLocale });
   pointerSpot = () => (pointer && Date.now() - pointer.at < 60000 ? pointer : null);
   let waiting = null; // a control that asked for a yes, offered to the next request
 
-  const FACT = { show: "show", read: "count", again: "search again", compare: "compare", fly_to: "fly to", follow: "follow", highlight: "highlight", isolate: "show only",
-    label: "label", shaking_outline: "shaking outline", circle: "circle", next_pass: "next pass", details: "read details of", stop_following: "stop following", undo: "undo",
-    clear_marks: "clear marks", go: "fly to", layer: "layer", action: "", control: "", script: "write code", say: "answer", ask: "ask" };
-  function stepLabel(step) {
-    const target = step.target && (step.target.kind === "item" ? `result ${step.target.number}` : step.target.kind === "named" ? step.target.name : step.target.kind);
-    const scope = step.scope && [step.scope.kind === "region" ? "in" : step.scope.kind.replaceAll("_", " "), step.scope.name, step.scope.radius_km && `${step.scope.radius_km} km`].filter(Boolean).join(" ");
-    const query = step.query ?? {};
-    const limits = [...(query.filters ?? []).map((rule) => `${rule.field} ${rule.op} ${rule.value}${rule.unit ? ` ${rule.unit}` : ""}`), query.last_hours && `last ${query.last_hours} h`,
-      query.sort && `${query.order === "asc" ? "lowest" : "highest"} ${query.sort}`, query.limit && `first ${query.limit}`, query.group_by && `by ${query.group_by}`];
-    return [FACT[step.do], step.name, step.control, target, scope, step.place, step.set === "opacity" ? `${Math.round(step.opacity * 100)}%` : step.set, step.with?.replaceAll("_", " "), ...limits]
-      .filter(Boolean).join(" · ");
-  }
-
-  async function planFor(text, earlier, signal) {
-    return getJSON(`${api}/assistant/plan`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-      body: JSON.stringify({ request: text, results: earlier, controls: catalog, locale: currentLocale(), context: { ...planner.context(), ...(waiting ? { waiting_for_yes: waiting } : {}) },
-        history: history.slice(-6).map((turn) => ({ role: turn.role, content: String(turn.text).slice(0, 400) })), ...(provider ? { provider } : {}) }) });
-  }
-
-  /** Plan, run, and put a plan right once when it named something the data does not have. */
+  /** One request, from its words to a finished answer. */
   async function carryOut(text, signal) {
-    const started = performance.now();
-    const pad = lastRun = { request: text, rounds: [], answer: null, ok: false, provider: null, usage: { input_tokens: 0, output_tokens: 0, cost_usd: 0 }, timings: { model: 0, code: 0, total: 0 } };
-    const earlier = [];
-    const count = (usage) => { for (const key of Object.keys(pad.usage)) pad.usage[key] += usage?.[key] ?? 0; };
-    for (let round = 0; round < 2 && pad.answer == null; round++) {
-      const at = performance.now();
-      const made = await planFor(text, earlier, signal);
-      signal.throwIfAborted();
-      pad.timings.model += Math.round(performance.now() - at);
-      pad.provider = made.provider;
-      count(made.usage);
-      waiting = null;
-      if (made.refused) { pad.answer = made.note; pad.refused = made.attempts; break; }
-      const calls = made.steps.map((step) => ({ name: "step", step, status: "waiting" }));
-      const entry = { code: JSON.stringify({ steps: made.steps }, null, 1), plan: true, status: "running", calls, attempts: made.attempts };
-      pad.rounds.push(entry);
+    const asked = waiting;
+    waiting = null;
+    lastRun = { request: text, rounds: [], answer: null };
+    return agent.run(text, { signal, waiting: asked, onStep(pad) {
+      lastRun = pad;
+      if (signal.aborted) return;
+      output.textContent = pad.waiting ? `${pad.waiting.note} ${tf("Going on in {seconds} seconds.", { seconds: pad.waiting.seconds })}` : plain(pad.rounds.at(-1)?.said) || t("Working…");
       paintSteps(pad);
-      const ran = performance.now();
-      const result = await planner.run(made.steps, { signal, text, onStep: (index, state) => { Object.assign(calls[index], state); if (!signal.aborted) paintSteps(pad); } });
-      pad.timings.code += Math.round(performance.now() - ran);
-      entry.status = result.ok ? "done" : "failed";
-      if (result.repair && round === 0) { earlier.push({ plan: made.plan, result: result.repair }); continue; }
-      for (const one of result.done) count(one.value?.usage);
-      // Work handed to the Director ran code of its own, which stays open to inspection under the answer.
-      const written = result.done.flatMap((one) => one.value?.rounds ?? []);
-      if (written.length) {
-        pad.rounds.push(...written);
-        paintSteps(pad);
-      }
-      pad.ok = result.ok;
-      pad.facts = result.done.some((one) => one.facts);
-      for (const one of result.done) if (one.value?.result) evidence.push(one.value.result);
-      pad.answer = result.repair ?? (result.done.filter((one) => !one.skipped).map((one) => one.note).filter(Boolean).join(" ") || "Done.");
-    }
-    // Another language, or one fact out of many: the model may reword the answer, never its numbers.
-    if (pad.facts || currentLocale() !== "en") {
-      const reworded = await getJSON(`${api}/assistant/phrase`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-        body: JSON.stringify({ request: text, answer: pad.answer.slice(0, 2000), locale: currentLocale(), ...(provider ? { provider } : {}) }) }).catch(() => null);
-      signal.throwIfAborted();
-      count(reworded?.usage);
-      if (reworded?.text && sameNumbers(reworded.text, pad.answer)) pad.answer = reworded.text;
-    }
-    pad.timings.total = Math.round(performance.now() - started);
-    return pad;
+    } }).then((pad) => (lastRun = pad)).finally(globe.settle);
   }
 
-  /** Typed steps from a voice model or a connected app: checked on the server against what this map shows, then run. */
-  async function checkSteps(written, signal) {
-    const { steps: ready } = await getJSON(`${api}/assistant/steps`, { method: "POST", headers: { "content-type": "application/json" },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]), body: JSON.stringify({ steps: written, context: planner.context() }) });
-    return ready;
-  }
-  async function runSteps(written, signal = AbortSignal.timeout(60000)) {
-    const result = await planner.run(await checkSteps(written, signal), { signal });
-    if (result.repair) throw new Error(result.repair);
-    return result.done.map((one) => one.note).filter(Boolean).join(" ") || "Done.";
-  }
-
-  const live = createLiveLink({ api, onEnd: (note) => { output.textContent = note; },
-    carryOut: async ({ steps: written = [] }) => {
-      if (!written.length) return { ok: true, note: "", state: planner.context() };
+  /** Tool calls from a connected app, as the server passed them on. They are the assistant's own tools, carried out where
+   * the person can see each one. An app runs its own code, so it is not given a place to run it here. */
+  const live = createLiveLink({ api, onEnd: (note) => { output.textContent = note; connect.textContent = t("Connect another AI app"); },
+    carryOut: async ({ calls: asked = [] }) => {
+      if (!asked.length) return { ok: true, state: tools.state() };
       if (request) return { ok: false, code: "busy", note: "The person at the map is using the assistant. Try again in a moment." };
       const mine = request = new AbortController();
       beginTurn("From a connected app");
       busy = true;
+      const calls = asked.map(({ tool, arguments: args }) => ({ name: tool, args, label: stepText(tool, args, tools.titleOf), status: "waiting" }));
+      const pad = lastRun = { request: "From a connected app", rounds: [{ calls }], answer: null };
+      output.textContent = t("Working…");
       try {
-        const ready = await checkSteps(written, mine.signal);
-        const calls = ready.map((step) => ({ name: "step", step, status: "waiting" }));
-        const pad = lastRun = { request: "From a connected app", rounds: [{ code: JSON.stringify({ steps: ready }, null, 1), plan: true, status: "running", calls }], answer: null };
+        for (const call of calls) {
+          call.status = "running";
+          paintSteps(pad);
+          try {
+            call.result = await tools.call(call.name, call.args, { signal: mine.signal, without: ["run_code"] });
+            call.status = "done";
+          } catch (error) {
+            if (mine.signal.aborted) throw error;
+            Object.assign(call, { status: "failed", note: error.message });
+          }
+          mine.signal.throwIfAborted();
+        }
         paintSteps(pad);
-        const result = await planner.run(ready, { signal: mine.signal, onStep: (index, state) => { Object.assign(calls[index], state); paintSteps(pad); } });
-        const note = pad.answer = result.repair ?? result.done.map((one) => one.note).filter(Boolean).join(" ");
-        output.textContent = note;
+        const failed = calls.filter((call) => call.status === "failed");
+        output.textContent = pad.answer = failed.length ? failed.map((call) => call.note).join(" ") : t("Done.");
         if (steps.isConnected) output.after(steps);
-        return { ok: result.ok, note, state: planner.context(), steps: result.done.map(({ step, ok, skipped, note, value }) => {
-          const found = value?.result;
-          return { do: step.do, ok, skipped: Boolean(skipped), note, ...(found ? { matched: found.matched, examined: found.examined, returned: found.returned, coverage: found.coverage, result_id: found.result_id,
-            drawn: step.do === "show" || step.do === "again" ? Object.values(results.current?.pins ?? {}).reduce((sum, [rows]) => sum + rows.length, 0) : 0 } : {}) };
-        }) };
+        agent.remember("(a connected app worked on the map)", calls.map((call) => `${call.label}: ${call.status}`).join("; "));
+        return { ok: !failed.length, calls: calls.map((call) => ({ tool: call.name, ok: call.status === "done", ...(call.status === "done" ? { result: clip(call.result ?? { done: true }, 24000) } : { error: call.note }) })), state: tools.state() };
       } catch (error) {
         const stopped = mine.signal.aborted;
         if (!stopped) output.textContent = error.message;
-        return { ok: false, code: stopped ? "cancelled" : "invalid_arguments", note: stopped ? "The person at the map started something else, so this stopped." : error.message, state: planner.context() };
+        return { ok: false, code: stopped ? "cancelled" : "failed", note: stopped ? "The person at the map started something else, so this stopped." : error.message, state: tools.state() };
       } finally {
+        globe.settle();
         if (request === mine) { request = null; busy = false; }
       }
     } });
@@ -1518,6 +1385,11 @@ export function createAssistant(app, { api, say }) {
   async function ask(text) {
     text = text.trim();
     if (!text) return;
+    await providerReady;
+    // Whether an AI can answer is read now, not remembered. Without one this is a basic search, decided before any
+    // plan exists, and the words are not kept to be run later.
+    await refreshProviders(ready() ? 10000 : 1500);
+    if (!ready()) return basicAsk(text);
     // A newer request replaces the one under way: its model call, searches and flights stop, and it says nothing more.
     if (request) {
       request.abort();
@@ -1527,44 +1399,32 @@ export function createAssistant(app, { api, say }) {
     beginTurn(text);
     busy = true;
     picker.disabled = true;
+    if (input.value.trim() === text) input.value = "";
     try {
-      await providerReady;
-      // The local model may still be loading: wait for it, so nobody has to ask twice.
-      if (provider === "local" && !["ready", "error", "disabled"].includes(local.state)) {
-        if (local.state === "idle") void prepareLocal();
-        bar.classList.add("is-busy");
-        output.textContent = "Getting the local AI ready…";
-        for (const until = Date.now() + 120000; provider === "local" && !["ready", "error", "disabled"].includes(local.state) && Date.now() < until;) {
-          await new Promise((resolve) => setTimeout(resolve, 150));
-          if (mine.signal.aborted) return;
-        }
-      }
-      if (!provider || (provider === "local" && local.state !== "ready")) {
-        throw new Error(provider === "local" ? (local.state === "error" ? modelStatus.textContent : "Local AI is getting ready. Ask again in a moment.")
-          : "The assistant needs an AI: start the local AI, or add OPENAI_API_KEY or GEMINI_API_KEY to .env.");
-      }
       showOrb(`“${text}”`, true);
       bar.classList.add("is-busy");
       output.textContent = "Thinking…";
-      cleared = held;
-      held = new Set();
+      dispatcher.begin();
       evidence = [];
       const pad = await carryOut(text, mine.signal);
       if (mine.signal.aborted) return;
-      cleared = new Set();
+      dispatcher.end();
       warmedAt = Date.now();
       meter(pad.usage);
-      output.textContent = pad.answer;
+      output.textContent = plain(pad.answer);
       if (steps.isConnected) output.after(steps);
       showEvidence(evidence);
-      history.push({ role: "user", text }, { role: "assistant", text: pad.answer });
-      if (history.length > 16) history.splice(0, history.length - 16);
       showOrb(pad.answer, false);
       if (voiceUsed) await speak(pad.answer);
       setTimeout(() => { if (!listening) orb.hidden = true; }, 4500);
     } catch (error) {
       if (mine.signal.aborted) return;
-      output.textContent = error.message;
+      // The request failed as a whole. It is not tried again as something simpler, and the words go back in the box.
+      const finished = (lastRun?.request === text ? lastRun.rounds : []).flatMap((round) => round.calls).filter((call) => call.status === "done").map((call) => call.label);
+      const note = [error.message, finished.length ? `Done before it stopped: ${finished.join("; ")}.` : "Nothing was changed."].join(" ");
+      output.textContent = note;
+      input.value ||= text;
+      readAt = 0;
       showOrb(error.message, false);
       setTimeout(() => { if (!listening) orb.hidden = true; }, 4500);
     } finally {
@@ -1583,9 +1443,9 @@ export function createAssistant(app, { api, say }) {
     // During a live voice session, typing joins that conversation.
     const text = input.value.trim();
     if (!text) return;
-    input.value = "";
     const before = output.textContent;
     if (realtime?.sendText(text)) {
+      input.value = "";
       output.textContent = before;
       beginTurn(text);
       return;
@@ -1674,7 +1534,7 @@ export function createAssistant(app, { api, say }) {
   function pauseRecognition() { if (conversation && listening) { paused = true; try { recognition.abort(); } catch { /* ignore */ } } }
   function resumeRecognition() { if (conversation && paused) { paused = false; setTimeout(() => start({ continuous: true }), 250); } }
 
-  const realtime = createRealtimeVoice({ api, bar: foot, output, context, beforeStart: () => {
+  const realtime = createRealtimeVoice({ api, bar: foot, output, beforeStart: () => {
     conversation = false;
     pushing = false;
     voiceUsed = false;
@@ -1682,7 +1542,7 @@ export function createAssistant(app, { api, say }) {
     speechSynthesis?.cancel();
     orb.hidden = true;
     mic.classList.remove("is-on");
-  }, tools: ACTIONS });
+  }, act: async (name, args, signal) => clip(await tools.call(name, args, { signal }) ?? { done: true }, 8000) });
 
 
   function endConversation() {
@@ -1739,5 +1599,6 @@ export function createAssistant(app, { api, say }) {
   }
 
   return { ask, openSelection, open: openBar, actions: ACTIONS, restoreFilter, extend, placemarks, attach,
-    operate: (step) => operator.operate(step), read: () => reader.read(), run: (code, options) => runner.run(code, options), get lastRun() { return lastRun; } };
+    operate: (step) => operator.operate(step), read: () => reader.read(), get lastRun() { return lastRun; },
+    tools, canvas };
 }

@@ -10,7 +10,7 @@ export const TOPICS = [
   ["aircraft", "Aircraft", "plane", 0, ["flights", "military-flights", "emergency-squawks", "gliders", "sdr", "open-sky"]],
   ["ships", "Ships and ferries", "ship", 0, ["baltic-ais", "norway-ships", "wa-ferries", "finnish-port-calls", "ais", "commons-ships", "denmark-ais-archive"]],
   ["trains", "Trains, buses and bikes", "train", 0, ["rail", "belgian-rail", "transit", "bikeshare", "scooters", "delhi-transit"]],
-  ["satellites", "Satellites and the ISS", "satellite", 0, ["satellites", "iss", "sat-stations", "sat-imaging", "sat-weather", "sat-gnss", "sat-telecom", "sat-starlink", "sat-debris", "sat-active", "sat-classified", "satnogs", "nasa-isslive"]],
+  ["satellites", "Satellites and space stations", "satellite", 0, ["satellites", "iss", "sat-stations", "sat-imaging", "sat-weather", "sat-gnss", "sat-telecom", "sat-starlink", "sat-debris", "sat-active", "sat-classified", "satnogs", "nasa-isslive"]],
   ["quakes", "Earthquakes", "quake", 1, ["earthquakes", "emsc-quakes", "japan-quakes", "nz-quakes", "earthscope-seismic-stations", "home-seismometers", "tectonic-plate-boundaries", "india-earthquake-reports"]],
   ["volcanoes", "Volcanoes", "volcano", 1, ["global-volcanoes", "volcano-alerts", "nz-volcanoes", "volcanic-so2", "library-gvp-holocene-volcanoes"]],
   ["fires", "Fires and smoke", "fire", 1, ["active-fires", "canada-active-fires", "fire-perimeters", "nsw-fires", "smoke-plumes"]],

@@ -11,6 +11,7 @@ from functools import lru_cache
 from threading import Lock
 
 from app.core.config import DATA_DIR
+from app.services import geography
 from app.services.building_mvt import point_features
 from app.services.feeds.geo import point
 from app.services.feeds.http import FeedError
@@ -170,6 +171,29 @@ def country_scope(query):
 
 
 @lru_cache(maxsize=1)
+def country_places():
+    """Every country with the middle of its largest part and a zoom that fits that part on the screen."""
+    names = {}
+    for name, code in countries().items():
+        names.setdefault(code, set()).add(name)
+    # CLDR writes "Trinidad & Tobago". England and Scotland carry the United Kingdom's code, whose names belong to the
+    # largest of them.
+    short = {re.sub(r" and ", " ", name): code for name, code in countries().items()}
+    code_of = lambda name: country_code(name) or short.get(re.sub(r" and ", " ", fold(name)))  # noqa: E731
+    rows = sorted(geography.countries_at(), key=lambda row: -row[4])
+    own = {name: code_of(name) for name, *_ in rows}
+    taken, named = set(own.values()), set()
+    out = []
+    for name, others, lat, lon, span_km in rows:
+        code = own[name] or next((found for found in map(code_of, others) if found and found not in taken), "")
+        called = {fold(name).removeprefix("the ")} | (set() if code in named and code else names.get(code) or {fold(one) for one in others})
+        taken.add(code)
+        named.add(code)
+        out.append((called, name, lat, lon, round(min(10, max(2, math.log2(40075 / max(span_km, 1)))), 1), code))
+    return out
+
+
+@lru_cache(maxsize=1)
 def landmark_index():
     with gzip.open(DATA_DIR / "places" / "landmarks.json.gz", "rt", encoding="utf-8") as source:
         rows = json.load(source)["rows"]
@@ -250,10 +274,11 @@ def drop_copies(matches):
     """Wikidata also holds the cities and airports the other packs list (Paris, DFW). Those rows carry
     population, codes and the right zoom, so the Wikidata copy a few hundred metres away is dropped."""
     anchors = [(lat, lon, fold(name), kind) for _, _, lat, lon, name, _, kind, *_ in matches if kind != "landmark"]
+    nations = {(fold(match[4]), match[8]) for match in matches if match[6] == "country"}
 
     def copy(match):
-        _, _, lat, lon, name, _, kind, *_ = match
-        return kind == "landmark" and any(
+        _, _, lat, lon, name, _, kind, _, country = match
+        return kind == "landmark" and ((fold(name), country) in nations) or kind == "landmark" and any(
             abs(lat - other_lat) < 0.03 and abs(lon - other_lon) < 0.03
             and (other_kind == "airport" or fold(name) == other_name)
             for other_lat, other_lon, other_name, other_kind in anchors)
@@ -311,6 +336,11 @@ def place_matches(query, needle):
         matches.append((rank, 25 * math.log10(max(1, population)), lat, lon, name,
                         f"City · {country} · population {population:,}", "city", 11, country))
 
+    said = needle.removeprefix("the ")
+    for label, name, lat, lon, zoom, country in country_places():
+        # A country is what its bare name means: "India" is not the Indian Ocean, nor Indiana.
+        if said in label or (len(said) >= 3 and any(one.startswith(said) for one in label)):
+            matches.append((0 if said in label else 3, 400, lat, lon, name, "Country", "country", zoom, country))
     for rank, row in landmark_matches(needle):
         name, lat, lon, sitelinks, kind, country = row[:6]
         subtitle = " · ".join(part for part in (kind[:1].upper() + kind[1:] or "Landmark", country, "Wikidata") if part)

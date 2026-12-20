@@ -366,6 +366,23 @@ def _countries():
     return [Area(_called(row), "country", _area(at)[0]) for at, row in enumerate(_pack()[0]) if row["g"] == "country"]
 
 
+def countries_at():
+    """(name, other names, latitude, longitude, size in km) of each country's largest part."""
+    out = []
+    for at, row in enumerate(_pack()[0]):
+        if row["g"] != "country":
+            continue
+        def size(ring):
+            x, y = (ring[:, 0] - ring[0, 0]) * np.cos(np.radians(ring[:, 1].mean())), ring[:, 1] - ring[0, 1]
+            return abs(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
+        ring = max((part[0] for part in _area(at)[0]), key=size)
+        west, east, south, north = ring[:, 0].min(), ring[:, 0].max(), ring[:, 1].min(), ring[:, 1].max()
+        lat, lon = float(south + north) / 2, float(west + east) / 2
+        out.append((row["n"], row.get("a", []), lat, (lon + 180) % 360 - 180,
+                    111 * float(max(north - south, (east - west) * np.cos(np.radians(lat))))))
+    return out
+
+
 def countries_of(lons, lats):
     """The country each point lies in, or None at sea."""
     lons, lats = np.asarray(lons, dtype=float), np.asarray(lats, dtype=float)

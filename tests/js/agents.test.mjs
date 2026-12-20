@@ -1,120 +1,14 @@
-// The assistant's agents: the Director (the AI writes code, nothing decides before it), the runner that carries
-// the sandbox's calls out, the Operator and the State Reader. The sandbox itself runs in a real browser: smoke
-// check agent_sandbox_is_sealed.
+// What carries out a checked request in the page: the dispatcher, the Operator and the State Reader.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDirector } from "../../app/views/static/earth/agent-director.js";
-import { clip, createRunner, extractCode } from "../../app/views/static/earth/agent-runner.js";
+import { checkArguments, createDispatcher } from "../../app/views/static/earth/dispatch.js";
 import { pickOption, pickNode, wantedState } from "../../app/views/static/earth/agent-operator.js";
 import { cameraMoved, diff } from "../../app/views/static/earth/agent-state.js";
-import { codeName, resolveField } from "../../app/views/static/earth/analyst.js";
+import { codeName } from "../../app/views/static/earth/globe-results.js";
 
-test("layer fields have one code-style name the AI's code and the analyst both accept", () => {
+test("layer fields have one code-style name", () => {
   assert.equal(codeName("Depth (km)"), "depth_km");
   assert.equal(codeName("Barometric altitude (ft)"), "barometric_altitude_ft");
-  assert.equal(resolveField("depth_km", [{ key: "Magnitude" }, { key: "Depth (km)" }]), "Depth (km)");
-});
-
-test("code is read from a reply, even one cut off", () => {
-  assert.deepEqual(extractCode("```js\nawait app.use('a', true);\nreturn 'ok';\n```"), { code: "await app.use('a', true);\nreturn 'ok';", text: "" });
-  assert.equal(extractCode("Sure:\n```javascript\nreturn 1\n```").code, "return 1");
-  assert.equal(extractCode("```js\nawait app.camera({action:").code, "await app.camera({action:");
-  assert.deepEqual(extractCode("Hello there."), { code: null, text: "Hello there." });
-});
-
-test("long results are cut to their first items", () => {
-  const many = Array.from({ length: 500 }, (_, at) => ({ title: `quake ${at}`, depth_km: at }));
-  const text = clip(many, 800);
-  assert.ok(text.length <= 800 && text.includes("quake 0") && /first \d+ of 500/.test(text));
-  assert.equal(clip("short"), "short");
-});
-
-// A fake sandbox: runs the code with an `app` that messages the runner, as the real worker does.
-function fakeWorker() {
-  const worker = { posted: [], terminate() { worker.ended = true; } };
-  worker.postMessage = async (message) => {
-    if (message.type === "reply") return worker.pending.get(message.id)?.(message);
-    if (message.type !== "run") return;
-    worker.pending = new Map();
-    let next = 0;
-    const call = (name, args) => new Promise((resolve, reject) => {
-      const id = ++next;
-      worker.pending.set(id, (reply) => (reply.error ? reject(new Error(reply.error)) : resolve(reply.value)));
-      worker.onmessage({ data: { type: "call", id, name, args } });
-    });
-    const app = { use: (id, value) => call("use", [id, value]), do: (name, args) => call("do", [name, args]), forever: () => new Promise(() => {}) };
-    try {
-      const value = await new (async () => {}).constructor("app", message.code)(app);
-      worker.onmessage({ data: { type: "done", value } });
-    } catch (error) { worker.onmessage({ data: { type: "error", message: error.message } }); }
-  };
-  return worker;
-}
-
-test("the runner carries out the code's calls and reports each one", async () => {
-  const used = [];
-  const runner = createRunner({ url: "x", makeWorker: fakeWorker, handlers: {
-    use: async (id, value) => { used.push([id, value]); return { ok: true, note: "It is on." }; },
-    do: async (name) => { throw new Error(`app.${name} does not exist.`); },
-  } });
-  const done = await runner.run("await app.use('globe.seafloor', true); return 'Sea floor on.';");
-  assert.equal(done.ok, true);
-  assert.equal(done.value, "Sea floor on.");
-  assert.deepEqual(used, [["globe.seafloor", true]]);
-  assert.deepEqual(done.calls.map((call) => [call.name, call.status]), [["use", "done"]]);
-  const failed = await runner.run("await app.do('time.warp', {}); return 'never';");
-  assert.equal(failed.ok, false);
-  assert.match(failed.error, /time\.warp does not exist/);
-  const slow = await createRunner({ url: "x", makeWorker: fakeWorker, handlers: {}, timeout: 50 }).run("await app.forever();");
-  assert.match(slow.error, /stopped/);
-});
-
-test("the Director: the AI's code runs, data and errors go back to it, and its sentence is the answer", async () => {
-  const asked = [];
-  const replies = [
-    "```js\nreturn {count: 3};\n```",
-    "```js\nawait app.oops();\n```",
-    "```js\nreturn 'Three earthquakes.';\n```",
-  ];
-  const results = [{ ok: true, value: { count: 3 }, calls: [{ name: "features", args: ["earthquakes"], status: "done", count: 3, fields: ["title", "depth_km"] }], ms: 5 },
-    { ok: false, error: "TypeError: app.oops is not a function", calls: [], ms: 1 }, { ok: true, value: "Three earthquakes.", calls: [], ms: 1 }];
-  const director = createDirector({
-    think: async (turn) => { asked.push(structuredClone(turn)); return { reply: replies.shift(), usage: { input_tokens: 10, output_tokens: 5, cost_usd: 0 } }; },
-    runner: { run: async () => results.shift() },
-  });
-  const pad = await director.run("hw many quakes");
-  assert.equal(pad.answer, "Three earthquakes.");
-  assert.equal(pad.rounds.length, 3);
-  assert.equal(pad.usage.input_tokens, 30);
-  assert.match(asked[1].steps[0].result, /\{"count":3\}\nLayer earthquakes: 3 items with fields title, depth_km/);
-  assert.match(asked[2].steps[1].result, /^Error: TypeError: app\.oops is not a function/);
-  assert.equal(asked[2].final, false);
-});
-
-test("the Director answers in plain words when the AI does, and gives up after its last round", async () => {
-  const plain = await createDirector({ think: async () => ({ reply: "Hello! Ask me anything about the globe." }), runner: { run: async () => assert.fail("no code to run") } }).run("hi");
-  assert.equal(plain.answer, "Hello! Ask me anything about the globe.");
-  const finals = [];
-  const stuck = await createDirector({ rounds: 3, think: async (turn) => { finals.push(turn.final); return { reply: "```js\nreturn {more: true};\n```" }; },
-    runner: { run: async () => ({ ok: true, value: { more: true }, calls: [], ms: 1 }) } }).run("loop");
-  assert.deepEqual(finals, [false, false, true]);
-  assert.match(stuck.answer, /could not finish/);
-});
-
-test("the Director does not take a sentence from code whose call failed, and says what failed when out of rounds", async () => {
-  const failed = { name: "do", args: ["show_on_map", { what: "hyderabad" }], status: "failed", note: "I have no data called “hyderabad”." };
-  const asked = [];
-  const replies = ["```js\nawait app.show_on_map({what: 'hyderabad'});\nreturn 'Hyderabad shown on the map.';\n```",
-    "```js\nawait app.fly_to_place({place: 'Hyderabad, Pakistan'});\nreturn 'Flying to Hyderabad, Pakistan.';\n```"];
-  const results = [{ ok: true, value: "Hyderabad shown on the map.", calls: [failed], ms: 1 },
-    { ok: true, value: "Flying to Hyderabad, Pakistan.", calls: [{ name: "do", args: ["fly_to_place"], status: "done" }], ms: 1 }];
-  const pad = await createDirector({ think: async (turn) => { asked.push(structuredClone(turn)); return { reply: replies.shift() }; },
-    runner: { run: async () => results.shift() } }).run("show me hyderabad");
-  assert.equal(pad.answer, "Flying to Hyderabad, Pakistan.");
-  assert.match(asked[1].steps[0].result, /^Hyderabad shown on the map\.\nBut these calls went like this:\napp\.do\("show_on_map".*failed: I have no data called “hyderabad”\./s);
-  const out = await createDirector({ rounds: 2, think: async () => ({ reply: "```js\nawait app.show_on_map({}); return 'Done.';\n```" }),
-    runner: { run: async () => ({ ok: true, value: "Done.", calls: [failed], ms: 1 }) } }).run("show me hyderabad");
-  assert.equal(out.answer, "I have no data called “hyderabad”.");
 });
 
 test("the Operator picks the option and the element meant", () => {
@@ -142,4 +36,39 @@ test("the State Reader sees what changed", () => {
   assert.deepEqual(diff(at(true), at(false)), ["app.labels", "controls.view.labels"]);
   assert.ok(!cameraMoved({ lat: 10, lon: 20, height: 5000, heading: 0, pitch: -90 }, { lat: 10.00001, lon: 20, height: 5001, heading: 0.4, pitch: -90 }));
   assert.ok(cameraMoved({ lat: 10, lon: 20, height: 5000, heading: 0, pitch: -90 }, { lat: 10.1, lon: 20, height: 5000, heading: 0, pitch: -90 }));
+});
+
+const SPECS = { set_optics: { order: ["mode"], required: ["mode"], properties: { mode: { type: "string", enum: ["off", "nvg"] } } },
+  navigate: { order: ["to", "from", "drive"], required: ["to"], properties: { to: { type: "string" }, from: { type: "string" }, drive: { type: "boolean" } } },
+  population_near: { order: ["radius_km"], required: [], properties: { radius_km: { type: "number", minimum: 0.1, maximum: 100 } } } };
+
+test("the dispatcher runs only a listed action with the arguments its list allows", async () => {
+  const ran = [], results = [];
+  const actions = { set_optics: (args) => { ran.push(args); return { note: "Night vision on." }; }, navigate: () => ran.push("navigate"), clear_everything: () => ran.push("private") };
+  const { act } = createDispatcher({ actions, specs: async () => SPECS, operator: {}, onResult: (value) => results.push(value) });
+  assert.deepEqual(await act("set_optics", { mode: "nvg" }), { note: "Night vision on." });
+  assert.equal(results.length, 1);
+  for (const [name, args, said] of [["clear_everything", {}, /no action called/], ["constructor", {}, /no action called/], ["__proto__", {}, /no action called/], ["population_near", {}, /no action called/],
+    ["set_optics", {}, /needs mode/], ["set_optics", { mode: "x-ray" }, /not allowed; use one of off, nvg/], ["set_optics", { mode: "nvg", script: "alert(1)" }, /has no script/],
+    ["navigate", { to: 4 }, /to must be a string/], ["navigate", { to: "Lyon", drive: "yes" }, /drive must be a boolean/], ["navigate", "Lyon", /named arguments/]]) {
+    await assert.rejects(act(name, args), said, `${name} ${JSON.stringify(args)}`);
+  }
+  assert.deepEqual(ran, [{ mode: "nvg" }], "nothing refused was started");
+  assert.throws(() => checkArguments("population_near", SPECS.population_near, { radius_km: 5000 }), /between 0.1 and 100/);
+});
+
+test("a control that needs a yes waits for the next request, and the yes covers only that control", async () => {
+  const worked = [];
+  const operator = { operate: async ({ control, confirmed }) => (confirmed ? (worked.push(control), { ok: true, note: "Done." }) : { needsConfirm: true, note: "Are you sure?" }) };
+  const dispatcher = createDispatcher({ actions: {}, specs: async () => ({}), operator });
+  dispatcher.begin();
+  assert.equal((await dispatcher.use("app.reset")).needs, "yes");
+  assert.equal((await dispatcher.use("app.reset")).needs, "yes", "not in the request that raised it");
+  dispatcher.begin();
+  assert.equal((await dispatcher.use("app.other")).needs, "yes");
+  assert.equal((await dispatcher.use("app.reset")).ok, true);
+  dispatcher.begin();
+  dispatcher.begin();
+  assert.equal((await dispatcher.use("app.other")).needs, "yes", "an old yes does not last");
+  assert.deepEqual(worked, ["app.reset"]);
 });
