@@ -39,6 +39,16 @@ def test_long_routes_are_simplified_but_keep_their_ends():
     assert simplify(line[:50]) == line[:50], "short routes are left alone"
 
 
+def test_route_detail_budget_preserves_turns_and_extra_coordinates():
+    from app.services.feeds.tools import simplify
+
+    # Six legs with small alternating GPS errors. Raising the tolerance should
+    # discard that noise without dropping any bend or changing the third value.
+    line = [[i * .001, abs(i % 120 - 60) * .001 + (i % 2) * .0002, i] for i in range(361)]
+    assert simplify(line, limit=8) == line[::60]
+    assert simplify(line[::-1], limit=8) == line[::-60]
+
+
 def test_long_drives_are_allowed(app_client):
     # Agra to Hyderabad is about 1,100 km in a straight line: a drive, not a flight. (Upstream is refused here,
     # so the answer is the readable 502, not the old 422 distance refusal.)
