@@ -5611,7 +5611,7 @@ def measurement_averages_and_vehicle_counts(base, page, ctx):
                 layers.setStyle(id, 'hexcount');
                 layers.setLayer(id, true);
             }""", layer)
-            page.wait_for_function("id => window.earth.layers.state(id)?.agg?.ground?.ready", arg=layer)
+            page.wait_for_function("id => window.earth.layers.state(id)?.agg?.current?.length", arg=layer)
             picked = page.evaluate("""() => {
                 const { earth, Cesium } = window.earth;
                 const pixel = Cesium.SceneTransforms.worldToWindowCoordinates(earth.scene, Cesium.Cartesian3.fromDegrees(-97.3, 32.8));

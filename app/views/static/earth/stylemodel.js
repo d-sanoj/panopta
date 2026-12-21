@@ -13,8 +13,8 @@ export const STYLE_NAMES = {
   column: "Columns by value",
   altitude: "Height stems",
   cluster: "Clusters with counts",
-  hexcount: "Hexagons by count",
-  hexvalue: "Hexagons by average value",
+  hexcount: "Bubbles by count",
+  hexvalue: "Bubbles by average value",
   heat: "Heat map",
   hex3d: "3D hexagons by count",
   aurora: "Animated forecast curtains",
@@ -464,6 +464,170 @@ export function hexbin(points, size) {
     if (Number.isFinite(value)) { bin.sum += value; bin.valued += 1; }
   }
   return [...bins.values()];
+}
+
+// --- Nested bubbles: the count and average views ---------------------------------------------
+// One fixed grid of Web Mercator squares for the whole world, the same squares as map tiles: each
+// step down splits a square into exactly four. Every square with data is one bubble at the average
+// position of its own points, so zooming in breaks a bubble into its own children (never a new,
+// unrelated grid) and the bubbles stay where the data is. Nothing here depends on the camera or on
+// what was loaded, so the same data always gives the same bubbles.
+
+export const BUBBLE = {
+  target: 56, // pixels across a square when its step is chosen
+  maxLevel: 20, // squares about 38 m across at the equator
+  fill: 0.47, // the biggest bubble's radius, as a share of its square
+  dot: 7, // the most pixels one point may add to a radius (sqrt scale), so lone points stay dots
+  min: 2.2, // the smallest radius in pixels
+};
+const EARTH_CIRCUMFERENCE = 40075016.686;
+/** Web Mercator position from 0 to 1, west to east and north to south. */
+export const tileX = (lon) => (lon + 180) / 360;
+export const tileY = (lat) => {
+  const l = Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * RAD;
+  return (1 - Math.log(Math.tan(Math.PI / 4 + l / 2)) / Math.PI) / 2;
+};
+export const latOfTileY = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD;
+/** Ground width in metres of a square at `level` at latitude `lat`. */
+export const squareMeters = (level, lat) => (EARTH_CIRCUMFERENCE * Math.cos(lat * RAD)) / 2 ** level;
+
+// Interleaves the low 16 bits of v with zeros, for Morton (Z-order) keys.
+function spread(v) {
+  v &= 0xffff;
+  v = (v | (v << 8)) & 0x00ff00ff;
+  v = (v | (v << 4)) & 0x0f0f0f0f;
+  v = (v | (v << 2)) & 0x33333333;
+  return (v | (v << 1)) & 0x55555555;
+}
+
+/**
+ * The points ([lon, lat, value?]) a layer's bubbles are built from, packed and sorted once along a
+ * Z-order curve through the finest squares. In that order the points of any square, at any step, sit
+ * next to each other, so a step is binned in one pass with no lookups. `average` layers size their
+ * bubbles by readings and colour them by the mean.
+ */
+export function bubbleTree(rows, average = false) {
+  const n = rows.length, top = 2 ** BUBBLE.maxLevel;
+  const xs = new Float64Array(n), ys = new Float64Array(n), vs = new Float64Array(n);
+  const index = new Int32Array(n), gx = new Int32Array(n), gy = new Int32Array(n);
+  const hi = new Uint32Array(n), lo = new Uint32Array(n);
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const [lon, lat, value] = rows[i];
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > MAX_LAT) continue;
+    const x = tileX(Math.max(-180, Math.min(180, lon))), y = tileY(lat);
+    const ix = Math.min(top - 1, Math.floor(x * top)), iy = Math.min(top - 1, Math.floor(y * top));
+    xs[k] = x; ys[k] = y; gx[k] = ix; gy[k] = iy;
+    vs[k] = value === null || value === undefined || value === "" ? NaN : Number(value);
+    lo[k] = (spread(ix) | (spread(iy) << 1)) >>> 0;
+    hi[k] = spread(ix >>> 16) | (spread(iy >>> 16) << 1);
+    index[k++] = i;
+  }
+  // A stable radix sort on the 40-bit keys: four passes, no comparisons.
+  let order = new Uint32Array(k), spare = new Uint32Array(k);
+  for (let i = 0; i < k; i++) order[i] = i;
+  const tally = new Uint32Array(2048);
+  for (const [digits, shift, bits] of [[lo, 0, 11], [lo, 11, 11], [lo, 22, 10], [hi, 0, 8]]) {
+    const mask = (1 << bits) - 1;
+    tally.fill(0);
+    for (let i = 0; i < k; i++) tally[(digits[order[i]] >>> shift) & mask]++;
+    for (let d = 0, sum = 0; d <= mask; d++) { const c = tally[d]; tally[d] = sum; sum += c; }
+    for (let i = 0; i < k; i++) { const p = order[i]; spare[tally[(digits[p] >>> shift) & mask]++] = p; }
+    [order, spare] = [spare, order];
+  }
+  return { xs, ys, vs, index, gx, gy, order, length: k, average, levels: [], refs: [] };
+}
+
+/**
+ * The bubbles at one step, for the squares that touch `cover` ({ x0, x1, y0, y1 } from 0 to 1, or
+ * nothing for the world): { level, size, cells (biggest first), map (key → cell), ref }. A cell has its
+ * square (ix, iy), its points (n), its readings (m), their mean, low and high, its centroid (x, y),
+ * the box around its points (x0..y1), its weight (n, or m for averages) and `first`, the row of its
+ * first point. `ref` is the 97th percentile weight over the whole world, the weight that gets the
+ * biggest bubble, so panning never resizes anything. One pass over the points; the world's steps are kept.
+ */
+export function bubbleLevel(tree, level, cover = null) {
+  const world = !cover || cover.world;
+  if (world && tree.levels[level]) return tree.levels[level];
+  const size = 2 ** level, shift = BUBBLE.maxLevel - level;
+  const { xs, ys, vs, index, gx, gy, order, average } = tree;
+  let sx0 = 0, sx1 = size - 1, sy0 = 0, sy1 = size - 1;
+  if (!world) {
+    sx0 = Math.floor(cover.x0 * size); sx1 = Math.floor(cover.x1 * size);
+    sy0 = Math.floor(cover.y0 * size); sy1 = Math.floor(cover.y1 * size);
+  }
+  const weights = tree.refs[level] === undefined ? [] : null;
+  const cells = [], map = new Map();
+  const n = tree.length;
+  for (let i = 0; i < n;) {
+    const p = order[i], ix = gx[p] >> shift, iy = gy[p] >> shift;
+    let j = i + 1;
+    while (j < n && gx[order[j]] >> shift === ix && gy[order[j]] >> shift === iy) j++;
+    if (ix >= sx0 && ix <= sx1 && iy >= sy0 && iy <= sy1) {
+      let x = 0, y = 0, x0 = 1, x1 = 0, y0 = 1, y1 = 0, m = 0, sum = 0, low = Infinity, high = -Infinity;
+      for (let r = i; r < j; r++) {
+        const q = order[r], qx = xs[q], qy = ys[q], v = vs[q];
+        x += qx; y += qy;
+        if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
+        if (v === v) { m++; sum += v; if (v < low) low = v; if (v > high) high = v; }
+      }
+      const count = j - i, weight = average ? m : count;
+      if (weight) {
+        const cell = { ix, iy, n: count, m, x: x / count, y: y / count, sum, low, high, x0, x1, y0, y1, first: index[p], mean: m ? sum / m : null, weight };
+        cells.push(cell);
+        map.set(ix * size + iy, cell);
+      }
+      if (weights && weight) weights.push(weight);
+    } else if (weights) {
+      let weight = j - i;
+      if (average) { weight = 0; for (let r = i; r < j; r++) if (vs[order[r]] === vs[order[r]]) weight++; }
+      if (weight) weights.push(weight);
+    }
+    i = j;
+  }
+  if (weights) {
+    const sorted = Uint32Array.from(weights).sort();
+    tree.refs[level] = Math.max(1, sorted.length ? sorted[Math.floor((sorted.length - 1) * 0.97)] : 1);
+  }
+  cells.sort((a, b) => b.weight - a.weight);
+  const result = { level, size, cells, map, ref: tree.refs[level] };
+  if (world) tree.levels[level] = result;
+  return result;
+}
+
+/** The cell at a coarser step that holds `cell` (from step `level`). */
+export function bubbleParent(cell, level, coarse) {
+  const shift = level - coarse.level;
+  return coarse.map.get((cell.ix >> shift) * coarse.size + (cell.iy >> shift));
+}
+
+/**
+ * A bubble's radius in pixels at the size its step was chosen for: area grows with the weight, the
+ * biggest fill most of their square, and a lone point stays a small dot however sparse the layer.
+ */
+export function bubbleRadius(weight, ref) {
+  const most = BUBBLE.fill * BUBBLE.target;
+  const perPoint = Math.min(most / Math.sqrt(ref), BUBBLE.dot);
+  return Math.max(BUBBLE.min, Math.min(most, perPoint * Math.sqrt(weight)));
+}
+
+/**
+ * The step whose squares come out about BUBBLE.target pixels across, given the ground metres per
+ * pixel at latitude `lat`. It changes only once the view is well past the next step, so a camera
+ * resting between two steps does not flicker.
+ */
+export function bubbleStep(metersPerPixel, lat = 0, current = 0) {
+  const exact = Math.log2((EARTH_CIRCUMFERENCE * Math.max(0.05, Math.cos(lat * RAD))) / (BUBBLE.target * Math.max(1e-3, metersPerPixel)));
+  if (!Number.isFinite(exact)) return current || 1;
+  let level = current || Math.round(exact);
+  if (Math.abs(exact - level) > 0.62) level = Math.round(exact);
+  return Math.max(1, Math.min(BUBBLE.maxLevel, level));
+}
+
+/** 0..1 along the colour ramp: counts on a log scale against the step's big cells, averages on the plan's range. */
+export function bubbleTone(cell, ref, plan) {
+  if (plan?.average) return 0.12 + 0.88 * normalize(cell.mean, plan.low, plan.high);
+  return 0.1 + 0.9 * Math.min(1, Math.log1p(cell.n) / Math.log1p(Math.max(12, ref * 1.4)));
 }
 
 /** The six corners of a hexagon from hexbin, as [lon, lat] pairs. */

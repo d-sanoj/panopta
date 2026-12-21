@@ -1,10 +1,12 @@
-// Draws a point layer as a summary of its markers: clusters with counts, hexagons by count or by
-// average value, or a heat map. The binning is in stylemodel.js; the heat map is painted in a worker
-// so a big layer never stalls the globe. Summaries are rebuilt only when the data changes or the view
-// settles somewhere that needs other cells, never while the camera moves.
+// Draws a point layer as a summary of its markers: clusters with counts, nested bubbles by count or by
+// average value (bubbles.js), 3D hexagons, or a heat map. The binning is in stylemodel.js; the heat map
+// is painted in a worker so a big layer never stalls the globe. Summaries are rebuilt only when the
+// data changes or the view settles somewhere that needs other cells, never while the camera moves
+// (the bubbles also split and merge as the zoom passes each step of their grid).
 
 import { Cesium } from "./scene.js";
 import { curtains } from "./aurora.js";
+import { createBubbles } from "./bubbles.js";
 import * as icons from "./icons.js";
 import { glyphFor, featureKind, hasKinds } from "./glyphmap.js";
 import { kindColor } from "./palette.js";
@@ -58,6 +60,7 @@ export function createStyler(earth, { place, unplace, settle }) {
     const dx = (east - west) * pad, dy = (north - south) * pad;
     return { west: Math.max(-180, west - dx), east: Math.min(180, east + dx), south: Math.max(-85, south - dy), north: Math.min(85, north + dy) };
   }
+  const bubbles = createBubbles(earth, { viewRect });
   const inside = (rect, lon, lat) => lon >= rect.west && lon <= rect.east && lat >= rect.south && lat <= rect.north;
   const covers = (outer, inner) => outer && inner.west >= outer.west && inner.east <= outer.east && inner.south >= outer.south && inner.north <= outer.north;
 
@@ -72,6 +75,7 @@ export function createStyler(earth, { place, unplace, settle }) {
     if (!agg) return;
     agg.token = null;
     agg.removeCurtains?.();
+    bubbles.stop(agg);
     if (agg.billboards) scene.primitives.remove(agg.billboards);
     if (agg.ground) agg.collection.remove(agg.ground);
     if (agg.imagery) release(agg.imagery);
@@ -103,6 +107,11 @@ export function createStyler(earth, { place, unplace, settle }) {
       const span = Math.max(agg.area.east - agg.area.west, agg.area.north - agg.area.south);
       agg.detailHeight = Math.min(300000, Math.max(1000, span * 7000));
     }
+    // Counts and averages are nested bubbles; they follow the camera themselves.
+    if (style === "hexcount" || style === "hexvalue") {
+      bubbles.start(st, agg);
+      return;
+    }
     if (style.startsWith("hex")) {
       agg.collection = style === "hex3d" ? scene.primitives : scene.groundPrimitives;
       let size = hexResolution(rows);
@@ -119,6 +128,7 @@ export function createStyler(earth, { place, unplace, settle }) {
     if (!agg) return;
     const height = earth.cameraHeight();
     if (agg.style === "aurora") return;
+    if (agg.bubbles) return bubbles.settle(agg);
     // Keep the grid fixed. Once a cell fills much of the view reveal the
     // underlying observations, with bubbles only for overlapping markers.
     if (agg.style !== "cluster") {

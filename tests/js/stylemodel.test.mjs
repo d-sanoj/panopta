@@ -3,8 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AGGREGATE, PLANS, STYLE_NAMES, cellSize, clusterGrid, countLabel, findValueKey, heatImage, heatBounds, hexResolution, hexCorners, hexbin,
-  latOfY, mercY, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey, valueOf,
+  AGGREGATE, BUBBLE, PLANS, STYLE_NAMES, bubbleLevel, bubbleParent, bubbleRadius, bubbleStep, bubbleTone, bubbleTree, cellSize, clusterGrid, countLabel, findValueKey, heatImage, heatBounds, hexResolution, hexCorners, hexbin,
+  latOfTileY, latOfY, mercY, normalize, squareMeters, tileX, tileY, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey, valueOf,
 } from "../../app/views/static/earth/stylemodel.js";
 
 test("every plan names known views and a sane value range", () => {
@@ -176,4 +176,102 @@ test("summary geography is independent of row order and heat preserves the basem
   const image = heatImage(rows, area, 128, 128, rampStops("heat"));
   assert.ok(image.some((value,i) => i % 4 === 3 && value > 0));
   assert.ok(image.every((value,i) => i % 4 !== 3 || value <= 174));
+});
+
+// --- Nested bubbles ---------------------------------------------------------------------------
+// A cloud of points around a few places, the same on every run.
+function sample(count = 4000) {
+  let seed = 7;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const places = [[-0.13, 51.5], [2.35, 48.86], [139.7, 35.7], [-74, 40.7], [28.98, 41.0]];
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const [lon, lat] = places[i % places.length];
+    rows.push([lon + (rnd() - 0.5) * 3, lat + (rnd() - 0.5) * 2, i % 3 ? 10 + (i % 7) : null]);
+  }
+  return rows;
+}
+
+test("bubble squares are map tiles, so positions round-trip", () => {
+  assert.equal(tileX(-180), 0);
+  assert.equal(tileX(180), 1);
+  assert.ok(Math.abs(tileY(0) - 0.5) < 1e-12);
+  for (const lat of [-80, -33.9, 0, 12.5, 51.5, 84]) assert.ok(Math.abs(latOfTileY(tileY(lat)) - lat) < 1e-9, lat);
+  assert.ok(Math.abs(squareMeters(0, 0) - 40075016.686) < 1);
+  assert.ok(Math.abs(squareMeters(1, 60) - 40075016.686 / 4) < 1);
+});
+
+test("every bubble splits into its own children and keeps every point", () => {
+  const rows = sample();
+  const tree = bubbleTree(rows);
+  assert.equal(tree.length, rows.length);
+  for (let level = 2; level <= 12; level++) {
+    const coarse = bubbleLevel(tree, level - 1), fine = bubbleLevel(tree, level);
+    assert.equal(fine.cells.reduce((sum, cell) => sum + cell.n, 0), rows.length, `level ${level}`);
+    const totals = new Map();
+    for (const cell of fine.cells) {
+      const parent = bubbleParent(cell, level, coarse);
+      assert.ok(parent, `level ${level} has a parent`);
+      totals.set(parent, (totals.get(parent) ?? 0) + cell.n);
+      // A child sits inside its parent's square.
+      assert.equal(cell.ix >> 1, parent.ix);
+      assert.equal(cell.iy >> 1, parent.iy);
+    }
+    for (const [parent, total] of totals) assert.equal(total, parent.n);
+    // Biggest first, so the small ones draw on top.
+    for (let i = 1; i < fine.cells.length; i++) assert.ok(fine.cells[i - 1].weight >= fine.cells[i].weight);
+  }
+  // Built once per step: asking again costs nothing and gives the same cells.
+  assert.equal(bubbleLevel(tree, 5), bubbleLevel(tree, 5));
+});
+
+test("a bubble sits on its own points, and its box frames them", () => {
+  const rows = [[10, 20], [10.2, 20.1], [10.4, 19.9]];
+  const [cell] = bubbleLevel(bubbleTree(rows), 3).cells;
+  assert.equal(cell.n, 3);
+  assert.ok(Math.abs(cell.x * 360 - 180 - 10.2) < 1e-9);
+  assert.ok(Math.abs(latOfTileY(cell.y) - 20) < 0.01);
+  assert.ok(Math.abs(cell.x0 * 360 - 180 - 10) < 1e-9 && Math.abs(cell.x1 * 360 - 180 - 10.4) < 1e-9);
+  assert.ok(Math.abs(latOfTileY(cell.y0) - 20.1) < 1e-9 && Math.abs(latOfTileY(cell.y1) - 19.9) < 1e-9);
+  assert.equal(cell.first, 0);
+});
+
+test("average bubbles skip missing readings and weigh by the readings they have", () => {
+  const rows = [[5, 5, 10], [5.01, 5, 20], [5.02, 5, null], [80, -10, null]];
+  const lv = bubbleLevel(bubbleTree(rows, true), 6);
+  assert.equal(lv.cells.length, 1); // the square with no readings has no bubble
+  const [cell] = lv.cells;
+  assert.equal(cell.n, 3);
+  assert.equal(cell.m, 2);
+  assert.equal(cell.weight, 2);
+  assert.equal(cell.mean, 15);
+  assert.equal(cell.low, 10);
+  assert.equal(cell.high, 20);
+  const plan = { average: true, low: 0, high: 30 };
+  assert.ok(Math.abs(bubbleTone(cell, lv.ref, plan) - (0.12 + 0.88 * 0.5)) < 1e-9);
+});
+
+test("bubble area grows with the count, the biggest fill their square, and lone points stay dots", () => {
+  const most = BUBBLE.fill * BUBBLE.target;
+  assert.equal(bubbleRadius(5000, 400), most);
+  assert.ok(bubbleRadius(100, 400) < bubbleRadius(400, 400));
+  // Area, not radius, follows the count.
+  assert.ok(Math.abs(bubbleRadius(100, 400) ** 2 * 4 - bubbleRadius(400, 400) ** 2) < 1e-6);
+  assert.ok(bubbleRadius(1, 1) <= BUBBLE.dot);
+  assert.ok(bubbleRadius(1, 1e6) >= BUBBLE.min);
+  // Counts colour on a log scale that never runs past the end of the ramp.
+  assert.ok(bubbleTone({ n: 1 }, 400) < bubbleTone({ n: 300 }, 400));
+  assert.ok(bubbleTone({ n: 1e6 }, 400) <= 1);
+});
+
+test("the bubble step follows the zoom and holds steady near a boundary", () => {
+  const at = (level, lat = 0) => squareMeters(level, lat) / BUBBLE.target; // metres per pixel that make `level` exact
+  assert.equal(bubbleStep(at(6)), 6);
+  assert.equal(bubbleStep(at(13)), 13);
+  // Halfway to the next step it stays put; well past it, it moves.
+  assert.equal(bubbleStep(at(6.55), 0, 6), 6);
+  assert.equal(bubbleStep(at(6.55), 0, 7), 7);
+  assert.equal(bubbleStep(at(6.7), 0, 6), 7);
+  assert.equal(bubbleStep(at(40)), BUBBLE.maxLevel);
+  assert.equal(bubbleStep(1e9), 1);
 });
