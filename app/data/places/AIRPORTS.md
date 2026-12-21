@@ -13,6 +13,8 @@ once. `meta` names the source, licence, build time and count.
   https://davidmegginson.github.io/ourairports-data/: `airports.csv`,
   `runways.csv`).
 - Licence: public domain.
-- Build: `node scripts/build-ourairports.mjs airports.csv runways.csv`. The raw
-  CSV files are not kept in the repository.
+- Refresh: the app rebuilds its own copy every 14 days into `.cache/data/places/`
+  (`app/services/refresh/places.py`); `uv run python -m app.services.refresh airports --bundle` writes this file
+  instead. It fails, keeping the current copy, if well-known airports are missing or the list shrinks by more than
+  15%. The raw CSV files are not kept.
 - The app reads this file only; it never calls OurAirports.

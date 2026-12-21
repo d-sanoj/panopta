@@ -63,5 +63,12 @@ Country names in `app/data/places/countries.json` come from the Unicode Common L
 as built into Node.js (`scripts/build_countries.mjs`), under the
 [Unicode License v3](https://www.unicode.org/license.txt). Copyright © 1991-2026 Unicode, Inc.
 
+The data refresh (`app/services/refresh/`) rebuilds the bundled snapshots on the user's machine. Its airport
+rules and city filters (settlement classes, groupings of settlements, former and dissolved places) are adapted from
+the MIT-licensed project above. It reads Wikidata (CC0) and OpenStreetMap (ODbL 1.0, © OpenStreetMap contributors)
+through the [QLever](https://qlever.dev) endpoints of the University of Freiburg, OurAirports (public domain), and
+the [Mobility Database](https://mobilitydatabase.org) catalog by MobilityData to follow moved transit feeds and find
+open ones; each feed keeps its provider's licence, linked from its row.
+
 The outlines of countries, states, seas, ranges and other areas in `app/data/boundaries.json.gz` are packed from
 [Natural Earth](https://www.naturalearthdata.com/) 1:10m vectors (`scripts/build_boundaries.py`), which are in the public domain.

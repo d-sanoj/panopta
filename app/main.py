@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.services import flight_history
+from app.services import flight_history, refresh
 from app.services.local_assistant import LocalAssistant
 from app.services.feeds import aviation
 from app.controllers import annotations, capabilities, clouds, globe, health, history, layers, media, packs, pages, premium, streetview, tiles3d
@@ -36,10 +36,14 @@ async def lifespan(app: FastAPI):
     # Places being recorded for flight history carry on after a restart.
     app.state.flight_watches = flight_history.Watches(client, aviation.regional_rows)
     app.state.flight_watches.start()
+    # Bundled data snapshots that go stale (landmarks, cities, cameras...) are refreshed in a background process.
+    refreshing = create_task(refresh.schedule())
     try:
         yield
     finally:
         warming.cancel()
+        refreshing.cancel()
+        await gather(refreshing, return_exceptions=True)
         app.state.flight_watches.stop()
         tasks = tuple(client.inflight.values())
         for task in tasks:

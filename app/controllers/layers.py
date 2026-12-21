@@ -44,7 +44,7 @@ async def list_library():
 
 @router.get("/transit/sources", summary="List registered transit operators")
 async def list_transit_sources():
-    return surface.TRANSIT
+    return surface.transit_catalog()
 
 
 @router.get("/layers/{layer_id}/features", summary="Read a cached provider snapshot")

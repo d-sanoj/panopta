@@ -1,6 +1,7 @@
 """Shared test setup: no test may reach the internet, and upstream answers are simulated with respx."""
 
 import ipaddress
+import os
 import socket
 import tempfile
 from pathlib import Path
@@ -9,6 +10,10 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
+
+# Tests read the data as shipped, never this machine's refreshed copies, and never start a refresh.
+os.environ["DATA_REFRESH"] = "off"
+os.environ["DATA_REFRESH_DIR"] = tempfile.mkdtemp(prefix="panopta-data-")
 
 _connect = socket.socket.connect
 

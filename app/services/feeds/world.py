@@ -18,7 +18,7 @@ from xml.etree import ElementTree
 import h3
 import httpx
 
-from app.core.config import DATA_DIR
+from app.services import datastore
 from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape
 from app.services.feeds.http import FeedError
 
@@ -364,9 +364,7 @@ async def cyclone_forecasts(client, *_):
 # Infrastructure ---------------------------------------------------------------------------------
 
 def bundled_lines(name):
-    path = DATA_DIR / "infrastructure" / name
-    with path.open() as handle:
-        return [json.loads(line) for line in handle if line.strip()]
+    return datastore.read_lines(f"infrastructure/{name}")
 
 
 def centroid(geometry):
@@ -393,7 +391,9 @@ def infrastructure_points(file_name, kind):
         osm_id = row.get("id")
         url = None
         if isinstance(osm_id, int):
-            url = f"https://www.openstreetmap.org/{'way' if osm_id > 0 else 'relation'}/{abs(osm_id)}"
+            # Refreshed rows name their kind; the first snapshot only signed relations negative.
+            kind = (row.get("properties") or {}).get("osm_type") or ("way" if osm_id > 0 else "relation")
+            url = f"https://www.openstreetmap.org/{kind}/{abs(osm_id)}"
         features.append(point(lon, lat, tags.get("name") or tags.get("operator") or kind, kind, url=url,
                               **{"Operator": tags.get("operator"), "Owner": tags.get("owner"), "Website": safe_link(tags.get("website")),
                                  "Capacity": tags.get("capacity") or tags.get("telecom:capacity"), "Height (m)": tags.get("height"),
@@ -533,7 +533,7 @@ async def osm_places(client, kind, lat, lon):
 # Camera packs (bundled catalogs with published poses) ------------------------------------------
 
 def camera_pack(file_name):
-    rows = json.loads((DATA_DIR / "camera-packs" / file_name).read_text())
+    rows = datastore.read_json(f"camera-packs/{file_name}")
     features = []
     for row in rows:
         image = row.get("snapshotUrl") or (row.get("url") if row.get("feedType") == "image" else None)

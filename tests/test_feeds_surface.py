@@ -106,7 +106,7 @@ def vehicle_feed(*, route="Red", lat=42.36, lon=-71.06, speed=10.0, bearing=370.
 
 
 async def test_load_transit(feed):
-    provider = next(row for row in surface.TRANSIT if row["id"] == "mbta")
+    provider = next(row for row in surface.transit_catalog() if row["id"] == "mbta")
     rows, _ = await run(surface.load_transit, feed, provider, routes=[("GET", r"cdn\.mbta\.com", answer(vehicle_feed()))])
     [bus] = valid(rows)
     assert bus.properties["title"] == "MBTA · Red" and bus.properties["Speed (km/h)"] == 36.0

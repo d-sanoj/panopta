@@ -1,7 +1,6 @@
 """Keyless lookup of coordinates, cities, airports and Wikidata landmarks."""
 
 import asyncio
-import gzip
 import json
 import math
 import re
@@ -11,7 +10,7 @@ from functools import lru_cache
 from threading import Lock
 
 from app.core.config import DATA_DIR
-from app.services import geography
+from app.services import datastore, geography
 from app.services.building_mvt import point_features
 from app.services.feeds.geo import point
 from app.services.feeds.http import FeedError
@@ -127,15 +126,15 @@ def fold(text):
     return re.sub(r"[\W_]+", " ", text).strip()
 
 
-@lru_cache(maxsize=1)
+@datastore.follows("places/cities.json")
 def cities():
-    payload = json.loads((DATA_DIR / "places" / "cities.json").read_text())
+    payload = datastore.read_json("places/cities.json")
     return [(fold(row[0]), row) for row in payload["rows"]]
 
 
-@lru_cache(maxsize=1)
+@datastore.follows("places/airports.json")
 def airports():
-    payload = json.loads((DATA_DIR / "places" / "airports.json").read_text())
+    payload = datastore.read_json("places/airports.json")
     return [(fold(row[2]), row) for row in payload["rows"]]
 
 
@@ -193,10 +192,9 @@ def country_places():
     return out
 
 
-@lru_cache(maxsize=1)
+@datastore.follows("places/landmarks.json.gz")
 def landmark_index():
-    with gzip.open(DATA_DIR / "places" / "landmarks.json.gz", "rt", encoding="utf-8") as source:
-        rows = json.load(source)["rows"]
+    rows = datastore.read_json("places/landmarks.json.gz")["rows"]
     entries = []
     for index, row in enumerate(rows):
         name = fold(row[0])

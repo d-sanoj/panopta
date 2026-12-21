@@ -172,6 +172,18 @@ Unit tests passed after those fixes: 2,661 Python and 249 JavaScript. The retest
 5. Five older browser checks also fail: `local_map_first_frame`, `concise_feature_and_flight_details`, `street_view`,
    `zoom_floor`, `landmarks_positron_globe`.
 
+## Data refresh (done)
+
+Bundled snapshots that go stale are refreshed on the owner's machine, keyless, by `app/services/refresh/`:
+cities, airports, named landmarks, the designed-landmark catalog, OpenStreetMap data centres and dams, the Oregon and
+Japan camera list, Tallinn cameras, transit feeds (Mobility Database catalog) and a weekly check of the map library's
+providers. Refreshed files go to `.cache/data`; `app/services/datastore.py` makes every reader prefer them, and cached
+readers notice a new file without a restart. The server starts `python -m app.services.refresh --due` in a nice'd child
+process two minutes after startup and then hourly (a dev reload stops it; finished datasets are kept). Each builder
+checks its answer (well-known rows present, no big shrink) and keeps the current copy on failure, retrying in 6 h.
+`--list`, `--reset`, `--bundle NAME` (write into app/data to commit). Status: `GET /api/v1/data/refresh`.
+Tallinn's camera host does not answer from this machine, so that list stays as shipped.
+
 ## What the owner has decided
 
 - The assistant is AI only: no phrase tables, no keyword routing. Describe a way of working instead.

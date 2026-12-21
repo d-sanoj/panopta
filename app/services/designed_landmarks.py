@@ -1,18 +1,16 @@
 """The locally indexed Landmarks release, with on-demand model downloads."""
 
-import gzip
 import json
 import math
 import struct
 from collections import defaultdict
-from functools import lru_cache
 from hashlib import sha256
-from pathlib import Path
 
+from app.services import datastore
 from app.services.feeds.http import FeedError
 
 ORIGIN = "https://landmarks.barrelman.dev"
-SNAPSHOT = Path(__file__).resolve().parents[1] / "data" / "designed-landmarks.json.gz"
+SNAPSHOT = "designed-landmarks.json.gz"  # read through datastore: a refreshed copy wins over the bundled one
 WORLD = 2**14
 REGION = 2**6  # z14 tiles along one side of a z8 region
 # Panopta attaches its animated display to this bundled copy of the Landmarks Sphere.
@@ -24,10 +22,9 @@ def tile_of(lon, lat):
     return int((lon + 180) / 360 * WORLD) % WORLD, int((1 - math.asinh(math.tan(rad)) / math.pi) / 2 * WORLD)
 
 
-@lru_cache(maxsize=1)
+@datastore.follows(SNAPSHOT)
 def catalog():
-    with gzip.open(SNAPSHOT, "rt", encoding="utf-8") as source:
-        release = json.load(source)
+    release = datastore.read_json(SNAPSHOT)
     tiles = defaultdict(list)
     by_id = {}
     for row in release["models"]:
@@ -43,7 +40,7 @@ def nearby(x, y, reach):
             for row in tiles.get(((x + dx) % WORLD, y + dy), ())]
 
 
-@lru_cache(maxsize=1)
+@datastore.follows(SNAPSHOT)
 def regions():
     grouped = defaultdict(list)
     for (x, y), rows in catalog()[0].items():

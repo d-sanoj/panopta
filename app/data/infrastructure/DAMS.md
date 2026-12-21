@@ -28,3 +28,11 @@ Keep both as polygons: the Dams layer skips LineStrings.
 
 The layer puts a polygon's marker at the centre of its bounding sphere. The Yacyretá outline is L-shaped, so its
 marker sits about 1.6 km from the outline, over the reservoir.
+
+## Refresh
+
+The app rebuilds its own copy every 30 days into `.cache/data/infrastructure/` (`app/services/refresh/catalogs.py`):
+every dam OpenStreetMap tags as a power station (`waterway=dam` with `power=plant` or `generator`, the set Open
+Infrastructure Map draws), plus every dam already in this file read again by its OSM id, through QLever's OSM endpoint.
+Contact tags are dropped as above. Rows name their OSM type (`osm_type`), so links point at the right node, way or
+relation. `uv run python -m app.services.refresh dams --bundle` writes this file instead.

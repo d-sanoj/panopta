@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from app.core.config import APP_DIR, DATA_DIR
+from app.services import datastore
 from app.models.layers import Layer, Source
 from app.services.feeds.geo import collect, point, shape
 from app.services.feeds.http import FeedError
@@ -111,14 +112,25 @@ def check_entry(entry):
     return problems
 
 
+def provider_health():
+    """Which bundled providers answered the last weekly check (written by the data refresh), by entry id."""
+    try:
+        return datastore.read_json("library-health.json").get("entries") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 def load_register(user_dir=None):
     bundled = json.loads((DATA_DIR / "map-library.json").read_text(encoding="utf-8"))
+    health = provider_health()
     entries, rejected, seen = [], [], set()
     for entry in bundled["entries"]:
         problems = check_entry(entry)
         if problems:
             rejected.append({"id": entry.get("id"), "file": "map-library.json", "problems": problems})
             continue
+        if isinstance(health.get(entry["id"]), dict):
+            entry = {**entry, "health": health[entry["id"]]}
         entries.append(entry)
         seen.add(entry["id"])
     folder = Path(user_dir) if user_dir else USER_DIR
@@ -164,6 +176,10 @@ def layer_for(entry):
         mode, access = "data", licence["name"]
     else:
         access = "Provider reference · adapter required"
+    health = entry.get("health") or {}
+    # One failed check can be a passing outage; two in a row are worth telling the reader about.
+    if health.get("failures", 0) >= 2:
+        access += f" · not answering since {health.get('last_ok') or 'before ' + str(health.get('checked'))}"
 
     view = raw.get("view", {})
     return Layer(

@@ -7,7 +7,7 @@ from urllib.parse import quote
 from google.transit import gtfs_realtime_pb2
 from google.protobuf.message import DecodeError
 
-from app.core.config import DATA_DIR
+from app.services import datastore
 from app.services.feeds.geo import collect, finite, json_data, point, shape
 from app.services.feeds.http import FeedError
 
@@ -131,7 +131,9 @@ async def aurora(client, *_):
     return collect(rows), "Forecast probabilities of 15% and above sampled on a two-degree grid."
 
 
-TRANSIT = json.loads((DATA_DIR / "transit-sources.json").read_text())
+@datastore.follows("transit-sources.json")
+def transit_catalog():
+    return datastore.read_json("transit-sources.json")
 
 
 def distance_km(lat_a, lon_a, lat_b, lon_b):
@@ -142,8 +144,10 @@ def distance_km(lat_a, lon_a, lat_b, lon_b):
 
 
 def transit_sources(lat, lon):
-    nearby = [(distance_km(lat, lon, row["lat"], row["lon"]), row) for row in TRANSIT]
-    return [row for km, row in sorted(nearby, key=lambda item: item[0]) if km <= row["radius"]][:3]
+    nearby = [(distance_km(lat, lon, row["lat"], row["lon"]), row) for row in transit_catalog()]
+    # The hand-checked feeds come before ones a refresh added from the Mobility Database catalog.
+    covering = sorted(((bool(row.get("catalog")), km, row) for km, row in nearby if km <= row["radius"]), key=lambda item: item[:2])
+    return [row for *_, row in covering][:3]
 
 
 async def transit(client, lat, lon):

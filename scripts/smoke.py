@@ -204,6 +204,22 @@ def places_api(base, page, ctx):
 
 
 @check
+def data_refresh_status(base, page, ctx):
+    """Every refreshable snapshot is listed with the copy the app reads, and refreshed ones are used."""
+    status, data = api(base, "/api/v1/data/refresh")
+    assert status == 200 and isinstance(data, dict), (status, data)
+    names = {row["name"] for row in data["datasets"]}
+    assert {"cities", "airports", "named-landmarks", "designed-landmarks", "datacenters", "dams", "world-cameras",
+            "tallinn-cameras", "transit", "library-health"} <= names, names
+    refreshed = [item["name"] for row in data["datasets"] for item in row["files"] if item["copy"] == "refreshed"]
+    failed = [f"{row['name']}: {row['message']}" for row in data["datasets"] if row["ok"] is False]
+    if any(name == "places/airports.json" for name in refreshed):
+        status, found = api(base, "/api/v1/places?q=DFW")
+        assert status == 200 and found, (status, found)
+    return f"{len(names)} datasets; refreshed: {len(refreshed)} files; failed: {'; '.join(failed) or 'none'}"
+
+
+@check
 def landmark_search(base, page, ctx):
     expected = {
         "Apple Park": (37.3348, -122.009), "Googleplex": (37.4221, -122.0844),
