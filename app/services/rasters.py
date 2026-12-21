@@ -184,3 +184,50 @@ async def population(client, lat, lon, radii_km=(1, 5, 10), year=2020, key=None)
                  "country": cell.get("country"), "unit": cell.get("unit")} if isinstance(cell, dict) else None,
         "attribution": "WorldPop (CC BY 4.0)",
     }
+
+
+# Shipping traffic density: a local Cloud-Optimised GeoTIFF the data refresh builds (refresh/maps.py).
+SHIPPING_FILE = "maps/shipping-density.tif"
+
+
+def shipping_colormap():
+    """Dark blue for a few ships, through cyan and amber, to near white on the busiest lanes; empty cells clear."""
+    stops = [(1, (20, 60, 140, 90)), (70, (30, 120, 210, 170)), (130, (40, 200, 230, 215)), (185, (250, 200, 70, 235)),
+             (235, (255, 245, 210, 250)), (255, (255, 255, 255, 255))]
+    colors = {0: (0, 0, 0, 0)}
+    for value in range(1, 256):
+        for (a, ca), (b, cb) in zip(stops, stops[1:]):
+            if a <= value <= b:
+                t = (value - a) / (b - a)
+                colors[value] = tuple(round(x + (y - x) * t) for x, y in zip(ca, cb))
+                break
+    return colors
+
+
+_SHIPPING_COLORS = shipping_colormap()
+
+
+def _render_shipping(path, z, x, y):
+    from rio_tiler.errors import TileOutsideBounds
+    from rio_tiler.io import Reader
+
+    try:
+        with Reader(str(path), options={"nodata": 0}) as src:
+            image = src.tile(x, y, z, tilesize=256, resampling_method="nearest" if z >= 6 else "bilinear")
+    except TileOutsideBounds:
+        return b""
+    return image.render(img_format="PNG", colormap=_SHIPPING_COLORS)
+
+
+async def shipping_tile(z, x, y):
+    from app.services import datastore
+
+    path = datastore.path(SHIPPING_FILE)
+    if not path.is_file():
+        raise FeedError("The shipping density map has not been built yet; the data refresh builds it on its first run.")
+    key = ("shipping", path.stat().st_mtime, z, x, y)
+    if key in _tiles:
+        return _tiles[key]
+    async with _render:
+        body = await asyncio.to_thread(_render_shipping, path, z, x, y)
+    return _remember(key, body)

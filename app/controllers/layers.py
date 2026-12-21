@@ -861,6 +861,18 @@ async def worldcover_tile(z: Annotated[int, Path(ge=0, le=18)], x: Annotated[int
     return Response(body or rasters.BLANK_PNG, media_type="image/png", headers={"Cache-Control": "public, max-age=2592000"})
 
 
+@router.get("/tiles/shipping/{z}/{x}/{y}.png", include_in_schema=False)
+async def shipping_tile(z: Annotated[int, Path(ge=0, le=12)], x: Annotated[int, Path(ge=0)], y: Annotated[int, Path(ge=0)]):
+    """World shipping traffic density, rendered from the raster the data refresh builds."""
+    if x >= 2**z or y >= 2**z:
+        raise HTTPException(422, "Tile is outside the grid.")
+    try:
+        body = await rasters.shipping_tile(z, x, y)
+    except FeedError as error:
+        raise HTTPException(503, str(error)) from error
+    return Response(body or rasters.BLANK_PNG, media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
+
+
 @router.get("/population", summary="People living within a few radii of a point (WorldPop, 100 m grid)")
 async def read_population(
     request: Request,

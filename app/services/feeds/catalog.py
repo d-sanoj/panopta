@@ -3,6 +3,7 @@ from functools import partial
 from app.models.layers import Layer, Source
 from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
 from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, observations, open_earth, open_space, power, public_media, seas, space_events
+from app.services.feeds import gtfs_routes, ways
 
 DATA_LOADERS = {}
 LAYERS = {}
@@ -18,14 +19,14 @@ LOCAL_PRECISION = {"transit": 2, "kartaview": 400, "panoramax": 25, "google-news
 
 def add(identifier, name, category, coverage, description, sources, *, loader=None, local=False,
         access="Keyless", refresh=300, color="#78dbc7", tiles=(), min_zoom=0, max_zoom=18,
-        tile_size=256, opacity=0.8, bbox=None, precision=None):
+        tile_size=256, opacity=0.8, bbox=None, precision=None, follow=None):
     if identifier in LAYERS:
         raise ValueError(f"Layer {identifier} is registered twice.")
     layer = Layer(id=identifier, name=name, category=category,
         mode="data" if loader else "tiles" if tiles else "reference",
         coverage=coverage, description=description, sources=[Source(name=n, url=u) for n, u in sources],
         access=access, refresh=refresh, local=local, color=color, tiles=list(tiles), min_zoom=min_zoom,
-        max_zoom=max_zoom, tile_size=tile_size, opacity=opacity, bbox=bbox)
+        max_zoom=max_zoom, tile_size=tile_size, opacity=opacity, bbox=bbox, follow=follow)
     LAYERS[identifier] = layer
     if loader:
         DATA_LOADERS[identifier] = loader
@@ -999,6 +1000,101 @@ add("osm-power-network", "Power transmission lines and substations", "Infrastruc
     "Publicly mapped electricity transmission lines and substations, with voltage and operator where contributed.",
     [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")],
     loader=open_earth.power_network, local=True, min_zoom=11, precision=15, refresh=86400, color="#ffb0f4")
+
+# Rail, bus, ferry, runways, pipelines, cables, airspace and borders. The vector layers carry drawing hints
+# (`_draw`) that the browser's ways renderer turns into raised track, runway strips and coloured routes.
+OSM = ("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")
+ORM = ("OpenRailwayMap (map CC BY-SA 2.0)", "https://www.openrailwaymap.org/")
+for identifier, name, style, description in (
+    ("railway-map", "Railway map", "standard", "Every mapped railway, metro and tram line with stations, yards and line names, drawn by OpenRailwayMap."),
+    ("railway-speeds", "Railway line speeds", "maxspeed", "Signed maximum speeds along railway lines, coloured from slow to high speed."),
+    ("railway-electrification", "Railway electrification", "electrification", "Which lines are electrified, with the voltage and current system."),
+    ("railway-signals", "Railway signals and train protection", "signals", "Signals, signal boxes and train protection systems along the tracks."),
+    ("railway-gauges", "Railway track gauges", "gauge", "Track gauge of every line: standard, broad, metre and narrow gauges."),
+):
+    add(identifier, name, "Transport", "Worldwide where mapped", description, [ORM, OSM],
+        tiles=[f"https://tiles.openrailwaymap.org/{style}/{{z}}/{{x}}/{{y}}.png"], min_zoom=2, max_zoom=19, opacity=0.95, refresh=86400)
+WAYMARKED = ("Waymarked Trails (CC BY-SA 3.0)", "https://waymarkedtrails.org/")
+for identifier, name, style, description in (
+    ("hiking-routes", "Hiking routes", "hiking", "Signposted walking and hiking routes, from long-distance trails to local loops."),
+    ("cycling-routes", "Cycling routes", "cycling", "Signposted cycle routes: international, national, regional and local."),
+    ("mtb-routes", "Mountain bike routes", "mtb", "Signposted mountain bike trails."),
+    ("riding-routes", "Horse riding routes", "riding", "Signposted bridleways and riding routes."),
+    ("skating-routes", "Inline skating routes", "skating", "Signposted inline skating routes."),
+    ("winter-routes", "Winter sport routes", "slopes", "Ski and snowshoe routes, cross-country trails and sledding runs."),
+):
+    add(identifier, name, "Maps & imagery", "Worldwide where signposted", description, [WAYMARKED, OSM],
+        tiles=[f"https://tile.waymarkedtrails.org/{style}/{{z}}/{{x}}/{{y}}.png"], min_zoom=4, max_zoom=18, opacity=0.95, refresh=86400)
+add("cycling-map", "Cycling map", "Maps & imagery", "Worldwide",
+    "A map made for cyclists: bike lanes, cycle tracks, bike parking, repair stations and road surfaces (CyclOSM).",
+    [("CyclOSM (CC BY-SA 2.0)", "https://www.cyclosm.org/"), OSM],
+    tiles=["https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png"], min_zoom=0, max_zoom=20, opacity=0.9, refresh=86400)
+add("topo-map", "Topographic map", "Maps & imagery", "Worldwide",
+    "Contour lines, hill shading, paths and landmarks in a classic topographic style (OpenTopoMap).",
+    [("OpenTopoMap (CC BY-SA 3.0)", "https://opentopomap.org/"), ("SRTM elevation", "https://www2.jpl.nasa.gov/srtm/"), OSM],
+    tiles=["https://a.tile.opentopomap.org/{z}/{x}/{y}.png"], min_zoom=0, max_zoom=17, opacity=0.9, refresh=86400)
+add("shipping-density", "Shipping traffic density", "Oceans & nature", "World oceans",
+    "How much commercial shipping passes each ocean cell, from ship AIS positions over 2015-2021: brighter means "
+    "busier lanes. Built locally from the World Bank's global raster by the data refresh.",
+    [("World Bank / IMF Global Shipping Traffic Density (CC BY 4.0)", "https://datacatalog.worldbank.org/search/dataset/0037580/Global-Shipping-Traffic-Density")],
+    tiles=["/api/v1/tiles/shipping/{z}/{x}/{y}.png"], min_zoom=0, max_zoom=9, opacity=0.85, refresh=86400)
+
+add("osm-railways", "Railway tracks", "Transport", "Worldwide where mapped, near the view",
+    "Each mapped track near the view as real track: a raised ballast bed with sleepers and rails when you are close, "
+    "a railway line from further out. Bridges stand on their spans; tunnels are dashed.",
+    [OSM], loader=ways.rail_lines, local=True, min_zoom=10, precision=40, follow=.012, refresh=86400, color="#c9cdd4")
+add("us-rail-network", "US and Canada rail network", "Transport", "United States, Canada and Mexico border lines",
+    "The official North American rail network: owners, subdivisions, passenger service and track counts.",
+    [("US DOT BTS North American Rail Network (public domain)", "https://geodata.bts.gov/datasets/usdot::north-american-rail-network-lines/about")],
+    loader=ways.us_rail_network, local=True, min_zoom=7, precision=4, refresh=7 * 86400, color="#d2b48c",
+    bbox=(-170.0, 14.0, -52.0, 72.0))
+add("bus-routes", "Bus routes", "Transport", "Cities with open timetables",
+    "Every bus route near the view in its operator's own colour, with its stops, from the timetables operators publish.",
+    [("Operators' GTFS timetables", "https://gtfs.org/"), ("Mobility Database", "https://mobilitydatabase.org/")],
+    loader=gtfs_routes.bus_routes, local=True, min_zoom=9, precision=10, refresh=300, color="#ffb84d")
+add("osm-bus-routes", "Bus routes (OpenStreetMap)", "Transport", "Worldwide where mapped, near the view",
+    "Bus and trolleybus routes as mapped by OpenStreetMap contributors, with their stops. Useful where no open timetable exists.",
+    [OSM], loader=ways.osm_bus_routes, local=True, min_zoom=12, precision=40, follow=.02, refresh=86400, color="#ff9f43")
+keyed("transitland-routes", "Bus routes (Transitland)", "Transport", "Worldwide where operators publish timetables",
+      "Bus routes from Transitland's archive of operator timetables, including feeds the open catalog lacks.",
+      [("Transitland", "https://www.transit.land/")], "TRANSITLAND_API_KEY", ways.TRANSITLAND_KEY,
+      loader=ways.transitland_routes, local=True, min_zoom=10, precision=20, refresh=86400, color="#ffc46b")
+add("ferry-routes", "Ferry routes", "Transport", "Worldwide where mapped",
+    "Passenger and car ferry crossings mapped in OpenStreetMap, with operator and crossing time.",
+    [OSM], loader=ways.ferry_routes, local=True, min_zoom=5, precision=2, refresh=86400, color="#6fc3ff")
+add("airfields", "Small airfields, heliports and seaplane bases", "Transport", "Worldwide",
+    "About 65,000 smaller airfields, heliports, seaplane bases and balloon ports near the view.",
+    [("OurAirports (public domain)", "https://ourairports.com/data/")],
+    loader=ways.airfields, local=True, min_zoom=5, precision=1, refresh=7 * 86400, color="#9fd3a5")
+add("runways", "Runways", "Transport", "Worldwide",
+    "Every runway near the view drawn as a strip on the ground at its true length and width, with centre line, "
+    "threshold bars and runway numbers. Grass, gravel and water runways are coloured by surface.",
+    [("OurAirports (public domain)", "https://ourairports.com/data/")],
+    loader=ways.runways, local=True, min_zoom=6, precision=2, refresh=7 * 86400, color="#d8dde3")
+add("osm-airfields", "Runways, taxiways and aprons (OpenStreetMap)", "Transport", "Worldwide where mapped, near the view",
+    "Exact runway, taxiway, apron and helipad shapes as mapped in OpenStreetMap, drawn with their markings.",
+    [OSM], loader=ways.osm_airfields, local=True, min_zoom=11, precision=16, follow=.04, refresh=86400, color="#e3e6ea")
+add("us-airspace", "US controlled airspace", "Transport", "United States",
+    "FAA class B, C and D airspace and surface class E areas as 3D volumes between their floors and ceilings. Not for navigation.",
+    [("FAA Aeronautical Data Delivery Service (public domain)", "https://adds-faa.opendata.arcgis.com/")],
+    loader=ways.faa_airspace, local=True, min_zoom=6, precision=2, refresh=86400, color="#4c9dff",
+    bbox=(-180.0, 13.0, -64.0, 72.0))
+keyed("openaip-airspace", "Airspace worldwide (openAIP)", "Transport", "Worldwide",
+      "Controlled, restricted, danger and prohibited airspace worldwide as 3D volumes. Not for navigation.",
+      [("openAIP (CC BY-NC 4.0)", "https://www.openaip.net/")], "OPENAIP_API_KEY", ways.OPENAIP_KEY,
+      loader=ways.openaip_airspace, local=True, min_zoom=6, precision=2, refresh=86400, color="#d36bff")
+add("pipelines", "Pipelines", "Infrastructure", "Worldwide where mapped, near the view",
+    "Gas, oil, water and heat pipelines with what they carry, coloured by substance; buried runs are dashed.",
+    [OSM, ("Open Infrastructure Map", "https://openinframap.org/")],
+    loader=ways.pipelines, local=True, min_zoom=9, precision=8, follow=.08, refresh=86400, color="#ffcf5c")
+add("osm-cables", "Telecom and buried power cables", "Infrastructure", "Worldwide where mapped, near the view",
+    "Fibre and copper telecom lines and underground power cables mapped in OpenStreetMap.",
+    [OSM, ("Open Infrastructure Map", "https://openinframap.org/")],
+    loader=ways.cable_lines, local=True, min_zoom=10, precision=12, follow=.05, refresh=86400, color="#c48cff")
+add("official-boundaries", "Official state and district borders", "Maps & imagery", "Worldwide",
+    "First- and second-level divisions (states, provinces, districts, counties) of the country in view, from each government's own boundaries.",
+    [("geoBoundaries (CC BY 4.0 / ODbL)", "https://www.geoboundaries.org/")],
+    loader=ways.official_boundaries, local=True, min_zoom=4, precision=1, refresh=7 * 86400, color="#e7d9a8")
 
 
 # Official players are pinned as a small directory. No stream or external player starts with the globe.

@@ -115,6 +115,10 @@ KEYS: tuple[Key, ...] = (
         "Sensors and places"),
     Key("EIA_API_KEY", "US Energy Information Administration", FREE_KEY, "US grid demand without the shared demo key's limit.",
         "https://www.eia.gov/opendata/register.php", "Sensors and places"),
+    Key("OPENAIP_API_KEY", "openAIP", FREE_KEY, "Airspace worldwide as 3D volumes (US airspace works without it).",
+        "https://www.openaip.net/", "Traffic and cameras"),
+    Key("TRANSITLAND_API_KEY", "Transitland", FREE_KEY, "More bus routes, from operator timetables the open catalog lacks.",
+        "https://www.transit.land/documentation#signing-up-for-an-api-key", "Traffic and cameras"),
 )
 
 

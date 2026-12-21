@@ -217,6 +217,76 @@ def airports(fetch, log):
     return {"places/airports.json": _json_bytes(_keep_built("places/airports.json", payload))}
 
 
+AIRFIELD_TYPES = ("large_airport", "medium_airport", "small_airport", "heliport", "seaplane_base", "balloonport")
+AIRFIELD_COLUMNS = ["ident", "type", "name", "lat", "lon", "elevation", "city", "country", "runways"]
+RUNWAY_COLUMNS = ["airport", "length_ft", "width_ft", "surface", "lighted", "le_ident", "le_lat", "le_lon", "le_heading",
+                  "he_ident", "he_lat", "he_lon"]
+
+
+def _num(value, digits=None):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return round(number, digits) if digits is not None else int(number) if number == int(number) else number
+
+
+def airfield_rows(airports, runways):
+    """(airfields, runways) for every open airfield of any size and every open runway, for drawing strips."""
+    fields, known = [], set()
+    counts = {}
+    for runway in runways:
+        if runway.get("closed") != "1":
+            counts[runway.get("airport_ident")] = counts.get(runway.get("airport_ident"), 0) + 1
+    for airport in airports:
+        kind = airport.get("type")
+        name = airport.get("name") or ""
+        if kind not in AIRFIELD_TYPES or not airport.get("ident") or re.search(r"duplicate|\[closed\]|\(closed\)", name, re.I):
+            continue
+        lat, lon = _num(airport.get("latitude_deg"), 5), _num(airport.get("longitude_deg"), 5)
+        if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        known.add(airport["ident"])
+        fields.append([airport["ident"], kind, name, lat, lon, _num(airport.get("elevation_ft")),
+                       airport.get("municipality") or "", airport.get("iso_country") or "", counts.get(airport["ident"], 0)])
+    strips = []
+    for runway in runways:
+        if runway.get("closed") == "1" or runway.get("airport_ident") not in known:
+            continue
+        le, he = (runway.get("le_ident") or "").strip(), (runway.get("he_ident") or "").strip()
+        if le.upper().startswith("H") and not he:
+            continue  # a helipad, not a strip
+        strips.append([runway["airport_ident"], _num(runway.get("length_ft")), _num(runway.get("width_ft")),
+                       (runway.get("surface") or "").strip()[:24], 1 if runway.get("lighted") == "1" else 0,
+                       le, _num(runway.get("le_latitude_deg"), 6), _num(runway.get("le_longitude_deg"), 6),
+                       _num(runway.get("le_heading_degT"), 1), he, _num(runway.get("he_latitude_deg"), 6),
+                       _num(runway.get("he_longitude_deg"), 6)])
+    return fields, strips
+
+
+@dataset("airfields", "Airfields and runways", ["places/airfields.json.gz"], 30, "OurAirports (public domain)")
+def airfields(fetch, log):
+    fields, strips = airfield_rows(read_csv(fetch.text(OURAIRPORTS + "airports.csv", timeout=120)),
+                                   read_csv(fetch.text(OURAIRPORTS + "runways.csv", timeout=120)))
+    if len(fields) < 30000 or len(strips) < 20000:
+        raise RefreshError(f"Only {len(fields):,} airfields and {len(strips):,} runways came back; keeping the current list.")
+    try:
+        current = datastore.read_json("places/airfields.json.gz")
+        if len(fields) < 0.85 * len(current["airports"]):
+            raise RefreshError(f"Only {len(fields):,} airfields came back; keeping the current list.")
+    except (OSError, ValueError, KeyError):
+        pass
+    payload = {"meta": {"source": "OurAirports (https://ourairports.com/data/)", "license": "Public domain",
+                        "built": datetime.now(UTC).isoformat(timespec="seconds"),
+                        "airport_columns": AIRFIELD_COLUMNS, "runway_columns": RUNWAY_COLUMNS},
+               "airports": fields, "runways": strips}
+    log(f"{len(fields):,} airfields, {len(strips):,} runways")
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return {"places/airfields.json.gz": gzip.compress(data.encode(), mtime=0)}
+
+
 # Cities ----------------------------------------------------------------------------------------------------------
 
 SETTLEMENT = "Q486972"

@@ -559,9 +559,10 @@ export function createLayers(earth, { api, say }) {
       const drape = shapes.length <= 400;
       st.source = new Cesium.CustomDataSource(layer.id);
       viewer.dataSources.add(st.source);
-      const stroke = color(tint, 0.95 * opacity);
+      const stroke = color(tint, (layer.id === "submarine-cables" ? 0.75 : 0.95) * opacity);
       const fill = color(tint, 0.22 * opacity);
-      const width = layer.id === "submarine-cables" ? 1.6 : 2.4;
+      // Submarine cables crowd together where they land, so they get a hairline.
+      const width = layer.id === "submarine-cables" ? 1 : 2.4;
       const ring = (coordinates) => Cesium.Cartesian3.fromDegreesArray(coordinates.flatMap(([lon, lat]) => [lon, lat]));
       // A feature may carry its own colour (`_tint`, e.g. a drone ceiling); the rest use the layer's.
       const tints = new Map();
@@ -857,7 +858,7 @@ export function createLayers(earth, { api, say }) {
       for (const st of states.values()) {
         if (!st.selected || !st.layer.local) continue;
         const from = st.fetchedFrom;
-        const threshold = st.layer.library_family ? 0.025 : 0.15;
+        const threshold = st.layer.follow ?? (st.layer.library_family ? 0.025 : 0.15);
         const moved = !from || Math.hypot(here.lat - from.lat, (here.lon - from.lon) * Math.cos((here.lat * Math.PI) / 180)) > threshold;
         if (moved || st.status === "zoom") refresh(st);
       }

@@ -21,6 +21,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx
 
@@ -102,6 +103,29 @@ class Fetcher:
                     raise RefreshError(f"{_host(url)} could not be reached ({type(error).__name__}).") from error
             time.sleep(10 * attempt)
         raise RefreshError(f"{_host(url)} kept refusing the request.")
+
+    def download(self, url, target, *, max_bytes=2_000_000_000, timeout=1800):
+        """Stream a large file to disk (a raster archive), never holding it in memory. Returns its size."""
+        part = Path(f"{target}.part")
+        try:
+            with self.http.stream("GET", url, timeout=httpx.Timeout(timeout, connect=15)) as response:
+                if response.status_code >= 400:
+                    raise RefreshError(f"{_host(url)} answered {response.status_code}.")
+                size = 0
+                with part.open("wb") as out:
+                    for chunk in response.iter_bytes(1 << 20):
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise RefreshError(f"{_host(url)} sent more than {max_bytes // 1_000_000} MB.")
+                        out.write(chunk)
+            os.replace(part, target)
+            return size
+        except httpx.TimeoutException as error:
+            raise RefreshError(f"{_host(url)} did not answer in time.") from error
+        except httpx.TransportError as error:
+            raise RefreshError(f"{_host(url)} could not be reached ({type(error).__name__}).") from error
+        finally:
+            part.unlink(missing_ok=True)
 
     def json(self, url, **options):
         body, response = self.get(url, **options)
@@ -204,7 +228,7 @@ def status():
 
 def _load_builders():
     # Importing the builder modules registers them; kept here so the server's import of this package stays light.
-    from app.services.refresh import catalogs, places  # noqa: F401
+    from app.services.refresh import catalogs, maps, places  # noqa: F401
 
 
 @contextlib.contextmanager

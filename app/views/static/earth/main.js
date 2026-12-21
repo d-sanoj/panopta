@@ -28,6 +28,7 @@ import { createCctvGizmo } from "./cctvgizmo.js";
 import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
 import { createHeights } from "./heights.js";
+import { createWays } from "./ways.js";
 import { createInfo } from "./info.js";
 import { createBuildings, insideFootprint } from "./buildings.js";
 import { createOptics } from "./optics.js";
@@ -146,6 +147,8 @@ async function boot() {
   const space = createSpace(earth, layers, { api, say });
   // Meteor streaks and wind turbines are drawn at their real height, not flattened onto the ground.
   createHeights(earth, layers);
+  // Rail, runways, bus routes, pipelines, cables and airspace drawn like the real thing (see ways.js).
+  createWays(earth, layers);
   const clock = createWorldClock();
   const tactical = createTacticalDisplay({ earth, layers, air, space });
   const transitTrail = createTransitTrail(earth, layers);

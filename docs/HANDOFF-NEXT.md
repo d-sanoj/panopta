@@ -184,6 +184,19 @@ checks its answer (well-known rows present, no big shrink) and keeps the current
 `--list`, `--reset`, `--bundle NAME` (write into app/data to commit). Status: `GET /api/v1/data/refresh`.
 Tallinn's camera host does not answer from this machine, so that list stays as shipped.
 
+## Map sources: rail, runways, bus, airspace, pipelines, cables, borders (done, uncommitted)
+
+- Loaders: `app/services/feeds/ways.py` (OpenStreetMap through Overpass, OurAirports, FAA, BTS, openAIP, Transitland,
+  geoBoundaries) and `app/services/feeds/gtfs_routes.py` (bus routes from GTFS zips found in the Mobility Database
+  catalog, prepared once and kept 7 days in `GTFS_CACHE_DIR`).
+- Bundled: `app/data/places/airfields.json.gz` (refresh dataset `airfields`). Built locally: the shipping-density COG
+  (refresh dataset `shipping-density`, 535 MB download, written to `.cache/data/maps/`).
+- Drawing: features carry `_draw` hints and go to `ways.js` (pure geometry in `waygeom.js`). Cesium centres a
+  `PolylineVolumeGeometry` cross-section across its line and stands it on the line, so rails are offset lines
+  (`parallel`), not offset shapes.
+- Small-box layers set `follow` (degrees) in the catalog so they refetch before the view leaves their data.
+- openAIP and Transitland need keys and were not exercised live.
+
 ## What the owner has decided
 
 - The assistant is AI only: no phrase tables, no keyword routing. Describe a way of working instead.

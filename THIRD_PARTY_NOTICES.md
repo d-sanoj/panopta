@@ -72,3 +72,24 @@ open ones; each feed keeps its provider's licence, linked from its row.
 
 The outlines of countries, states, seas, ranges and other areas in `app/data/boundaries.json.gz` are packed from
 [Natural Earth](https://www.naturalearthdata.com/) 1:10m vectors (`scripts/build_boundaries.py`), which are in the public domain.
+
+The shipping traffic density map is built on the user's machine from the World Bank's
+[Global Shipping Traffic Density](https://datacatalog.worldbank.org/search/dataset/0037580) (World Bank and IMF,
+from IMF analysis of AIS data, 2015–2021), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is
+reduced to a quarter of its resolution and given a colour scale; those are Panopta's changes.
+
+`app/data/places/airfields.json.gz` (airfields and runways) is packed from [OurAirports](https://ourairports.com/data/),
+which is in the public domain.
+
+Railway, trail, cycling and topographic overlays are tiles served by [OpenRailwayMap](https://www.openrailwaymap.org/),
+[Waymarked Trails](https://waymarkedtrails.org/), [CyclOSM](https://www.cyclosm.org/) and
+[OpenTopoMap](https://opentopomap.org/) under their CC BY-SA licences, from OpenStreetMap data (ODbL 1.0,
+© OpenStreetMap contributors). Railway tracks, bus and ferry routes, runways, taxiways, pipelines and cables near the
+view are read from OpenStreetMap through Overpass (ODbL 1.0, © OpenStreetMap contributors).
+
+Official state and district borders come from [geoBoundaries](https://www.geoboundaries.org/) (William & Mary
+geoLab), whose gbOpen release carries each source's own open licence (mostly CC BY 4.0 or ODbL); the layer names it
+with each country's borders. US and Canada rail lines are from the US DOT Bureau of Transportation Statistics
+North American Rail Network, and US airspace from the FAA; both are US government works in the public domain.
+Bus routes are read from operators' published GTFS timetables, found through the
+[Mobility Database](https://mobilitydatabase.org) catalog; each feed keeps its operator's licence.

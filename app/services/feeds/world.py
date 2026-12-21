@@ -431,6 +431,7 @@ async def submarine_cables(client, *_):
 # An empty OVERPASS_URLS (as .env.example ships it) means the defaults, not "no mirrors".
 OVERPASS = [url.strip() for url in (os.environ.get("OVERPASS_URLS", "").strip() or ",".join((
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.openstreetmap.fr/api/interpreter",
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
@@ -446,8 +447,11 @@ async def overpass(client, query):
             if "json" not in response.headers.get("content-type", ""):
                 raise ValueError("Overpass returned an error page.")
             payload = response.json()
-            if payload.get("remark", "").startswith("runtime error"):
-                raise ValueError(payload["remark"])
+            # A busy server answers 200 with only a remark ("runtime error: ... timed out", "Dispatcher ...");
+            # treating that as an empty map would show "nothing here" where there is plenty.
+            remark = str(payload.get("remark") or "")
+            if remark and (not payload.get("elements") or remark.startswith("runtime error")):
+                raise ValueError(remark)
             return payload
         except (httpx.HTTPError, ValueError) as error:
             last_error = error

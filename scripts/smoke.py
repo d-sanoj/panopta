@@ -126,6 +126,87 @@ def keyless_earth_space_layers(base, page, ctx):
     return "keyless layers are opt-in, meteor dates fetch the selected day, and the near-Earth watchlist expands"
 
 
+
+def serve_features(page, layer, features, note="Test features."):
+    """Answer one layer's feature requests with fixed features, so the check never waits on a public server."""
+    pattern = f"**/api/v1/layers/{layer}/features*"
+    page.route(pattern, lambda route: route.fulfill(json={"fetched_at": "2026-12-21T06:00:00Z", "note": note, "features": features}))
+    return pattern
+
+
+def primitive_instances(page):
+    return page.evaluate("""() => { const prims = window.earth.earth.viewer.scene.primitives; let n = 0;
+        for (let i = 0; i < prims.length; i++) n += prims.get(i)._instanceIds?.length ?? 0; return n; }""")
+
+
+@check
+def runways_and_raised_rail_track(base, page, ctx):
+    line = lambda coordinates, **props: {"type": "Feature", "geometry": {"type": "LineString", "coordinates": coordinates},
+                                         "properties": {"title": "Test", **props}}
+    runway = line([[-0.4850, 51.4775], [-0.4333, 51.4777]], _draw="runway", _width=50, _surface="asphalt", _ends="09L|27R")
+    grass = line([[-0.4700, 51.4700], [-0.4640, 51.4700]], _draw="runway", _width=30, _surface="grass", _ends="09|27")
+    tracks = [line([[-0.2160, 51.5230 + d], [-0.2060, 51.5236 + d]], _draw="rail", _kind="rail", _gauge=1.435) for d in (0, 0.00004)]
+    patterns = [serve_features(page, "runways", [runway, grass]), serve_features(page, "osm-railways", tracks)]
+    try:
+        page.goto(base + "/?welcome=0&buildings=0&c=51.4776,-0.4592,4,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=60000)
+        before = primitive_instances(page)
+        page.evaluate("""() => { window.earth.layers.setLayer('runways', true);
+            window.earth.earth.flyTo({ lon: -0.4380, lat: 51.4776, range: 700, pitch: -40, heading: 270, duration: 0 }); }""")
+        page.wait_for_function("window.earth.layers.state('runways')?.renderer && window.earth.layers.state('runways').count === 2")
+        page.wait_for_timeout(2500)
+        page.screenshot(path=str(OUT / "runway-markings.jpg"), type="jpeg", quality=85)
+        page.evaluate("""() => { window.earth.layers.setLayer('runways', false); window.earth.layers.setLayer('osm-railways', true);
+            window.earth.earth.flyTo({ lon: -0.2110, lat: 51.5233, range: 30, pitch: -25, heading: 110, duration: 0 }); }""")
+        page.wait_for_function("window.earth.layers.state('osm-railways')?.renderer && window.earth.layers.state('osm-railways').count === 2")
+        # Close up each track gets a ballast bed, two rails and sleepers: hundreds of solid pieces.
+        page.wait_for_function(f"(() => {{ const prims = window.earth.earth.viewer.scene.primitives; let n = 0;"
+                               f" for (let i = 0; i < prims.length; i++) n += prims.get(i)._instanceIds?.length ?? 0; return n > {before} + 300; }})()",
+                               timeout=30000)
+        page.wait_for_timeout(2000)
+        page.screenshot(path=str(OUT / "raised-rail-track.jpg"), type="jpeg", quality=85)
+        page.evaluate("window.earth.layers.setLayer('osm-railways', false)")
+    finally:
+        for pattern in patterns:
+            page.unroute(pattern)
+    return "runways draw as marked strips, and rail close up is a raised bed with sleepers and rails"
+
+
+@check
+def bus_routes_airspace_and_map_overlays(base, page, ctx):
+    route = {"type": "Feature", "geometry": {"type": "MultiLineString", "coordinates": [[[-97.76, 30.26], [-97.74, 30.27], [-97.72, 30.28]]]},
+             "properties": {"title": "Route 1", "_draw": "bus", "_tint": "#0055aa", "_ref": "1"}}
+    stop = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-97.74, 30.27]},
+            "properties": {"title": "Main St", "_draw": "stop", "_tint": "#0055aa"}}
+    ring = [[-97.8, 30.15], [-97.6, 30.15], [-97.6, 30.30], [-97.8, 30.30], [-97.8, 30.15]]
+    space = {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]},
+             "properties": {"title": "Austin class C", "_draw": "airspace", "_class": "C", "_tint": "#d36bff",
+                            "_floor": 0, "_floor_agl": True, "_ceiling": 1463}}
+    patterns = [serve_features(page, "bus-routes", [route, stop]), serve_features(page, "us-airspace", [space])]
+    try:
+        status, catalog = api(base, "/api/v1/layers")
+        layers = {layer["id"]: layer for layer in catalog}
+        for key in ("railway-map", "hiking-routes", "cycling-map", "topo-map", "shipping-density", "official-boundaries", "pipelines"):
+            assert layers[key]["access"] == "Keyless", key
+        assert layers["osm-railways"]["follow"] and layers["submarine-cables"].get("follow") is None
+        page.goto(base + "/?welcome=0&buildings=0&c=30.24,-97.70,60,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=60000)
+        page.evaluate("""() => { window.earth.layers.setLayer('bus-routes', true); window.earth.layers.setLayer('us-airspace', true);
+            window.earth.earth.flyTo({ lon: -97.70, lat: 30.05, range: 45000, pitch: -30, heading: 0, duration: 0 }); }""")
+        page.wait_for_function("['bus-routes', 'us-airspace'].every(id => window.earth.layers.state(id)?.renderer)")
+        # The shipping map is built by the data refresh; once built its tiles are pictures, before that a clear 503.
+        tile = page.request.get(base + "/api/v1/tiles/shipping/2/2/1.png")
+        assert tile.status in (200, 503), tile.status
+        if tile.status == 200:
+            assert tile.headers["content-type"] == "image/png"
+        page.wait_for_timeout(2500)
+        page.screenshot(path=str(OUT / "bus-routes-and-airspace.jpg"), type="jpeg", quality=85)
+        page.evaluate("() => { window.earth.layers.setLayer('bus-routes', false); window.earth.layers.setLayer('us-airspace', false); }")
+    finally:
+        for pattern in patterns:
+            page.unroute(pattern)
+    return "bus routes with stops and 3D airspace draw; railway, trail and shipping maps are keyless overlays"
+
 @check
 def ungrouped_satellite_layer(base, page, ctx):
     status, catalog = api(base, "/api/v1/layers")

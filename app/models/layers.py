@@ -28,6 +28,9 @@ class Layer(BaseModel):
     opacity: float = 0.8
     bbox: tuple[float, float, float, float] | None = None
     library_family: str | None = None
+    # A local layer whose data covers only a small box around the view refetches once the view has moved this
+    # many degrees; without it the layer engine's general distance applies.
+    follow: float | None = None
     # How a tile set's pixels are encoded when they are data, not a picture (terrarium = elevation).
     encoding: str | None = None
 

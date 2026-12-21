@@ -422,3 +422,14 @@ async def region(client, name):
     if area and (well_known(name) or not area.shares_city):
         return {"name": area.label.split(",")[0], "label": area.label, "kind": area.kind, "bbox": list(area.bbox), "geometry": area.geometry}
     return await regions.outline(client, name)
+
+
+def iso3_at(lon, lat):
+    """The ISO 3166 alpha-3 code of the country at a point, or None at sea (Natural Earth outlines)."""
+    rows = _pack()[0]
+    for at, row in enumerate(rows):
+        if row["g"] != "country" or not row.get("i") or row["i"] == "-99":
+            continue
+        if inside(Area(row["n"], "country", _area(at)[0]), np.asarray([lon], dtype=float), np.asarray([lat], dtype=float))[0]:
+            return row["i"]
+    return None

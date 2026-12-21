@@ -5,7 +5,8 @@
 // Layer id -> icon name, from the icon sheet. Families of layers that share an icon (satellite groups,
 // TV genres, regional camera networks) are matched by the rules below instead of being listed.
 export const LAYER_GLYPHS = {
-  "acartia": "whale", "active-fires": "fire", "africa-crops": "leaf", "africa-water": "drop",
+  "airfields": "windsock", "runways": "plane", "osm-airfields": "plane", "us-airspace": "no-drone", "openaip-airspace": "no-drone", "railway-map": "train", "osm-railways": "train", "us-rail-network": "train", "railway-speeds": "speed", "railway-electrification": "bolt", "railway-signals": "stop", "railway-gauges": "train", "bus-routes": "stop", "osm-bus-routes": "stop", "transitland-routes": "stop", "ferry-routes": "ship", "pipelines": "pump", "osm-cables": "nodes", "official-boundaries": "index", "hiking-routes": "compass", "cycling-routes": "bicycle", "mtb-routes": "bicycle", "riding-routes": "compass", "skating-routes": "compass", "winter-routes": "snow", "cycling-map": "bicycle", "topo-map": "compass", "shipping-density": "ship",
+    "acartia": "whale", "active-fires": "fire", "africa-crops": "leaf", "africa-water": "drop",
   "air-quality": "air", "air-sensors": "particles", "airport-delays": "clock", "airports": "plane",
   "ais": "ship", "alertca-cameras": "camera", "alpr": "camera", "ancient-places": "temple",
   "animal-tracking": "paw", "aprs": "radio-set", "aquatic-invasive-reports": "mussel", "argo-floats": "float",

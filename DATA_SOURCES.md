@@ -164,6 +164,15 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Rail | Map data · US, Canada, Finland and Ireland · Keyless | [Amtraker](https://amtraker.com/) · [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/) · [Irish Rail](https://api.irishrail.ie/realtime/) |
 | Bikeshare | Map data · Hundreds of cities worldwide · Keyless | [CityBikes](https://api.citybik.es/v2/) |
 | Netherlands road speeds | Map data · Dutch motorways and main roads, every minute · Keyless | [NDW open data](https://opendata.ndw.nu/) |
+| Railway tracks | Map data · Worldwide where mapped, near the view · Keyless | [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL) through Overpass |
+| US and Canada rail network | Map data · North America · Keyless | [US DOT BTS North American Rail Network](https://geodata.bts.gov/datasets/usdot::north-american-rail-network-lines/about) (public domain) |
+| Railway map, speeds, electrification, signals, gauges | Map imagery · Worldwide where mapped · Keyless | [OpenRailwayMap](https://www.openrailwaymap.org/) (tiles CC BY-SA 2.0, data ODbL) |
+| Bus routes | Map data · Cities with open GTFS timetables · Keyless | Operators' GTFS feeds found through the [Mobility Database](https://mobilitydatabase.org/) catalog; each feed keeps its operator's licence |
+| Bus routes (OpenStreetMap) | Map data · Worldwide where mapped · Keyless | [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL) |
+| Ferry routes | Map data · Worldwide where mapped · Keyless | [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL) |
+| Small airfields, heliports and seaplane bases; Runways | Map data · Worldwide · Keyless, bundled and refreshed monthly | [OurAirports](https://ourairports.com/data/) (public domain) |
+| Runways, taxiways and aprons | Map data · Worldwide where mapped · Keyless | [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL) |
+| US controlled airspace | Map data · United States · Keyless · Not for navigation | [FAA Aeronautical Data Delivery Service](https://adds-faa.opendata.arcgis.com/) (public domain) |
 
 ### Cameras
 
@@ -237,6 +246,7 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | World ports | Map data · Worldwide · Keyless | [NGA World Port Index (Pub. 150)](https://msi.nga.mil/Publications/WPI) |
 | Antarctic icebergs | Map data · Southern Ocean · Keyless | [US National Ice Center](https://usicecenter.gov/Products/AntarcIcebergs) |
 | Meteorite landings | Map data · Worldwide · Keyless | [The Meteoritical Society via NASA](https://data.nasa.gov/) |
+| Shipping traffic density | Map imagery · Worldwide, 2015–2021 AIS positions, built on this machine by the data refresh · Keyless | [World Bank / IMF Global Shipping Traffic Density](https://datacatalog.worldbank.org/search/dataset/0037580) (CC BY 4.0) |
 
 ### Maps & imagery
 
@@ -244,6 +254,10 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 |---|---|---|
 | Nautical marks | Map imagery · Worldwide where mapped · Keyless | [OpenSeaMap](https://www.openseamap.org/) |
 | Ski pistes | Map imagery · Worldwide where mapped · Keyless | [OpenSnowMap](https://www.opensnowmap.org/) |
+| Hiking, cycling, mountain bike, riding, skating and winter routes | Map imagery · Worldwide where mapped · Keyless | [Waymarked Trails](https://waymarkedtrails.org/) (CC BY-SA 3.0, data ODbL) |
+| Cycling map | Map imagery · Worldwide · Keyless | [CyclOSM](https://www.cyclosm.org/) (CC BY-SA 2.0, data ODbL) |
+| Topographic map | Map imagery · Worldwide · Keyless | [OpenTopoMap](https://opentopomap.org/) (CC BY-SA 3.0, data ODbL and SRTM) |
+| Official state and district borders | Map data · Worldwide · Keyless | [geoBoundaries](https://www.geoboundaries.org/) gbOpen; each country's licence is shown with its borders |
 | NASA daily true-color imagery | Map imagery · Global with cloud and acquisition gaps · Keyless | [NASA GIBS](https://www.earthdata.nasa.gov/data/projects/gibs) |
 | Esri World Imagery | Reference · Global, detail varies · Provider terms | [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) |
 | Sentinel-2 scenes | Map data · Nearby scene footprints worldwide · Keyless | [Element 84 Earth Search](https://earth-search.aws.element84.com/v1) |
@@ -285,6 +299,8 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Amateur radio signals | Map data · Worldwide · Keyless | [PSKReporter](https://pskreporter.info/) |
 | Tor relays | Map data · Worldwide · Keyless | [Tor Project Onionoo (CC0)](https://metrics.torproject.org/onionoo.html) |
 | Internet route collectors | Map data · Worldwide · Keyless | [RIPE NCC RIS via RIPEstat](https://stat.ripe.net/docs/data_api) |
+| Pipelines | Map data · Worldwide where mapped, near the view · Keyless | [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL) |
+| Telecom and buried power cables | Map data · Worldwide where mapped, near the view · Keyless | [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL) |
 
 ### Society
 
@@ -303,6 +319,8 @@ These register only when the key is set in the environment (see `.env.example`).
 | Street-level images | `MAPILLARY_CLIENT_TOKEN` | [Mapillary Graph API](https://www.mapillary.com/developer/api-documentation) |
 | Air quality monitors | `OPENAQ_API_KEY` | [OpenAQ v3](https://docs.openaq.org/) |
 | Live traffic flow | `TOMTOM_API_KEY` (tiles are proxied by the server) | [TomTom raster flow tiles](https://developer.tomtom.com/traffic-api/documentation/traffic-flow/raster-flow-tiles) |
+| Airspace worldwide | `OPENAIP_API_KEY` | [openAIP](https://www.openaip.net/) (CC BY-NC 4.0) |
+| Bus routes (Transitland) | `TRANSITLAND_API_KEY` | [Transitland REST API](https://www.transit.land/documentation/rest-api/) |
 
 ### Keyless Earth and near-Earth sources
 
