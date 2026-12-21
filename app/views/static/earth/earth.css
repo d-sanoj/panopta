@@ -87,7 +87,7 @@ a:hover, a:focus-visible { color: var(--accent); }
 body.is-drawing #viewer canvas { cursor: crosshair !important; }
 
 /* --- Splash ---------------------------------------------------------------------------------- */
-.splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: radial-gradient(circle at 50% 45%, var(--surface), var(--bg) 68%); transition: opacity 0.6s ease; }
+.splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #000; transition: opacity 0.6s ease; }
 .splash.is-done { opacity: 0; pointer-events: none; transition-duration: 160ms; }
 .splash-core { text-align: center; }
 .splash-mark { display: block; width: 146px; height: 146px; margin-inline: auto; }
