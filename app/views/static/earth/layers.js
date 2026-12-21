@@ -391,8 +391,11 @@ export function createLayers(earth, { api, say }) {
     if (st.filter) features = features.filter(st.filter);
     st.shown = st.filter ? features.length : null;
     const specialist = renderers.find((renderer) => renderer.match(layer, features));
-    const points = features.filter((feature) => feature.geometry?.type === "Point");
-    const shapes = features.filter((feature) => feature.geometry && feature.geometry.type !== "Point");
+    const points = [], shapes = [];
+    for (const feature of features) {
+      if (feature.geometry?.type === "Point") points.push(feature);
+      else if (feature.geometry) shapes.push(feature);
+    }
     const view = lookOf(st, points, specialist);
     st.style = view.style;
     const opacity = look.opacity[layer.id] ?? 1;
@@ -400,8 +403,10 @@ export function createLayers(earth, { api, say }) {
     // The fingerprint covers every property and both ends of each shape, so a changed magnitude, status
     // or colour redraws. It is taken after the filter, so changing a search redraws too, and it notes
     // the style, the opacity and whether the icons had loaded.
-    const signature = `${featureSignature(features)}|${view.style}|${opacity}|${icons.hasGlyphs()}`;
-    if (AGGREGATE.has(view.style) && points.length) {
+    const aggregate = AGGREGATE.has(view.style) && points.length;
+    // Specialist renderers own their refresh logic, so avoid hashing their entire feed twice.
+    const signature = specialist && !aggregate ? null : `${featureSignature(features)}|${view.style}|${opacity}|${icons.hasGlyphs()}`;
+    if (aggregate) {
       // A summary (clusters, hexagons, heat) stands in for the markers, the specialist's ones too.
       if (st.renderer) { st.renderer.clear(st); st.renderer = null; }
       if (st.signature === signature && st.agg) return;
@@ -692,6 +697,19 @@ export function createLayers(earth, { api, say }) {
   }
 
   const pendingLayers = new Set();
+  const waitingForZoom = new Set();
+  // Start work during a zoom, but only for enabled feeds crossing their detail threshold.
+  // Use the group queue so a single zoom cannot launch every waiting feed at once.
+  viewer.camera.changed?.addEventListener(() => {
+    if (!waitingForZoom.size) return;
+    const zoom = earth.zoom();
+    for (const st of waitingForZoom) {
+      if (zoom < st.layer.min_zoom) continue;
+      waitingForZoom.delete(st);
+      pendingLayers.add(st);
+    }
+    loadPendingLayers();
+  });
   let loadingLayers = 0;
   function loadPendingLayers() {
     // Large camera and satellite groups show all checkmarks immediately and stream in their data.
@@ -717,17 +735,22 @@ export function createLayers(earth, { api, say }) {
     }
     if (layer.mode !== "data") return;
     if (layer.local && layer.min_zoom > 0 && earth.zoom() < layer.min_zoom) {
+      st.controller?.abort();
+      st.controller = null;
+      waitingForZoom.add(st);
       st.status = "zoom";
       notify();
       return;
     }
+    waitingForZoom.delete(st);
     st.controller?.abort();
     const controller = new AbortController();
     st.controller = controller;
+    const here = layer.local ? position() : null;
+    st.requestFrom = here;
     st.status = st.features ? "updating" : "loading";
     notify();
     try {
-      const here = layer.local ? position() : null;
       const params = new URLSearchParams();
       if (here) {
         params.set("lat", here.lat.toFixed(4));
@@ -770,6 +793,7 @@ export function createLayers(earth, { api, say }) {
       pendingLayers.add(st);
     } else if (on) refresh(st);
     else {
+      waitingForZoom.delete(st);
       pendingLayers.delete(st);
       clearTimeout(st.timer);
       st.controller?.abort();
@@ -799,6 +823,7 @@ export function createLayers(earth, { api, say }) {
   function pin(id, features, { keep = null, spec = null, fetchedAt = null, stale = false, note = "", reload = null } = {}) {
     const st = states.get(id);
     if (!st || st.layer.mode !== "data") return false;
+    waitingForZoom.delete(st);
     pendingLayers.delete(st);
     clearTimeout(st.timer);
     st.controller?.abort();
@@ -848,28 +873,34 @@ export function createLayers(earth, { api, say }) {
   }
 
   // Local layers follow the camera: refetch when the view settles somewhere new.
-  let lastMove = 0;
-  viewer.camera.moveEnd.addEventListener(() => {
-    const now = Date.now();
-    lastMove = now;
-    setTimeout(() => {
-      if (lastMove !== now) return;
+  let followTimer = 0;
+  function followView() {
+    clearTimeout(followTimer);
+    followTimer = setTimeout(() => {
       const here = position();
       for (const st of states.values()) {
-        if (!st.selected || !st.layer.local) continue;
-        const from = st.fetchedFrom;
+        if (!st.selected || st.pinned || !st.layer.local || st.layer.mode !== "data") continue;
+        if (st.layer.min_zoom > 0 && earth.zoom() < st.layer.min_zoom) {
+          if (st.status !== "zoom") refresh(st);
+          continue;
+        }
+        // The wheel and camera can settle separately while the same request is still in flight.
+        const from = st.controller ? st.requestFrom : st.fetchedFrom;
         const threshold = st.layer.follow ?? (st.layer.library_family ? 0.025 : 0.15);
-        const moved = !from || Math.hypot(here.lat - from.lat, (here.lon - from.lon) * Math.cos((here.lat * Math.PI) / 180)) > threshold;
+        const lon = from ? ((here.lon - from.lon + 540) % 360) - 180 : 0;
+        const moved = !from || Math.hypot(here.lat - from.lat, lon * Math.cos((here.lat * Math.PI) / 180)) > threshold;
         if (moved || st.status === "zoom") refresh(st);
       }
-    }, 350);
-  });
+    }, 50);
+  }
+  viewer.camera.moveEnd.addEventListener(followView);
+  earth.zoomSettled?.addEventListener(followView);
 
   // Summaries follow the view: new cells or a new heat picture once the camera settles.
   let styleTimer = 0;
   viewer.camera.moveEnd.addEventListener(() => {
     clearTimeout(styleTimer);
-    styleTimer = setTimeout(() => styler.refresh(states.values()), 200);
+    styleTimer = setTimeout(() => styler.refresh(states.values()), 60);
   });
 
   function setStyle(id, style) {

@@ -141,6 +141,8 @@ async function boot() {
 
   bootSequence.stage("layers");
   const layers = createLayers(earth, { api, say });
+  // Load the shared marker shapes during the splash to avoid redrawing dots as icons.
+  void layers.glyphs();
   const air = createAir(earth, layers, { api, say });
   earth.air = air; // the buildings plan differently while the camera rides with an aircraft
   const bridge = createBridge(earth, { layers, air });

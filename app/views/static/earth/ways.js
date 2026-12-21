@@ -1,7 +1,7 @@
 // Ways drawn like the real thing. The general layer engine flattens every line to a coloured stroke; layers
 // whose features carry a `_draw` hint come here instead:
 //
-//   rail       the railway map symbol (dark line, white dashes) from afar; close up a raised ballast bed with
+//   rail       a fine continuous stroke from afar; close up a raised ballast bed with
 //              sleepers and two steel rails following the ground, bridges standing on piers, tunnels dashed.
 //   runway     a strip at its true width coloured by surface, with threshold keys, centre line, aiming points,
 //              side stripes and the runway numbers; taxiways with a yellow centre line; aprons as paved areas.
@@ -14,6 +14,7 @@
 // parts are built only for what is near the camera, and rebuilt when the camera settles somewhere else.
 
 import { Cesium } from "./scene.js";
+import { railBoxes } from "./railboxes.js";
 import * as icons from "./icons.js";
 import {
   SURFACE_COLORS, airspaceBand, along, bridgeHeights, densify, designators, distance, heading, lineStyle, linesOf,
@@ -28,10 +29,38 @@ const MARK_HEIGHT = 40000; // runway paint shows under this camera height
 
 export const wantsWays = (features) => (features ?? []).some((feature) => typeof feature?.properties?._draw === "string");
 
+// The first clamped line starts Cesium's shared geometry workers. During the splash,
+// prepare a few invisible segments without loading any feed or waiting on the result.
+function warmGroundLines(scene) {
+  if (!Cesium.GroundPolylinePrimitive.isSupported(scene)) return;
+  void Cesium.GroundPolylinePrimitive.initializeTerrainHeights().catch(() => {});
+  if ((navigator.hardwareConcurrency ?? 1) < 6 || navigator.deviceMemory <= 4 || navigator.connection?.saveData) return;
+  const positions = Cesium.Cartesian3.fromDegreesArray([0, 0, 0.001, 0]);
+  const warm = scene.groundPrimitives.add(new Cesium.GroundPolylinePrimitive({
+    geometryInstances: Array.from({ length: 4 }, () => new Cesium.GeometryInstance({
+      geometry: new Cesium.GroundPolylineGeometry({ positions, width: 1 }),
+      attributes: {
+        show: new Cesium.ShowGeometryInstanceAttribute(false),
+        color: Cesium.ColorGeometryInstanceAttribute.fromColor(Cesium.Color.WHITE),
+      },
+    })),
+    allowPicking: false,
+    appearance: new Cesium.PolylineColorAppearance(),
+  }));
+  function release() {
+    clearTimeout(timeout);
+    off();
+    if (!scene.isDestroyed()) scene.groundPrimitives.remove(warm);
+  }
+  const off = scene.postRender.addEventListener(() => { if (warm.ready) release(); });
+  const timeout = setTimeout(release, 4000);
+}
+
 export function createWays(earth, layers) {
   const { viewer } = earth;
   const { scene } = viewer;
-  const byLayer = new Map(); // layer id → { layer, features, far: [], near: [], nearKey }
+  warmGroundLines(scene);
+  const byLayer = new Map(); // layer id → { layer, features, coarse: [], far: [], near: [], nearKey }
   const colors = new Map();
   const colorOf = (css, alpha = 1) => {
     const key = `${css}|${alpha}`;
@@ -286,12 +315,10 @@ export function createWays(earth, layers) {
         const solid = (p._draw === "rail" && !p._tunnel && p._kind !== "subway" && p._kind !== "construction")
           || (p._draw === "pipeline" && !p._buried);
         if (!solid) return;
-        const lines = linesOf(feature.geometry).map((line) => densify(line, 400));
+        const lines = entry.coarse[index] ??= linesOf(feature.geometry).map((line) => densify(line, 400));
         const near = Math.min(nearestVertex(lines, view.here), nearestVertex(lines, view.center));
         if (near <= NEAR_METRES) picks.push({ index, near });
       });
-      // Nearest first, so the sleeper budget goes to the tracks in front of the camera.
-      picks.sort((a, b) => a.near - b.near);
     }
     // Rebuild only when the set of close features changes (or the terrain under them finished loading).
     const key = `${picks.map((pick) => pick.index).join(",")}|${Math.round(view.here[0] * 200)}|${Math.round(view.here[1] * 200)}`;
@@ -300,6 +327,8 @@ export function createWays(earth, layers) {
     entry.nearDirty = false;
     clearNear(entry);
     if (!picks.length) return;
+    // Sort only on rebuild, so the nearest tracks receive sleepers first.
+    picks.sort((a, b) => a.near - b.near);
     const beds = [], rails = [], decks = [], boxes = [], tubes = [];
     let sleepers = 0;
     let missingGround = false;
@@ -369,15 +398,15 @@ export function createWays(earth, layers) {
       ...tubes.map(({ positions, radius, color, pick }) => volume(positions, tube(radius), color, pick)),
     ]);
     solid(rails.map(({ positions, pick }) => volume(positions, RAIL, colorOf("#e4e8ec"), pick)));
-    solid(boxes.map(({ at, heading: deg, size, z, color, pick }) => {
-      const frame = Cesium.Transforms.eastNorthUpToFixedFrame(Cesium.Cartesian3.fromDegrees(at[0], at[1], z + size[2] / 2));
-      const turn = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.fromRotationZ(Cesium.Math.toRadians(-deg)));
-      return new Cesium.GeometryInstance({
-        geometry: Cesium.BoxGeometry.fromDimensions({ dimensions: new Cesium.Cartesian3(...size), vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT }),
-        modelMatrix: Cesium.Matrix4.multiply(frame, turn, new Cesium.Matrix4()),
-        attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) }, id: pick,
+    if (boxes.length) {
+      // clearNear replaces this array on a view change or layer removal.
+      const batch = entry.near;
+      railBoxes(boxes, () => entry.near !== batch).then((primitive) => {
+        if (!primitive || entry.near !== batch) return;
+        batch.push(scene.primitives.add(primitive));
+        scene.requestRender();
       });
-    }));
+    }
     // Terrain not loaded yet under part of it: try again once the tiles arrive.
     entry.nearDirty = missingGround;
     earth.governor?.burst?.(1500);
@@ -418,9 +447,10 @@ export function createWays(earth, layers) {
         }
         if (entry.hasSolids) buildNear(entry);
       }
-    }, 220);
+    }, 40);
   }
   viewer.camera.moveEnd.addEventListener(settle);
+  earth.zoomSettled?.addEventListener(settle);
   scene.globe.tileLoadProgressEvent.addEventListener((queued) => {
     if (queued === 0 && [...byLayer.values()].some((entry) => entry.nearDirty)) settle();
   });
@@ -430,12 +460,13 @@ export function createWays(earth, layers) {
     billboards: (st) => byLayer.get(st.layer.id)?.icons ?? null,
     render(st, features) {
       const { layer } = st;
-      const signature = `${features.length}|${features[0]?.properties?.title}|${features.at(-1)?.properties?.title}|${JSON.stringify(features.at(-1)?.geometry?.coordinates ?? []).length}`;
-      const previous = byLayer.get(layer.id);
-      if (previous && previous.signature === signature) return;
+      const previous = byLayer.get(layer.id)?.features;
+      // Neighbouring views can have the same end tracks but different junctions in between.
+      if (previous === features || (previous?.length === features.length && features.every((feature, i) =>
+        feature === previous[i] || JSON.stringify(feature) === JSON.stringify(previous[i])))) return;
       remove(layer.id);
       const entry = {
-        layer, features, far: [], near: [], nearKey: "", signature,
+        layer, features, coarse: [], far: [], near: [], nearKey: "",
         hasRunways: features.some((feature) => feature.properties?._draw === "runway"),
         hasSolids: features.some((feature) => feature.properties?._draw === "rail" || (feature.properties?._draw === "pipeline" && !feature.properties?._buried)),
       };

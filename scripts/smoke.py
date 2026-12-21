@@ -150,21 +150,42 @@ def runways_and_raised_rail_track(base, page, ctx):
     try:
         page.goto(base + "/?welcome=0&buildings=0&c=51.4776,-0.4592,4,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=60000)
-        before = primitive_instances(page)
         page.evaluate("""() => { window.earth.layers.setLayer('runways', true);
             window.earth.earth.flyTo({ lon: -0.4380, lat: 51.4776, range: 700, pitch: -40, heading: 270, duration: 0 }); }""")
         page.wait_for_function("window.earth.layers.state('runways')?.renderer && window.earth.layers.state('runways').count === 2")
         page.wait_for_timeout(2500)
         page.screenshot(path=str(OUT / "runway-markings.jpg"), type="jpeg", quality=85)
-        page.evaluate("""() => { window.earth.layers.setLayer('runways', false); window.earth.layers.setLayer('osm-railways', true);
+        page.evaluate("""async () => {
+            const { layers, earth } = window.earth;
+            layers.setLayer('runways', false);
+            await earth.flyTo({ lon: -0.211, lat: 51.5233, range: 80000, pitch: -90, duration: 0 });
+            layers.setLayer('osm-railways', true);
+            if (layers.state('osm-railways').status !== 'zoom') throw Error('Expected zoom gate');
             window.earth.earth.flyTo({ lon: -0.2110, lat: 51.5233, range: 30, pitch: -25, heading: 110, duration: 0 }); }""")
         page.wait_for_function("window.earth.layers.state('osm-railways')?.renderer && window.earth.layers.state('osm-railways').count === 2")
-        # Close up each track gets a ballast bed, two rails and sleepers: hundreds of solid pieces.
-        page.wait_for_function(f"(() => {{ const prims = window.earth.earth.viewer.scene.primitives; let n = 0;"
-                               f" for (let i = 0; i < prims.length; i++) n += prims.get(i)._instanceIds?.length ?? 0; return n > {before} + 300; }})()",
-                               timeout=30000)
+        # Two tracks share three batches (beds, rails, sleepers), with feature-level picking.
+        page.wait_for_function("""() => {
+            const prims = window.earth.earth.viewer.scene.primitives;
+            const counts = [];
+            for (let i = 0; i < prims.length; i++) {
+                const p = prims.get(i);
+                if (p.ready && p._instanceIds?.[0]?.layerId === 'osm-railways') counts.push(p._instanceIds.length);
+            }
+            return counts.sort().join(',') === '2,2,4';
+        }""", timeout=30000)
         page.wait_for_timeout(2000)
         page.screenshot(path=str(OUT / "raised-rail-track.jpg"), type="jpeg", quality=85)
+        # Above the 3D range keep just one ground stroke per track, with no casing pass.
+        page.evaluate("""() => window.earth.earth.flyTo({ lon: -0.211, lat: 51.5233,
+            range: 4200, pitch: -90, duration: 0 })""")
+        page.wait_for_function("""() => {
+            const { scene } = window.earth.earth;
+            const tracks = collection => Array.from({length: collection.length}, (_, i) => collection.get(i))
+                .filter(p => (p._instanceIds ?? p._primitive?._instanceIds)?.[0]?.layerId === 'osm-railways');
+            const ground = tracks(scene.groundPrimitives);
+            return !tracks(scene.primitives).length && ground.length === 1 && ground[0].ready;
+        }""")
+        page.screenshot(path=str(OUT / "rail-overview.jpg"), type="jpeg", quality=85)
         page.evaluate("window.earth.layers.setLayer('osm-railways', false)")
     finally:
         for pattern in patterns:

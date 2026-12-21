@@ -97,8 +97,11 @@ test("geometry readers and the nearest vertex", () => {
 
 test("line styles: railway symbol, cased bus routes, dashed buried pipes and ferries", () => {
   const main = lineStyle({ _draw: "rail", _kind: "rail" });
-  assert.equal(main.color, "#ffffff");
-  assert.ok(main.dash > 0 && main.casing && main.casingWidth > main.width);
+  assert.equal(main.dash, 0);
+  assert.equal(main.casing, null);
+  assert.ok(lineStyle({ _draw: "rail", _tracks: 2 }).width > main.width);
+  assert.ok(lineStyle({ _draw: "rail", _service: "siding" }).width < main.width);
+  assert.ok(lineStyle({ _draw: "rail", _tunnel: true }).dash > 0);
   assert.equal(lineStyle({ _draw: "rail", _kind: "rail", _tunnel: true }).casing, null);
   assert.equal(lineStyle({ _draw: "rail", _kind: "rail", _service: "siding" }).dash, 0);
   const bus = lineStyle({ _draw: "bus", _tint: "#0055aa" });

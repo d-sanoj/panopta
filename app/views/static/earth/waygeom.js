@@ -187,9 +187,9 @@ export function lineStyle(properties = {}, layerColor = "#cccccc") {
     if (kind === "tram") return { color: "#b25a5a", width: 2, dash: 0, casing: null };
     if (kind === "construction") return { color: "#9aa0a6", width: 2, dash: 6, casing: null };
     const tracks = Number(properties._tracks) || 1;
-    const width = minor ? 2 : tracks > 1 ? 4.5 : 3.5;
-    // The classic railway symbol: a dark line with white dashes along it.
-    return { color: "#ffffff", width: Math.max(1.2, width - 2), dash: minor ? 0 : 18, casing: minor ? "#5a5f66" : "#2a2e34", casingWidth: width };
+    // A single stroke keeps parallel routes legible without alternating high-contrast bands.
+    return { color: minor ? "#beaa91" : "#efc181", width: minor ? 1 : tracks > 1 ? 2.25 : 1.6,
+      dash: 0, casing: null, alpha: minor ? 0.74 : 0.94 };
   }
   if (draw === "bus") return { color: properties._tint || layerColor, width: 3.5, dash: 0, casing: "#ffffff", casingWidth: 6.5 };
   if (draw === "ferry") return { color: "#6fc3ff", width: 2.5, dash: 16, casing: null };
