@@ -1266,7 +1266,7 @@ export function createAssistant(app, { api, say }) {
   let clockParts = {};
   const reader = createStateReader({ earth, layers, air, info, results, nav, get clock() { return clockParts.clock; } });
   // Where a control's area usually lives, so the Operator opens the right panel first.
-  const PANEL_OF = { route: "navigate", street: "navigate", imagery: "imagery", stories: "stories", story: "stories", keys: "keys",
+  const PANEL_OF = { route: "navigate", street: "navigate", imagery: "imagery", keys: "keys",
     library: "library", layers: "active", context: "context" };
   const TOOL_AREA = { traffic: "traffic", wind: "weather", planets: "sky", watchlists: "space", "street-view": "streetview", receiver: "sdr" };
   const operator = createOperator({
@@ -1645,7 +1645,7 @@ export function createAssistant(app, { api, say }) {
     camera.setView(view);
   }
 
-  /** Add actions the AI's code can call (military context, drone check, stories, clock). */
+  /** Add actions the AI's code can call (military context, drone check, clock). */
   const extend = (more) => Object.assign(ACTIONS, more);
   /** The clock and its timeline are made after the assistant; main.js hands them over for the agents. */
   const attach = (parts) => { clockParts = { ...clockParts, ...parts }; };

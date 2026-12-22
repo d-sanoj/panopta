@@ -158,7 +158,7 @@ The tap/click inspector links each record to its source. A feature's observation
 
 The [source inventory](DATA_SOURCES.md) includes API endpoints and coverage. All default adapters use keyless access. Optional keyed layers (Mapillary, OpenAQ, TomTom, YouTube, NPS, Windy, PurpleAir, eBird, Open Charge Map, OpenCelliD, 511 cameras) become live when their free keys are set in `.env`; see [FEATURES.md](FEATURES.md) for the full feature list. Open-Meteo-based layers use its free noncommercial endpoint. Public-source links can require a separate key, permission, or provider agreement. Each layer's ⓘ lists those conditions.
 
-**Globe tools.** Data Library searches 96 maps and datasets, with terms and coverage for each one. Weather lets you switch between NOAA GFS and ECMWF IFS and color the globe by wind speed, pressure or temperature. Analysis Workflows finds cameras near the center and computes upcoming satellite passes. Stories captures reusable scenes with captions and chapter links. In Globe & 3D, `H` toggles camera telemetry and `D` toggles brackets on enabled map features.
+**Globe tools.** Data Library searches 96 maps and datasets, with terms and coverage for each one. Weather lets you switch between NOAA GFS and ECMWF IFS and color the globe by wind speed, pressure or temperature. Analysis Workflows finds cameras near the center and computes upcoming satellite passes. In Globe & 3D, `H` toggles camera telemetry and `D` toggles brackets on enabled map features.
 
 ## Configuration
 

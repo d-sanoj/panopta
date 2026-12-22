@@ -14,7 +14,6 @@ import { createAisReplay } from "./aisreplay.js";
 import { createShortcuts } from "./shortcuts.js";
 import { createWorldClock, createClockUI } from "./clock.js";
 import { createHistory } from "./history.js";
-import { createStoryPlayer } from "./storyplayer.js";
 import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
 import { createAwareness } from "./awareness.js";
 import { createDroneCheck } from "./dronecheck.js";
@@ -39,7 +38,6 @@ import { createAssistant } from "./assistant.js";
 import { createResults } from "./results.js";
 import { createViewshed } from "./viewshed.js";
 import { createAnnotations } from "./annotations.js";
-import { createStories } from "./stories.js";
 import { createTacticalDisplay } from "./tactical.js";
 import { createTransitTrail } from "./transit-trail.js";
 import { createNavigation } from "./nav.js";
@@ -216,14 +214,12 @@ async function boot() {
     },
   });
   const issTelemetry = createIssTelemetry({}, { say });
-  const storyPlayer = createStoryPlayer({ earth, layers, clock, optics, scenes }, { say });
-  const stories = createStories({ scenes, say, player: storyPlayer });
   // Smart layers never retire the layer you are following or have open in the info panel.
   const ships = createAisReplay(earth, { api, say });
   const imports = createGeoImport(earth, { say, ships });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
   ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sky, sdr,
-    stories, tactical, smart, imports, clock,
+    tactical, smart, imports, clock,
     inspect: (layer, feature) => {
       const kind = AIR_LAYERS.has(layer.id) ? "aircraft"
         : layer.id.startsWith("sat-") || layer.id === "satellites" ? "satellite" : "feature";
@@ -612,7 +608,6 @@ async function boot() {
     drone_check: () => droneCheck.checkAt(),
     radio_tuner: () => radioTuner.open(),
     sonar: ({ on } = {}) => (sonar.set(on === undefined ? !sonar.on : Boolean(on)) ? "Sonar on: contacts light up as the sweep passes." : "Sonar off."),
-    play_story: ({ id }) => storyPlayer.open(id),
     world_clock: ({ live, shift_minutes }) => {
       if (live) { clock.goLive(); return t("Back to live time."); }
       clock.shift(shift_minutes * 60000);
@@ -624,7 +619,7 @@ async function boot() {
 
   const selection = /^#selection=([a-zA-Z0-9_-]{32})$/.exec(location.hash);
   if (selection) openingView.then(() => assistant.openSelection(selection[1])).catch((error) => say(error.message));
-  const restored = await scenes.fromHash() || await stories.fromHash() || storyPlayer.fromHash();
+  const restored = await scenes.fromHash();
   const mesh = new URLSearchParams(location.search).get("mesh");
   if (!restored && mesh && config.city_meshes?.some((entry) => entry.id === mesh)) {
     earth.setCityMesh(mesh, { fly: !linked }).then(() => { buildings.sync(); ui.paint(); })
@@ -640,7 +635,7 @@ async function boot() {
   assistant.attach({ clock, clockUI });
   const shortcuts = createShortcuts({ earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
+  window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

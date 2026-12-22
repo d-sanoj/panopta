@@ -1,6 +1,6 @@
 // Scenes: the camera and the view (layers, basemap, imagery dates, searches, selection) as one object.
-// Share links (`#scene=`), Stories chapters and the orbit key use it. Older scene links and story files
-// may also carry drawings, tour shots and data packs; those are ignored.
+// The Share button's links (`#scene=`) and the orbit key use it. Older scene links may also carry
+// drawings, tour shots and data packs; those are ignored.
 
 import { Cesium } from "./scene.js";
 

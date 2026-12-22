@@ -280,13 +280,6 @@ body.is-dropping #viewer { outline: 2px dashed var(--accent); outline-offset: -8
 .viewport-context small { color: var(--muted); }
 .viewport-context button { justify-self: start; text-align: left; }
 .viewport-context [aria-current="step"] { color: var(--accent); border-color: var(--accent); }
-.story-caption {
-  position: fixed; z-index: 25; bottom: calc(var(--status) + 16px); left: 50%; translate: -50% 0;
-  width: min(480px, calc(100vw - 100px)); padding: 12px 15px; border: 1px solid var(--line);
-  border-radius: var(--radius); background: var(--glass-strong); text-align: center;
-}
-.story-caption p { margin: 6px 0; color: var(--muted); font-size: 13px; }
-.story-caption button { margin: 8px 0 0; }
 .info-head { display: grid; grid-template-columns: 1fr auto; padding: 12px 12px 8px 16px; border-bottom: 1px solid var(--line); }
 .info-head .kicker { grid-column: 1; margin: 0; }
 .info-head h2 { grid-column: 1; margin: 2px 0 0; font-size: 18px; font-weight: 650; line-height: 1.25; }
@@ -641,38 +634,6 @@ body.is-north-locked .nav-compass { box-shadow: inset 0 0 0 2px var(--accent); }
 body.has-clock-bar .weather-timeline { display: none; }
 #status-clock { cursor: pointer; }
 #status-clock.is-shifted { color: var(--warn); font-weight: 600; }
-
-/* Story player (placeholder look in Panopta's current style; the owner decides the design). */
-.player-bar { position: fixed; left: calc(50% + 40px); bottom: 38px; transform: translateX(-50%); z-index: 35; width: min(860px, calc(100vw - 250px));
-  padding: 10px 14px; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 14px; box-shadow: 0 14px 50px color-mix(in srgb, var(--shadow) 50%, transparent); }
-.player-bar[hidden], .player-caption[hidden] { display: none; }
-.player-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.player-title { font-size: 14px; }
-.player-chapter { flex: 1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.player-row { display: flex; align-items: center; gap: 8px; }
-.player-button { font: 600 12px/1 inherit; color: inherit; background: color-mix(in srgb, var(--text) 6%, transparent); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
-  border-radius: 8px; padding: 7px 10px; cursor: pointer; white-space: nowrap; }
-.player-button.is-main { min-width: 42px; color: var(--accent-ink); background: var(--accent); border-color: transparent; }
-.player-button:disabled { opacity: 0.4; cursor: default; }
-.player-track { position: relative; flex: 1; display: flex; align-items: center; }
-.player-scrub { width: 100%; accent-color: var(--accent); }
-.player-ticks { position: absolute; inset: 0; pointer-events: none; }
-.player-ticks span { position: absolute; top: 50%; width: 2px; height: 12px; margin-top: -6px; background: color-mix(in srgb, var(--text) 55%, transparent); border-radius: 1px; }
-.player-time { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); white-space: nowrap; }
-.player-caption { position: fixed; left: 116px; bottom: 150px; z-index: 34; width: min(380px, calc(100vw - 120px)); padding: 14px 16px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
-.player-caption h3 { margin: 2px 0 6px; font-size: 16px; }
-.player-caption p { margin: 0 0 6px; font-size: 13px; line-height: 1.45; }
-.player-caption .kicker { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.player-sources { font-size: 11px !important; color: var(--muted); }
-.player-sources a { color: inherit; }
-body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .story-caption { display: none; }
-.story-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
-.story-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 1px solid color-mix(in srgb, var(--text) 8%, transparent); border-radius: 10px; }
-.story-row strong { font-size: 13px; }
-.story-row p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-.story-play { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; color: var(--accent-ink); background: var(--accent); }
 
 /* ISS telemetry panel (isstelemetry.js); placeholder look in the clock bar's style. */
 .iss-telemetry { position: fixed; left: 64px; top: 72px; z-index: 31; width: 300px; max-height: calc(100vh - 140px); overflow: auto;

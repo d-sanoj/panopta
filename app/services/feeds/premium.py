@@ -375,7 +375,7 @@ TOOLS = [
     ("open_panel", "Open a side panel (or close it with 'none'), or the layer list at a category ('moving' to 'maps').",
      {"panel": {"type": "string", "enum": ["layers", "moving", "hazards", "weather", "space", "nature", "cameras", "transport", "power",
                                           "news", "maps", "active", "context", "navigate", "globe", "imagery", "library", "workflows",
-                                          "stories", "keys", "none"]}}, ["panel"]),
+                                          "keys", "none"]}}, ["panel"]),
     ("clear", "Clear the route, the selection and any flight or route camera.", {}, []),
     ("stop_listening", "End the voice conversation (the map state's voice says whether one is on) when the person says they are done.", {}, []),
 ]

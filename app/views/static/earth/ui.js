@@ -32,7 +32,7 @@ export function say(message, { ttl = 4200 } = {}) {
 }
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sky, sdr, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
+  const { earth, layers, air, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sky, sdr, inspect, tactical, smart, imports, clock: worldClock } = app;
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
   const drawerBody = drawer.querySelector(".drawer-body");
@@ -49,7 +49,6 @@ export function createUI(app) {
     { id: "imagery", name: "Imagery time machine", render: () => { timemachine.open(); return timemachine.panel; } },
     { id: "library", name: "Data Library", render: renderLibrary },
     { id: "workflows", name: "Analysis workflows", render: workflows.open },
-    { id: "stories", name: "Stories", render: () => stories.panel },
     { id: "keys", name: "API keys", render: renderKeys },
   ];
 

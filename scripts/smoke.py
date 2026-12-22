@@ -1255,45 +1255,6 @@ def cockpit_instruments(base, page, ctx):
 
 
 @check
-def story_chapters(base, page, ctx):
-    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { configurable: true,
-      value: { writeText: async value => { window.testStoryUrl = value; } } });""")
-    page.goto(base + "/?c=22.2828,114.1575,12,0,0")
-    page.locator("#splash").wait_for(state="detached", timeout=20000)
-    open_panel(page, "Stories")
-    page.get_by_label("Story title").fill("Two cities")
-    page.get_by_role("button", name="Capture chapter").click()
-    page.get_by_label("Chapter title").fill("Hong Kong waterfront")
-    page.get_by_label("Caption", exact=True).fill("Chapter one")
-    page.evaluate("""() => { const E = window.earth;
-      E.earth.viewer.camera.setView({ destination: E.Cesium.Cartesian3.fromDegrees(2.35, 48.86, 5000),
-        orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } }); }""")
-    page.get_by_role("button", name="Capture chapter").click()
-    page.get_by_label("Chapter title").fill("Paris")
-    page.get_by_label("Caption", exact=True).fill("Chapter two")
-    # The assistant finds these by their catalog names; each must also do its work.
-    page.locator('[data-control="stories.chapter"]', has_text="Hong Kong waterfront").click()
-    page.wait_for_function("Math.abs(window.earth.earth.center().lon - 114.16) < 1", timeout=20000)
-    play = page.locator('[data-control="stories.play"]')
-    assert play.inner_text() == "Play story", play.inner_text()
-    play.click()
-    page.wait_for_function("document.querySelector('[data-control=\"stories.play\"]').textContent === 'Pause'", timeout=20000)
-    page.locator('[data-control="stories.play"]').click()
-    page.wait_for_function("document.querySelector('[data-control=\"stories.play\"]').textContent === 'Play story'", timeout=20000)
-    page.locator('[data-control="stories.chapter"]', has_text="Paris").click()
-    page.wait_for_function("Math.abs(window.earth.earth.center().lon - 2.35) < 1", timeout=20000)
-    page.get_by_role("button", name="Copy chapter link").click()
-    target = page.evaluate("() => window.testStoryUrl")
-    assert "#story=" in target and "&chapter=2" in target
-    page.goto(target)
-    page.locator(".story-caption").get_by_text("Chapter two").wait_for(timeout=20000)
-    page.locator("#splash").wait_for(state="detached", timeout=20000)
-    assert near(center(page), 48.86, 2.35, 5)
-    page.screenshot(path=str(OUT / "story-chapter.jpg"), type="jpeg", quality=80)
-    return "author two chapters and restore the selected chapter from its share link"
-
-
-@check
 def realtime_voice_contract(base, page, ctx):
     voice_context = page.context.browser.new_context()
     voice = voice_context.new_page()
@@ -2322,7 +2283,7 @@ def every_control_is_named(base, page, ctx):
       }
       return { seen: [...seen], unnamed, unknown };
     }"""
-    panels = ["active", "context", "navigate", "globe", "imagery", "library", "workflows", "stories", "keys"]
+    panels = ["active", "context", "navigate", "globe", "imagery", "library", "workflows", "keys"]
     seen = set()
     page.goto(f"{base}/?c=51.5,-0.12,11,0,0", wait_until="domcontentloaded")
     page.wait_for_function("window.earth?.clockUI && window.earth.ui.sidebar", timeout=60000)
@@ -2343,44 +2304,9 @@ def every_control_is_named(base, page, ctx):
     page.evaluate("() => window.earth.clockUI.open?.()")
     for panel in panels:
         page.evaluate(f"() => {{ window.earth.ui.close(); window.earth.ui.toggle({panel!r}); }}")
-        if panel == "stories":  # its playback buttons are there only once a story has a chapter
-            page.get_by_role("button", name="Capture chapter").click()
-            page.locator('[data-control="stories.play"]').wait_for()
         look(panel)
     assert len(seen) >= 60, sorted(seen)
     return f"{len(seen)} kinds of control on screen across the sidebar, {len(tools)} tools, {len(panels)} panels and the timeline; all named in the catalog"
-
-
-@check
-def story_player(base, page, ctx):
-    page.goto(f"{base}/?c=20,0,2,0,0", wait_until="domcontentloaded")
-    page.wait_for_function("window.earth?.storyPlayer", timeout=60000)
-    result = page.evaluate("""async () => {
-      const w = window.earth, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      const ids = () => w.layers.active().map((s) => s.layer.id).sort();
-      const m = await import('/static/earth/storyplayer.js');
-      const total = m.SHIPPED.map(m.durationOf);
-      const at = m.chapterAt(m.SHIPPED[0], 25);
-      w.layers.setLayer('earthquakes', true); await wait(300);
-      w.ui.show('stories'); await wait(900);
-      const rows = document.querySelectorAll('.story-row').length;
-      w.storyPlayer.open('crowded-sky'); await wait(1200);
-      const first = ids();
-      w.storyPlayer.seek(40); await wait(400);
-      const third = ids(), chapter = w.storyPlayer.chapter;
-      w.storyPlayer.seek(45); w.storyPlayer.play(); await wait(800);
-      const rate = w.clock.rate, t0 = w.storyPlayer.time; await wait(1200); const t1 = w.storyPlayer.time;
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
-      const paused = !w.storyPlayer.playing;
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(400);
-      return { total, at, rows, first, third, chapter, rate, advanced: t1 - t0, paused, after: ids(), live: w.clock.live, hidden: document.querySelector('.player-bar').hidden };
-    }""")
-    page.screenshot(path=str(OUT / "story_player.jpg"), type="jpeg", quality=80)
-    assert len(result["total"]) == 6 and all(t >= 30 for t in result["total"]) and result["at"]["index"] == 2, result
-    assert result["rows"] >= 6 and result["first"] == ["sat-starlink"] and result["third"] == ["sat-stations"] and result["chapter"] == 3, result
-    assert result["rate"] == 3600 and result["advanced"] > 0.6 and result["paused"], result
-    assert result["after"] == ["earthquakes"] and result["live"] and result["hidden"], result
-    return "6 stories; layers, chapters, clock and keys follow the story; Esc restores the person's layers and live time"
 
 
 @check

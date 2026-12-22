@@ -9,11 +9,11 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const EARTH = path.join(ROOT, "app/views/static/earth");
 const PAGE = path.join(ROOT, "app/views/templates/earth.html");
 
-// The ways the code makes a control. `button("` is the helper in stories.js, which takes the id first.
-const SITE = /\b(?:el|make|element)\("(?:button|input|select|textarea|summary)"|document\.createElement\("(?:button|input|select|textarea|summary)"\)|<(button|input|select|textarea|summary)\b|(?<![\w.])button\("/g;
+// The ways the code makes a control.
+const SITE = /\b(?:el|make|element)\("(?:button|input|select|textarea|summary)"|document\.createElement\("(?:button|input|select|textarea|summary)"\)|<(button|input|select|textarea|summary)\b/g;
 const ID = String.raw`"[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+"|[A-Za-z_$][\w$]*`;
-// What may stand right after a site: the id as the first attribute, or (stories.js) the first argument.
-const AFTER = new RegExp(String.raw`^[^,]*,\s*\{\s*"data-control":\s*(${ID})|^button\((${ID}),`);
+// What may stand right after a site: the id as the first attribute.
+const AFTER = new RegExp(String.raw`^[^,]*,\s*\{\s*"data-control":\s*(${ID})`);
 // What may stand right before it: control(id, ...) around the call.
 const BEFORE = new RegExp(String.raw`\bcontrol\((${ID}),\s*$`);
 // Ids written out in full anywhere: as a tag, or handed to a helper that tags with it.
@@ -30,7 +30,6 @@ export function controlSites(files = sourceFiles()) {
     const src = fs.readFileSync(file, "utf8");
     const name = path.relative(ROOT, file);
     for (const match of src.matchAll(SITE)) {
-      if (match[0] === 'button("' && !file.endsWith("stories.js")) continue;
       const at = match.index;
       const line = src.slice(0, at).split("\n").length;
       let id = null;
@@ -41,7 +40,7 @@ export function controlSites(files = sourceFiles()) {
         const lineStart = src.lastIndexOf("\n", at) + 1;
         const after = AFTER.exec(src.slice(at, at + 400));
         const before = BEFORE.exec(src.slice(lineStart, at));
-        id = (after?.[1] ?? after?.[2] ?? before?.[1] ?? null);
+        id = (after?.[1] ?? before?.[1] ?? null);
       }
       sites.push({ file: name, line, code: match[0], id: id && id.startsWith('"') ? id.slice(1, -1) : id, literal: Boolean(id?.startsWith('"') || match[1]) });
     }

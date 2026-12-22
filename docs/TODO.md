@@ -11,7 +11,7 @@ Tiers 1, 2 and 3 are done (see HANDOFF "Parity"). Tier 3:
 
 - [x] 9 Languages: 15 locales
 - [x] 10 World clock
-- [x] 11 Stories player
+- [x] 11 Stories player (removed December 22)
 - [x] 12 Satellite swath
 - [x] 13 Classified satellites (SeeSat-L elements)
 - [x] 14 ISS telemetry (opt-in)
@@ -133,7 +133,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
       browser polls only while the stream is down). MCP tools `add_drawing` and `remove_annotation`.
       Streams end on SIGINT/SIGTERM so `fastapi dev` reloads do not wait on open pages.
 
-## 5. Share links, scenes and stories
+## 5. Share links and scenes
 
 - [x] Top bar Share action uses scene links (`scenes.js` since the Director was removed on December 22).
       Restore camera, layers, city mesh, optics and imagery dates.
@@ -141,8 +141,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
       (`layers.setFilter(id, keep, spec)`) and re-run by `assistant.restoreFilter`; the selection is matched
       by ICAO/NORAD/MMSI/id/title, then by nearest same-titled feature.
 - [x] Stories with ordered scenes, captions, timed playback, local save, JSON import/export and links to
-      individual chapters.
-- [ ] Add media and narrative timelines, published episodes, and assistant authoring.
+      individual chapters (removed December 22).
 
 ## 6. Map library
 

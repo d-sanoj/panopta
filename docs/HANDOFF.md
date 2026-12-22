@@ -24,7 +24,7 @@ See `docs/TODO.md` for current parity status.
 - Weather supports global GFS and IFS wind with temperature and surface-pressure fields. Transit has 60
   registered providers and a trail for the selected vehicle.
 - View context, shared annotations, camera-radius and satellite-pass workflows, cockpit, vessel bridge,
-  satellite ride, local Stories and feature labels are wired into the globe. Realtime voice is optional
+  satellite ride and feature labels are wired into the globe. Realtime voice is optional
   and loopback-only. `scripts/smoke.py` contains individual checks and writes screenshots to `scripts/out/`. After a failed
   check the next one starts on a fresh page. The globe draws only on request: anything that needs frames to finish
   (tiles being unpacked, a moving layer) must hold a pace in `earth.governor` and let it go when done.
@@ -73,7 +73,7 @@ Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke
 | Item | Commit | What |
 |---|---|---|
 | 10 World clock | 8459930 | `clock.js`: scrub the time of day for sun, satellites and radar; L opens it; "rewind 3 hours" in the command bar. |
-| 11 Stories player | 3a26957 | `storyplayer.js`: shipped guided tours (Ring of Fire) with chapters; `#play=` links. |
+| 11 Stories player | 3a26957 | Removed December 22: the Stories panel, the story player and its six guided tours. |
 | 12 Satellite swath | 8a7bd92 | `sensors.py` (62 imaging sensors), `/satellites/{norad}/orbit`, `swath.js` ground bands. |
 | 13 Classified satellites | d8c1258 | `sat-classified` from amateur observers' element sets (mmccants.org), disk cache, 12 h refresh. |
 | 14 ISS telemetry | cf391ef | Lightstreamer relay, off unless `ISS_TELEMETRY_ENABLED=1`; panel from the ISS card. |
@@ -104,7 +104,7 @@ unless the owner adds a key; every key path has a daily or per-hour cap and read
 | 24 Analyst queries | d5abcad | Replaced by the assistant's `query_data`. `analyst.js`: "how many X near Y", superlatives, "which of those is …" over loaded features, as the `analyst_query` action the AI's code calls. |
 | 23 Realtime voice | e418c4b | Spending guards on the existing voice mode: `REALTIME_SESSIONS_PER_HOUR` (default 20), hang-up after 90 s of silence. |
 | 25 Data Library | 7eef2bb, a0756eb | User entries from `MAP_LIBRARY_DIR`, GeoJSONL, GeoParquet (range reads, partition index), terrarium relief (`relief.js`). |
-| 26 Scene data packs | 559c757 | Removed December 22 with the Director panel (drawings, camera tours, packs, scene files). Share links, Stories and the orbit key now use `scenes.js`. |
+| 26 Scene data packs | 559c757 | Removed December 22 with the Director panel (drawings, camera tours, packs, scene files). Share links and the orbit key now use `scenes.js`. |
 | 27 Cyber Sonar | 68f28c2 | `sonar.js`: sweep over up to 900 contacts; S or "sonar on"; still under reduced motion. |
 | 28 GhostMaps | d3730a8 | Six S2 Underground products as `ghostmaps-*` layers, commit-pinned, CC BY-NC-SA on every layer. |
 | 29 Performance | 61271c4 | `scripts/perf.py` and `docs/PERFORMANCE.md` (startup 2.7 s, 60 FPS moving, 0 at rest; relief tiles are the next target). |
@@ -244,7 +244,7 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   nav.js        zoom/tilt controls, 2D/3D toggle, directions
   ui.js         drawers, settings, keys panel, foot-of-map pills (sidebar.js lists the layers, workspace-dock.js is the dock)
   info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
-  scenes.js (share links, Stories scenes, orbit), optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
+  scenes.js (share links, orbit), optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
   boot.js       boot stages on the splash (timings in window.earth.boot)
   agent.js      the assistant's loop and memory; agent-tools.js (its tools), globe-results.js (exact rows on the globe),
                 canvas.js (anything it draws), figure.js (charts), code-runner.js + agent-sandbox.js (its own code)

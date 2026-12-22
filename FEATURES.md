@@ -200,7 +200,6 @@ Every feature, what it does and its status.
 | Directions | Two-click driving route | ✅ |
 | Walk and cycle routes, steps, fly-along | More profiles, turn-by-turn list and a camera flight along the route | ✅ |
 | Import | Load your own GeoJSON, GPX or KML files onto the globe | ✅ |
-| Stories | Order scenes into chapters, add captions, play them back and share a chapter or story file | ✅ |
 | Analysis workflows | Find cameras near the view or calculate the next pass of a satellite, with selectable results | ✅ |
 | Recent imagery | Drape the newest low-cloud Sentinel-2 scene preview over the map center; pick from the last 45 days | ✅ |
 | MCP server | Lets Claude and other agents query layers and add annotations to a shared canvas | ✅ |

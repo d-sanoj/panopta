@@ -8,7 +8,7 @@ const sites = controlSites();
 test("every control in the code carries a catalog id", () => {
   const untagged = sites.filter((site) => !site.id).map((site) => `${site.file}:${site.line} ${site.code}`);
   assert.deepEqual(untagged, [], "Tag these with data-control (or control(id, ...)) and add them to control-catalog.js");
-  assert.ok(sites.length > 200, `only ${sites.length} controls found: the scanner has stopped seeing them`);
+  assert.ok(sites.length > 180, `only ${sites.length} controls found: the scanner has stopped seeing them`);
 });
 
 test("every id in the code has a catalog entry, and every entry is used", () => {

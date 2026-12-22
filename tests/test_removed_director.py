@@ -1,5 +1,6 @@
-"""The Director (drawings, camera tours, data packs, scene files) and the first-visit "Where to start" card were
-removed (December 22). Share links, Stories and the orbit key keep working through scenes.js."""
+"""The Director (drawings, camera tours, data packs, scene files), Stories (the panel, the story player and its
+guided tours) and the first-visit "Where to start" card were removed (December 22). Share links and the orbit
+key keep working through scenes.js."""
 
 from pathlib import Path
 
@@ -13,8 +14,8 @@ def test_pack_routes_are_gone(app_client):
     assert not any(path.startswith("/api/v1/packs") for path in paths)
 
 
-def test_director_pack_and_first_run_files_are_gone():
-    for path in ("director.js", "packs.js", "firstrun.js"):
+def test_director_stories_and_first_run_files_are_gone():
+    for path in ("director.js", "packs.js", "firstrun.js", "stories.js", "storyplayer.js"):
         assert not (EARTH / path).exists(), path
     assert not (ROOT / "app/services/packs.py").exists()
     assert not (ROOT / "app/controllers/packs.py").exists()
@@ -25,14 +26,15 @@ def test_no_browser_module_uses_the_removed_code():
     for module in [*EARTH.glob("*.js"), ROOT / "app/views/templates/earth.html"]:
         text = module.read_text(encoding="utf-8")
         for name in ("./director.js", "./packs.js", "./firstrun.js", "earth/director.js", "createDirector", "createFirstRun",
-                     "createPackSession", '"director"', "first-run"):
+                     "createPackSession", '"director"', "first-run",
+                     "./stories.js", "./storyplayer.js", "createStories", "createStoryPlayer", "play_story", '"stories"'):
             assert name not in text, (module.name, name)
 
 
-def test_the_assistant_has_no_director_tool():
+def test_the_assistant_has_no_director_or_stories():
     from app.services.feeds.premium import TOOLS
 
     names = [tool[0] for tool in TOOLS]
     assert "director" not in names
     panels = next(tool for tool in TOOLS if tool[0] == "open_panel")[2]["panel"]["enum"]
-    assert "director" not in panels
+    assert "director" not in panels and "stories" not in panels
