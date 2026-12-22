@@ -59,6 +59,9 @@ The imported release's GLBs are CC0 1.0, and the placement metadata is ODbL 1.0,
 
 Landmark replacement polygons come from the Landmarks project’s [OpenStreetMap footprint data](https://github.com/alexwohlbruck/landmarks/blob/2f75356bf8737e323c072df567627d20ab4530ca/web/replacement-footprints.json) under ODbL 1.0.
 
+The meteorite table in `app/data/meteorites.csv.gz` is The Meteoritical Society's data as NASA published it, copied
+from the TidyTuesday project's unchanged copy (CC0 1.0); see `app/data/meteorites.md`.
+
 Country names in `app/data/places/countries.json` come from the Unicode Common Locale Data Repository (CLDR),
 as built into Node.js (`scripts/build_countries.mjs`), under the
 [Unicode License v3](https://www.unicode.org/license.txt). Copyright © 1991-2026 Unicode, Inc.

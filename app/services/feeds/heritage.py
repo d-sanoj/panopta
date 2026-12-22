@@ -20,13 +20,14 @@ from app.services.feeds.geo import collect, finite, point
 from app.services.feeds.http import FeedError
 
 # --- Meteorite landings (NASA / Meteoritical Society) ------------------------------------------------------------
-# NASA moved its open data portal off Socrata in 2025 and the table now sits at several addresses, not all of
-# which answer. The layer tries them in order and keeps the first that returns rows. A copy saved in app/data
-# (the table is a finished historical list) wins over all of them, so the layer can work with no network at all.
+# NASA moved its open data portal off Socrata in 2025 and none of the table's listed addresses answers any more.
+# The table is a finished historical list, so a copy ships in app/data (see app/data/meteorites.md) and the layer
+# needs no network. Without that copy it tries NASA's addresses, then the CC0 TidyTuesday copy of the same table.
 METEORITE_SOURCES = (
     "https://data.nasa.gov/docs/legacy/meteorite_landings/Meteorite_Landings.csv",
     "https://data.nasa.gov/docs/legacy/meteorite_landings/Meteorite_Landings.json",
     "https://data.nasa.gov/docs/legacy/meteorite_landings/gh4g-9sfh.json",
+    "https://raw.githubusercontent.com/rfordatascience/tidytuesday/main/data/2019/2019-06-11/meteorites.csv",
 )
 METEORITES = METEORITE_SOURCES[0]
 METEORITE_COPY = Path(__file__).resolve().parents[2] / "data" / "meteorites.csv.gz"
@@ -53,7 +54,7 @@ def meteorite_features(text, min_find_grams=1000):
     interesting ones, which keeps a world view light."""
     features = []
     for row in meteorite_rows(text):
-        lat, lon = finite(column(row, "reclat")), finite(column(row, "reclong"))
+        lat, lon = finite(column(row, "reclat", "lat")), finite(column(row, "reclong", "long"))
         if lat is None or lon is None or (lat == 0 and lon == 0):
             continue  # 0,0 means "unknown" in this table
         mass = finite(column(row, "mass (g)", "mass"))
@@ -64,7 +65,7 @@ def meteorite_features(text, min_find_grams=1000):
         features.append(point(lon, lat, column(row, "name") or "Meteorite",
             " · ".join(part for part in ("Seen falling" if fell else "Found", year if year.isdigit() else "", _mass(mass)) if part),
             url="https://www.lpi.usra.edu/meteor/", _tint="#ff922b" if fell else "#c0a080",
-            **{"Class": column(row, "recclass"), "Mass (kg)": round(mass / 1000, 3) if mass else None, "Year": int(year) if year.isdigit() else None,
+            **{"Class": column(row, "recclass", "class"), "Mass (kg)": round(mass / 1000, 3) if mass else None, "Year": int(year) if year.isdigit() else None,
                "Fall or find": "Fell" if fell else "Found", "Meteoritical Bulletin id": finite(column(row, "id"))}))
     return collect(features)
 
@@ -76,7 +77,7 @@ def _mass(grams):
 
 
 async def meteorites(client, *_):
-    note = "Meteorites seen falling, and finds of 1 kg or more, from The Meteoritical Society via NASA's open data portal."
+    note = "Meteorites seen falling, and finds of 1 kg or more, from The Meteoritical Society's table as NASA published it."
     if METEORITE_COPY.is_file():
         text = await asyncio.to_thread(lambda: gzip.decompress(METEORITE_COPY.read_bytes()).decode("utf-8", errors="replace"))
         features = await asyncio.to_thread(meteorite_features, text)

@@ -805,7 +805,8 @@ add("icebergs", "Antarctic icebergs", "Oceans & nature", "Southern Ocean",
     refresh=86400, color="#e3fafc")
 add("meteorites", "Meteorite landings", "Oceans & nature", "Worldwide",
     "Meteorites seen falling, and finds of a kilogram or more, with their class and mass.",
-    [("The Meteoritical Society via NASA", "https://data.nasa.gov/")], loader=heritage.meteorites,
+    [("The Meteoritical Society via NASA", "https://data.nasa.gov/dataset/meteorite-landings"),
+     ("Meteoritical Bulletin Database", "https://www.lpi.usra.edu/meteor/")], loader=heritage.meteorites,
     refresh=30 * 86400, color="#c0a080")
 
 # Africa from space (Digital Earth Africa; datacube WMS)

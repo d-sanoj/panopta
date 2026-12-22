@@ -180,7 +180,8 @@ async def test_night_sky_reads_the_bom_and_colours_by_darkness(feed):
     assert "Blue points" in note
 
 
-async def test_heritage_tables_that_come_back_empty_are_errors(feed):
-    for loader, pattern in ((heritage.meteorites, r"data\.nasa\.gov"), (heritage.languages, r"zenodo\.org"), (heritage.night_sky, r"globeatnight")):
+async def test_heritage_tables_that_come_back_empty_are_errors(feed, monkeypatch):
+    monkeypatch.setattr(heritage, "METEORITE_COPY", heritage.Path("/nonexistent/meteorites.csv.gz"))
+    for loader, pattern in ((heritage.meteorites, r"data\.nasa\.gov|githubusercontent"), (heritage.languages, r"zenodo\.org"), (heritage.night_sky, r"globeatnight")):
         with pytest.raises(FeedError):
             await run(loader, feed, routes=[("GET", pattern, answer("a,b\n"))])

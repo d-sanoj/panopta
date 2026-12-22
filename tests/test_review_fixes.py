@@ -47,7 +47,22 @@ async def test_meteorites_fall_back_to_the_api_json(feed, monkeypatch):
 async def test_meteorites_say_the_table_moved_when_every_address_is_gone(feed, monkeypatch):
     monkeypatch.setattr(heritage, "METEORITE_COPY", heritage.Path("/nonexistent/meteorites.csv.gz"))
     with pytest.raises(httpx.HTTPStatusError):
-        await run(heritage.meteorites, feed, routes=[("GET", r"data\.nasa\.gov", answer("gone", 404))])
+        await run(heritage.meteorites, feed, routes=[("GET", r"data\.nasa\.gov|githubusercontent", answer("gone", 404))])
+
+
+async def test_meteorites_read_the_tidytuesday_copy_by_its_column_names(feed, monkeypatch):
+    monkeypatch.setattr(heritage, "METEORITE_COPY", heritage.Path("/nonexistent/meteorites.csv.gz"))
+    text = "name,id,name_type,class,mass,fall,year,lat,long,geolocation\nAachen,1,Valid,L5,21,Fell,1880,50.775,6.08333,x\n"
+    (features, _), _ = await run(heritage.meteorites, feed, routes=[
+        ("GET", r"data\.nasa\.gov", answer("gone", 404)), ("GET", r"githubusercontent", answer(text))])
+    aachen = by_title(valid(features))["Aachen"]
+    assert aachen.properties["Class"] == "L5" and aachen.geometry["coordinates"][:2] == [6.08333, 50.775]
+
+
+async def test_meteorites_ship_with_the_table_and_need_no_network(feed):
+    (features, note), router = await run(heritage.meteorites, feed)
+    assert len(valid(features, 4000)) == 4182 and not router.calls
+    assert by_title(features)["Chelyabinsk"].properties["Fall or find"] == "Fell"
 
 
 async def test_landslides_ask_nasas_map_service_once_for_the_view(feed):
