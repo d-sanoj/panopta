@@ -18,9 +18,7 @@ NEW_DATA = ["sigmets", "g-airmets", "gliders", "fireballs", "meteors", "satnogs"
 NEW_TILES = ["coral-bleaching", "africa-water", "africa-crops", "roman-empire", "earth-night-lights", "night-radiance", "volcanic-so2",
              "satellite-floods", "surface-water-satellite", "sea-ice", "sea-temperature", "settlement-extent", "forest-cover-loss"]
 OPT_IN = {"pilot-reports": "AWC_PIREPS_ENABLED", "ionosphere": "GLOTEC_ENABLED", "smoke-plumes": "HMS_SMOKE_ENABLED"}
-SKIPPED = ["gravitational-waves", "neutron-monitors", "home-seismometers",
-           "magnetic-observatories", "bird-song", "whale-buoys", "hydrothermal-vents", "food-security",
-           "weather-stations", "internet-censorship"]
+SKIPPED = ["home-seismometers"]  # the rest were built as personal-use layers (tests/test_noncommercial_sources.py)
 CATEGORIES = {"Flights & space", "Oceans & nature", "Hazards", "Weather", "Cameras", "Street-level imagery", "Transport",
               "Infrastructure", "News", "Society", "Live radio & streams", "Maps & imagery"}
 

@@ -62,6 +62,10 @@ Landmark replacement polygons come from the Landmarks project’s [OpenStreetMap
 The meteorite table in `app/data/meteorites.csv.gz` is The Meteoritical Society's data as NASA published it, copied
 from the TidyTuesday project's unchanged copy (CC0 1.0); see `app/data/meteorites.md`.
 
+The vent field table in `app/data/hydrothermal-vents.csv.gz` is the InterRidge Global Database of Active Submarine
+Hydrothermal Vent Fields, Version 3.4 (Beaulieu and Szafrański 2020, PANGAEA, doi:10.1594/PANGAEA.917894), listed by
+InterRidge as CC BY-NC-SA 4.0 and shown for personal, non-commercial use; see `app/data/hydrothermal-vents.md`.
+
 Country names in `app/data/places/countries.json` come from the Unicode Common Locale Data Repository (CLDR),
 as built into Node.js (`scripts/build_countries.mjs`), under the
 [Unicode License v3](https://www.unicode.org/license.txt). Copyright © 1991-2026 Unicode, Inc.

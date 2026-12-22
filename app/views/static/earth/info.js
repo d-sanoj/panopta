@@ -245,7 +245,8 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     if (!type || !id) return null;
     const label = { rail: "Live departures", port: "Port arrivals and departures", river: "River observations and forecast",
       "canada-water": "Recent water observations", geomagnetic: "Recent magnetic field", waveform: "Recent waveform",
-      drifter: "Recent track and temperature", shake: "Shaking contours", electricity: "Electricity generation by year" }[type];
+      drifter: "Recent track and temperature", shake: "Shaking contours", electricity: "Electricity generation by year",
+      intermagnet: "Recent magnetic field", meteostat: "Recent weather" }[type];
     if (!label) return null;
     const box = el("div", null, "observation-body");
     const section = detailSection(label, box);

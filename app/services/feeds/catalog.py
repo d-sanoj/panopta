@@ -3,7 +3,7 @@ from functools import partial
 from app.models.layers import Layer, Source
 from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
 from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, observations, open_earth, open_space, power, public_media, seas, space_events
-from app.services.feeds import gtfs_routes, ways
+from app.services.feeds import gtfs_routes, noncommercial, ways
 
 DATA_LOADERS = {}
 LAYERS = {}
@@ -831,30 +831,57 @@ add("night-sky", "Night sky darkness", "Society", "Worldwide",
     [("Globe at Night (NOIRLab, CC BY 4.0)", "https://globeatnight.org/")], loader=heritage.night_sky,
     refresh=30 * 86400, color="#5c7cfa")
 
-# Checked and not built, with the reason (shown in the layer list so nobody adds them by mistake).
-ref("gravitational-waves", "Gravitational-wave alerts", "Flights & space", "The sky", "Not built: sky maps only",
-    "LIGO, Virgo and KAGRA publish each event's sky area as a FITS probability map, which needs a sky view rather than a point.",
-    "https://gracedb.ligo.org/superevents/public/")
-ref("neutron-monitors", "Neutron monitors (cosmic rays)", "Flights & space", "Worldwide", "Not built: non-commercial terms",
-    "NMDB data are free for non-commercial use only and have no documented JSON service.", "https://www.nmdb.eu/")
+# Sources free for personal, non-commercial use or with no published terms (Panopta is run for one person's own use).
+NONCOMMERCIAL = "Free for personal, non-commercial use"
+add("gravitational-waves", "Gravitational-wave alerts", "Flights & space", "The sky, drawn where it was overhead",
+    "Significant LIGO, Virgo and KAGRA alerts. A wave comes from the sky, so each event sits where its most likely sky position "
+    "was straight overhead when it arrived. Click for the likely source (two black holes, neutron stars) and its false-alarm rate.",
+    [("GraceDB public alerts (LIGO, Virgo, KAGRA)", "https://gracedb.ligo.org/superevents/public/")],
+    loader=noncommercial.gravitational_waves, refresh=3600, color="#e599f7")
+add("neutron-monitors", "Neutron monitors (cosmic rays)", "Flights & space", "Worldwide",
+    "Hourly cosmic-ray counts from about 40 neutron monitors, coloured by the change against each station's last day: red when solar "
+    "particles arrive, blue during a drop after a solar storm. NMDB data are free for non-commercial use; shown for personal use.",
+    [("NMDB, the Neutron Monitor Database (non-commercial use)", "https://www.nmdb.eu/")],
+    loader=noncommercial.neutron_monitors, refresh=1800, access=NONCOMMERCIAL, color="#ff8787")
+# Raspberry Shake's terms forbid passing its data on through another back end, so it stays a reference row.
 ref("home-seismometers", "Home seismometers (Raspberry Shake)", "Hazards", "Worldwide", "Not built: licence forbids",
     "Raspberry Shake's terms do not allow its data to be integrated into another back end and passed on.",
     "https://raspberryshake.org/")
-ref("magnetic-observatories", "Magnetic observatories", "Flights & space", "Worldwide", "Not built: non-commercial terms",
-    "INTERMAGNET minute data are CC BY-NC 4.0, so commercial use needs permission.", "https://intermagnet.org/")
-ref("bird-song", "Bird song detections", "Oceans & nature", "Worldwide", "Not built: no published terms",
-    "BirdWeather publishes no terms of use for its API.", "https://app.birdweather.com/")
-ref("whale-buoys", "Whale-listening buoys", "Oceans & nature", "US Atlantic coast", "Not built: no list of active buoys",
-    "WHOI's buoys report through per-deployment tables, and no public list of the buoys now at sea could be confirmed.",
-    "https://dcs.whoi.edu/")
-ref("hydrothermal-vents", "Hydrothermal vents", "Oceans & nature", "World ocean floor", "Not built: non-commercial terms",
-    "The InterRidge vent database is CC BY-NC-SA 4.0 and has no stable download address.", "https://vents-data.interridge.org/")
-ref("food-security", "Food insecurity (IPC)", "Society", "Countries FEWS NET covers", "Not built: terms set per dataset",
-    "FEWS NET sets a usage policy per dataset, so each would need its own review.", "https://fews.net/")
-ref("weather-stations", "Weather stations (Meteostat)", "Weather", "Worldwide", "Not built: Parquet files",
-    "Meteostat's bulk data come as Parquet files per station, which need a new file library.", "https://dev.meteostat.net/")
-ref("internet-censorship", "Internet censorship tests", "Infrastructure", "Worldwide", "Not built: non-commercial terms",
-    "OONI's measurements are CC BY-NC-SA, so commercial use is not allowed.", "https://ooni.org/data/")
+add("magnetic-observatories", "Magnetic observatories", "Flights & space", "Worldwide",
+    "About 140 INTERMAGNET observatories worldwide. Open one for the last day of its horizontal magnetic field, which swings during "
+    "geomagnetic storms. INTERMAGNET data are CC BY-NC 4.0; shown for personal use.",
+    [("INTERMAGNET (CC BY-NC 4.0)", "https://intermagnet.org/"), ("BGS Edinburgh INTERMAGNET node", "https://imag-data.bgs.ac.uk/GIN_V1")],
+    loader=noncommercial.magnetic_observatories, refresh=7 * 86400, access=NONCOMMERCIAL, color="#9775fa")
+add("bird-song", "Bird song detections", "Oceans & nature", "Worldwide",
+    "Listening stations that heard birds in the last 24 hours, with each station's most heard species, identified by BirdNET. "
+    "BirdWeather publishes no terms of use; shown for personal, non-commercial use.",
+    [("BirdWeather (no published terms)", "https://app.birdweather.com/")],
+    loader=noncommercial.bird_song, refresh=1800, access="No published terms; personal use", color="#8ce99a")
+add("whale-buoys", "Whale-listening buoys", "Oceans & nature", "North American coasts",
+    "Buoys and gliders that listen for whales, with the species their analysts confirmed in the last three days. Red marks "
+    "North Atlantic right whales.",
+    [("WHOI Robots4Whales", "https://robots4whales.whoi.edu/"), ("MARACOOS ERDDAP (CC0)", "https://erddap.maracoos.org/erddap/")],
+    loader=noncommercial.whale_buoys, refresh=1800, color="#4dabf7")
+add("hydrothermal-vents", "Hydrothermal vents", "Oceans & nature", "World ocean floor",
+    "The 721 known hot springs on the ocean floor, with depth, temperature and tectonic setting. InterRidge lists the database "
+    "as CC BY-NC-SA 4.0; a copy ships with Panopta for personal use.",
+    [("InterRidge Vents Database 3.4 (Beaulieu and Szafrański 2020)", "https://doi.org/10.1594/PANGAEA.917894"),
+     ("InterRidge vent fields", "https://vents-data.interridge.org/")],
+    loader=noncommercial.hydrothermal_vents, refresh=30 * 86400, access=NONCOMMERCIAL, color="#ff6b6b")
+add("food-security", "Food insecurity (IPC)", "Society", "Countries FEWS NET covers",
+    "Current acute food insecurity by area on the IPC scale, from 1 (minimal) to 5 (famine), from FEWS NET's latest classification. "
+    "Credited to FEWS NET as its policy asks; FEWS NET does not endorse this map.",
+    [("Famine Early Warning Systems Network (FEWS NET)", "https://fews.net/")],
+    loader=noncommercial.food_security, refresh=86400, access=NONCOMMERCIAL, color="#e67800")
+add("weather-stations", "Weather stations (Meteostat)", "Weather", "Around the map center",
+    "Weather stations within 400 km of the map center. Open one for its last three days of hourly temperature, humidity and wind.",
+    [("Meteostat (CC BY 4.0)", "https://meteostat.net/")],
+    loader=noncommercial.weather_stations, local=True, min_zoom=4, precision=1, refresh=86400, color="#91c9fe")
+add("internet-censorship", "Internet censorship tests", "Infrastructure", "Worldwide",
+    "Per country, the share of last week's website tests by OONI Probe volunteers that showed signs of blocking. Red marks "
+    "confirmed blocking. OONI data are CC BY-NC-SA 4.0; shown for personal use.",
+    [("OONI, Open Observatory of Network Interference (CC BY-NC-SA 4.0)", "https://ooni.org/data/")],
+    loader=noncommercial.internet_censorship, refresh=6 * 3600, access=NONCOMMERCIAL, color="#ff922b")
 
 
 # Keyless public data. These layers stay idle until selected.

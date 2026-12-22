@@ -165,6 +165,7 @@ Where the code is:
 | `feeds/networks.py` | Radio spots (PSKReporter), Tor relays, BGP route collectors. |
 | `feeds/seas.py` | Argo floats, marine forecast, ocean gliders, marine life (OBIS), ports, icebergs. |
 | `feeds/heritage.py` | Meteorite landings, ancient places (Pleiades), languages, night-sky brightness. |
+| `feeds/noncommercial.py` | Personal-use layers: bird song (BirdWeather), internet censorship (OONI), magnetic observatories (INTERMAGNET), neutron monitors (NMDB), hydrothermal vents (InterRidge, bundled), weather stations (Meteostat), whale-listening buoys (WHOI via MARACOOS), food insecurity (FEWS NET), gravitational-wave alerts (GraceDB). |
 | `catalog.py` (end of file) | Registration, the `switch()` helper for opt-in sources, `wms_3857()` for WMS servers that need a Web Mercator bbox, four tile layers (coral bleaching, Africa water and crops, Roman empire) and the "Not built:" references. |
 | `earth/heights.js` | Draws what sits above the ground: meteor streaks at their height and wind turbine masts with a rotor ring. |
 | `earth/layermodel.js` | Pure functions the renderers share: imagery bands, tile URL templates, redraw signatures, the icon grid. |

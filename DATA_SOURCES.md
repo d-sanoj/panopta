@@ -336,22 +336,29 @@ The new layers load when selected. Use the **Archive date (UTC)** control for re
 | Night lights, volcanic SO₂, floods, surface water, sea ice, sea temperature and settlement extent | [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/access-basics/) public map tiles |
 | Tree-cover loss by year | [Hansen/UMD/Google/USGS/NASA](https://storage.googleapis.com/earthenginepartners-hansen/GFC-2024-v1.12/download.html), [Global Forest Watch tile API](https://tiles.globalforestwatch.org/) |
 
-### Checked and not built
+### Personal, non-commercial use
 
-These were checked for this round and left out; each stays in the in-app catalog with its reason so nobody adds it by mistake.
+Panopta is run for one person's own, non-commercial use. These sources allow that use, or publish no terms at all,
+so they are drawn as layers with their licence named in the layer and a note that they are shown for personal use.
+Code: `app/services/feeds/noncommercial.py`.
+
+| Layer | Source and terms |
+|---|---|
+| Gravitational-wave alerts | [GraceDB public alerts](https://gracedb.ligo.org/superevents/public/) (LIGO, Virgo, KAGRA). Significant alerts only; each is drawn where its most likely sky position (the densest pixel of its multi-order sky map) was straight overhead when the wave arrived, with the likely source from its p_astro file. Sky maps are cached a week per event. |
+| Neutron monitors (cosmic rays) | [NMDB](https://www.nmdb.eu/) NEST service, one ASCII request for about 40 stations every 30 minutes (mirror: previ.obspm.fr). Free for non-commercial use. Station positions are the towns and bases they stand in. |
+| Magnetic observatories | [INTERMAGNET](https://intermagnet.org/) via the [Edinburgh node](https://imag-data.bgs.ac.uk/GIN_V1), CC BY-NC 4.0. The observatory list loads weekly; an observatory's last two days of minute data load when it is opened. |
+| Bird song detections | [BirdWeather](https://app.birdweather.com/) GraphQL API (BirdNET detections), up to four pages of 250 stations every 30 minutes. No published terms. |
+| Whale-listening buoys | [WHOI Robots4Whales](https://robots4whales.whoi.edu/) detections as served by the [MARACOOS ERDDAP](https://erddap.maracoos.org/erddap/) (CC0): the list of detection datasets, then the last three days of each platform that reported this week. |
+| Hydrothermal vents | [InterRidge Vents Database 3.4](https://doi.org/10.1594/PANGAEA.917894) (Beaulieu and Szafrański 2020), listed by InterRidge as CC BY-NC-SA 4.0. A copy ships in `app/data/hydrothermal-vents.csv.gz`, so the layer needs no network. |
+| Food insecurity (IPC) | [FEWS NET](https://fews.net/) Data Warehouse, current-situation IPC phases from the newest classification (searched month by month for up to eight months, then cached a day). Credited as FEWS NET's [use and attribution policy](https://help.fews.net/fdp/data-and-information-use-and-attribution-policy) asks; FEWS NET does not endorse the map. |
+| Weather stations (Meteostat) | [Meteostat](https://meteostat.net/) station list (Parquet, cached a week) and, when a station is opened, its hourly CSV for the year. CC BY 4.0. |
+| Internet censorship tests | [OONI](https://ooni.org/data/) aggregation API, one request every six hours for last week's website tests per country. CC BY-NC-SA 4.0. |
+
+### Checked and not built
 
 | Source | Why not |
 |---|---|
-| [Gravitational-wave alerts](https://gracedb.ligo.org/superevents/public/) | LIGO, Virgo and KAGRA publish each event's sky area as a FITS probability map, which needs a sky view rather than a point. |
-| [Neutron monitors (cosmic rays)](https://www.nmdb.eu/) | NMDB data are free for non-commercial use only and have no documented JSON service. |
 | [Home seismometers (Raspberry Shake)](https://raspberryshake.org/) | Raspberry Shake's terms do not allow its data to be integrated into another back end and passed on. |
-| [Magnetic observatories](https://intermagnet.org/) | INTERMAGNET minute data are CC BY-NC 4.0, so commercial use needs permission. |
-| [Bird song detections](https://app.birdweather.com/) | BirdWeather publishes no terms of use for its API. |
-| [Whale-listening buoys](https://dcs.whoi.edu/) | WHOI's buoys report through per-deployment tables, and no public list of the buoys now at sea could be confirmed. |
-| [Hydrothermal vents](https://vents-data.interridge.org/) | The InterRidge vent database is CC BY-NC-SA 4.0 and has no stable download address. |
-| [Food insecurity (IPC)](https://fews.net/) | FEWS NET sets a usage policy per dataset, so each would need its own review. |
-| [Weather stations (Meteostat)](https://dev.meteostat.net/) | Meteostat's bulk data come as Parquet files per station, which need a new file library. |
-| [Internet censorship tests](https://ooni.org/data/) | OONI's measurements are CC BY-NC-SA, so commercial use is not allowed. |
 
 ### Tools and bundled data
 

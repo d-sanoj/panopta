@@ -379,6 +379,12 @@ async def detail(client, provider, identifier):
         return {"series": [trace], "columns": ["Source", f"{newest} generation (TWh)"], "rows": rows,
                 "note": f"Ember electricity data for {country['name']}. Some rows are aggregates of other categories.",
                 "url": "https://ember-energy.org/data/yearly-electricity-data/", "link_label": "Open Ember yearly data"}
+    if provider == "intermagnet":
+        from app.services.feeds.noncommercial import intermagnet_detail
+        return await intermagnet_detail(client, identifier)
+    if provider == "meteostat":
+        from app.services.feeds.noncommercial import meteostat_detail
+        return await meteostat_detail(client, identifier)
     raise FeedError("This observation type is unavailable.")
 
 
@@ -386,6 +392,7 @@ DETAIL_PATTERNS = {
     "rail": r"\d{9}", "port": r"FI[A-Z0-9]{3}", "canada-water": r"[A-Z0-9]{7}", "river": r"[A-Z0-9]{3,8}",
     "geomagnetic": r"[A-Z]{3}", "waveform": r"[A-Z0-9]{2}\.[A-Z0-9]{1,6}\.(?:--|[A-Z0-9]{2})\.[A-Z0-9]{3}",
     "drifter": r"[0-9]{1,16}", "shake": r"[A-Za-z0-9_-]{4,30}", "electricity": r"[A-Z]{3}",
+    "intermagnet": r"[A-Z]{3}", "meteostat": r"[A-Z0-9]{4,6}",
 }
 
 
