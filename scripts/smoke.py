@@ -709,7 +709,7 @@ def map_library(base, page, ctx):
     assert status == 200 and len(data["entries"]) == 94
     status, catalog = api(base, "/api/v1/layers")
     library = {layer["id"]: layer for layer in catalog if layer["library_family"]}
-    assert status == 200 and library["library-amsterdam-traffic-cameras"]["mode"] == "reference"
+    assert status == 200 and library["library-cctv-lithuania"]["mode"] == "reference"
     assert library["library-gsi-japan-photo"]["mode"] == "tiles"
     assert library["library-epa-superfund-sites"]["mode"] == "data"
 

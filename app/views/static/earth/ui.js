@@ -285,7 +285,7 @@ export function createUI(app) {
         }
         if (layer.access === "Operator opt-in required") {
           item.querySelector(".layer-about").append(el("p", { class: "layer-meta" },
-            `Review the provider terms, then add ${layer.id.slice(8)} to MAP_LIBRARY_OPT_IN.`));
+            `Review the provider terms, then add ${layer.id.slice(8)} to MAP_LIBRARY_OPT_IN, or set it to all.`));
         }
         return item;
       }));

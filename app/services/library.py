@@ -18,7 +18,20 @@ from app.models.layers import Layer, Source
 from app.services.feeds.geo import collect, point, shape
 from app.services.feeds.http import FeedError
 
-OPT_IN = {item.strip() for item in os.getenv("MAP_LIBRARY_OPT_IN", "").split(",")}
+
+
+def opt_in_setting(value):
+    """Entries whose licence asks the server's owner to opt in. Unset, empty or "all" turns them all on; "none" turns
+    them all off; a comma-separated list of entry IDs turns on only those. None stands for all."""
+    value = (value or "").strip()
+    if value.lower() in ("", "all"):
+        return None
+    if value.lower() == "none":
+        return set()
+    return {item.strip() for item in value.split(",") if item.strip()}
+
+
+OPT_IN = opt_in_setting(os.getenv("MAP_LIBRARY_OPT_IN"))
 DATA_FORMATS = {"arcgis", "geojson", "geojsonl", "json", "csv", "geoparquet"}
 TILE_FORMATS = {"xyz", "bbox"}
 KINDS = {"dataset", "tiles", "pack"}
@@ -168,7 +181,7 @@ def layer_for(entry):
     bbox = coverage.get("bbox")
     zone = "Worldwide" if coverage.get("global") else ", ".join(coverage.get("countries", [])) or "Provider coverage"
     mode = "reference"
-    if licence.get("operatorOptIn") and entry["id"] not in OPT_IN:
+    if licence.get("operatorOptIn") and OPT_IN is not None and entry["id"] not in OPT_IN:
         access = "Operator opt-in required"
     elif entry["kind"] == "tiles":
         mode, access = "tiles", licence["name"]

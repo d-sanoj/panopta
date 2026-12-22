@@ -85,10 +85,18 @@ def test_layer_for(monkeypatch):
     assert data.id == "library-test-entry" and data.mode == "data" and data.coverage == "Worldwide" and data.color == "#ff8800"
     tiles = library.layer_for(entry(kind="tiles", source={"format": "xyz", "url": "https://t.example/{z}/{x}/{y}.png", "encoding": "terrarium"}))
     assert tiles.mode == "tiles" and tiles.tiles == ["https://t.example/{z}/{x}/{y}.png"] and tiles.encoding == "terrarium"
+    assert library.layer_for(entry(licence={"name": "Ask first", "operatorOptIn": True})).mode == "data", "on by default"
+    monkeypatch.setattr(library, "OPT_IN", set())
     gated = library.layer_for(entry(licence={"name": "Ask first", "operatorOptIn": True}))
     assert gated.mode == "reference" and gated.access == "Operator opt-in required"
     monkeypatch.setattr(library, "OPT_IN", {"test-entry"})
     assert library.layer_for(entry(licence={"name": "Ask first", "operatorOptIn": True})).mode == "data"
+
+
+def test_opt_in_setting():
+    assert library.opt_in_setting(None) is None and library.opt_in_setting("") is None and library.opt_in_setting(" All ") is None
+    assert library.opt_in_setting("none") == set()
+    assert library.opt_in_setting("a-entry, b-entry,") == {"a-entry", "b-entry"}
     local = library.layer_for(entry(source={"format": "arcgis", "url": "https://x.example/0", "view": {"maxAltitudeM": 3000}},
                                     coverage={"countries": ["US", "CA"]}))
     assert local.local and local.min_zoom == 12 and local.coverage == "US, CA"
