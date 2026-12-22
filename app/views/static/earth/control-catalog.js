@@ -161,6 +161,7 @@ export const CONTROLS = [
   ...area("look", [
     { id: "globe.basemap", input: "choose", does: "Change the base imagery", voice: "set_basemap" },
     { id: "globe.labels", input: "toggle", does: "Show or hide map labels" },
+    { id: "globe.reearth", input: "toggle", does: "Use Re:Earth terrain instead of the automatic terrain" },
     { id: "globe.seafloor", input: "toggle", does: "Show the sea floor in 3D" },
     { id: "globe.city-mesh", input: "choose", does: "Load a public 3D city model" },
     { id: "globe.national-buildings", input: "toggle", does: "Load official national building models" },

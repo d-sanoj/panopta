@@ -76,7 +76,7 @@ Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke
 | 11 Stories player | 3a26957 | Removed December 22: the Stories panel, the story player and its six guided tours. |
 | 12 Satellite swath | 8a7bd92 | `sensors.py` (62 imaging sensors), `/satellites/{norad}/orbit`, `swath.js` ground bands. |
 | 13 Classified satellites | d8c1258 | `sat-classified` from amateur observers' element sets (mmccants.org), disk cache, 12 h refresh. |
-| 14 ISS telemetry | cf391ef | Lightstreamer relay, off unless `ISS_TELEMETRY_ENABLED=1`; panel from the ISS card. |
+| 14 ISS telemetry | cf391ef | Lightstreamer relay, on by default for personal use (`ISS_TELEMETRY_ENABLED=0` switches it off); panel from the ISS card and the "ISS live telemetry" layer. |
 | 9 Languages | ba62613 | 15 interface languages (adds he, it, pt, ru, sv, uk, zh-Hant). |
 | — | 4b6b15c | Fix: an empty `OVERPASS_URLS` in .env no longer disables every Overpass layer. |
 | 15 Military context | 0341fff | `/awareness`: military aircraft, vessels and installations within 250 km; M or a card action. |

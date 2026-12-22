@@ -407,22 +407,34 @@ export async function createScene(container, config) {
   viewer.cesiumWidget.creditContainer.classList.add("earth-credits");
 
   // Terrain: Cesium World Terrain with a token; otherwise AWS Terrain Tiles (pre-built, ~0.2 s a tile),
-  // then Re:Earth (on-demand meshes, slow on a cache miss), flat if nothing answers.
+  // then Re:Earth (on-demand meshes, slow on a cache miss), flat if nothing answers. The Globe panel can
+  // choose Re:Earth first (earth.preferReearth).
   let terrainName = config.cesium_ion_token ? "Connecting to Cesium World Terrain" : "AWS Terrain Tiles";
+  const reearthTerrain = () => Cesium.CesiumTerrainProvider.fromUrl(REEARTH_TERRAIN, {
+    requestVertexNormals: true, requestWaterMask: false,
+    credit: new Cesium.Credit('<a href="https://terrain.reearth.land/" target="_blank" rel="noopener">Re:Earth Terrain</a> · Mapterhorn · EGM2008', true),
+  });
   const setupTerrain = async () => {
     try {
       let terrain;
-      if (config.cesium_ion_token) {
+      if (earth.preferReearth) {
+        try {
+          terrain = await reearthTerrain();
+          terrainName = "Re:Earth Terrain (chosen)";
+        } catch (error) {
+          console.warn("Re:Earth terrain unavailable, using the automatic choice:", error);
+        }
+      }
+      if (terrain) {
+        // chosen above
+      } else if (config.cesium_ion_token) {
         terrain = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true, requestWaterMask: false });
         terrainName = "Cesium World Terrain";
       } else if (await terrariumReachable(1800)) {
         terrain = new TerrariumTerrainProvider({ credit: TERRARIUM_CREDIT, seafloor: earth.seafloor });
         terrainName = "AWS Terrain Tiles, with 1 m lidar in the US (USGS 3DEP) and New Zealand (LINZ)";
       } else {
-        terrain = await Cesium.CesiumTerrainProvider.fromUrl(REEARTH_TERRAIN, {
-          requestVertexNormals: true, requestWaterMask: false,
-          credit: new Cesium.Credit('<a href="https://terrain.reearth.land/" target="_blank" rel="noopener">Re:Earth Terrain</a> · Mapterhorn · EGM2008', true),
-        });
+        terrain = await reearthTerrain();
         terrainName = "Re:Earth Terrain";
       }
       await firstMap;
@@ -467,6 +479,14 @@ export async function createScene(container, config) {
     // The sea floor in 3D: the Terrarium tiles carry ocean depths (from ETOPO1) that the normal
     // view flattens to the sea surface. Works with every terrain choice by switching to those tiles.
     seafloor: false,
+    // Re:Earth Terrain (Mapterhorn meshes with smooth normals) in place of the automatic choice.
+    preferReearth: false,
+    async setReearthTerrain(on) {
+      earth.preferReearth = Boolean(on);
+      if (earth.seafloor) return earth.preferReearth; // the sea floor keeps its own tiles until it is switched off
+      await setupTerrain();
+      return terrainName.startsWith("Re:Earth") === earth.preferReearth;
+    },
     async setSeafloor(on) {
       earth.seafloor = Boolean(on);
       if (on) {

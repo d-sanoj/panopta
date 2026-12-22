@@ -365,6 +365,32 @@ async def commons_photos(client, lat, lon):
     return collect(features), "Geotagged Wikimedia Commons photos within 3 km of the map center; each card credits the photographer and licence."
 
 
+# --- Ship photos (Wikimedia Commons) --------------------------------------------------------------
+SHIP_SEARCH = "filetype:bitmap nearcoord:{radius}km,{lat:.4f},{lon:.4f} (ship OR vessel OR boat OR ferry OR tanker OR freighter)"
+
+
+async def commons_ships(client, lat, lon):
+    """Geotagged Commons photos of ships within 25 km, each credited to its own author and licence."""
+    data = await json_data(client, "https://commons.wikimedia.org/w/api.php", {"action": "query", "generator": "search",
+        "gsrsearch": SHIP_SEARCH.format(radius=25, lat=lat, lon=lon), "gsrnamespace": 6, "gsrlimit": 50,
+        "prop": "coordinates|imageinfo", "colimit": "max", "iiprop": "url|extmetadata", "iiurlwidth": 480,
+        "iiextmetadatafilter": "Artist|LicenseShortName|DateTimeOriginal|ObjectName|AttributionRequired", "format": "json"})
+    features = []
+    for page in ((data.get("query") or {}).get("pages") or {}).values():
+        place = (page.get("coordinates") or [{}])[0]
+        info = (page.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata") or {}
+        text = lambda key, meta=meta: re.sub(r"<[^>]+>", "", (meta.get(key) or {}).get("value", "")).strip() or None  # noqa: E731
+        title = text("ObjectName") or re.sub(r"^File:|\.\w+$", "", page.get("title") or "")
+        artist, licence = text("Artist"), text("LicenseShortName")
+        features.append(point(place.get("lon"), place.get("lat"), title,
+            " · ".join(part for part in (f"Photo: {artist}" if artist else "", licence or "") if part)[:200] or "Wikimedia Commons photo",
+            url=info.get("descriptionurl"), photo=info.get("thumburl"), _tint="#74c0fc",
+            **{"Photographer": artist, "Licence": licence, "Taken": text("DateTimeOriginal")}))
+    return collect(features), ("Geotagged Wikimedia Commons photos of ships and boats within 25 km of the map center. Each photo has its own "
+                               "licence: the card names the photographer and licence, and links to the file page with the full terms.")
+
+
 # --- Power plants (WRI Global Power Plant Database) ----------------------------------------------
 FUEL_COLORS = {"Coal": "#8c6d62", "Gas": "#ff9f43", "Oil": "#c0504d", "Nuclear": "#c084fc", "Hydro": "#4dabf7", "Wind": "#9ef0ff",
                "Solar": "#ffd43b", "Biomass": "#8fd16a", "Geothermal": "#ff7a3d", "Waste": "#a0a0a0"}

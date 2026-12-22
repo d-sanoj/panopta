@@ -3,7 +3,8 @@ from functools import partial
 from app.models.layers import Layer, Source
 from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
 from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, observations, open_earth, open_space, power, public_media, seas, space_events
-from app.services.feeds import gtfs_routes, noncommercial, ways
+from app.services.feeds import gtfs_routes, iss_telemetry, noncommercial, ways
+from app.services import overture
 
 DATA_LOADERS = {}
 LAYERS = {}
@@ -225,18 +226,35 @@ add("ship-transits", "US ship traffic (NOAA AIS)", "Oceans & nature", "US coasts
 add("jtwc", "JTWC cyclone warnings", "Hazards", "Indian and Pacific basins",
     "Published cyclone and formation-alert centers.", [("JTWC", "https://www.metoc.navy.mil/jtwc/jtwc.html")],
     loader=expanded.jtwc, refresh=300, color="#f49fc2")
-ref("nasa-isslive", "NASA ISS engineering telemetry", "Flights & space", "ISS", "Public subset", "Engineering telemetry is a separate stream from ISS location and video.", "https://spotthestation.nasa.gov/")
+add("nasa-isslive", "ISS live telemetry", "Flights & space", "ISS",
+    "The space station with NASA's live engineering telemetry in its card: solar array and radiator joints, the Ku-band dish, "
+    "Canadarm2 and cabin readings, relayed by this server from one shared feed session. ISSLive publishes no terms of use; "
+    "shown for personal, non-commercial use.",
+    [("NASA ISSLive (no published terms)", "https://www.nasa.gov/international-space-station/"),
+     ("CelesTrak", "https://celestrak.org/")], loader=iss_telemetry.telemetry_layer, refresh=15,
+    access="No published terms; personal use", color="#e6efff")
 ref("open-sky", "OpenSky Network", "Flights & space", "Worldwide receiver network", "Written license for operational use", "Provider terms govern live-product use.", "https://opensky-network.org/about/terms-of-use")
 ref("queensland-cameras", "QLDTraffic cameras and incidents", "Cameras", "Queensland, Australia", "Provider access", "Official camera and incident GeoJSON documentation.", "https://www.data.qld.gov.au/dataset/131940-traffic-and-travel-information-geojson-api")
 ref("delhi-transit", "Delhi live transit", "Transport", "Delhi, India", "Authorized key", "Registration and approval for live vehicle locations.", "https://otd.delhi.gov.in/documentation/")
-ref("osm-routing", "OSRM directions", "Transport", "Worldwide where mapped", "Public fair-use server", "Routing service operated by FOSSGIS.", "https://routing.openstreetmap.de/")
+ref("osm-routing", "OSRM directions", "Transport", "Worldwide where mapped", "Built in: directions",
+    "Walk, bike and drive directions with turn-by-turn steps use FOSSGIS's fair-use OSRM server, cached on this server.",
+    "https://routing.openstreetmap.de/")
 ref("road-traffic", "TomTom traffic flow", "Transport", "Provider coverage", "Optional metered service", "Road congestion requires a separately configured traffic provider.", "https://developer.tomtom.com/traffic-api/documentation/product-information/introduction")
-ref("esri-imagery", "Esri World Imagery", "Maps & imagery", "Global, detail varies", "Provider terms", "A separate basemap with its own conditions.", "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer")
+ref("esri-imagery", "Esri World Imagery", "Maps & imagery", "Global, detail varies", "Built in: basemap",
+    "Choose it under Globe > Basemap: \"Satellite (seamless)\" blends it with Sentinel-2 far out, \"Esri only\" shows it alone. "
+    "Credited \"Esri, Maxar, Earthstar Geographics\" in the status bar.",
+    "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer")
 add("earth-search", "Sentinel-2 scenes", "Maps & imagery", "Nearby scene footprints worldwide",
     "Recent scenes, cloud cover, and available previews.", [("Element 84 Earth Search", "https://earth-search.aws.element84.com/v1")],
     loader=expanded.scenes, local=True, min_zoom=6, refresh=1800, color="#d8bcfc")
-ref("overture", "Overture Maps", "Maps & imagery", "Global", "Open datasets", "Bulk building, transportation and places data. The current street layer uses OpenStreetMap/OpenFreeMap.", "https://docs.overturemaps.org/")
-ref("reearth", "Re:Earth Terrain", "Maps & imagery", "Global", "Public terrain service", "An alternative terrain provider. The current renderer uses Terrain Tiles.", "https://terrain.reearth.land/")
+add("overture", "Overture places", "Society", "Worldwide, near the map center",
+    "Shops, restaurants, services and other places of interest from Overture Maps around the map center. Overture also "
+    "supplies the footprints of the 3D buildings and the address lookup.",
+    [("Overture Maps Foundation (CDLA Permissive 2.0, ODbL)", "https://docs.overturemaps.org/")], loader=overture.places_near,
+    local=True, min_zoom=13, precision=50, refresh=7 * 86400, color="#ffa8a8")
+ref("reearth", "Re:Earth Terrain", "Maps & imagery", "Global", "Built in: terrain choice",
+    "Switch on \"Re:Earth terrain\" under Globe > 3D to use its meshes in place of the automatic terrain. It is also the "
+    "fallback when AWS Terrain Tiles do not answer.", "https://terrain.reearth.land/")
 add("kartaview", "KartaView street photos", "Street-level imagery", "Contributor coverage worldwide",
     "Nearby street-photo locations with links to the original viewer.", [("KartaView", "https://kartaview.org/terms")],
     loader=expanded.kartaview, local=True, min_zoom=11, refresh=1200, color="#f5c689")
@@ -253,7 +271,11 @@ add("wikidata-wrecks", "Wikidata shipwrecks", "Oceans & nature", "Global, uneven
     "Wikidata coordinates with associated Wikimedia Commons photos where recorded.",
     [("Wikidata", "https://www.wikidata.org/wiki/Q852190"), ("Wikimedia Commons", "https://commons.wikimedia.org/")],
     loader=expanded.wikidata_wrecks, refresh=86400, color="#a1b7f6")
-ref("commons-ships", "Wikimedia ship photos", "Oceans & nature", "Media coverage varies", "Per-image license", "Publicly licensed ship images have individual attribution requirements.", "https://commons.wikimedia.org/wiki/Category:Ships")
+add("commons-ships", "Wikimedia ship photos", "Oceans & nature", "Worldwide, near the map center",
+    "Geotagged Commons photos of ships and boats within 25 km of the map center. Each card names the photographer and the "
+    "photo's own licence and links to its file page.",
+    [("Wikimedia Commons (per-image licences)", "https://commons.wikimedia.org/wiki/Category:Ships")], loader=extra.commons_ships,
+    local=True, min_zoom=8, refresh=86400, color="#74c0fc")
 add("acartia", "Salish Sea wildlife", "Oceans & nature", "Salish Sea",
     "Public marine mammal reports, with originating provider and reduced coordinate precision.",
     [("Acartia", "https://acartia.io/")], loader=expanded.acartia, refresh=1800, color="#a3e5a1")

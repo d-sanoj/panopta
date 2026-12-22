@@ -140,7 +140,7 @@ def test_drone_check(client, monkeypatch):
     assert client.get("/api/v1/drone-airspace/check", params={"lat": 38.95, "lon": -77.0}).status_code == 502
 
 
-def test_iss_telemetry_off_by_default(client, monkeypatch):
+def test_iss_telemetry_can_be_switched_off(client, monkeypatch):
     monkeypatch.setattr(iss_telemetry, "enabled", lambda: False)
     assert client.get("/api/v1/iss/telemetry").json() == {"configured": False}
 

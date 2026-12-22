@@ -102,7 +102,7 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Aircraft | Map data · Regional, worldwide receiver network · Keyless | [adsb.lol](https://www.adsb.lol/) · [adsbdb](https://www.adsbdb.com/) · [Planespotters](https://www.planespotters.net/) |
 | Satellites | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) |
 | International Space Station | Map data · Global · Keyless | [CelesTrak](https://celestrak.org/) · [NASA](https://www.nasa.gov/international-space-station/) |
-| NASA ISS engineering telemetry | Reference · ISS · Public subset | [NASA ISS engineering telemetry](https://spotthestation.nasa.gov/) |
+| ISS live telemetry | Map data · ISS · No published terms; personal use | [NASA ISSLive (no published terms)](https://www.nasa.gov/international-space-station/) · [CelesTrak](https://celestrak.org/) |
 | OpenSky Network | Reference · Worldwide receiver network · Written license for operational use | [OpenSky Network](https://opensky-network.org/about/terms-of-use) |
 | Military aircraft | Map data · Worldwide receiver network · Keyless | [adsb.lol](https://www.adsb.lol/) |
 | Emergency squawks | Map data · Worldwide receiver network · Keyless | [adsb.lol](https://www.adsb.lol/) |
@@ -157,7 +157,7 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Restricted airspace | Map data · United States · Keyless | [FAA Special Use Airspace](https://adds-faa.opendata.arcgis.com/) |
 | Transit vehicles | Map data · Registered cities on several continents · Keyless | [GTFS-Realtime](https://gtfs.org/documentation/realtime/) · [Mobility Database](https://mobilitydatabase.org/) |
 | Delhi live transit | Reference · Delhi, India · Authorized key | [Delhi live transit](https://otd.delhi.gov.in/documentation/) |
-| OSRM directions | Reference · Worldwide where mapped · Public fair-use server | [OSRM directions](https://routing.openstreetmap.de/) |
+| OSRM directions | Reference · Worldwide where mapped · Built in: directions | [OSRM directions](https://routing.openstreetmap.de/) |
 | TomTom traffic flow | Reference · Provider coverage · Optional metered service | [TomTom traffic flow](https://developer.tomtom.com/traffic-api/documentation/product-information/introduction) |
 | California lane closures | Map data · California, United States · Keyless | [Caltrans Lane Closure System](https://cwwp2.dot.ca.gov/documentation/lcs/lcs.htm) |
 | Rail | Map data · US, Canada, Finland and Ireland · Keyless | [Amtraker](https://amtraker.com/) · [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/) · [Irish Rail](https://api.irishrail.ie/realtime/) |
@@ -226,7 +226,7 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Recent wildlife sightings | Map data · Worldwide community coverage · Keyless | [iNaturalist](https://www.inaturalist.org/pages/api+reference) |
 | Internet radio stations | Map data · Worldwide directory · Keyless | [Radio Browser](https://www.radio-browser.info/) |
 | Wikidata shipwrecks | Map data · Global, uneven · Keyless | [Wikidata](https://www.wikidata.org/wiki/Q852190) · [Wikimedia Commons](https://commons.wikimedia.org/) |
-| Wikimedia ship photos | Reference · Media coverage varies · Per-image license | [Wikimedia ship photos](https://commons.wikimedia.org/wiki/Category:Ships) |
+| Wikimedia ship photos | Map data · Worldwide, near the map center · Keyless | [Wikimedia Commons (per-image licences)](https://commons.wikimedia.org/wiki/Category:Ships) |
 | Salish Sea wildlife | Map data · Salish Sea · Keyless | [Acartia](https://acartia.io/) |
 | Baltic AIS vessels | Map data · Fintraffic receiver coverage · Keyless | [Fintraffic / Finnish Transport Infrastructure Agency](https://www.digitraffic.fi/en/marine-traffic/) |
 | River gage heights | Map data · United States, regional view · Keyless | [USGS Water Data API](https://api.waterdata.usgs.gov/docs/ogcapi) |
@@ -257,10 +257,10 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Topographic map | Map imagery · Worldwide · Keyless | [OpenTopoMap](https://opentopomap.org/) (CC BY-SA 3.0, data ODbL and SRTM) |
 | Official state and district borders | Map data · Worldwide · Keyless | [geoBoundaries](https://www.geoboundaries.org/) gbOpen; each country's licence is shown with its borders |
 | NASA daily true-color imagery | Map imagery · Global with cloud and acquisition gaps · Keyless | [NASA GIBS](https://www.earthdata.nasa.gov/data/projects/gibs) |
-| Esri World Imagery | Reference · Global, detail varies · Provider terms | [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) |
+| Esri World Imagery | Reference · Global, detail varies · Built in: basemap | [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) |
 | Sentinel-2 scenes | Map data · Nearby scene footprints worldwide · Keyless | [Element 84 Earth Search](https://earth-search.aws.element84.com/v1) |
-| Overture Maps | Reference · Global · Open datasets | [Overture Maps](https://docs.overturemaps.org/) |
-| Re:Earth Terrain | Reference · Global · Public terrain service | [Re:Earth Terrain](https://terrain.reearth.land/) |
+| Overture places | Map data · Worldwide, near the map center · Keyless | [Overture Maps Foundation (CDLA Permissive 2.0, ODbL)](https://docs.overturemaps.org/) |
+| Re:Earth Terrain | Reference · Global · Built in: terrain choice | [Re:Earth Terrain](https://terrain.reearth.land/) |
 | National 3D buildings | 3D Tiles · Japan, the Netherlands, Switzerland (load by themselves below 25 km) · Keyless | [MLIT PLATEAU](https://www.mlit.go.jp/plateau/) · [3DBAG](https://3dbag.nl/) · [swisstopo swissBUILDINGS3D](https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0-beta) |
 | Building heights from satellite | Heights · Africa, South and Southeast Asia, Latin America (−56° to 42° lat) · Keyless · CC BY 4.0 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/) |
 | 1 m lidar terrain | Terrain · United States, New Zealand · Keyless | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) · [LINZ (CC BY 4.0)](https://registry.opendata.aws/nz-elevation/) |
@@ -352,6 +352,7 @@ Code: `app/services/feeds/noncommercial.py`.
 | Hydrothermal vents | [InterRidge Vents Database 3.4](https://doi.org/10.1594/PANGAEA.917894) (Beaulieu and Szafrański 2020), listed by InterRidge as CC BY-NC-SA 4.0. A copy ships in `app/data/hydrothermal-vents.csv.gz`, so the layer needs no network. |
 | Food insecurity (IPC) | [FEWS NET](https://fews.net/) Data Warehouse, current-situation IPC phases from the newest classification (searched month by month for up to eight months, then cached a day). Credited as FEWS NET's [use and attribution policy](https://help.fews.net/fdp/data-and-information-use-and-attribution-policy) asks; FEWS NET does not endorse the map. |
 | Weather stations (Meteostat) | [Meteostat](https://meteostat.net/) station list (Parquet, cached a week) and, when a station is opened, its hourly CSV for the year. CC BY 4.0. |
+| ISS live telemetry | [NASA ISSLive](https://www.nasa.gov/international-space-station/) Lightstreamer feed, relayed from one shared server session that opens on demand and closes when idle (`app/services/feeds/iss_telemetry.py`). No published terms; on by default, `ISS_TELEMETRY_ENABLED=0` switches it off. |
 | Internet censorship tests | [OONI](https://ooni.org/data/) aggregation API, one request every six hours for last week's website tests per country. CC BY-NC-SA 4.0. |
 
 ### Checked and not built

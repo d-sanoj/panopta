@@ -171,3 +171,76 @@ def _store(path, data):
     except OSError:
         pass  # a read-only disk only costs a refetch
     return data
+
+
+# --- Overture places: points of interest around the map center ---------------------------------------------------
+PLACES = "https://tiles.overturemaps.org/{release}/places.pmtiles"
+PLACE_ZOOM = 14
+_places = {}
+
+
+def _text(value):
+    """A tile value that may hold a JSON object (Overture keeps nested fields as JSON text in its tiles)."""
+    if isinstance(value, str) and value[:1] in "{[":
+        try:
+            import json
+
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def place_rows(body, x, y):
+    from app.services.building_mvt import point_features
+
+    rows = []
+    for lon, lat, props in point_features(body, b"place", PLACE_ZOOM, x, y):
+        names = _text(props.get("names"))
+        name = props.get("@name") or props.get("names.primary") or (names.get("primary") if isinstance(names, dict) else None)
+        if not name:
+            continue
+        categories = _text(props.get("categories"))
+        category = (props.get("basic_category") or props.get("categories.primary")
+                    or (categories.get("primary") if isinstance(categories, dict) else None) or "")
+        confidence = props.get("confidence")
+        rows.append((round(lat, 6), round(lon, 6), str(name)[:120], str(category).replace("_", " "),
+                     confidence if isinstance(confidence, (int, float)) else None))
+    return rows
+
+
+async def places_near(client, lat, lon):
+    """Overture places in the z14 tile under the map center and its eight neighbours (each cached a week)."""
+    import math
+
+    from app.services.feeds.geo import collect, point
+    from app.services.pmtiles import decompress
+
+    try:
+        await archive(client)
+        release = release_name() or FALLBACK_RELEASE
+    except FeedError:
+        release = FALLBACK_RELEASE
+    places = _places.setdefault(release, Archive(PLACES.format(release=release)))
+    scale = 2 ** PLACE_ZOOM
+    cx = math.floor((lon + 180) / 360 * scale)
+    cy = math.floor((1 - math.asinh(math.tan(math.radians(max(-85, min(85, lat))))) / math.pi) / 2 * scale)
+
+    async def one(x, y):
+        async def load():
+            data, compression = await places.tile(client, PLACE_ZOOM, x, y)
+            return await asyncio.to_thread(place_rows, decompress(data, compression), x, y) if data else []
+        return await client.cached(("overture-places", release, x, y), 7 * 86400, load)
+
+    tiles = await asyncio.gather(*(one((cx + dx) % scale, cy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                                   if 0 <= cy + dy < scale), return_exceptions=True)
+    if all(isinstance(result, Exception) for result in tiles):
+        raise FeedError("Overture's place tiles did not answer.")
+    rows = [row for result in tiles if not isinstance(result, Exception) for row in result]
+    rows.sort(key=lambda row: -(row[4] or 0))
+    features = collect(point(p_lon, p_lat, name, category.capitalize() if category else "Place",
+        url="https://explore.overturemaps.org/", _tint="#ffa8a8",
+        **{"Category": category or None, "Confidence": round(confidence, 2) if confidence is not None else None})
+        for p_lat, p_lon, name, category, confidence in rows[:1500])
+    return features, (f"Places of interest around the map center from Overture Maps release {release} (CDLA Permissive 2.0 and "
+                      "ODbL, depending on the source), most confident first.")

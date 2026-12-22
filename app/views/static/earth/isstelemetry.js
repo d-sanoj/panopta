@@ -1,7 +1,6 @@
 // Live ISS telemetry from NASA's ISSLive feed, relayed by the server (/api/v1/iss/telemetry): solar
 // array and radiator joints, the Ku-band dish, Canadarm2 and a few cabin readings, refreshed every 5 s.
-// Off unless the server sets ISS_TELEMETRY_ENABLED=1 (the feed publishes no terms of use); the panel
-// says so instead of showing empty rows.
+// On unless the server sets ISS_TELEMETRY_ENABLED=0; the panel says so instead of showing empty rows.
 
 import { getJSON } from "./net.js";
 
@@ -34,8 +33,8 @@ export function createIssTelemetry({ api = "/api/v1" } = {}, { say } = {}) {
   function render(data) {
     if (!data.configured) {
       status.textContent = "Off on this server";
-      body.innerHTML = `<p>The ISS telemetry relay is off. NASA's ISSLive feed publishes no terms of use, so the
-        server contacts it only when its operator sets <code>ISS_TELEMETRY_ENABLED=1</code> in <code>.env</code>.</p>`;
+      body.innerHTML = `<p>The ISS telemetry relay is switched off on this server (<code>ISS_TELEMETRY_ENABLED=0</code> in
+        <code>.env</code>). Remove that line to turn it back on.</p>`;
       stop();
       return;
     }

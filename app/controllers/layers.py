@@ -274,10 +274,10 @@ async def drone_check(request: Request, lat: Annotated[float, Query(ge=-90, le=9
     return result
 
 
-@router.get("/iss/telemetry", summary="Live ISS telemetry (NASA ISSLive), when the operator enables it")
+@router.get("/iss/telemetry", summary="Live ISS telemetry (NASA ISSLive), unless the operator switches it off")
 async def iss_telemetry_snapshot():
-    """Joint angles and cabin readings, relayed from one shared feed session. Off unless
-    ISS_TELEMETRY_ENABLED=1: NASA's feed publishes no terms of use."""
+    """Joint angles and cabin readings, relayed from one shared feed session. On by default for personal use
+    (NASA's feed publishes no terms of use); ISS_TELEMETRY_ENABLED=0 switches it off."""
     if not iss_telemetry.enabled():
         return {"configured": False}
     iss_telemetry.RELAY.demand()

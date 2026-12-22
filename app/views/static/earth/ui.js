@@ -396,6 +396,11 @@ export function createUI(app) {
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
       cityMesh,
+      switchRow("globe.reearth", "Re:Earth terrain", earth.preferReearth, async (on) => {
+        const ok = await earth.setReearthTerrain(on);
+        if (!ok && on) say("Re:Earth terrain did not answer; the globe keeps its other terrain.");
+        prefs.reearth = on; savePrefs(); paint();
+      }, { hint: "Keyless · Re:Earth meshes (Mapterhorn, EGM2008) in place of the automatic terrain; slower the first time an area loads" }),
       switchRow("globe.seafloor", "Sea floor in 3D", earth.seafloor, async (on) => { await earth.setSeafloor(on); prefs.seafloor = on; savePrefs(); paint(); },
         { hint: "Keyless · ocean depths as relief (Terrain Tiles bathymetry, from ETOPO1). Pair with the Ocean floor (GEBCO) layer" }),
       switchRow("globe.national-buildings", "Official national buildings", earth.nationalBuildings, (on) => {
@@ -574,6 +579,7 @@ export function createUI(app) {
   if (typeof prefs.lighting === "boolean") earth.setLighting(prefs.lighting); // the saved switch has the last word
   if (prefs.bloom) earth.setBloom(true);
   if (prefs.nationalBuildings === false) earth.nationalBuildings = false;
+  if (prefs.reearth) earth.setReearthTerrain(true).catch(() => {});
   if (prefs.seafloor) earth.setSeafloor(true).catch(() => {});
   const linkedBuildings = new URLSearchParams(location.search).get("buildings");
   if (linkedBuildings === "1" || (linkedBuildings !== "0" && prefs.buildings === true)) buildings.setEnabled(true);

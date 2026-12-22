@@ -5,9 +5,10 @@ gives browsers the latest value of each item at /api/v1/iss/telemetry, so many v
 server one subscriber. It speaks Lightstreamer's text protocol (TLCP) over HTTP streaming with httpx, so
 it needs no WebSocket library.
 
-Off by default: the feed publishes no terms of use, so nothing here contacts it unless the operator sets
-ISS_TELEMETRY_ENABLED=1. Without the flag the route answers {"configured": false}. With it, the session
-opens on the first request and closes again after two minutes with no one asking.
+On by default, for the owner's personal, non-commercial use: the feed publishes no terms of use, and the
+operator can switch it off with ISS_TELEMETRY_ENABLED=0 (the route then answers {"configured": false}). The
+session opens on the first request and closes again after two minutes with no one asking, so nothing contacts
+the feed until someone opens the ISS telemetry panel or layer.
 
 Follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md): the items, the update decoding
 and the signal and retry rules."""
@@ -69,7 +70,7 @@ MAX_LINE = 64 * 1024
 
 
 def enabled():
-    return os.getenv("ISS_TELEMETRY_ENABLED", "").strip() == "1"
+    return os.getenv("ISS_TELEMETRY_ENABLED", "1").strip() != "0"
 
 
 def telemetry_time(hours, now):
@@ -252,3 +253,33 @@ class Relay:
 
 
 RELAY = Relay()
+
+
+async def telemetry_layer(client, *_):
+    """The ISS at its predicted subpoint with the latest telemetry in its card, for the catalog layer. The first
+    answer after the relay wakes up can be empty, so it asks the browser to come back in ten seconds."""
+    from app.services.feeds import aviation
+    from app.services.feeds.http import FeedError
+
+    if not enabled():
+        raise FeedError("ISS telemetry is switched off on this server (ISS_TELEMETRY_ENABLED=0).")
+    RELAY.demand()
+    features, _ = await aviation.iss(client)
+    if not features:
+        raise FeedError("The ISS position is not available right now.")
+    snap = RELAY.snapshot()
+    readings = {}
+    for group in snap["groups"].values():
+        for item in group:
+            value = item["value"]
+            readings[f"{item['label']} ({item['unit']})" if item["unit"] else item["label"]] = round(value, 2) if isinstance(value, float) else value
+    station = features[0].model_copy(deep=True)
+    station.properties.update({"title": "ISS live telemetry", "subtitle": STATUS_LINE.get(snap["status"], snap["status"]),
+                               "Telemetry status": snap["status"], **readings})
+    note = ("NASA's public ISSLive telemetry (solar array and radiator joints, the Ku-band dish, Canadarm2 and cabin readings), "
+            "relayed by this server from one shared feed session. ISSLive publishes no terms of use; shown for personal, non-commercial use.")
+    return ([station], note) if readings and snap["status"] in ("live", "no-signal") else ([station], note, 10)
+
+
+STATUS_LINE = {"live": "Live: the station has signal", "no-signal": "Loss of signal: values are the last received",
+               "connecting": "Connecting to NASA's feed…", "reconnecting": "Reconnecting to NASA's feed…"}

@@ -281,3 +281,89 @@ async def test_gravitational_waves_place_significant_events_under_their_sky_posi
     expected = nc.overhead(0.0, 0.0, nc.gps_time(1_419_724_818.0))
     assert lon == pytest.approx(expected[0], abs=1e-4) and lat == pytest.approx(0.0, abs=1e-6)
     assert "overhead" in note and router.calls[0].request.url.params["sort"] == "-t_0"
+
+
+# --- ISS telemetry, ship photos and Overture places ---------------------------------------------------------------
+async def test_iss_telemetry_layer_puts_readings_in_the_station_card(feed, monkeypatch):
+    from app.models.layers import Feature
+    from app.services.feeds import aviation, iss_telemetry
+
+    station = Feature(geometry={"type": "Point", "coordinates": [10.0, 20.0]}, properties={"title": "International Space Station", "NORAD ID": 25544})
+
+    async def iss(_client):
+        return [station], ""
+
+    monkeypatch.setattr(aviation, "iss", iss)
+    monkeypatch.delenv("ISS_TELEMETRY_ENABLED", raising=False)
+    monkeypatch.setattr(iss_telemetry.RELAY, "demand", lambda: None)
+    monkeypatch.setattr(iss_telemetry.RELAY, "snapshot", lambda: {"status": "live", "groups": {
+        "Solar arrays": [{"label": "Port solar alpha joint", "unit": "°", "value": 358.71234}]}})
+    features, note = await iss_telemetry.telemetry_layer(feed)
+    props = features[0].properties
+    assert props["Port solar alpha joint (°)"] == 358.71 and props["Telemetry status"] == "live" and "personal" in note
+    assert "Port solar alpha joint (°)" not in station.properties  # the shared ISS feature is not changed
+
+    monkeypatch.setattr(iss_telemetry.RELAY, "snapshot", lambda: {"status": "connecting", "groups": {}})
+    *_, retry = await iss_telemetry.telemetry_layer(feed)
+    assert retry == 10
+    monkeypatch.setenv("ISS_TELEMETRY_ENABLED", "0")
+    with pytest.raises(FeedError):
+        await iss_telemetry.telemetry_layer(feed)
+
+
+async def test_ship_photos_credit_each_photo(feed):
+    from app.services.feeds import extra
+
+    pages = {"query": {"pages": {"1": {"title": "File:MV Example in Rotterdam.jpg", "coordinates": [{"lat": 51.9, "lon": 4.1}],
+                                       "imageinfo": [{"thumburl": "https://upload.wikimedia.org/thumb.jpg",
+                                                      "descriptionurl": "https://commons.wikimedia.org/wiki/File:MV_Example.jpg",
+                                                      "extmetadata": {"Artist": {"value": "<a href='x'>Jan</a>"},
+                                                                      "LicenseShortName": {"value": "CC BY-SA 4.0"}}}]}}}}
+    (features, note), router = await run(extra.commons_ships, feed, 51.9, 4.1, routes=[("GET", r"commons\.wikimedia\.org/w/api\.php", answer(pages))])
+    props = valid(features)[0].properties
+    assert props["title"] == "MV Example in Rotterdam" and props["subtitle"] == "Photo: Jan · CC BY-SA 4.0" and props["Licence"] == "CC BY-SA 4.0"
+    search = router.calls[0].request.url.params["gsrsearch"]
+    assert "nearcoord:25km,51.9000,4.1000" in search and "ship" in search and "licence" in note
+
+
+def place_tile():
+    from app.services.building_mvt import packed
+
+    values = [packed(10, b"Cafe Uno"), packed(10, b'{"primary": "coffee_shop", "alternate": ["cafe"]}'), b"\x19" + struct.pack("<d", 0.93)]
+    feature = packed(18, bytes([0, 0, 1, 1, 2, 2])) + b"\x18\x01" + packed(34, b"\x09\x04\x04")
+    nameless = packed(18, bytes([2, 2])) + b"\x18\x01" + packed(34, b"\x09\x06\x06")
+    layer = packed(10, b"place") + packed(18, feature) + packed(18, nameless)
+    layer += packed(26, b"@name") + packed(26, b"categories") + packed(26, b"confidence") + b"".join(packed(34, value) for value in values)
+    return packed(26, layer)
+
+
+def test_overture_place_rows_read_names_and_categories():
+    from app.services import overture
+
+    rows = overture.place_rows(place_tile(), 8000, 5000)
+    assert len(rows) == 1
+    lat, lon, name, category, confidence = rows[0]
+    assert name == "Cafe Uno" and category == "coffee shop" and confidence == pytest.approx(0.93)
+    assert -180 <= lon <= 180 and -85 <= lat <= 85
+
+
+async def test_overture_places_read_nine_tiles_once(feed, monkeypatch):
+    from app.services import overture
+
+    calls = []
+
+    class Places:
+        async def tile(self, client, z, x, y):
+            calls.append((z, x, y))
+            return place_tile(), 1
+
+    async def archive(_client):
+        raise FeedError("catalog down")
+
+    monkeypatch.setattr(overture, "archive", archive)
+    monkeypatch.setitem(overture._places, overture.FALLBACK_RELEASE, Places())
+    features, note = await overture.places_near(feed, 52.37, 4.89)
+    assert len(calls) == 9 and all(z == 14 for z, _, _ in calls) and len(features) == 9
+    assert features[0].properties["Category"] == "coffee shop" and overture.FALLBACK_RELEASE in note
+    await overture.places_near(feed, 52.37, 4.89)
+    assert len(calls) == 9  # each tile is cached
