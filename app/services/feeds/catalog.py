@@ -513,9 +513,6 @@ add("scooters", "Shared scooters and bikes", "Transport", "About 1,000 systems w
 add("gps-traces", "Public GPS traces", "Transport", "Worldwide, near the map center",
     "GPS tracks people uploaded to OpenStreetMap: where people actually walk, cycle and drive (historical).",
     [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/traces")], loader=more.gps_traces, local=True, min_zoom=11, refresh=86400, color="#c3a6ff")
-ref("aprs", "APRS trackers", "Transport", "Worldwide", "Free key: not built yet",
-    "Ham-radio GPS trackers (cars, balloons, boats). APRS.fi looks up named stations only, with no area search, so it cannot fill a map view.",
-    "https://aprs.fi/page/api")
 keyed("fishing-vessels", "Fishing activity", "Oceans & nature", "Worldwide oceans",
     "Apparent fishing effort over the last 30 days from Global Fishing Watch (AIS, 4Wings heatmap).",
     [("Global Fishing Watch", "https://globalfishingwatch.org/our-apis/")], "GFW_API_TOKEN", premium.GFW_TOKEN,
@@ -578,8 +575,6 @@ keyed("cell-towers", "Cell towers", "Infrastructure", "Worldwide, near the map c
 ref("europe-grid", "European grid generation", "Infrastructure", "Europe", "Free key: not built yet",
     "ENTSO-E publishes live generation and load for every European country to registered users (request a token by email).",
     "https://transparency.entsoe.eu/")
-ref("carbon-worldwide", "Grid carbon worldwide", "Infrastructure", "Worldwide", "Free tier (one zone) / paid: not built yet",
-    "Electricity Maps carbon intensity. The free tier covers a single zone.", "https://portal.electricitymaps.com/")
 
 # Society and places -----------------------------------------------------------------------------
 add("airports", "Large and medium airports", "Flights & space", "Worldwide",
