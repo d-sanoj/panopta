@@ -71,7 +71,7 @@ TOOLS = {
     "look_at_map": ("What is on the map now: the camera, layers that are on, results and drawings with their ids, the selected thing, the pointer and what is followed.",
                     _object({}), False),
     "find_capability": ("Search everything Panopta has, by meaning: about 400 data layers, every button, switch and setting, well-known places, and every action (weather, routes, satellite passes, "
-                        "imagery, live cameras and TV, street level, timeline, traffic, tours, saved scenes and more). Returns names with what they take.",
+                        "imagery, live cameras, street level, timeline, traffic and more). Returns names with what they take.",
                         _object({"about": {**_TEXT, "description": "What you need, in a few words."}, "kind": {**_TEXT, "enum": ["any", "layer", "control", "action"]}}, ["about"]), False),
     "describe_layer": ("A layer's fields with their units and ranges, its coverage and how many rows it has.", _object({"layer": _TEXT}, ["layer"]), False),
     "query_data": ("Search, count, filter, rank or group live data. For the strongest, largest, fastest, newest or nearest, use rank. Reads everything in the layer and gives an exact count, the first rows and a result id that holds every match, thousands too. Does not change the map.",

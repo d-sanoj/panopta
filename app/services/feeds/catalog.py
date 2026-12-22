@@ -898,9 +898,9 @@ add("global-volcanoes", "Global volcano catalog", "Hazards", "Worldwide",
     "Holocene volcanoes from the Smithsonian, with volcano type, elevation, and last known eruption year where available.",
     [("Smithsonian Global Volcanism Program (CC0)", open_earth.GVP_CREDIT)],
     loader=open_earth.volcanoes, refresh=86400, color="#ff855f")
-add("landslides", "Historical landslides", "Hazards", "Worldwide, historical through March 2016",
-    "Historical NASA catalog of reported rainfall-triggered landslides. Locations and reporting coverage vary.",
-    [("NASA Global Landslide Catalog", "https://catalog.data.gov/dataset/global-landslide-catalog-export"),
+add("landslides", "Historical landslides", "Hazards", "Worldwide, reports since 2007",
+    "Reported landslides from NASA's Global Landslide Catalog and its Landslide Reporter. Locations and reporting coverage vary.",
+    [("NASA Global Landslide Catalog and Landslide Reporter (COOLR)", "https://landslides.nasa.gov"),
      ("Kirschbaum et al. (2010)", "https://doi.org/10.1007/s11069-009-9401-4"),
      ("Stanley & Kirschbaum (2016)", "https://doi.org/10.1016/j.geomorph.2015.03.016")],
     loader=open_earth.landslides, local=True, min_zoom=4, precision=1, refresh=7 * 86400, color="#e4b189")

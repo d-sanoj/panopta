@@ -47,3 +47,5 @@ class LayerSnapshot(BaseModel):
     fetched_at: datetime
     stale: bool = False
     note: str = ""
+    # Seconds until a fuller answer is ready, when this one is partial (a slow source still filling in).
+    retry_after: int | None = None

@@ -105,26 +105,46 @@ GLIDER_DAC = "https://gliders.ioos.us/providers/api/deployment"
 GLIDER_ERDDAP = "https://gliders.ioos.us/erddap/tabledap"
 
 
+GLIDER_BUDGET = 8
+
+
 async def _glider_position(client, name, gate):
-    async with gate:
-        params = f"time,latitude,longitude&time>={(datetime.now(UTC) - timedelta(days=3)):%Y-%m-%dT%H:%M:%SZ}&orderByMax(%22time%22)"
-        data = await json_data(client, f"{GLIDER_ERDDAP}/{name}.json?{params}")
+    async with gate:  # outside the cache, so only a few refreshes are in flight; cached gliders pass straight through
+        return await client.cached(("glider-fix", name), 1800, lambda: _glider_fix(client, name))
+
+
+async def _glider_fix(client, name):
+    params = f"time,latitude,longitude&time>={(datetime.now(UTC) - timedelta(days=3)):%Y-%m-%dT%H:%M:%SZ}&orderByMax(%22time%22)"
+    data = await json_data(client, f"{GLIDER_ERDDAP}/{name}.json?{params}")
     rows = ((data or {}).get("table") or {}).get("rows") or []
-    return rows[-1] if rows else None
+    return rows[-1] if rows else []
 
 
-async def ocean_gliders(client, *_):
+async def _glider_deployments(client):
     data = await json_data(client, GLIDER_DAC, {"completed": "false", "limit": 200})
     deployments = data.get("results") if isinstance(data, dict) else data
     if not isinstance(deployments, list):
         raise FeedError("The glider data center did not return its deployments.")
-    active = [item for item in deployments if isinstance(item, dict) and not item.get("completed")
-              and re.fullmatch(r"[\w-]{3,80}", str(item.get("name") or ""))][:80]
-    gate = asyncio.Semaphore(4)  # a handful of small ERDDAP queries at a time, never a burst
-    positions = await asyncio.gather(*(_glider_position(client, item["name"], gate) for item in active), return_exceptions=True)
+    return [item for item in deployments if isinstance(item, dict) and not item.get("completed")
+            and re.fullmatch(r"[\w-]{3,80}", str(item.get("name") or ""))][:80]
+
+
+async def ocean_gliders(client, *_):
+    # ERDDAP has no query across gliders, so each glider's latest fix is its own small request. Each is cached
+    # on its own; the layer answers after a short wait with what is in (or each glider's last fix), and gliders
+    # still loading on a cold start fill in by themselves while the browser asks again shortly.
+    active = await client.cached(("glider-deployments",), 3600, lambda: _glider_deployments(client))
+    gate = asyncio.Semaphore(8)  # a handful of small ERDDAP queries at a time, never a burst
+    positions, complete = await client.gather_within(GLIDER_BUDGET, (_glider_position(client, item["name"], gate) for item in active))
     features = []
+    missing = 0
     for item, position in zip(active, positions, strict=True):
-        if isinstance(position, Exception) or not position or len(position) < 3:
+        if position is None:
+            position = client.peek(("glider-fix", item["name"]))
+        if position is None:
+            missing += 1
+            continue
+        if len(position) < 3:
             continue
         moment = parse_time(position[0])
         features.append(point(position[2], position[1], item["name"], f"Last fix {iso(moment) or position[0]}",
@@ -132,6 +152,8 @@ async def ocean_gliders(client, *_):
             **{"Operator": item.get("operator"), "Deployed": iso(parse_time(item.get("deployment_date"))), "Last fix (UTC)": iso(moment),
                "WMO id": item.get("wmo_id")}))
     note = "Underwater gliders now at sea, at their latest surfacing, from the US IOOS Glider Data Assembly Center."
+    if missing and not complete:
+        return collect(features), note + f" Still loading {missing} of {len(active)} gliders; they appear in a moment.", 20
     if len(active) and not features:
         raise FeedError("No glider reported a position in the last three days.")
     return collect(features), note
@@ -181,7 +203,7 @@ def ports(text):
 
 
 async def world_ports(client, *_):
-    features = await asyncio.to_thread(ports, await read_text(client, WPI, max_bytes=30_000_000))
+    features = await asyncio.to_thread(ports, await read_text(client, WPI, max_bytes=30_000_000, timeout=60))  # msi.nga.mil is slow to start
     if not features:
         raise FeedError("The World Port Index file had no ports in it.")
     return features, "About 3,800 ports from the World Port Index (NGA Pub. 150; US government)."

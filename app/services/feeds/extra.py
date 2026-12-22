@@ -201,21 +201,50 @@ async def wa_ferries(client, *_):
 AUTOBAHN_KINDS = {"warning": ("Traffic warning", "#ff9f43"), "closure": ("Closure", "#ff4d4d")}
 
 
+AUTOBAHN = "https://verkehr.autobahn.de/o/autobahn/"
+# The API has no countrywide call: each motorway's warnings and closures are separate requests (about 220).
+# Each answer is cached on its own and the layer answers after a short wait with whatever is in, falling back
+# to each road's last answer, so a first visit is quick and later refreshes are always complete. Roads still
+# loading on a cold start fill in by themselves, and the browser asks again shortly for them.
+AUTOBAHN_BUDGET = 8
+
+
+async def _autobahn_roads(client):
+    roads = (await json_data(client, AUTOBAHN)).get("roads") or []
+    roads = [road.strip() for road in roads if isinstance(road, str) and re.fullmatch(r"A\d{1,3}", road.strip())]
+    if not roads:
+        raise FeedError("The Autobahn API returned no motorways.")
+    return roads
+
+
 async def autobahn(client, *_):
-    roads = (await json_data(client, "https://verkehr.autobahn.de/o/autobahn/")).get("roads") or []
-    roads = [road for road in roads if re.fullmatch(r"A\d{1,3}", road.strip())]
-    gate = asyncio.Semaphore(8)
+    roads = await client.cached(("autobahn-roads",), 86400, lambda: _autobahn_roads(client))
+    gate = asyncio.Semaphore(12)
 
     async def one(road, kind):
-        async with gate:
-            try:
-                return kind, (await json_data(client, f"https://verkehr.autobahn.de/o/autobahn/{road}/services/{kind}")).get(kind) or []
-            except Exception:
-                return kind, []
+        data = await json_data(client, f"{AUTOBAHN}{road}/services/{kind}")
+        items = data.get(kind) if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise FeedError(f"The Autobahn API answered {road} {kind} without a list.")
+        return items
 
+    async def cached_one(road, kind):
+        # The gate sits outside the cache so only a dozen refreshes are ever in flight (the cache caps the
+        # server's refreshes in flight at once); cached roads pass straight through.
+        async with gate:
+            return await client.cached(("autobahn", road, kind), 240, lambda: one(road, kind))
+
+    keys = [(road, kind) for road in roads for kind in AUTOBAHN_KINDS]
+    results, complete = await client.gather_within(AUTOBAHN_BUDGET, (cached_one(road, kind) for road, kind in keys))
     features = []
     seen = set()
-    for kind, items in await asyncio.gather(*(one(road, kind) for road in roads for kind in AUTOBAHN_KINDS)):
+    missing = 0
+    for (road, kind), items in zip(keys, results, strict=True):
+        if items is None:
+            items = client.peek(("autobahn", road, kind))
+        if items is None:
+            missing += 1
+            continue
         label, color = AUTOBAHN_KINDS[kind]
         for item in items:
             ident = item.get("identifier")
@@ -228,7 +257,14 @@ async def autobahn(client, *_):
             features.append(point(place.get("long"), place.get("lat"), item.get("title"), f"{label} · {(item.get('subtitle') or '').strip()}",
                 url="https://verkehr.autobahn.de/", **{"Type": label, "Delay (min)": delay, "Since": item.get("startTimestamp"),
                 "Blocked": item.get("isBlocked") == "true", "Details": details[:500], "_color": "#ff4d4d" if (delay or 0) >= 15 else color}))
-    return collect(features), "Current traffic warnings and closures on German motorways (Autobahn GmbH des Bundes)."
+    note = "Current traffic warnings and closures on German motorways (Autobahn GmbH des Bundes)."
+    if missing == len(keys) and complete:
+        raise FeedError("The Autobahn API did not answer for any motorway.")
+    if missing and not complete:
+        return collect(features), note + f" Still loading {missing} of {len(keys)} road lists; they appear in a moment.", 20
+    if missing:
+        note += f" {missing} of {len(keys)} road lists did not answer."
+    return collect(features), note
 
 
 # --- German river levels (Pegelonline) ---------------------------------------------------------

@@ -743,6 +743,7 @@ export function createLayers(earth, { api, say }) {
     }
     waitingForZoom.delete(st);
     st.controller?.abort();
+    let retryAfter = null;
     const controller = new AbortController();
     st.controller = controller;
     const here = layer.local ? position() : null;
@@ -759,6 +760,7 @@ export function createLayers(earth, { api, say }) {
       const query = params.size ? `?${params}` : "";
       const snapshot = await getJSON(`${api}/layers/${layer.id}/features${query}`, { signal: controller.signal });
       if (!st.selected || st.controller !== controller) return;
+      retryAfter = snapshot.retry_after ?? null;
       st.features = snapshot.features ?? [];
       st.note = snapshot.note ?? snapshot.attribution ?? "";
       st.fetchedAt = snapshot.fetched_at;
@@ -779,7 +781,9 @@ export function createLayers(earth, { api, say }) {
     }
     // Browsers run a timer longer than about 24.8 days at once, so a monthly layer (power plants) would
     // reload in a loop. A day is the longest wait anyone keeps a tab open for anyway.
-    st.timer = setTimeout(() => refresh(st), Math.min(Math.max(15, layer.refresh), 86400) * 1000);
+    // A partial answer (a slow source still filling in) says when the rest will be ready.
+    const wait = retryAfter ? Math.min(retryAfter, layer.refresh) : layer.refresh;
+    st.timer = setTimeout(() => refresh(st), Math.min(Math.max(15, wait), 86400) * 1000);
   }
 
   function setLayer(id, on, queue = false) {

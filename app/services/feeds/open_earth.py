@@ -3,7 +3,6 @@
 import asyncio
 import csv
 import json
-from io import StringIO
 from datetime import UTC, datetime, timedelta
 from operator import itemgetter
 
@@ -13,7 +12,11 @@ from app.services.feeds.http import FeedError
 
 GVP = "https://webservices.volcano.si.edu/geoserver/GVP-VOTW/ows"
 GVP_CREDIT = "https://doi.org/10.5479/si.GVP.VOTW5-2026.5.4"
-LANDSLIDES = "https://data.nasa.gov/docs/legacy/Global_Landslide_Catalog_Export/Global_Landslide_Catalog_Export_rows.csv"
+# NASA's landslide reports (the Global Landslide Catalog, 2007-2016, and newer Landslide Reporter submissions) are now
+# served only through the COOLR map service; the old data.nasa.gov CSV export is gone. One query per view.
+LANDSLIDES = "https://gis.earthdata.nasa.gov/portal/rest/services/Landslides/COOLR_Reports_Points/FeatureServer/0/query"
+LANDSLIDE_FIELDS = ("event_title,event_date,country_name,source_link,landslide_category,landslide_trigger,landslide_size,"
+                    "location_accuracy,fatality_count,event_import_source")
 TSUNAMIS = "https://www.ngdc.noaa.gov/hazel/hazard-service/api/v1/tsunamis/events"
 UHSLC = "https://uhslc.soest.hawaii.edu/erddap/tabledap/global_daily_rqds.json"
 GHCN = "https://www.ncei.noaa.gov/pub/data/ghcn/daily"
@@ -41,27 +44,38 @@ async def volcanoes(client, *_):
     return collect(features), "Smithsonian Global Volcanism Program Holocene catalog. Historical records, not active alerts."
 
 
-def landslide_features(text):
+def landslide_features(data):
+    """NASA COOLR landslide reports (GeoJSON from the map service) as points, newest first."""
+    rows = data.get("features") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise FeedError("NASA's landslide service did not return GeoJSON.")
     features = []
-    for row in csv.DictReader(StringIO(text)):
-        features.append(point(row.get("longitude"), row.get("latitude"), row.get("event_title"), row.get("country_name"),
-            url=row.get("source_link"), **{"Event time": row.get("event_date"), "Category": row.get("landslide_category"),
-                "Trigger": row.get("landslide_trigger"), "Size": row.get("landslide_size"),
-                "Location accuracy": row.get("location_accuracy"), "Fatalities": finite(row.get("fatality_count"))}))
+    for row in rows:
+        coordinates = (row.get("geometry") or {}).get("coordinates") or [None, None]
+        p = row.get("properties") or {}
+        when = p.get("event_date")
+        date = datetime.fromtimestamp(when / 1000, UTC).strftime("%Y-%m-%d") if isinstance(when, (int, float)) else None
+        catalog = "NASA Global Landslide Catalog" if str(p.get("event_import_source") or "").upper() == "GLC" else "Landslide Reporter"
+        features.append(point(coordinates[0], coordinates[1], p.get("event_title") or "Landslide",
+            " · ".join(part for part in (p.get("country_name"), date) if part),
+            url=p.get("source_link"), **{"Event time": date, "Category": p.get("landslide_category"),
+                "Trigger": p.get("landslide_trigger"), "Size": p.get("landslide_size"),
+                "Location accuracy": p.get("location_accuracy"), "Fatalities": finite(p.get("fatality_count")),
+                "Catalog": catalog}))
     return collect(features)
 
 
 async def landslides(client, latitude, longitude):
-    async def load():
-        text = await read_text(client, LANDSLIDES)
-        return await asyncio.to_thread(landslide_features, text)
-    features = await client.cached(("nasa-landslides-catalog",), 7 * 86400, load)
-    if not features:
-        raise FeedError("NASA's landslide export contained no mapped reports.")
-    nearby = [feature for feature in features
-        if abs(feature.geometry["coordinates"][1] - latitude) <= 6 and
-        abs(wrap_longitude(feature.geometry["coordinates"][0] - longitude)) <= 8]
-    return nearby[:2000], "Up to 2,000 nearby historical NASA reports (Kirschbaum et al. 2010; Stanley & Kirschbaum 2016)."
+    south, north = max(-90, latitude - 6), min(90, latitude + 6)
+    west, east = max(-180, longitude - 8), min(180, longitude + 8)
+    data = await json_data(client, LANDSLIDES, {
+        "where": "1=1", "geometry": f"{west},{south},{east},{north}", "geometryType": "esriGeometryEnvelope",
+        "inSR": 4326, "spatialRel": "esriSpatialRelIntersects", "outFields": LANDSLIDE_FIELDS, "outSR": 4326,
+        "orderByFields": "event_date DESC", "resultRecordCount": 2000, "f": "geojson",
+    })
+    features = landslide_features(data)
+    note = "Up to 2,000 of the newest nearby landslide reports from NASA's Global Landslide Catalog (2007 to 2016) and Landslide Reporter."
+    return features, note + " Cite Kirschbaum et al. 2010 and Stanley & Kirschbaum 2016 for catalog records."
 
 
 async def historical_tsunamis(client, *_):

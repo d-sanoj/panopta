@@ -11,6 +11,7 @@ and an aircraft is only named when its owner agreed to be identified (the DDB fl
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from xml.etree import ElementTree
 
 from app.services.feeds.datasets import box, iso, parse_time, switched_on
@@ -131,14 +132,29 @@ def _motion(item):
     return "Stationary" if str(item.get("chng") or "").upper() == "NC" and not speed else None
 
 
+def _nearest_snapshot(items, now=None):
+    """The G-AIRMET items valid at the forecast snapshot nearest to now.
+
+    G-AIRMETs are snapshots three hours apart (issued at hour 0, valid for hours 0, 3, 6 ...). The Aviation
+    Weather Center does not always answer with hour 0: through much of the cycle it serves hour 3 only, so
+    keeping hour 0 left the layer empty. Whatever hours come back, the one whose valid time is closest to now
+    is never more than about 90 minutes off. Items with no readable valid time count only when none has one.
+    """
+    now = now or datetime.now(UTC)
+    timed = [(parse_time(item.get("validTime")), item) for item in items]
+    times = {when for when, _ in timed if when}
+    if not times:
+        return list(items), None
+    best = min(times, key=lambda when: abs((when - now).total_seconds()))
+    return [item for when, item in timed if when == best], best
+
+
 async def gairmets(client, *_):
-    """US Graphical AIRMETs in force now (forecast hour 0): turbulence, icing, low cloud, wind shear."""
-    data = await _awc(client, "gairmet")
+    """US Graphical AIRMETs nearest to now: turbulence, icing, low cloud, wind shear."""
+    data, valid_at = _nearest_snapshot(await _awc(client, "gairmet"))
     features = []
     seen = set()
     for item in data:
-        if finite(item.get("forecastHour")) not in (0, None):
-            continue
         code = item.get("hazard")
         key = (item.get("tag"), code, json.dumps(item.get("coords"), sort_keys=True)[:200])
         if key in seen:
@@ -149,7 +165,9 @@ async def gairmets(client, *_):
             **{"Hazard": hazard_name(code), "Product": str(item.get("product") or "").title() or None,
                "Valid": iso(parse_time(item.get("validTime"))), "Issued": iso(parse_time(item.get("issueTime"))),
                "Due to": item.get("dueTo")}))
-    return collect(features), "Graphical AIRMETs in force over the US now, from the NOAA Aviation Weather Center."
+    note = "Graphical AIRMETs over the US, from the NOAA Aviation Weather Center"
+    note += f", the forecast snapshot valid at {valid_at:%H:%M} UTC (the one nearest to now)." if valid_at else "."
+    return collect(features), note
 
 
 async def pilot_reports(client, *_):

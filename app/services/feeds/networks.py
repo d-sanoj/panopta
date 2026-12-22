@@ -64,18 +64,47 @@ async def tor_relays(client, *_):
     if not isinstance(relays, list):
         raise FeedError("Onionoo did not return relays.")
     features = []
+    # Onionoo's GeoIP data (IPFire's location database) now gives most relays a country but no coordinates, so
+    # those are counted per country, at the country's middle, instead of being dropped (the layer read empty).
+    by_country = {}
     for relay in relays:
         flags = relay.get("flags") or []
         bandwidth = finite(relay.get("observed_bandwidth"))
         exit_relay = "Exit" in flags
+        role = "Exit" if exit_relay else "Guard" if "Guard" in flags else "Middle"
+        if finite(relay.get("latitude")) is None or finite(relay.get("longitude")) is None:
+            country = str(relay.get("country") or "").upper()
+            if country:
+                tally = by_country.setdefault(country, {"Exit": 0, "Guard": 0, "Middle": 0, "bandwidth": 0.0})
+                tally[role] += 1
+                tally["bandwidth"] += bandwidth or 0
+            continue
         fingerprint = str(relay.get("fingerprint") or "")
         features.append(point(relay.get("longitude"), relay.get("latitude"), relay.get("nickname") or "Relay",
-            f"{'Exit' if exit_relay else 'Guard' if 'Guard' in flags else 'Middle'} relay · {(bandwidth or 0) / 1e6:.1f} MB/s",
+            f"{role} relay · {(bandwidth or 0) / 1e6:.1f} MB/s",
             url=f"https://metrics.torproject.org/rs.html#details/{fingerprint}" if len(fingerprint) == 40 and fingerprint.isalnum() else "https://metrics.torproject.org/",
             _tint="#ff8787" if exit_relay else "#b197fc",
-            **{"Role": "Exit" if exit_relay else "Guard" if "Guard" in flags else "Middle", "Bandwidth (MB/s)": round((bandwidth or 0) / 1e6, 2),
+            **{"Role": role, "Bandwidth (MB/s)": round((bandwidth or 0) / 1e6, 2),
                "Country": str(relay.get("country") or "").upper() or None, "Flags": ", ".join(flags)[:200] or None}))
-    return collect(features), "Running Tor relays with a known location, from the Tor Project's Onionoo service (CC0). Locations come from IP geolocation."
+    if by_country:
+        from app.services.places import country_places  # loaded only when needed; it reads the country tables
+
+        middles = {code: (name, lat, lon) for _, name, lat, lon, _, code in country_places() if code}
+        for code, tally in sorted(by_country.items(), key=lambda item: -sum(item[1][role] for role in ("Exit", "Guard", "Middle"))):
+            if code not in middles:
+                continue
+            name, lat, lon = middles[code]
+            total = tally["Exit"] + tally["Guard"] + tally["Middle"]
+            features.append(point(lon, lat, f"{total:,} Tor relay{'s' if total != 1 else ''} in {name}",
+                f"{tally['Exit']:,} exit · {tally['Guard']:,} guard · {tally['bandwidth'] / 1e6:,.0f} MB/s",
+                url=f"https://metrics.torproject.org/rs.html#search/country:{code.lower()}", _tint="#ff8787" if tally["Exit"] else "#b197fc",
+                **{"Country": code, "Relays": total, "Exit relays": tally["Exit"], "Guard relays": tally["Guard"],
+                   "Middle relays": tally["Middle"], "Bandwidth (MB/s)": round(tally["bandwidth"] / 1e6, 1)}))
+    if relays and not features:
+        raise FeedError("Onionoo returned relays without any location.")
+    note = "Running Tor relays from the Tor Project's Onionoo service (CC0). Locations come from IP geolocation"
+    note += "; relays known only by country are counted at the country's middle." if by_country else "."
+    return collect(features), note
 
 
 # --- RIPE RIS route collectors -------------------------------------------------------------------------------------

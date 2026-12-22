@@ -8,21 +8,51 @@ thread so a monthly download never pauses the server for the other layers.
 """
 
 import asyncio
+import gzip
+import json
 import re
+from pathlib import Path
+
+import httpx
 
 from app.services.feeds.datasets import column, distance_km, nearest, read_text, table
 from app.services.feeds.geo import collect, finite, point
 from app.services.feeds.http import FeedError
 
 # --- Meteorite landings (NASA / Meteoritical Society) ------------------------------------------------------------
-METEORITES = "https://data.nasa.gov/docs/legacy/meteorite_landings/Meteorite_Landings.csv"
+# NASA moved its open data portal off Socrata in 2025 and the table now sits at several addresses, not all of
+# which answer. The layer tries them in order and keeps the first that returns rows. A copy saved in app/data
+# (the table is a finished historical list) wins over all of them, so the layer can work with no network at all.
+METEORITE_SOURCES = (
+    "https://data.nasa.gov/docs/legacy/meteorite_landings/Meteorite_Landings.csv",
+    "https://data.nasa.gov/docs/legacy/meteorite_landings/Meteorite_Landings.json",
+    "https://data.nasa.gov/docs/legacy/meteorite_landings/gh4g-9sfh.json",
+)
+METEORITES = METEORITE_SOURCES[0]
+METEORITE_COPY = Path(__file__).resolve().parents[2] / "data" / "meteorites.csv.gz"
+
+
+def meteorite_rows(text):
+    """Rows of the meteorite table, from its CSV or from the API's JSON list of records."""
+    head = text.lstrip()[:1]
+    if head == "[":
+        rows = json.loads(text)
+        return [row for row in rows if isinstance(row, dict)]
+    if head == "{":
+        data = json.loads(text)
+        rows = data.get("data") if isinstance(data, dict) else None
+        names = [field.get("fieldName") for field in ((data.get("meta") or {}).get("view") or {}).get("columns") or []]
+        if isinstance(rows, list) and names:  # Socrata's rows.json: column names in meta, rows as lists
+            return [dict(zip(names, row, strict=False)) for row in rows if isinstance(row, list)]
+        raise FeedError("The meteorite table came back in a shape Panopta does not know.")
+    return table(text)
 
 
 def meteorite_features(text, min_find_grams=1000):
     """Every observed fall, plus finds of at least a kilogram: about a fifth of the 45,000 rows, all the
     interesting ones, which keeps a world view light."""
     features = []
-    for row in table(text):
+    for row in meteorite_rows(text):
         lat, lon = finite(column(row, "reclat")), finite(column(row, "reclong"))
         if lat is None or lon is None or (lat == 0 and lon == 0):
             continue  # 0,0 means "unknown" in this table
@@ -46,10 +76,23 @@ def _mass(grams):
 
 
 async def meteorites(client, *_):
-    features = await asyncio.to_thread(meteorite_features, await read_text(client, METEORITES, max_bytes=20_000_000))
-    if not features:
-        raise FeedError("The meteorite table was empty.")
-    return features, "Meteorites seen falling, and finds of 1 kg or more, from The Meteoritical Society via NASA's open data portal."
+    note = "Meteorites seen falling, and finds of 1 kg or more, from The Meteoritical Society via NASA's open data portal."
+    if METEORITE_COPY.is_file():
+        text = await asyncio.to_thread(lambda: gzip.decompress(METEORITE_COPY.read_bytes()).decode("utf-8", errors="replace"))
+        features = await asyncio.to_thread(meteorite_features, text)
+        if features:
+            return features, note
+    error = None
+    for url in METEORITE_SOURCES:
+        try:
+            features = await asyncio.to_thread(meteorite_features, await read_text(client, url, max_bytes=20_000_000))
+        except (httpx.HTTPError, FeedError, ValueError) as problem:
+            error = problem
+            continue
+        if features:
+            return features, note
+        error = FeedError("The meteorite table was empty.")
+    raise error
 
 
 # --- Pleiades: the ancient world ---------------------------------------------------------------------------------------

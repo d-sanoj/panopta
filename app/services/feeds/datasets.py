@@ -24,9 +24,9 @@ def switched_on(variable):
     return os.getenv(variable, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-async def read_text(client, url, params=None, *, max_bytes=16_000_000, headers=None, encoding="utf-8"):
+async def read_text(client, url, params=None, *, max_bytes=16_000_000, headers=None, encoding="utf-8", timeout=None):
     """An upstream body as text, gunzipped when it is gzip, with a readable error for an HTML error page."""
-    body = await client.read(url, params, max_bytes=max_bytes, headers=headers)
+    body = await client.read(url, params, max_bytes=max_bytes, headers=headers, **({"timeout": timeout} if timeout else {}))
     if body[:2] == b"\x1f\x8b":
         body = await asyncio.to_thread(gzip.decompress, body)
     text = body.decode(encoding, errors="replace")

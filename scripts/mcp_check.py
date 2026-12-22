@@ -36,8 +36,12 @@ async def checks(client, how):
     say(f"{how}: initialize and list tools", len(tools) > 50, f"{len(tools)} tools, {client.server_info.name}")
     _, texas, ms = await ask(client, "query_layer", layer="flights", place="Texas")
     say(f"{how}: aircraft over Texas use its border", texas["place"]["kind"] == "region" and texas["matched"] > 0, f"{texas['matched']} matched of {texas['examined']}, {texas['returned']} returned, {ms} ms")
-    _, follow, ms = await ask(client, "query_layer", within=texas["result_id"], criteria={"sort": "ground_speed_kt", "limit": 1})
-    say(f"{how}: a follow-up searches the same results", follow["examined"] == texas["matched"], f"fastest {follow['items'][0]['title']}, {ms} ms")
+    if texas.get("result_id"):
+        _, follow, ms = await ask(client, "query_layer", within=texas["result_id"], criteria={"sort": "ground_speed_kt", "limit": 1})
+        fastest = follow["items"][0]["title"] if follow.get("items") else "none"
+        say(f"{how}: a follow-up searches the same results", follow["examined"] == texas["matched"], f"fastest {fastest}, {ms} ms")
+    else:  # nothing matched (no flights reachable), so there is no result to search again
+        say(f"{how}: a follow-up searches the same results", False, "skipped: the first query matched nothing")
     _, india, _ = await ask(client, "query_layer", layer="flights", place="India")
     inside = all(6 < row["lat"] < 36 and 68 < row["lon"] < 98 for row in india["items"])
     say(f"{how}: India is not Texas", india["place"]["name"] == "India" and inside, f"{india['matched']} matched")

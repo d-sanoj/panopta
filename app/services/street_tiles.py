@@ -62,4 +62,4 @@ async def tile(client, build: str, z: int, x: int, y: int) -> bytes:
         return body
 
     # A short stay in memory is only there so that requests for one tile share one download.
-    return await client.cached(("street-tile", build, z, x, y), 20, load)
+    return await client.cached(("street-tile", build, z, x, y), 20, load, hold_failures=False)

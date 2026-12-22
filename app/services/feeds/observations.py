@@ -125,7 +125,7 @@ async def river_forecasts(client, lat, lon):
 async def water_quality(client, lat, lon):
     text = await read_text(client, f"{WATER_QUALITY}/Station/search", {
         "bBox": bbox(lat, lon, .25), "mimeType": "csv", "zip": "no", "characteristicType": "Nutrient",
-    }, max_bytes=3_000_000)
+    }, max_bytes=3_000_000, timeout=30)  # the Water Quality Portal's station search often takes 10 to 20 s
     result = []
     for row in csv.DictReader(StringIO(text)):
         sid = row.get("MonitoringLocationIdentifier") or ""
