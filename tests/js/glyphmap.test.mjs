@@ -20,7 +20,7 @@ test("every icon a layer or topic names is in the shapes file", () => {
 
 test("families of layers share an icon", () => {
   assert.equal(glyphFor({ id: "sat-starlink", category: "Flights & space" }), "satellite");
-  assert.equal(glyphFor({ id: "tv-sports", category: "Live TV & radio" }), "tv");
+  assert.equal(glyphFor({ id: "brand-new-stream", category: "Live radio & streams" }), "broadcast");
   assert.equal(glyphFor({ id: "on511-cameras", category: "Cameras" }), "camera");
   assert.equal(glyphFor({ id: "brand-new", category: "Hazards" }), "alert");
   assert.equal(glyphFor({ id: "library-x", category: "Data Library", library_family: "imagery" }), "photo");

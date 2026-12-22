@@ -18,7 +18,6 @@ Everything already in Panopta is left out, including aircraft, satellites, AIS (
 
 | Source | What it gives | Access | Checked | Notes |
 |---|---|---|---|---|
-| ✔ **iptv-org** (`iptv-org.github.io/api`), now all categories except film and series | 32,069 TV channels; 2,184 news streams in 159 countries, each tagged with a country | ✅ | 19 of 24 random news streams played in a browser (CORS open) | Covers BBC News, Al Jazeera English, France 24, CGTN, TV9 and many more. ⚠️ It is a community list of publicly reachable streams. Rights stay with each broadcaster, and some links are geo-blocked or go offline. Place each channel at its country (or its city when known). |
 | ✔ **YouTube Data API v3** `search.list` with `eventType=live&location=…&locationRadius≤1000km` | Live streams near any point: city cams, ports, airports, news, nature cams | 🔑 free Google key | Docs still list these parameters | Each search costs 100 of the 10,000 daily quota units, so cache results by area. Plays in YouTube's embedded player. |
 | ✔ **NASA live** (ISS exterior and crew, NASA TV) | Live video from space | ✅ (YouTube embed) | In the reference app | Attach to the ISS card. |
 | ✔ **NPS webcams** (`developer.nps.gov/api/v1/webcams`) | 287 US national park cameras; some stream live (YouTube), others are stills | 🔑 free key (`DEMO_KEY` works for testing) | ✅ with `DEMO_KEY` | |

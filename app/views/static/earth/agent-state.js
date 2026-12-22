@@ -80,7 +80,7 @@ export function createStateReader(app) {
     read() {
       const camera = earth.viewer.camera;
       const at = camera.positionCartographic;
-      const open = document.querySelector('.rail-button[aria-expanded="true"]')?.dataset.id ?? null;
+      const open = document.querySelector("#drawer:not([hidden])")?.dataset.panel ?? null;
       return {
         at: Date.now(),
         camera: { lat: +(at.latitude * RAD).toFixed(5), lon: +(at.longitude * RAD).toFixed(5), height: Math.round(at.height),
@@ -88,7 +88,6 @@ export function createStateReader(app) {
         clock: clock ? { playing: clock.playing, rate: clock.rate, offset_min: Math.round(clock.offset / 60000) } : null,
         app: {
           panel: open,
-          layout: document.body.classList.contains("layout-new") ? "new" : "classic",
           basemap: earth.basemapId ?? null,
           labels: earth.placeNames ?? null,
           following: air?.following ? String(air.following.key) : null,

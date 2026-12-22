@@ -11,8 +11,7 @@ import { createBasic, STATUS } from "./basic.js";
 const RECENT_KEY = "panopta.recentPlaces";
 const MAX_RECENT = 5;
 const MAX_ROWS = 8;
-const unified = () => document.body.classList.contains("layout-new");
-const basicOpen = () => unified() && document.body.classList.contains("has-ask");
+const basicOpen = () => document.body.classList.contains("has-ask");
 const directRequest = (q) => q.length > 100 || /^(?:show me|please|what|where|how|which|why|when|can you|could you|highlight|compare|isolate|draw|mark|find the)\b/i.test(q);
 
 // Simple line icons, 24 units square.
@@ -153,7 +152,7 @@ export function createSearch({ earth, layers, air, say, api }) {
     runWhenReady = false;
     close();
     input.blur();
-    if (unified()) input.value = "";
+    input.value = "";
     row.run();
   }
 

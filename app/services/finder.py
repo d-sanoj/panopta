@@ -1,5 +1,5 @@
-"""Find exactly what a request names in Panopta's own data: "TV99", "live TV in Telangana", "flights from the USA
-to India", "earthquakes near Tokyo above 5".
+"""Find exactly what a request names in Panopta's own data: "flights from the USA to India", "cameras in Texas",
+"earthquakes near Tokyo above 5".
 
 The assistant's code fills in a small search plan. Nothing it writes is run: the plan
 is data, checked here and carried out by this module. Matches are kept on a scratchpad for a while, so a follow-up
@@ -8,7 +8,6 @@ is data, checked here and carried out by this module. Matches are kept on a scra
 
 import asyncio
 import difflib
-import json
 import math
 import re
 import unicodedata
@@ -17,7 +16,6 @@ from secrets import token_urlsafe
 
 from app.core.clock import monotonic
 from app.services import geography, regions
-from app.services.feeds import media
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS
 from app.services.feeds.http import FeedError
 from app.services.feeds.route_table import arc_km
@@ -28,14 +26,11 @@ WIDER_KM = 1000         # tried, and said, when that finds nothing
 LAYER_WAIT = 25         # seconds one source may take
 KEEP_SECONDS, KEEP_RESULTS = 1800, 48
 
-TV = "live_tv"
 CAMERAS = "cameras"
 AIRCRAFT = ("flights", "military-flights", "emergency-squawks")
 
 # Everyday words for what to look for, beyond layer names and ids. Several ids are searched together.
 KINDS = {
-    TV: ["live tv", "tv", "tvs", "television", "tv channel", "channel", "live channel", "live tv channel", "tv station", "broadcast", "live news"],
-    "news-tv": ["news channel", "news tv", "tv news", "live news channel"],
     CAMERAS: ["camera", "live camera", "webcam", "traffic camera", "cctv", "cam", "live cam", "road camera"],
     "flights": ["flight", "plane", "aircraft", "airplane", "aeroplane", "jet", "air traffic"],
     "military-flights": ["military aircraft", "military flight", "military plane", "warplane"],
@@ -104,7 +99,7 @@ def fold(value):
 
 
 def tokens(value):
-    """Words and numbers on their own: "TV99", "tv 99" and "99TV" all give tv and 99."""
+    """Words and numbers on their own: "A99", "a 99" and "99A" all give a and 99."""
     text = fold(value)
     return re.findall(r"\d+|[a-z]+", text) if text.isascii() else text.split()
 
@@ -157,7 +152,7 @@ def match_names(rows, name):
             return found, how
     if len(squeezed) < 5:
         return [], "none"
-    # Digits are never a typing mistake: "TV9" must not become "TV5".
+    # Digits are never a typing mistake: "Bridge 9" must not become "Bridge 5".
     digits = re.findall(r"\d+", squeezed)
     alike = [(ratio, feature) for joined, feature in spelled if re.findall(r"\d+", joined) == digits
              and (ratio := difflib.SequenceMatcher(None, squeezed, joined).ratio()) >= 0.84]
@@ -175,24 +170,22 @@ def _searchable(layer_id):
 
 
 def resolve_kind(what):
-    """The layers (or TV/CAMERAS) a request's noun means."""
+    """The layers (or CAMERAS) a request's noun means."""
     raw = str(what or "").strip()
     if "," in raw:
         groups = [resolve_kind(part) for part in raw.split(",")[:6] if part.strip()]
-        if len(groups) > 1 and any(_is_tv(group) or group == (CAMERAS,) for group in groups):
-            raise NotFound("Ask for TV channels or cameras on their own, without other layers.", "unknown_kind")
+        if len(groups) > 1 and (CAMERAS,) in groups:
+            raise NotFound("Ask for cameras on their own, without other layers.", "unknown_kind")
         return tuple(dict.fromkeys(layer_id for group in groups for layer_id in group))
-    if raw in (TV, CAMERAS) or raw.startswith("tv-") or raw == "news-tv":
-        return (raw,)
-    if _searchable(raw):
+    if raw == CAMERAS or _searchable(raw):
         return (raw,)
     wanted = singular(fold(raw))
     if not wanted:
-        raise NotFound("What should I look for? For example flights, live TV or earthquakes.", "unknown_kind")
+        raise NotFound("What should I look for? For example flights, cameras or earthquakes.", "unknown_kind")
     for ids, names in KINDS.items():
         if wanted in names:
             group = ids if isinstance(ids, tuple) else (ids,)
-            return tuple(id for id in group if id in (TV, CAMERAS) or id.startswith(("tv-", "news-tv")) or _searchable(id))
+            return tuple(id for id in group if id == CAMERAS or _searchable(id))
     best = None
     for layer in LAYERS.values():
         if not _searchable(layer.id):
@@ -207,10 +200,6 @@ def resolve_kind(what):
     if best:
         return (best[1],)
     raise NotFound(f"I have no data called “{raw}”.", "unknown_kind")
-
-
-def _is_tv(kinds):
-    return kinds[0] in (TV, "news-tv") or kinds[0].startswith("tv-")
 
 
 def camera_layers(region):
@@ -289,8 +278,6 @@ def measure_of(feature):
 def names_of(feature):
     p = feature.properties
     names = [p.get("title"), p.get("Registration"), p.get("ICAO address")]
-    if p.get("_channel_aliases"):
-        names += [alias for alias in json.loads(p["_channel_aliases"]) if isinstance(alias, str)]
     return [name for name in names if isinstance(name, str)]
 
 
@@ -344,31 +331,9 @@ async def _end_test(client, rows, value, side):
     return lambda p: p.get(code) is not None and regions.contains(region, p[f"_{side}_lon"], p[f"_{side}_lat"])
 
 
-def _tv_in(rows, region, name):
-    """TV channels are placed by the country, state or city they broadcast to, so those names are checked before the map
-    position (which is fanned out to keep every channel clickable)."""
-    wanted, code = country(name), str(name).strip().upper()
-    found = [row for row in rows if country(row[1].properties.get("Country")) == wanted or row[1].properties.get("_country_code") == code]
-    if found:
-        return found, None
-    places = [(row, fold(re.sub(r"\(.*", "", str(row[1].properties.get("Placed at") or "")))) for row in rows]
-    found = [row for row, place in places if place == fold(name)]
-    if found or not region:
-        return found, None
-    found = [row for row in rows if regions.contains(region, *point_of(row[1]))]
-    if found:
-        return found, None
-    # Channels are often only known by state: a city then answers with its state, and says so.
-    for part in region["label"].split(",")[1:-1]:
-        found = [row for row, place in places if place == fold(part)]
-        if found:
-            return found, part.strip()
-    return [], None
-
-
 def _key(feature):
     p = feature.properties
-    return str(p.get("ICAO address") or p.get("_channel_id") or p.get("title") or "")
+    return str(p.get("ICAO address") or p.get("title") or "")
 
 
 async def find(client, plan, read):
@@ -380,7 +345,7 @@ async def find(client, plan, read):
         try:
             region = await geography.region(client, plan["region"])
         except FeedError:
-            # Live TV and countries can still match by name; other layers need the outline.
+            # No outline by that name: the box the globe found for it stands in.
             region = plan.get("region_box") and {"name": plan["region"], "label": plan["region"], "kind": "place",
                                                  "bbox": plan["region_box"], "geometry": None}
     if plan.get("near_lat") is not None and plan.get("near_lon") is not None:
@@ -392,56 +357,44 @@ async def find(client, plan, read):
     else:
         kinds = resolve_kind(plan.get("what"))
         rows = []
-        if _is_tv(kinds):
-            groups = await media.placed_channels(client, check_streams=False)
-            for group, features in groups.items():
-                layer = "news-tv" if group == "news" else f"tv-{group}"
-                if kinds[0] in (TV, layer):
-                    rows += [(layer, feature) for feature in features]
+        if kinds == ("flights",) and plan.get("name"):
+            kinds = ("flights", "military-flights")  # one aircraft may only be in the military feed
+        ids = camera_layers(region) if kinds == (CAMERAS,) else list(kinds)
+        if region:
+            west, south, east, north = region["bbox"]
+            centre = ((south + north) / 2, ((west + east) / 2) if west <= east else ((west + east + 360) / 2 + 180) % 360 - 180)
         else:
-            if kinds == ("flights",) and plan.get("name"):
-                kinds = ("flights", "military-flights")  # one aircraft may only be in the military feed
-            ids = camera_layers(region) if kinds == (CAMERAS,) else list(kinds)
-            if region:
-                west, south, east, north = region["bbox"]
-                centre = ((south + north) / 2, ((west + east) / 2) if west <= east else ((west + east + 360) / 2 + 180) % 360 - 180)
+            centre = near or (plan.get("lat") or 0, plan.get("lon") or 0)
+        centre = (max(-85, min(85, centre[0])), centre[1])
+
+        async def load(layer_id):
+            return layer_id, await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(read(layer_id, *centre))), LAYER_WAIT)
+
+        answers = await asyncio.gather(*(load(layer_id) for layer_id in ids), return_exceptions=True)
+        for layer_id, answer in zip(ids, answers, strict=True):
+            if isinstance(answer, (FeedError, TimeoutError)):
+                missing.append(LAYERS[layer_id].name)
+            elif isinstance(answer, BaseException):
+                raise answer
             else:
-                centre = near or (plan.get("lat") or 0, plan.get("lon") or 0)
-            centre = (max(-85, min(85, centre[0])), centre[1])
+                snapshot = answer[1]
+                sources[layer_id] = {"fetched_at": snapshot.fetched_at.isoformat(), "stale": snapshot.stale, "note": snapshot.note}
+                rows += [(layer_id, feature) for feature in snapshot.features]
+        if ids and len(missing) == len(ids):
+            raise FeedError(f"{', '.join(missing[:3])} did not answer. Try again in a moment.")
+        if region and any(LAYERS[layer_id].local for layer_id in ids if layer_id not in AIRCRAFT):
+            notes.append("This source only answers around one point, so the edges of a large area may be missing.")
 
-            async def load(layer_id):
-                return layer_id, await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(read(layer_id, *centre))), LAYER_WAIT)
-
-            answers = await asyncio.gather(*(load(layer_id) for layer_id in ids), return_exceptions=True)
-            for layer_id, answer in zip(ids, answers, strict=True):
-                if isinstance(answer, (FeedError, TimeoutError)):
-                    missing.append(LAYERS[layer_id].name)
-                elif isinstance(answer, BaseException):
-                    raise answer
-                else:
-                    snapshot = answer[1]
-                    sources[layer_id] = {"fetched_at": snapshot.fetched_at.isoformat(), "stale": snapshot.stale, "note": snapshot.note}
-                    rows += [(layer_id, feature) for feature in snapshot.features]
-            if ids and len(missing) == len(ids):
-                raise FeedError(f"{', '.join(missing[:3])} did not answer. Try again in a moment.")
-            if region and any(LAYERS[layer_id].local for layer_id in ids if layer_id not in AIRCRAFT):
-                notes.append("This source only answers around one point, so the edges of a large area may be missing.")
-
-    is_tv = _is_tv(kinds)
     is_air = kinds[0] in AIRCRAFT
     total = len(rows)
     scope = []
 
-    if (region or near) and rows and not is_tv and not any(feature.geometry for _, feature in rows[:200]):
+    if (region or near) and rows and not any(feature.geometry for _, feature in rows[:200]):
         raise NotFound(f"{LAYERS[rows[0][0]].name} is placed by the globe itself, so it cannot be searched by place.", "not_placed")
 
     # Where: a named region or a distance from a place.
     if plan.get("region"):
-        if is_tv:
-            rows, wider = _tv_in(rows, region, plan["region"])
-            if wider:
-                notes.append(f"Channels there are only listed by state, so these are for {wider}.")
-        elif region:
+        if region:
             def inside():
                 return [row for row in rows if (at := point_of(row[1])) and regions.contains(region, *at)]
             rows = await asyncio.to_thread(inside)
@@ -519,9 +472,9 @@ async def find(client, plan, read):
     if missing:
         notes.append(f"No answer from {', '.join(missing[:3])}.")
 
-    noun = ("live TV channel" if is_tv else "camera" if kinds == (CAMERAS,) else "flight" if kinds[0] == "flights" and len(kinds) <= 2 and is_air
+    noun = ("camera" if kinds == (CAMERAS,) else "flight" if kinds[0] == "flights" and len(kinds) <= 2 and is_air
             else " and ".join(LAYERS[layer_id].name for layer_id in kinds[:3]))
-    plural = f"{noun}s" if noun in ("live TV channel", "camera", "flight") else noun
+    plural = f"{noun}s" if noun in ("camera", "flight") else noun
     if plural[1:2].islower():
         plural = plural[:1].lower() + plural[1:]  # "Earthquakes" mid-sentence, but "NWS alerts" as it is
     where = " ".join(scope)
@@ -534,7 +487,7 @@ async def find(client, plan, read):
     token = remember(kinds, rows, title)
     count = len(rows)
     if count == 1:
-        title = str(rows[0][1].properties.get("title") or title)  # "99TV", not "tv99" as it was typed
+        title = str(rows[0][1].properties.get("title") or title)  # its own name, not what was typed
         note = f"Found {rows[0][1].properties.get('title')}."
     elif plan.get("name"):
         options = ", ".join(str(feature.properties.get("title")) for _, feature in rows[:8])
@@ -548,7 +501,7 @@ async def find(client, plan, read):
         shown.setdefault(layer_id, []).append(feature)
     return {
         "status": "ok", "count": count, "searched": total, "title": title, "note": " ".join([note, *notes]), "caveat": " ".join(notes), "result_id": token,
-        "ask_which": bool(plan.get("name")) and count > 1, "region": region, "kind": "tv" if is_tv else "aircraft" if is_air else "feature",
+        "ask_which": bool(plan.get("name")) and count > 1, "region": region, "kind": "aircraft" if is_air else "feature",
         "layers": [{"id": layer_id, "name": LAYERS[layer_id].name, "features": features, **sources.get(layer_id, {})}
                    for layer_id, features in shown.items()],
         "keys": [_key(feature) for _, feature in rows[:12]],

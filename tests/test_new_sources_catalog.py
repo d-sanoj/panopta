@@ -22,7 +22,7 @@ SKIPPED = ["gravitational-waves", "neutron-monitors", "home-seismometers",
            "magnetic-observatories", "bird-song", "whale-buoys", "hydrothermal-vents", "food-security",
            "weather-stations", "internet-censorship"]
 CATEGORIES = {"Flights & space", "Oceans & nature", "Hazards", "Weather", "Cameras", "Street-level imagery", "Transport",
-              "Infrastructure", "News", "Society", "Live TV & radio", "Maps & imagery"}
+              "Infrastructure", "News", "Society", "Live radio & streams", "Maps & imagery"}
 
 
 @pytest.mark.parametrize("layer_id", NEW_DATA)

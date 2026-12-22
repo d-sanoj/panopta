@@ -43,24 +43,6 @@ function valueText(value, plan) {
   return plan?.unit ? `${number} ${plan.unit}` : number;
 }
 
-// Category → drawer group. Every server category maps to one of these, in this order.
-export const GROUPS = [
-  { id: "air", name: "Air & space", icon: "✈", categories: ["Flights & space"] },
-  { id: "sea", name: "Oceans & nature", icon: "≈", categories: ["Oceans & nature"] },
-  { id: "hazards", name: "Hazards", icon: "⚠", categories: ["Hazards"] },
-  { id: "weather", name: "Weather", icon: "☁", categories: ["Weather"] },
-  { id: "cameras", name: "Cameras", icon: "◉", categories: ["Cameras", "Street-level imagery"] },
-  { id: "ground", name: "Transport", icon: "⇄", categories: ["Transport"] },
-  { id: "infra", name: "Infrastructure", icon: "⌁", categories: ["Infrastructure"] },
-  { id: "news", name: "News & society", icon: "◎", categories: ["News", "Society"] },
-  { id: "media", name: "Live TV & radio", icon: "▶", categories: ["Live TV & radio"] },
-  { id: "maps", name: "Map overlays", icon: "▦", categories: ["Maps & imagery"] },
-];
-
-export function groupOf(layer) {
-  return GROUPS.find((group) => group.categories.includes(layer.category)) ?? GROUPS.at(-1);
-}
-
 function color(css, alpha = 1) {
   return Cesium.Color.fromCssColorString(css || "#7be5fb").withAlpha(alpha);
 }
@@ -147,8 +129,18 @@ export function createLayers(earth, { api, say }) {
   // and however often they refresh, so radar never ends up under the sea marks it was over a minute ago.
   const rankFor = (layer) => rankOf(catalog.indexOf(layer), catalog.length);
 
-  // A module can draw a tile layer its own way (clouds: a moving layer above the globe). It returns
-  // false when it cannot, and the plain tiles show instead.
+  // Let tiles refine across two zoom levels before they reach full opacity.
+  const zoomRasters = new Set();
+  function rasterOpacity(st, zoom) {
+    const t = Math.max(0, Math.min(1, (zoom - st.layer.min_zoom + 2) / 2));
+    st.imagery.alpha = (st.layer.opacity ?? 0.85) * (look.opacity[st.layer.id] ?? 1) * t * t * (3 - 2 * t);
+  }
+  scene.preRender.addEventListener(() => {
+    if (!zoomRasters.size) return;
+    const zoom = earth.zoom();
+    for (const st of zoomRasters) rasterOpacity(st, zoom);
+  });
+  // A module can provide its own renderer, with plain tiles as fallback.
   const rasterOverrides = new Map(); // layer id → { show(st, tools) → bool, hide(st) }
   function showRaster(st, { crossfade = false } = {}) {
     const { layer } = st;
@@ -188,7 +180,11 @@ export function createLayers(earth, { api, say }) {
     st.imageryUrl = url;
     st.imagery.alpha = (layer.opacity ?? 0.85) * (look.opacity[layer.id] ?? 1);
     // Overlays that only make sense up close (sea marks, ski pistes) fade in near their minimum zoom.
-    if (layer.min_zoom > 3) st.imagery.minimumTerrainLevel = Math.max(0, layer.min_zoom - 2);
+    if (layer.min_zoom > 3) {
+      st.imagery.minimumTerrainLevel = Math.max(0, layer.min_zoom - 2);
+      zoomRasters.add(st);
+      rasterOpacity(st, earth.zoom());
+    }
     st.status = "ok";
     st.count = null;
   }
@@ -200,6 +196,7 @@ export function createLayers(earth, { api, say }) {
   }
 
   function hideRaster(st) {
+    zoomRasters.delete(st);
     for (const old of st.fading ?? []) dropFaded(st, old);
     if (st.overridden) { rasterOverrides.get(st.layer.id)?.hide(st); st.overridden = false; }
     if (st.imagery) viewer.imageryLayers.remove(st.imagery, true);
@@ -545,6 +542,7 @@ export function createLayers(earth, { api, say }) {
             style: Cesium.LabelStyle.FILL_AND_OUTLINE,
             pixelOffset: new Cesium.Cartesian2(0, -18),
             heightReference: clamp ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
+            translucencyByDistance: new Cesium.NearFarScalar(chips ? 1.5e6 : 36000, 1, chips ? 2.5e6 : 60000, 0),
             distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, chips ? 2.5e6 : 60000),
             disableDepthTestDistance: 6e3,
             id: { layerId: layer.id, feature },
@@ -656,6 +654,7 @@ export function createLayers(earth, { api, say }) {
     };
     let lifted = 0;
     for (const st of only ? [only] : states.values()) {
+      if (st.selected && st.agg?.bubbles) { styler.refresh([st]); continue; } // bubbles seat themselves
       const collection = st.billboards ? (st.clamped ? null : st.billboards) : st.agg?.billboards;
       if (!st.selected || !collection) continue;
       const indices = st.billboards && st.grid ? indicesInView(st.grid, view, Cesium.Math.toDegrees(pad)) : null;
@@ -683,7 +682,7 @@ export function createLayers(earth, { api, say }) {
   // The icons a layer is drawn with now: its own, its clusters', or a specialist renderer's.
   function iconsOf(id) {
     const st = states.get(id);
-    return st?.billboards ?? st?.agg?.billboards ?? st?.renderer?.billboards?.(st) ?? null;
+    return st?.billboards ?? st?.agg?.billboards ?? st?.agg?.icons ?? st?.renderer?.billboards?.(st) ?? null;
   }
   let liftTimer = 0;
   const liftSoon = () => { clearTimeout(liftTimer); liftTimer = setTimeout(() => liftNearView(), 120); };
@@ -816,7 +815,7 @@ export function createLayers(earth, { api, say }) {
     return true;
   }
 
-  // Show exactly these features of a layer, without loading the rest of it: what a request such as "show me TV99"
+  // Show exactly these features of a layer, without loading the rest of it: what a request such as "show me flight AI 102"
   // found. They stay as they are until the layer is turned off, except with `keep`, where the layer goes on
   // refreshing and shows only the features `keep` accepts (aircraft move).
   // `reload(signal)` brings the same features up to date, for things that move; the feed itself is not read.
@@ -1069,6 +1068,5 @@ export function createLayers(earth, { api, say }) {
       scene.requestRender();
     },
     // Raw layer list for one drawer group.
-    inGroup: (groupId) => catalog.filter((layer) => !layer.library_family && groupOf(layer).id === groupId),
   };
 }

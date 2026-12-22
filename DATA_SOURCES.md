@@ -59,7 +59,6 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Air quality sensors | Map data · Worldwide, densest in Europe · Keyless, ODbL | [Sensor.Community](https://sensor.community/) |
 | Norway AIS vessels | Map data · Norwegian coast · Keyless, NLOD | [Norwegian Coastal Administration](https://kystdatahuset.no/) |
 | US airport delays | Map data · United States · Keyless; airport positions from Virtual Radar Server standing data | [FAA NAS Status](https://nasstatus.faa.gov/) |
-| Live TV (news and 10 other groups) | Map data · Worldwide · Keyless; streams belong to their broadcasters; film and series channels excluded; dead streams hidden by a daily check | [iptv-org](https://github.com/iptv-org/iptv), [World Bank](https://datahelpdesk.worldbank.org/knowledgebase/articles/898590) capitals, [Wikidata](https://www.wikidata.org) state and city points |
 | Live radio | Map data · Worldwide · Keyless; community directory, streams belong to their stations | [Radio Browser](https://www.radio-browser.info/) |
 | Wildfire cameras | Map data · California and Nevada · Keyless | [ALERTCalifornia](https://alertcalifornia.org/) |
 | Volcano cameras | Map data · Alaska, Hawaii, Cascades and more · Keyless | [USGS ash cams](https://volcview.wr.usgs.gov/ashcam-gui/) |

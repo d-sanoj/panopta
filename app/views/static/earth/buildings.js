@@ -773,7 +773,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
 
   let settledPlan = 0;
   let plannedHeight = 0;
-  function plan({ moving = false } = {}) {
+  function plan({ moving = false, approaching = false } = {}) {
     if (!allowed()) { designed.clear(); return; }
     const height = clearance();
     plannedHeight = height;
@@ -790,7 +790,10 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       if (height > LANDMARK_VIEW_HEIGHT) designed.clear();
       else if (!moving) designed.plan({ lon, lat, height });
     }
-    const own = height > MAX_HEIGHT ? [] : tilesInView(height);
+    // On approach warm only the centre of the view. Keep the buildings hidden
+    // until their normal range, and leave destination and flight plans alone.
+    const warm = approaching && !air && !ahead && height > MAX_HEIGHT && height < MAX_HEIGHT * 1.5;
+    const own = warm ? tilesInView(height).slice(0, 4) : height > MAX_HEIGHT ? [] : tilesInView(height);
     if (height <= MAX_HEIGHT && !own.length) own.push({ x: tileOf(lon, lat)[0], y: tileOf(lon, lat)[1], distance: 0 });
     // The place the camera is going to comes first: it is what will be on screen.
     const wanted = ahead && !arrived ? [...ahead.tiles, ...own.filter(({ x, y }) => !ahead.keys.has(`${x}/${y}`))] : own;
@@ -952,12 +955,19 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     else if (designed.syncVisibility()) scene.requestRender();
   }
   viewer.camera.moveEnd.addEventListener(sync);
+  let previousHeight = Infinity;
   viewer.camera.changed.addEventListener(() => {
     const height = clearance();
+    const approaching = height > MAX_HEIGHT && height < MAX_HEIGHT * 1.5 && height < previousHeight
+      && earth.budget?.tier !== "low" && !navigator.connection?.saveData;
+    previousHeight = height;
     if (high !== (height > MAX_HEIGHT)) sync();
     // Ask for the tiles ahead while the camera still moves, so they are there when it stops.
-    if (height > MAX_HEIGHT || planTimer || settledPlan || earth.lightDetail || !allowed()) return;
-    planTimer = setTimeout(() => { planTimer = 0; plan({ moving: true }); }, 320);
+    if ((!approaching && height > MAX_HEIGHT) || planTimer || settledPlan || earth.lightDetail || !allowed()) return;
+    planTimer = setTimeout(() => {
+      planTimer = 0;
+      if (!earth.lightDetail) plan({ moving: true, approaching });
+    }, approaching ? 60 : 160);
   });
   viewer.camera.percentageChanged = 0.2;
   // A followed aircraft never lets the camera rest, so moveEnd does not come: keep planning on a clock.

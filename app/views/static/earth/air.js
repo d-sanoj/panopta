@@ -153,6 +153,7 @@ export function createAir(earth, layers, { api, say }) {
             id: { layerId: st.layer.id, feature, kind: "aircraft", key },
             scaleByDistance: new Cesium.NearFarScalar(5e3, 1.1, 1.5e6, 0.36),
             // Out beyond the satellites the aircraft would only blanket the Earth.
+            translucencyByDistance: new Cesium.NearFarScalar(3e7, 1, 4.5e7, 0),
             distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 4.5e7),
             disableDepthTestDistance: 2e5,
           });

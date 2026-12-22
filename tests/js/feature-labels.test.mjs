@@ -14,3 +14,9 @@ test("Density grows with zoom and screen area but remains bounded", () => {
   assert.ok(labelLimit(1440, 900, 30000000) < labelLimit(1440, 900, 20000));
   assert.equal(labelLimit(7680, 4320, 100), 24);
 });
+
+test("a small zoom across the old density cutoff cannot change a screenful of names", () => {
+  for (const h of [50000, 2000000]) {
+    assert.ok(Math.abs(labelLimit(1440, 900, h - 1) - labelLimit(1440, 900, h + 1)) <= 1);
+  }
+});

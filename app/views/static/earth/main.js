@@ -259,6 +259,7 @@ async function boot() {
     setTimeout(() => splash?.remove(), 180);
   });
   await layersLoaded;
+  ui.mountSidebar();
 
   // --- Selection ----------------------------------------------------------------------------------
   // The selection ring copies the place of whatever it marks just before each frame, so it never settles

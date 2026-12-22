@@ -121,7 +121,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
 
     async function video() {
       badge = "Live";
-      status.textContent = isCamera ? "Connecting to the camera…" : "Connecting to the channel…";
+      status.textContent = isCamera ? "Connecting to the camera…" : "Connecting to the stream…";
       const node = el("video");
       Object.assign(node, { controls: true, autoplay: true, muted: true, playsInline: true });
       box.append(node);
@@ -325,7 +325,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     const body = el("div", null, "info-body");
     const groups = featureDetails(p, { aircraft, coordinates: feature.geometry?.coordinates,
       registered: p.MMSI != null || p["NORAD ID"] != null });
-    if (p["NORAD ID"] != null && document.body.classList.contains("layout-new")) {
+    if (p["NORAD ID"] != null) {
       const illustration = el("img", null, "satellite-sketch");
       illustration.alt = "";
       illustration.src = new URL("./satellite.svg", import.meta.url).href;

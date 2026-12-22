@@ -105,15 +105,22 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
     }
   }
 
-  function frame() {
+  // Integrate the remaining distance in real time. Cap large wheel bursts so
+  // a single delayed frame cannot skip an entire level of map detail.
+  let lastZoomFrame = 0;
+  function frame(now) {
     raf = 0;
-    const step = Math.abs(pending) < 0.004 ? pending : pending * 0.68;
+    const elapsed = lastZoomFrame ? Math.min(40, now - lastZoomFrame) : 1000 / 60;
+    lastZoomFrame = now;
+    const amount = pending * -Math.expm1(-elapsed / 34);
+    const step = Math.abs(pending) < 0.002 ? pending : Math.max(-0.32, Math.min(0.32, amount));
     pending -= step;
     if (step) zoomBy(step);
     if (pending) {
       scene.requestRender();
       raf = requestAnimationFrame(frame);
     } else {
+      lastZoomFrame = 0;
       clearTimeout(lookTimer);
       lookTimer = 0;
       earth.refineMap();
@@ -242,6 +249,7 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
   function stopZoom() {
     cancelAnimationFrame(raf);
     raf = 0;
+    lastZoomFrame = 0;
     pending = 0;
     clearTimeout(lookTimer);
     lookTimer = 0;
@@ -432,7 +440,7 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
     el("button", { "data-control": "view.zoom-out", type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
     el("button", { "data-control": "view.whole-earth", type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),
     el("button", { "data-control": "view.all-satellites", type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, "✦"), tiltPanel);
-  // Retain the classic captions and accessible names alongside the compact icons.
+  // Keep the captions and accessible names alongside the compact icons.
   for (const [button, path] of [
     [tiltButton, "M3 18h18L18 6H6z M5 13h14 M12 6v12"],
     [labels, "M3 4h9l9 9-8 8-10-10z M8 8h.01"],

@@ -70,7 +70,7 @@ _MARK = _object({
 TOOLS = {
     "look_at_map": ("What is on the map now: the camera, layers that are on, results and drawings with their ids, the selected thing, the pointer and what is followed.",
                     _object({}), False),
-    "find_capability": ("Search everything Panopta has, by meaning: about 390 data layers, every button, switch and setting, well-known places, and every action (weather, routes, satellite passes, "
+    "find_capability": ("Search everything Panopta has, by meaning: about 400 data layers, every button, switch and setting, well-known places, and every action (weather, routes, satellite passes, "
                         "imagery, live cameras and TV, street level, timeline, traffic, tours, saved scenes and more). Returns names with what they take.",
                         _object({"about": {**_TEXT, "description": "What you need, in a few words."}, "kind": {**_TEXT, "enum": ["any", "layer", "control", "action"]}}, ["about"]), False),
     "describe_layer": ("A layer's fields with their units and ranges, its coverage and how many rows it has.", _object({"layer": _TEXT}, ["layer"]), False),
@@ -120,9 +120,9 @@ LAYERS = """all-satellites: every satellite, about 16,000 from nine lists; class
 all-aircraft: aircraft in the air now. title is the call sign; ground_speed_kt, barometric_altitude_ft, vertical_rate_ft_min, type, registration, from, to
 vessels: ships and boats with AIS. speed_kt, destination, type
 earthquakes: worldwide, past 7 days, magnitude 2.5 and up. magnitude, depth_km, time
-active-fires, cyclones, global-volcanoes, weather (at a place: areas), nws-alerts, launches, airports, power-plants, submarine-cables, news-tv"""
+active-fires, cyclones, global-volcanoes, weather (at a place: areas), nws-alerts, launches, airports, power-plants, submarine-cables"""
 
-PROMPT = f"""You are Panopta's assistant. Panopta is a live 3D globe with about 390 public data layers, and you work it for the person: everything they could do by hand, you can do, and you can draw anything on it. The globe is your canvas.
+PROMPT = f"""You are Panopta's assistant. Panopta is a live 3D globe with about 400 public data layers, and you work it for the person: everything they could do by hand, you can do, and you can draw anything on it. The globe is your canvas.
 
 How you work
 1. Understand what the person wants to see or know, in their own words, with the conversation and the map state in mind. People misspell, use short forms and point at earlier things ("those", "it", "the second one"): the ids in the map state are what they point at.

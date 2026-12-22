@@ -349,21 +349,22 @@ export async function createScene(container, config) {
   globe.showWaterEffect = false;
   const lowDetail = BUDGET.tier === "low";
   const settledError = lowDetail ? 3 : 2;
-  function updateGlobeDetail(moving) {
+  function updateGlobeDetail() {
     // Cesium selects imagery from the terrain tiles it draws. From orbit, a lower error keeps
-    // coastlines sharp. Relax it during movement so tile downloads do not compete with navigation.
+    // coastlines sharp. Keep the same error curve through motion and rest so
+    // every overlay can reuse its parent tiles until the children are available.
     const height = scene.camera.positionCartographic.height;
     const orbit = Cesium.Math.clamp((height - 2e6) / 3e6, 0, 1);
     const orbitError = lowDetail ? 1.5 : 1;
-    const imageryDetail = moving && !flightView ? settledError * 2.25 : Cesium.Math.lerp(settledError, orbitError, orbit);
+    const imageryDetail = Cesium.Math.lerp(settledError, orbitError, orbit);
     // Keep street detail stable through moveStart and moveEnd to avoid replacing sharp tiles twice.
     const error = streetView ? settledError : imageryDetail;
     if (globe.maximumScreenSpaceError === error) return;
     globe.maximumScreenSpaceError = error;
     scene.requestRender();
   }
-  updateGlobeDetail(false);
-  scene.camera.moveStart.addEventListener(() => updateGlobeDetail(true));
+  updateGlobeDetail();
+  scene.preRender.addEventListener(updateGlobeDetail);
   // Tiles kept ready to draw after they leave the screen: coming back to them is instant (~60 ms).
   // Phones and small-memory devices keep fewer.
   globe.tileCacheSize = BUDGET.globeTiles;
@@ -486,7 +487,7 @@ export async function createScene(container, config) {
       if (flightView === on) return;
       flightView = on;
       updateBasemap();
-      updateGlobeDetail(false);
+      updateGlobeDetail();
       scene.requestRender();
     },
     photoreal: null, // Cesium3DTileset when on
@@ -501,7 +502,7 @@ export async function createScene(container, config) {
       streetView = isStreetBasemap(id);
       applyBasemapPresentation(id);
       updateBasemap();
-      updateGlobeDetail(false);
+      updateGlobeDetail();
       applyLighting();
       scene.requestRender();
       document.dispatchEvent(new Event("earth:basemap"));
@@ -780,7 +781,7 @@ export async function createScene(container, config) {
     earth.governor.release("map-refinement");
   };
   earth.refineMap = () => {
-    updateGlobeDetail(false);
+    updateGlobeDetail();
     scene.requestRender();
     if (settling) return;
     readyFrames = 0;

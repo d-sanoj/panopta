@@ -243,7 +243,7 @@ app/views/static/earth/    the browser app (ES modules, no build step)
                 (ACTIONS table); results.js shows search results in the right-hand box
   net.js        getJSON (safe JSON fetch) and resolvePlace (geocode with model coordinate hints)
   nav.js        zoom/tilt controls, 2D/3D toggle, directions
-  ui.js         left rail, drawers, keys panel, search bar
+  ui.js         drawers, settings, keys panel, foot-of-map pills (sidebar.js lists the layers, workspace-dock.js is the dock)
   info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
   director.js, optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
   boot.js       boot stages on the splash (timings in window.earth.boot)
@@ -263,11 +263,11 @@ model's map tools and returns their bounded results, including failed actions, f
 final answer. The assistant can discover the layer catalog and sample snapshots through the existing
 feed cache, including layers that are off. Neither discovery nor sampling changes the map.
 
-**Exact requests** ("show me TV99", "live TV in Telangana", "flights from the USA to India", "earthquakes in Chile")
+**Exact requests** ("cameras in Texas", "flights from the USA to India", "earthquakes in Chile")
 are one action, `show_on_map`. The plan step fills in a small search; `POST /assistant/find`
 (`services/finder.py`) runs it on the cached feeds without turning layers on, and keeps the matches on a scratchpad for
 30 minutes so "only the Air India ones" narrows the same list. `assistant.js` (`showOnMap`) pins just the matches
-(`layers.pin`), hides the other data layers until the results close, and always flies there: one channel plays, one
+(`layers.pin`), hides the other data layers until the results close, and always flies there: one
 flight is followed, several are listed. The search plan is data: the server runs nothing from it.
 
 **Control catalog.** Every button, switch, slider, list and field carries `data-control="<id>"`, its name in `app/views/static/earth/control-catalog.js` (tagged with `control(id, node)` from `controls.js`, or a `"data-control"` attribute). Each entry says what the control does, what using it takes, and which assistant actions already do the same. `tests/js/controls.test.mjs` fails when a control has no name, a name has no entry, or an entry names an action that does not exist; the smoke check `every_control_is_named` does the same on screen. `node scripts/controls_report.mjs` writes `docs/CONTROLS.md`, the list of what the assistant cannot operate yet. This is phase 1 of the hands-free assistant: later phases let a director agent and its task agents operate any control by name.

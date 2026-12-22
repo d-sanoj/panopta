@@ -316,13 +316,12 @@ TOOLS = [
       "drive": {"type": "boolean", "description": "Also fly the camera along the route."}}, ["to"]),
     ("share_map_control", "Let another AI app on this computer (for example one connected through MCP) control this map for half an hour, with a code "
      "to read out; or stop that.", {"on": {"type": "boolean"}}, ["on"]),
-    ("show_on_map", "Find exactly what the user asks to see and show ONLY that: the camera goes there, everything else is hidden, one TV "
-     "channel starts playing and one flight is followed. Use for any request to see particular things: \"live TV in Telangana\" "
-     "(what live_tv, region Telangana), \"show me TV99\" (what live_tv, name TV99), \"flights from the USA to India\" (what flights, "
+    ("show_on_map", "Find exactly what the user asks to see and show ONLY that: the camera goes there, everything else is hidden, "
+     "and one flight is followed. Use for any request to see particular things: \"flights from the USA to India\" (what flights, "
      "from USA, to India), \"earthquakes above 5 in Chile\" (what earthquakes, region Chile, minimum 5), \"only the Air India ones\" "
      "(refine true, airline Air India). Fill only what the user said. If it reports several matches for a name, ask which one; if none, say so.",
-     {"what": {"type": "string", "description": "live_tv, cameras, flights, or a layer id or name such as earthquakes. Omit with refine."},
-      "name": {"type": "string", "description": "The one thing named: a channel, a flight number or call sign, a camera."},
+     {"what": {"type": "string", "description": "cameras, flights, or a layer id or name such as earthquakes. Omit with refine."},
+      "name": {"type": "string", "description": "The one thing named: a flight number or call sign, a camera."},
       "region": {"type": "string", "description": "Inside this country, state or city."},
       "near": {"type": "string", "description": "Around this place."}, "radius_km": {"type": "number"},
       "lat": HINT_LAT, "lon": HINT_LON,
@@ -375,9 +374,10 @@ TOOLS = [
       "detail": {"type": "string", "enum": ["10", "30", "250"], "description": "Only this resolution in metres."}}, []),
     ("director", "Director tools: save the scene, add the current view as a tour shot, play the tour, or clear drawings.",
      {"action": {"type": "string", "enum": ["save_scene", "add_shot", "play_tour", "clear_drawings"]}, "name": {"type": "string"}}, ["action"]),
-    ("open_panel", "Open a side panel (or close it with 'none').",
-     {"panel": {"type": "string", "enum": ["active", "air", "sea", "hazards", "weather", "cameras", "ground", "infra", "news", "media", "maps",
-                                          "navigate", "globe", "imagery", "director", "keys", "none"]}}, ["panel"]),
+    ("open_panel", "Open a side panel (or close it with 'none'), or the layer list at a category ('moving' to 'maps').",
+     {"panel": {"type": "string", "enum": ["layers", "moving", "hazards", "weather", "space", "nature", "cameras", "transport", "power",
+                                          "news", "maps", "active", "context", "navigate", "globe", "imagery", "library", "workflows",
+                                          "director", "stories", "keys", "none"]}}, ["panel"]),
     ("clear", "Clear the route, the selection and any flight or route camera.", {}, []),
     ("stop_listening", "End the voice conversation (the map state's voice says whether one is on) when the person says they are done.", {}, []),
 ]

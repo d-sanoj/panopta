@@ -46,7 +46,7 @@ export const LAYER_GLYPHS = {
   "marine-life": "fish", "maritime-zones": "strait", "maryland-cameras": "camera", "metar": "windsock",
   "meteor-archive": "meteor", "meteor-showers": "radiant", "meteorites": "meteorite", "meteors": "meteor",
   "military-flights": "plane", "moon": "moon", "nasa-isslive": "satellite", "natural-events": "event",
-  "ndw-speeds": "speed", "neutrinos": "neutrino", "neutron-monitors": "radiation", "news-tv": "tv",
+  "ndw-speeds": "speed", "neutrinos": "neutrino", "neutron-monitors": "radiation",
   "night-radiance": "stars", "night-sky": "stars", "norway-ships": "ship", "nps-webcams": "camera",
   "nsw-cameras": "camera", "nsw-fires": "fire", "nws-alerts": "alert", "nz-cameras": "camera",
   "nz-quakes": "quake", "nz-volcanoes": "volcano", "ocean-audio": "broadcast", "ocean-floor": "drop",
@@ -77,7 +77,7 @@ export const LAYER_GLYPHS = {
 };
 
 const RULES = [
-  [/^sat-debris$/, "burst"], [/^sat-/, "satellite"], [/^tv-/, "tv"], [/^ghostmaps-/, "swords"],
+  [/^sat-debris$/, "burst"], [/^sat-/, "satellite"], [/^ghostmaps-/, "swords"],
   [/-cameras$/, "camera"], [/-wind$/, "wind"], [/^glofas-/, "flood"],
 ];
 
@@ -85,7 +85,7 @@ const RULES = [
 const BY_CATEGORY = {
   "Flights & space": "satellite", Hazards: "alert", Transport: "car", Cameras: "camera", Weather: "weather",
   "Oceans & nature": "drop", "Maps & imagery": "globe", "Street-level imagery": "photo", News: "news",
-  Infrastructure: "pylon", "Live TV & radio": "broadcast", Society: "crowd",
+  Infrastructure: "pylon", "Live radio & streams": "broadcast", Society: "crowd",
 };
 const BY_FAMILY = { imagery: "photo", environment: "leaf", infrastructure: "nodes", cameras: "camera", events: "event", movement: "speed", weather: "weather" };
 

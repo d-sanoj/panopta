@@ -140,7 +140,6 @@ Turn feeds on from the layer groups in the left rail, or search for a layer by n
 - [Global disasters, volcanoes and tsunami messages](http://127.0.0.1:4173/?c=20,0,1.5,0,0&layers=gdacs,volcano-alerts,tsunami)
 - [Air quality sensors and radiation across Europe](http://127.0.0.1:4173/?c=50,12,4,0,0&layers=air-sensors,radiation)
 - [Internet outages](http://127.0.0.1:4173/?c=20,20,1.5,0,0&layers=internet-outages) and [ships off Norway](http://127.0.0.1:4173/?c=63,8,4.5,0,0&layers=norway-ships)
-- [Watch live news TV from around the world](http://127.0.0.1:4173/?c=30,20,1.6,0,0&layers=news-tv), parliament, music, sports and other channels from the **Live TV & radio** group, and the ISS card's **Watch live** button
 - [Listen to live radio](http://127.0.0.1:4173/?c=52.37,4.9,8&layers=live-radio): about 22,000 stations at their location
 - [Wildfire and volcano cameras](http://127.0.0.1:4173/?c=40,-125,3.5,0,0&layers=alertca-cameras,volcano-cameras)
 - [Shared scooters and bikes in Paris](http://127.0.0.1:4173/?city=paris&layers=scooters)

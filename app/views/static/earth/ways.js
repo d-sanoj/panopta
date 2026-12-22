@@ -31,7 +31,7 @@ export const wantsWays = (features) => (features ?? []).some((feature) => typeof
 
 // The first clamped line starts Cesium's shared geometry workers. During the splash,
 // prepare a few invisible segments without loading any feed or waiting on the result.
-function warmGroundLines(scene) {
+function warmGroundLines(scene, railAppearance) {
   if (!Cesium.GroundPolylinePrimitive.isSupported(scene)) return;
   void Cesium.GroundPolylinePrimitive.initializeTerrainHeights().catch(() => {});
   if ((navigator.hardwareConcurrency ?? 1) < 6 || navigator.deviceMemory <= 4 || navigator.connection?.saveData) return;
@@ -45,7 +45,7 @@ function warmGroundLines(scene) {
       },
     })),
     allowPicking: false,
-    appearance: new Cesium.PolylineColorAppearance(),
+    appearance: railAppearance(lineStyle({ _draw: "rail" })),
   }));
   function release() {
     clearTimeout(timeout);
@@ -59,8 +59,7 @@ function warmGroundLines(scene) {
 export function createWays(earth, layers) {
   const { viewer } = earth;
   const { scene } = viewer;
-  warmGroundLines(scene);
-  const byLayer = new Map(); // layer id → { layer, features, coarse: [], far: [], near: [], nearKey }
+  const byLayer = new Map(); // layer id → { layer, features, minZoom, coarse: [], far: [], near: [], nearKey }
   const colors = new Map();
   const colorOf = (css, alpha = 1) => {
     const key = `${css}|${alpha}`;
@@ -71,23 +70,49 @@ export function createWays(earth, layers) {
   const pickOf = (layer, feature) => ({ layerId: layer.id, feature });
 
   // --- Ground strokes, batched by look ------------------------------------------------------------------
+  // Ground polylines quantize their geometry width to integer pixels. Use a
+  // three-pixel envelope and shade only the road-scale fraction inside it.
+  // This keeps picks usable without rebuilding the geometry on every zoom.
+  function railAppearance(style, minZoom = 0) {
+    return new Cesium.PolylineMaterialAppearance({
+      material: new Cesium.Material({ fabric: {
+        type: "PanoptaRailStroke",
+        uniforms: { ink: colorOf(style.color, style.alpha), strokeWidth: style.width, overviewHeight: 40075016.686 / (2.4 * 2 ** minZoom) },
+        source: `
+          czm_material czm_getMaterial(czm_materialInput inputData) {
+            czm_material result = czm_getDefaultMaterial(inputData);
+            float scale = mix(1.0, 0.48, smoothstep(1000.0, 8000.0, czm_eyeHeight));
+            float width = strokeWidth * scale;
+            float offsetPx = abs(inputData.st.t - 0.5) * 3.0;
+            float coverage = clamp(0.5 + width * 0.5 - offsetPx, 0.0, min(width, 1.0));
+            result.diffuse = ink.rgb;
+            float overview = smoothstep(overviewHeight, overviewHeight * 3.0, czm_eyeHeight);
+            result.alpha = ink.a * coverage * (1.0 - overview);
+            return result;
+          }`,
+      }}),
+    });
+  }
+
+  warmGroundLines(scene, railAppearance);
+
   function strokes(entry, items) {
     // items: { line, style: {color, width, dash, alpha}, pick }
     const groups = new Map();
     for (const item of items) {
       const { color, width, dash = 0, alpha = 1 } = item.style;
-      const key = dash ? `d|${color}|${dash}|${alpha}` : "solid";
+      const key = item.style.railStroke ? `rail|${width}|${color}|${alpha}` : dash ? `d|${color}|${dash}|${alpha}` : "solid";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
     }
     for (const [key, group] of groups) {
       const instances = group.map(({ line, style, pick }) => new Cesium.GeometryInstance({
-        geometry: new Cesium.GroundPolylineGeometry({ positions: flat(line), width: style.width }),
+        geometry: new Cesium.GroundPolylineGeometry({ positions: flat(line), width: style.railStroke ? 3 : style.width }),
         attributes: key === "solid" ? { color: Cesium.ColorGeometryInstanceAttribute.fromColor(colorOf(style.color, style.alpha ?? 1)) } : undefined,
         id: pick,
       }));
       const first = group[0].style;
-      const appearance = key === "solid"
+      const appearance = first.railStroke ? railAppearance(first, entry.minZoom) : key === "solid"
         ? new Cesium.PolylineColorAppearance()
         : new Cesium.PolylineMaterialAppearance({
           material: Cesium.Material.fromType("PolylineDash", {
@@ -449,6 +474,15 @@ export function createWays(earth, layers) {
       }
     }, 40);
   }
+  // Start detailed geometry on the way in, instead of waiting for moveEnd.
+  let wasNear = earth.cameraHeight() < NEAR_HEIGHT;
+  scene.preRender.addEventListener(() => {
+    if (!byLayer.size) return;
+    const near = earth.cameraHeight() < NEAR_HEIGHT;
+    if (near === wasNear) return;
+    wasNear = near;
+    settle();
+  });
   viewer.camera.moveEnd.addEventListener(settle);
   earth.zoomSettled?.addEventListener(settle);
   scene.globe.tileLoadProgressEvent.addEventListener((queued) => {
@@ -462,11 +496,13 @@ export function createWays(earth, layers) {
       const { layer } = st;
       const previous = byLayer.get(layer.id)?.features;
       // Neighbouring views can have the same end tracks but different junctions in between.
-      if (previous === features || (previous?.length === features.length && features.every((feature, i) =>
-        feature === previous[i] || JSON.stringify(feature) === JSON.stringify(previous[i])))) return;
+      const minZoom = st.pinned ? 0 : layer.min_zoom || 0;
+      if (byLayer.get(layer.id)?.minZoom === minZoom && (previous === features ||
+        (previous?.length === features.length && features.every((feature, i) =>
+          feature === previous[i] || JSON.stringify(feature) === JSON.stringify(previous[i]))))) return;
       remove(layer.id);
       const entry = {
-        layer, features, coarse: [], far: [], near: [], nearKey: "",
+        layer, features, minZoom, coarse: [], far: [], near: [], nearKey: "",
         hasRunways: features.some((feature) => feature.properties?._draw === "runway"),
         hasSolids: features.some((feature) => feature.properties?._draw === "rail" || (feature.properties?._draw === "pipeline" && !feature.properties?._buried)),
       };

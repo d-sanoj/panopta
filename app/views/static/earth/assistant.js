@@ -43,7 +43,6 @@ export function createAssistant(app, { api, say }) {
   const input = bar.querySelector("input");
   const mic = bar.querySelector(".ask-mic");
   const shared = document.querySelector("#search-input");
-  const unified = () => document.body.classList.contains("layout-new");
   const history = control("assistant.history", document.createElement("button"));
   history.type = "button";
   history.className = "ask-history";
@@ -61,20 +60,10 @@ export function createAssistant(app, { api, say }) {
   const opening = bar.querySelector(".ask-start");
   const fresh = bar.querySelector(".ask-new");
   const foot = bar.querySelector(".ask-foot");
-  const originalPlaceholder = shared.placeholder;
+  history.before(mic);
   function syncComposer() {
-    if (unified()) {
-      history.before(mic);
-      shared.placeholder = ready() ? "Ask or search places, addresses, layers" : "Search addresses, places, layers";
-      shared.maxLength = 600;
-    } else {
-      form.querySelector(".ask-send").before(mic);
-      shared.placeholder = originalPlaceholder;
-      shared.maxLength = 200;
-    }
+    shared.placeholder = ready() ? "Ask or search places, addresses, layers" : "Search addresses, places, layers";
   }
-  const layoutToggle = document.querySelector("#layout-toggle");
-  if (layoutToggle) new MutationObserver(syncComposer).observe(layoutToggle, { attributeFilter: ["aria-pressed"] });
   mic.append(lineIcon("mic"));
   bar.querySelector(".ask-send").append(lineIcon("send"));
   fresh.append(lineIcon("fresh"));
@@ -252,7 +241,7 @@ export function createAssistant(app, { api, say }) {
   }
   paintStart();
 
-  const follow = () => { thread.scrollTop = unified() && !bar.classList.contains("show-history") ? 0 : thread.scrollHeight; };
+  const follow = () => { thread.scrollTop = !bar.classList.contains("show-history") ? 0 : thread.scrollHeight; };
   new MutationObserver(follow).observe(output, { childList: true, characterData: true, subtree: true });
 
   function bubble(className, text) {
@@ -289,14 +278,13 @@ export function createAssistant(app, { api, say }) {
     opening.hidden = false;
     fresh.hidden = true;
     expand(true);
-    if (unified()) ui.search.focusComposer();
-    else input.focus();
+    ui.search.focusComposer();
   });
 
   // In the compact bar the answer stands where the question was typed. A click on it clears the bar for the
   // next question; the conversation stays, and "Details" still shows it. Leaving the bar empty brings the answer back.
   function typeAgain() {
-    if (!unified() || bar.hidden || bar.classList.contains("show-history")) return;
+    if (bar.hidden || bar.classList.contains("show-history")) return;
     document.body.classList.add("ask-typing");
     shared.value = "";
     ui.search.focusComposer();
@@ -326,13 +314,8 @@ export function createAssistant(app, { api, say }) {
   bar.querySelector(".ask-close").addEventListener("click", closeBar);
   // The search box hands its words over, by its Ask row or the Ask button beside them.
   function take(text) {
-    if (unified()) {
-      showBar(true);
-      expand(!ready());
-    } else {
-      openBar();
-      input.value = text;
-    }
+    showBar(true);
+    expand(!ready());
     voiceUsed = false;
     if (!ready()) { void basicAsk(text); return; }
     submitText(text);
@@ -342,12 +325,11 @@ export function createAssistant(app, { api, say }) {
   function openBar() {
     showBar(true);
     expand(true);
-    if (unified()) ui.search.focusComposer();
-    else input.focus();
+    ui.search.focusComposer();
     warm();
   }
   button.addEventListener("click", () => {
-    if (unified() && shared.value.trim()) {
+    if (shared.value.trim()) {
       shared.form.requestSubmit();
       return;
     }
@@ -410,8 +392,7 @@ export function createAssistant(app, { api, say }) {
     if (kind === "feature" && feature.geometry?.type === "Point") {
       const [lon, lat] = feature.geometry.coordinates;
       const camera = st.layer.category === "Cameras";
-      // A TV channel stands for the city or state it broadcasts to, so it is seen from higher up.
-      earth.flyTo({ lon, lat, range: camera ? 450 : feature.properties["Live HLS"] ? 25000 : 4000, pitch: camera ? -22 : -40, duration: 2.5 });
+      earth.flyTo({ lon, lat, range: camera ? 450 : 4000, pitch: camera ? -22 : -40, duration: 2.5 });
     }
     return kind;
   }
@@ -516,7 +497,7 @@ export function createAssistant(app, { api, say }) {
   // most of the screen is left out, because nothing fits beside it.
   function covered() {
     const { left, top, width, height } = earth.scene.canvas.getBoundingClientRect();
-    return [...document.querySelectorAll(".topbar, .statusbar, .ask, .side-a, .rail, .drawer, .panels > *")].map((node) => node.getBoundingClientRect())
+    return [...document.querySelectorAll(".topbar, .statusbar, .ask, .side-a, .drawer, .panels > *")].map((node) => node.getBoundingClientRect())
       .filter((box) => box.width && box.height && (box.width < width * 0.6 || box.height < height * 0.15))
       .map((box) => ({ left: box.left - left, top: box.top - top, right: box.right - left, bottom: box.bottom - top }));
   }
@@ -591,7 +572,7 @@ export function createAssistant(app, { api, say }) {
     return found.length ? `Found ${found.length.toLocaleString()} ${noun} ${scope}.`.replace(/\s+\./, ".") : `There are no ${noun} ${scope} right now.`.replace(/\s+\./, ".");
   }
 
-  // --- Exact requests ("show me TV99", "live TV in Telangana", "flights from the USA to India") ---
+  // --- Exact requests ("flights from the USA to India", "earthquakes in Chile") ---
   // The server looks through its own data (services/finder.py) and answers only the matches. They are the only
   // data on the globe until the results close, and the camera always goes there.
   let lastFound = null; // the server's scratchpad entry, so "only the Air India ones" narrows the same list
@@ -734,7 +715,7 @@ export function createAssistant(app, { api, say }) {
     }
     if (!items.length) throw new Error("The layer for those results is not available.");
     results.show({
-      kicker: found.kind === "tv" ? "Live TV" : found.kind === "aircraft" ? "Flights" : "Search results",
+      kicker: found.kind === "aircraft" ? "Flights" : "Search results",
       title: found.title, region: found.region?.geometry ? found.region : null, items: items.map(({ row }) => row), pins,
       summary: `${found.note} Only ${found.count === 1 ? "this is" : "these are"} on the globe; × brings your layers back.`,
     });
@@ -918,14 +899,8 @@ export function createAssistant(app, { api, say }) {
     },
     // "Where is the Taj Mahal", "show me Paris": the place is marked and the camera goes there.
     mark_place: async ({ place, lat, lon }) => {
-      let found;
-      try { found = lastPlace = await flyToPlace(place, "city", hintOf(lat, lon)); } catch (error) {
-        // Not a place anyone has mapped: it may be a TV channel ("show me Colors").
-        const channel = await showOnMap({ what: "live_tv", name: place }).catch(() => null);
-        if (channel?.status === "ok") return channel;
-        throw error;
-      }
-      return tf("Marked {place}.", { place: placeWithWhere(found) });
+      lastPlace = await flyToPlace(place, "city", hintOf(lat, lon));
+      return tf("Marked {place}.", { place: placeWithWhere(lastPlace) });
     },
     clear_marks: () => { placemarks.clear(); return t("Marks cleared."); },
     population_near: async ({ place, lat, lon, radius_km }) => {
@@ -1076,7 +1051,7 @@ export function createAssistant(app, { api, say }) {
         return "Showing OpenStreetMap 3D buildings. Photoreal 3D (the full textured city) needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN in .env.";
       }
     },
-    compare_imagery: ({ before_year, after_year }) => { timemachine.compareYears(before_year, after_year); ui.toggle("imagery"); },
+    compare_imagery: ({ before_year, after_year }) => { timemachine.compareYears(before_year, after_year); ui.show("imagery"); },
     newest_imagery: () => recentImagery({}),
     recent_imagery: (args) => recentImagery(args),
     director: ({ action }) => {
@@ -1085,7 +1060,11 @@ export function createAssistant(app, { api, say }) {
       else if (action === "clear_drawings") director.clearDrawings();
       else if (action === "save_scene") director.copyLink();
     },
-    open_panel: ({ panel }) => (panel === "none" ? ui.close() : ui.toggle(panel)),
+    open_panel: ({ panel }) => {
+      if (panel === "none") ui.close();
+      else if (ui.panels.includes(panel)) ui.show(panel);
+      else if (!ui.sidebar?.openCategory(panel)) throw new Error(`There is no panel called “${panel}”.`);
+    },
     clear: () => {
       results.close();
       nav.clearRoute();
@@ -1292,19 +1271,29 @@ export function createAssistant(app, { api, say }) {
   // `lastRun` is the last request's record.
   let clockParts = {};
   const reader = createStateReader({ earth, layers, air, info, results, nav, get clock() { return clockParts.clock; } });
-  const openPanel = () => document.querySelector('.rail-button[aria-expanded="true"]')?.dataset.id ?? null;
   // Where a control's area usually lives, so the Operator opens the right panel first.
   const PANEL_OF = { route: "navigate", street: "navigate", imagery: "imagery", stories: "stories", story: "stories", keys: "keys",
     library: "library", packs: "library", director: "director", tour: "director", draw: "director", layers: "active", context: "context" };
+  const TOOL_AREA = { traffic: "traffic", wind: "weather", planets: "sky", watchlists: "space", "street-view": "streetview", receiver: "sdr" };
   const operator = createOperator({
     openers: () => [
-      ...Array.from(document.querySelectorAll('[data-control="panel.open"]'), (rail) => ({
-        name: `panel:${rail.dataset.id}`,
-        likely: (id) => id.startsWith(`${rail.dataset.id}.`) || PANEL_OF[id.split(".")[0]] === rail.dataset.id,
+      ...ui.panels.map((panel) => ({
+        name: `panel:${panel}`,
+        likely: (id) => id.startsWith(`${panel}.`) || PANEL_OF[id.split(".")[0]] === panel,
         async open() {
-          const was = openPanel();
-          ui.show(rail.dataset.id);
+          const was = ui.panel;
+          ui.show(panel);
           return () => { if (was) ui.show(was); else ui.close(); };
+        },
+      })),
+      // The sidebar, and the simulations and players that open inside it.
+      ...["layers", ...ui.tools.map((tool) => tool.id)].map((place) => ({
+        name: `sidebar:${place}`,
+        likely: (id) => (place === "layers" ? id.startsWith("sidebar.") : id.startsWith(`${TOOL_AREA[place]}.`)),
+        async open() {
+          const was = ui.panel;
+          const undo = place === "layers" ? ui.sidebar?.open() : ui.sidebar?.openTool(place);
+          return () => { undo?.(); if (was) ui.show(was); };
         },
       })),
       ...(clockParts.clockUI ? [{
@@ -1489,8 +1478,7 @@ export function createAssistant(app, { api, say }) {
       const finished = (lastRun?.request === text ? lastRun.rounds : []).flatMap((round) => round.calls).filter((call) => call.status === "done").map((call) => call.label);
       const note = [error.message, finished.length ? `Done before it stopped: ${finished.join("; ")}.` : "Nothing was changed."].join(" ");
       output.textContent = note;
-      if (unified()) shared.value ||= text;
-      else input.value ||= text;
+      shared.value ||= text;
       readAt = 0;
       showOrb(error.message, false);
       setTimeout(() => { if (!listening) orb.hidden = true; }, 4500);
@@ -1510,11 +1498,11 @@ export function createAssistant(app, { api, say }) {
     voiceUsed = false;
     const text = input.value.trim();
     // A follow-up typed under the conversation.
-    if (unified() && text) input.value = "";
+    if (text) input.value = "";
     submitText(text);
   });
 
-  // Both the classic form and the shared search field join a live conversation when one is running.
+  // Both the follow-up box and the shared search field join a live conversation when one is running.
   function submitText(text) {
     if (!text) return;
     const before = output.textContent;

@@ -1,14 +1,14 @@
 """Exact requests (services/finder.py): the search plan, close names, flight countries and the scratchpad."""
 
-import json
 import sqlite3
 from datetime import UTC, datetime
+from time import time
 
 import pytest
 
 from app.models.layers import Feature, LayerSnapshot
 from app.services import finder, regions
-from app.services.feeds import media, route_table
+from app.services.feeds import route_table
 from app.services.feeds.http import FeedError
 from feedkit import answer
 
@@ -18,11 +18,6 @@ SQUARE = {"Telangana": ("Telangana, India", [77.0, 15.8, 81.3, 19.9]), "Chile": 
 
 def point(lon, lat, title, **properties):
     return Feature(geometry={"type": "Point", "coordinates": [lon, lat]}, properties={"title": title, **properties})
-
-
-def tv(title, place, country="India", aliases=(), **properties):
-    return point(78.0, 18.0, title, **{"Live HLS": "https://tv.example/a.m3u8", "Country": country, "Placed at": place, "_channel_id": title.replace(" ", ""),
-                                       "_channel_aliases": json.dumps(list(aliases)), "_country_code": "IN", **properties})
 
 
 def flight(sign, origin=None, destination=None):
@@ -50,17 +45,12 @@ DATA = {
 def world(monkeypatch):
     finder._results.clear()
 
-    async def channels(client, *, check_streams=True):
-        return {"news": [tv("99TV", "Telangāna (from its language)"), tv("TV9 Telugu", "Telangāna", Categories="News"), tv("NTV Telugu", "Telangāna")],
-                "general": [tv("TV5 Monde", "Paris", "France"), tv("TV9 Gujarati", "Gujarāt", aliases=["Tv9 Gujarat"])]}
-
     async def outline(client, q):
         if q not in SQUARE:
             raise FeedError(f"No region called {q}.")
         label, bbox = SQUARE[q]
         return {"name": q, "label": label, "kind": "state", "bbox": bbox, "geometry": None}
 
-    monkeypatch.setattr(media, "placed_channels", channels)
     monkeypatch.setattr(regions, "outline", outline)
 
 
@@ -78,28 +68,26 @@ def titles(found):
     return sorted(feature.properties["title"] for layer in found.get("layers", []) for feature in layer["features"])
 
 
-async def test_live_tv_in_a_state_is_only_that_states_channels():
-    found = await look(what="live tvs", region="Telangana")
-    assert titles(found) == ["99TV", "NTV Telugu", "TV9 Telugu"] and found["kind"] == "tv"
-    assert found["note"] == "Found 3 live TV channels in Telangana."
-    city = await look(what="live_tv", region="Hyderabad")
-    assert city["count"] == 3 and "only listed by state" in city["note"]
-    assert titles(await look(what="live_tv", region="France")) == ["TV5 Monde"]
-    assert titles(await look(what="live_tv", match="news", region="Telangana")) == ["TV9 Telugu"]
+def test_names_are_matched_closely_but_never_guessed():
+    rows = [(point(0, 0, title), [title]) for title in ("Camera 99 North", "Harbour View", "Harbour View East", "Bridge 9 Camera")]
 
+    def named(name):
+        found, how = finder.match_names(rows, name)
+        return sorted(feature.properties["title"] for feature in found), how
 
-async def test_a_named_channel_is_the_only_one_shown():
-    for name in ("tv99", "TV 99", "99TV", "99 tv channel"):
-        assert titles(await look(what="live_tv", name=name)) == ["99TV"], name
-    several = await look(what="live_tv", name="TV9")
-    assert titles(several) == ["TV9 Gujarati", "TV9 Telugu"] and several["ask_which"]
-    assert titles(await look(what="live_tv", name="TV9", region="Telangana")) == ["TV9 Telugu"]
-    close = await look(what="live_tv", name="NTV Telgu")
-    assert titles(close) == ["NTV Telugu"] and "no exact" in close["note"]
+    assert named("harbour view") == (["Harbour View"], "exact")
+    assert named("north camera 99") == (["Camera 99 North"], "words")
+    assert named("harbour") == (["Harbour View", "Harbour View East"], "part")
+    assert named("harbor view") == (["Harbour View"], "close")
     # A number is never a typing mistake, and an unknown name never shows something else.
-    for name in ("TV98", "TV6 Telugu", "Nothing Like This"):
-        missing = await look(what="live_tv", name=name)
-        assert missing["status"] == "none" and "layers" not in missing, name
+    for name in ("Bridge 8 Camera", "Nothing Like This"):
+        assert named(name) == ([], "none"), name
+
+
+async def test_live_tv_is_gone():
+    for what in ("live_tv", "tv channel", "news-tv", "tv-sports"):
+        with pytest.raises(finder.NotFound):
+            await look(what=what, region="Telangana")
 
 
 async def test_flights_between_countries_and_follow_ups():
@@ -126,7 +114,7 @@ async def test_other_layers_by_place_distance_and_strength():
     near = await look(what="earthquakes", near="Tokyo", near_lat=35.7, near_lon=139.7)
     assert titles(near) == ["Japan"] and "within 1,000 km" in near["note"]
     assert (await look(what="earthquakes", region="Texas"))["status"] == "none"
-    for plan in ({"what": "unicorns"}, {"what": "earthquakes", "region": "Atlantis"}, {"what": "live_tv,earthquakes"}):
+    for plan in ({"what": "unicorns"}, {"what": "earthquakes", "region": "Atlantis"}, {"what": "cameras,earthquakes"}):
         with pytest.raises(finder.NotFound):
             await look(**plan)
     with pytest.raises(FeedError):
@@ -170,9 +158,11 @@ async def test_routes_carry_the_country_of_each_end(tmp_path, monkeypatch):
 
 
 def test_the_route_answers_or_explains(app_with):
-    client = app_with(("GET", r"nominatim", answer([])))
-    found = client.post("/api/v1/assistant/find", json={"what": "live_tv", "name": "tv99"}).json()
-    assert found["count"] == 1 and found["layers"][0]["features"][0]["properties"]["title"] == "99TV"
+    webcam = {"webcamName": "Kilauea summit", "vName": "Kilauea", "latitude": 19.4, "longitude": -155.3, "lastImageTimestamp": time(),
+              "currentMediumImageUrl": "https://volcview.wr.usgs.gov/x.jpg"}
+    client = app_with(("GET", r"nominatim", answer([])), ("GET", r"volcview", answer({"webcams": [webcam]})))
+    found = client.post("/api/v1/assistant/find", json={"what": "volcano-cameras", "name": "kilauea summit"}).json()
+    assert found["count"] == 1 and found["layers"][0]["features"][0]["properties"]["title"].startswith("Kilauea")
     unknown = client.post("/api/v1/assistant/find", json={"what": "unicorns"}).json()
     assert unknown == {"status": "unknown_kind", "count": 0, "note": "I have no data called “unicorns”."}
     down = client.post("/api/v1/assistant/find", json={"what": "earthquakes"})

@@ -268,7 +268,7 @@ export const RAMPS = {
   heat: ["#40347c", "#8160b3", "#ca5380", "#ed7556", "#ffc266"],
 };
 
-const hexToRgb = (css) => {
+export const hexToRgb = (css) => {
   const value = String(css || "#7be5fb").replace("#", "");
   const full = value.length === 3 ? [...value].map((c) => c + c).join("") : value.slice(0, 6);
   const n = parseInt(full, 16);
@@ -479,6 +479,7 @@ export const BUBBLE = {
   fill: 0.47, // the biggest bubble's radius, as a share of its square
   dot: 7, // the most pixels one point may add to a radius (sqrt scale), so lone points stay dots
   min: 2.2, // the smallest radius in pixels
+  loose: 4, // near the ground, a cluster of this many points or fewer shows its icons instead
 };
 const EARTH_CIRCUMFERENCE = 40075016.686;
 /** Web Mercator position from 0 to 1, west to east and north to south. */
@@ -541,7 +542,7 @@ export function bubbleTree(rows, average = false) {
 /**
  * The bubbles at one step, for the squares that touch `cover` ({ x0, x1, y0, y1 } from 0 to 1, or
  * nothing for the world): { level, size, cells (biggest first), map (key → cell), ref }. A cell has its
- * square (ix, iy), its points (n), its readings (m), their mean, low and high, its centroid (x, y),
+ * square (ix, iy), its points (n, at start..end in the tree's order), its readings (m), their mean, low and high, its centroid (x, y),
  * the box around its points (x0..y1), its weight (n, or m for averages) and `first`, the row of its
  * first point. `ref` is the 97th percentile weight over the whole world, the weight that gets the
  * biggest bubble, so panning never resizes anything. One pass over the points; the world's steps are kept.
@@ -573,7 +574,7 @@ export function bubbleLevel(tree, level, cover = null) {
       }
       const count = j - i, weight = average ? m : count;
       if (weight) {
-        const cell = { ix, iy, n: count, m, x: x / count, y: y / count, sum, low, high, x0, x1, y0, y1, first: index[p], mean: m ? sum / m : null, weight };
+        const cell = { ix, iy, start: i, end: j, n: count, m, x: x / count, y: y / count, sum, low, high, x0, x1, y0, y1, first: index[p], mean: m ? sum / m : null, weight };
         cells.push(cell);
         map.set(ix * size + iy, cell);
       }
@@ -601,14 +602,34 @@ export function bubbleParent(cell, level, coarse) {
   return coarse.map.get((cell.ix >> shift) * coarse.size + (cell.iy >> shift));
 }
 
+/** The points of a cell as cells of their own, for a cluster small enough to show its icons. */
+export function bubblePoints(tree, cell) {
+  const points = [];
+  for (let i = cell.start; i < cell.end; i++) {
+    const p = tree.order[i], x = tree.xs[p], y = tree.ys[p];
+    points.push({ ix: cell.ix, iy: cell.iy, start: i, end: i + 1, n: 1, x, y, x0: x, x1: x, y0: y, y1: y, first: tree.index[p], weight: 1 });
+  }
+  return points;
+}
+
 /**
  * A bubble's radius in pixels at the size its step was chosen for: area grows with the weight, the
  * biggest fill most of their square, and a lone point stays a small dot however sparse the layer.
+ * `least` is the smallest radius allowed.
  */
-export function bubbleRadius(weight, ref) {
+export function bubbleRadius(weight, ref, least = BUBBLE.min) {
   const most = BUBBLE.fill * BUBBLE.target;
   const perPoint = Math.min(most / Math.sqrt(ref), BUBBLE.dot);
-  return Math.max(BUBBLE.min, Math.min(most, perPoint * Math.sqrt(weight)));
+  return Math.max(least, Math.min(most, perPoint * Math.sqrt(weight)));
+}
+
+/** The smallest radius in pixels that leaves room for a cluster's count. */
+export const countRadius = (text) => 8 + 2.5 * text.length;
+
+/** The kind at least half of a cluster's points share, from a tally of kinds, or null when it is mixed. */
+export function mainKind(tally, count) {
+  for (const [kind, n] of tally) if (n * 2 >= count) return kind ?? null;
+  return null;
 }
 
 /**
@@ -742,4 +763,10 @@ export function heatImage(points, rect, width, height, stops, radius = Math.max(
     rgba[i * 4 + 3] = Math.round(255 * 0.68 * (coverage ? Math.sqrt(Math.min(1, coverage[i])) : t));
   }
   return rgba;
+}
+
+/** Blend in log space so equal wheel travel gives equal progress at any map scale. */
+export function detailWeight(height, threshold) {
+  const t = Math.min(1, Math.max(0, Math.log2(2 * threshold / Math.max(1, height))));
+  return t * t * (3 - 2 * t);
 }

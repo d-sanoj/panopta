@@ -138,7 +138,6 @@ Every feature, what it does and its status.
 |---|---|---|
 | Public road cameras | 16 official camera feeds (London, Singapore, Hong Kong, Finland, NSW, Norway, …) | ✅ |
 | More camera regions | Austin, Caltrans, Tallinn, Oregon, Japan rivers and other keyless catalogs | ✅ |
-| Live TV (11 layers) | About 5,000 public channels from iptv-org in groups: news, parliament, main channels, business, weather, sports, music, culture and documentary, kids, religious, entertainment. Regional channels sit in their state or city (from broadcast area, name or language), national ones at the capital; click to watch in the page. Film, series, classic-film, cartoon and comedy channels are left out, and a daily check hides streams that don't answer | ✅ |
 | Live radio | About 22,000 internet radio stations with a location and a secure stream (Radio Browser); click to listen in the page. The last good station list is kept on disk for when the directory is down | ✅ |
 | ISS live video | The ISS card has a Watch live button with NASA's live stream | ✅ |
 | Wildfire cameras | About 1,200 ALERTCalifornia mountain-top cameras with heading | ✅ |

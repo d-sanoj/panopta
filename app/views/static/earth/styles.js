@@ -1,8 +1,8 @@
-// Draws a point layer as a summary of its markers: clusters with counts, nested bubbles by count or by
-// average value (bubbles.js), 3D hexagons, or a heat map. The binning is in stylemodel.js; the heat map
-// is painted in a worker so a big layer never stalls the globe. Summaries are rebuilt only when the
-// data changes or the view settles somewhere that needs other cells, never while the camera moves
-// (the bubbles also split and merge as the zoom passes each step of their grid).
+// Draws a point layer as a summary of its markers: nested bubbles for clusters, counts and averages
+// (bubbles.js), 3D hexagons, or a heat map. The binning is in stylemodel.js; the heat map is painted in
+// a worker so a big layer never stalls the globe. Hexagons and heat keep a fixed grid and give way to
+// the points themselves close in. Only those points are rebuilt while zooming, with at most two
+// generations visible during the handoff.
 
 import { Cesium } from "./scene.js";
 import { curtains } from "./aurora.js";
@@ -10,11 +10,9 @@ import { createBubbles } from "./bubbles.js";
 import * as icons from "./icons.js";
 import { glyphFor, featureKind, hasKinds } from "./glyphmap.js";
 import { kindColor } from "./palette.js";
-import { FAR_LIFT, LIFT_BELOW, cellSize, clusterGrid, countLabel, heatImage, heatBounds, hexResolution, hexbin, hexCorners, normalize, rampAt, rampStops, valueOf } from "./stylemodel.js";
+import { FAR_LIFT, LIFT_BELOW, detailWeight, cellSize, clusterGrid, countLabel, heatImage, heatBounds, hexResolution, hexbin, hexCorners, mainKind, normalize, rampAt, rampStops, valueOf } from "./stylemodel.js";
 import { pointTint } from "./layermodel.js";
 
-// The colour of the kinds a cluster has too few of to show one by one.
-const OTHER = "#64748b";
 // Cells with this many points or fewer show their icons instead of a bubble.
 const SMALL_CELL = 4;
 
@@ -28,8 +26,7 @@ export function createStyler(earth, { place, unplace, settle }) {
   let worker = null, workerFailed = false, jobs = 0;
   const waiting = new Map(); // job id -> resolve
 
-  function heat(points, rect, width, height, stops, scale) {
-    // A worker keeps the splatting off the main thread; without one (old browsers) it runs here.
+  function prepareWorker() {
     if (!worker && !workerFailed) {
       try {
         worker = new Worker(new URL("./style-worker.js", import.meta.url), { type: "module" });
@@ -37,6 +34,15 @@ export function createStyler(earth, { place, unplace, settle }) {
         worker.onerror = () => { workerFailed = true; worker?.terminate(); worker = null; for (const resolve of waiting.values()) resolve(null); waiting.clear(); };
       } catch { workerFailed = true; }
     }
+  }
+
+  // Prepare only local code on capable devices. Data is requested by enabled layers.
+  if (navigator.hardwareConcurrency >= 6 && !(navigator.deviceMemory <= 4) && !navigator.connection?.saveData) {
+    if (globalThis.requestIdleCallback) requestIdleCallback(prepareWorker, { timeout: 2500 });
+  }
+
+  function heat(points, rect, width, height, stops, scale) {
+    prepareWorker();
     if (!worker) return Promise.resolve(heatImage(points, rect, width, height, stops, undefined, scale));
     const flat = new Float32Array(points.length * 3);
     for (let i = 0; i < points.length; i++) {
@@ -70,10 +76,15 @@ export function createStyler(earth, { place, unplace, settle }) {
     if (layer.panoptaUrl) setTimeout(() => URL.revokeObjectURL(layer.panoptaUrl), 1000);
   }
 
+  const active = new Set();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   function clear(st) {
+    active.delete(st);
     const agg = st.agg;
     if (!agg) return;
     agg.token = null;
+    if (agg.previous) scene.primitives.remove(agg.previous);
     agg.removeCurtains?.();
     bubbles.stop(agg);
     if (agg.billboards) scene.primitives.remove(agg.billboards);
@@ -107,8 +118,8 @@ export function createStyler(earth, { place, unplace, settle }) {
       const span = Math.max(agg.area.east - agg.area.west, agg.area.north - agg.area.south);
       agg.detailHeight = Math.min(300000, Math.max(1000, span * 7000));
     }
-    // Counts and averages are nested bubbles; they follow the camera themselves.
-    if (style === "hexcount" || style === "hexvalue") {
+    // Clusters, counts and averages are nested bubbles; they follow the camera themselves.
+    if (style === "cluster" || style === "hexcount" || style === "hexvalue") {
       bubbles.start(st, agg);
       return;
     }
@@ -118,35 +129,90 @@ export function createStyler(earth, { place, unplace, settle }) {
       let bins = hexbin(rows, size);
       while (bins.length > MAX_HEXES) { size *= 2; bins = hexbin(rows, size); }
       agg.size = size;
+      // Start revealing points before a single raised cell dominates the viewport.
+      agg.detailHeight = Math.min(1200000, size * 650000);
       drawHexes(st, agg, bins, size);
     }
+    active.add(st);
     draw(st);
   }
 
-  function draw(st) {
-    const agg = st.agg;
-    if (!agg) return;
-    const height = earth.cameraHeight();
-    if (agg.style === "aurora") return;
-    if (agg.bubbles) return bubbles.settle(agg);
-    // Keep the grid fixed. Once a cell fills much of the view reveal the
-    // underlying observations, with bubbles only for overlapping markers.
-    if (agg.style !== "cluster") {
-      const detail = height < (agg.style === "heat" ? agg.detailHeight : Math.min(300000, agg.size * 260000));
-      agg.detail = detail;
-      if (agg.ground) agg.ground.show = !detail;
-      if (agg.imagery) agg.imagery.show = !detail;
-      if (agg.billboards) agg.billboards.show = detail;
-      if (!detail) {
-        if (agg.style === "heat" && agg.area && !agg.imagery && !agg.token) return drawHeat(st, agg);
-        return;
+  // Keep a transparent replacement in the scene until its texture atlas is ready.
+  // Changing collection.show too early prevents Cesium from loading the icons.
+  function markers(collection, opacity) {
+    const alpha = Math.round(opacity * 255) / 255;
+    if (collection.fadeAlpha === alpha) return;
+    collection.fadeAlpha = alpha;
+    const tint = Cesium.Color.WHITE.withAlpha(alpha);
+    for (let i = 0; i < collection.length; i++) collection.get(i).color = tint;
+  }
+
+  function blend(st, agg, now) {
+    const opacity = st.opacity ?? 1;
+    let mix = detailWeight(earth.cameraHeight(), agg.detailHeight);
+    // Keep observations in place on the return trip while the worker paints.
+    if (agg.style === "heat" && agg.token && !agg.imagery && agg.billboards?.show) mix = 1;
+    if (agg.billboards && mix > 0) {
+      const current = agg.billboards;
+      current.show = true;
+      if (agg.pending && (current.length === 0 || current.get(0).ready || now - agg.pending > 1000)) {
+        agg.pending = 0;
+        agg.started = now;
+      }
+      const progress = agg.pending ? 0 : reduced ? 1 : Math.min(1, (now - agg.started) / 160);
+      markers(current, opacity * mix * progress);
+      if (agg.previous) markers(agg.previous, opacity * mix * (1 - progress));
+      else mix *= progress;
+      if (progress < 1) scene.requestRender();
+      else if (agg.previous) {
+        scene.primitives.remove(agg.previous);
+        agg.previous = null;
+      }
+    } else {
+      if (agg.billboards) agg.billboards.show = false;
+      if (agg.previous) { scene.primitives.remove(agg.previous); agg.previous = null; }
+      mix = 0;
+    }
+    agg.detail = mix === 1;
+    if (agg.imagery) {
+      agg.imagery.alpha = opacity * (1 - mix);
+      agg.imagery.show = !agg.detail;
+    }
+    if (agg.ground) {
+      agg.ground.show = !agg.detail;
+      if (!agg.detail && agg.ground.ready) {
+        const alpha = Math.round(255 * 0.62 * opacity * (1 - mix));
+        if (alpha !== agg.alpha) {
+          agg.alpha = alpha;
+          // Resolve ids only once. All hexagons keep their original RGB and geometry.
+          agg.attributes ??= agg.ids.map(id => agg.ground.getGeometryInstanceAttributes(id));
+          for (const attr of agg.attributes) {
+            const color = attr.color;
+            color[3] = alpha;
+            attr.color = color;
+          }
+        }
       }
     }
+  }
+
+  function draw(st, moving = false) {
+    const agg = st.agg;
+    if (!agg || agg.style === "aurora") return;
+    const now = performance.now();
+    const height = earth.cameraHeight();
+    if (agg.bubbles) return bubbles.settle(agg);
+    if (agg.style === "heat" && agg.area && !agg.imagery && !agg.token && height > agg.detailHeight * 0.8) {
+      void drawHeat(st, agg);
+    }
+    if (height >= agg.detailHeight * 2) return blend(st, agg, now);
+    const size = cellSize(height) * 0.45;
+    const lifted = height > LIFT_BELOW;
+    if (moving && agg.billboards && (agg.pending || agg.previous ||
+        (size === agg.clusterSize && lifted === agg.lifted))) return blend(st, agg, now);
     const view = viewRect(0);
-    const size = cellSize(height) * (agg.style === "cluster" ? 2 : 0.45);
     // The same cells over the same ground: nothing to rebuild.
-    const lifted = agg.style === "cluster" && height > LIFT_BELOW;
-    if (agg.clusterSize === size && agg.lifted === lifted && (covers(agg.covered, view) || agg.covered?.world)) return;
+    if (agg.clusterSize === size && agg.lifted === lifted && (covers(agg.covered, view) || agg.covered?.world)) return blend(st, agg, now);
     agg.lifted = lifted;
     const covered = viewRect(0.6);
     const world = height > REGIONAL;
@@ -155,10 +221,14 @@ export function createStyler(earth, { place, unplace, settle }) {
     agg.clusterSize = size;
     agg.covered = world ? { world: true } : covered;
     drawClusters(st, agg, keep, size);
+    blend(st, agg, now);
   }
 
   function drawClusters(st, agg, keep, size) {
-    if (agg.billboards) scene.primitives.remove(agg.billboards);
+    if (agg.previous) scene.primitives.remove(agg.previous);
+    agg.previous = agg.billboards?.show ? agg.billboards : null;
+    if (agg.billboards && !agg.previous) scene.primitives.remove(agg.billboards);
+    agg.pending = performance.now();
     agg.billboards = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
     const subset = keep.map((i) => agg.rows[i]);
     const opacity = st.opacity ?? 1;
@@ -185,20 +255,19 @@ export function createStyler(earth, { place, unplace, settle }) {
         continue;
       }
       const diameter = Math.round(26 + Math.min(18, Math.log2(cell.count) * 2.6));
-      // A cluster of mixed kinds shows its mix as arcs on the ring, so a field of wind farms reads as
-      // wind, and a city's mix of solar, gas and hydro shows, before the cluster is opened.
-      let ring = agg.tint;
+      // A cluster takes the colour of the kind most of its points share, or else the layer's own.
+      let color = agg.tint;
       if (kinds) {
         const tally = new Map();
         for (const index of cell.indices) {
-          const glyph = kindOf(agg.points[keep[index]])?.glyph;
+          const glyph = kindOf(agg.points[keep[index]])?.glyph ?? null;
           tally.set(glyph, (tally.get(glyph) ?? 0) + 1);
         }
-        ring = kindMix(tally, cell.count, agg.tint);
+        color = kindColor(mainKind(tally, cell.count), agg.tint);
       }
-      const image = icons.bubble(countLabel(cell.count), ring, diameter);
+      const image = icons.bubble(countLabel(cell.count), color, diameter);
       agg.billboards.add({
-        position: Cesium.Cartesian3.fromDegrees(cell.lon, cell.lat, height), image, width: diameter, height: diameter,
+        position: Cesium.Cartesian3.fromDegrees(cell.lon, cell.lat, height), image, width: image.width / 2, height: image.height / 2,
         color: Cesium.Color.WHITE.withAlpha(opacity), disableDepthTestDistance: 3e5,
         id: { kind: "cluster", layerId: st.layer.id, at: [cell.lon, cell.lat], count: cell.count, west: cell.west, south: cell.south, east: cell.east, north: cell.north },
       });
@@ -233,6 +302,8 @@ export function createStyler(earth, { place, unplace, settle }) {
       }));
     }
     if (!instances.length) return;
+    agg.ids = instances.map(instance => instance.id);
+    agg.alpha = Math.round(255 * opacity);
     const Primitive = raised ? Cesium.Primitive : Cesium.GroundPrimitive;
     agg.ground = agg.collection.add(new Primitive({
       geometryInstances: instances, asynchronous: true,
@@ -279,33 +350,22 @@ export function createStyler(earth, { place, unplace, settle }) {
     const layer = new Cesium.ImageryLayer(provider, { alpha: st.opacity ?? 1, show: !agg.detail });
     layer.panoptaUrl = url;
     agg.imagery = place(st, layer);
+    blend(st, agg, performance.now());
     scene.requestRender();
   }
 
+  // Camera motion already schedules frames. Only unfinished fades request extra ones.
+  scene.preRender.addEventListener(() => {
+    for (const st of active) draw(st, true);
+  });
+
   return {
     render, clear,
-    /** Rebuilds what the new view needs; called when the camera settles. */
+    /** Recheck padded coverage even when a pan ends at the same scale. */
     refresh(states) { for (const st of states) if (st.selected && st.agg) draw(st); },
     setOpacity(st, alpha) {
       if (st.agg?.imagery && !st.agg.billboards) { st.opacity = alpha; st.agg.imagery.alpha = alpha; scene.requestRender(); return true; }
       return false;
     },
   };
-}
-
-
-// The three commonest kinds of a cluster with their shares in eighths, and the rest together in grey.
-// Rounding keeps the number of distinct bubble pictures small, so they cache well.
-function kindMix(tally, count, fallback) {
-  const top = [...tally].sort((a, b) => b[1] - a[1]);
-  const parts = [];
-  let left = 8;
-  for (const [glyph, n] of top.slice(0, 3)) {
-    const eighths = Math.min(left, Math.max(1, Math.round((n / count) * 8)));
-    if (!eighths) break;
-    parts.push([kindColor(glyph, fallback), eighths]);
-    left -= eighths;
-  }
-  if (left > 0) parts.push([top.length > 3 ? OTHER : parts.at(-1)[0], left]);
-  return parts.map(([color, eighths]) => [color, eighths / 8]);
 }

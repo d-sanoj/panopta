@@ -116,7 +116,7 @@ export function createPlacemarks(earth) {
     return Boolean(rectangle && Cesium.Rectangle.contains(rectangle, Cesium.Cartographic.fromDegrees(place.lon, place.lat)));
   }
 
-  // An exact request ("show me TV99") shows nothing else: the pins step aside until its results close.
+  // An exact request ("show me flight AI 102") shows nothing else: the pins step aside until its results close.
   document.addEventListener("earth:results", (event) => { layer.hidden = event.detail.exact; scene.requestRender(); });
 
   function unmark(place) {

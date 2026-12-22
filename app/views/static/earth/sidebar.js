@@ -16,11 +16,11 @@ function el(tag, attrs = {}, ...children) {
 }
 
 const MORE = [
-  ["active", "On the map and Smart layers"], ["library", "Data Library"],
+  ["active", "On the map and Smart layers"], ["context", "View context"], ["library", "Data Library"],
   ["workflows", "Analysis workflows"], ["director", "Director"], ["stories", "Stories"], ["keys", "API keys"],
 ];
 
-export function createSidebar({ layers, ui }) {
+export function createSidebar({ layers, smart, ui }) {
   document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("./sidebar.css", import.meta.url).href }));
   const usable = (st) => st && st.layer.mode !== "reference";
   const topics = placeLayers(layers.catalog).map((topic) => {
@@ -53,9 +53,7 @@ export function createSidebar({ layers, ui }) {
     onMap, jumps, body);
   document.body.append(root);
   menu.append(...MORE.map(([id, name]) => el("button", { "data-control": "sidebar.menu-item", type: "button",
-    role: "menuitem", class: "side-a-menu-item", onclick: () => dock.open(id) }, name)), el("hr"),
-    el("button", { "data-control": "app.layout", type: "button", role: "menuitem", class: "side-a-menu-item",
-      onclick: () => ui.setLayout("classic") }, "Switch to the classic sidebar"));
+    role: "menuitem", class: "side-a-menu-item", onclick: () => dock.open(id) }, name)), el("hr"));
   const dock = createDock(ui, root, menu, paintAll);
 
   // --- On the map: one chip per layer that is on ----------------------------------------------
@@ -63,6 +61,7 @@ export function createSidebar({ layers, ui }) {
     if (st.status === "loading") return "loading…";
     if (st.status === "zoom") return "zoom in";
     if (st.status === "error") return "error";
+    if (st.status === "stale") return `${(st.shown ?? st.count ?? 0).toLocaleString()} · old`;
     return st.count == null ? "on" : (st.shown ?? st.count).toLocaleString();
   }
 
@@ -71,9 +70,15 @@ export function createSidebar({ layers, ui }) {
     const active = layers.active();
     dock.count(active.length);
     onMap.hidden = !active.length;
-    onMap.replaceChildren(...active.map((st) => el("span", { class: `side-a-chip${focus?.id === st.layer.id ? " is-focus" : ""}${st.status === "error" ? " is-error" : ""}` },
-      el("button", { "data-control": "layers.chip-settings", type: "button", class: "side-a-chip-main", title: `${st.layer.name}: choose how it is drawn`, onclick: () => openFromChip(st.layer.id) },
+    // First, so it is in reach however many chips there are.
+    const clear = active.length > 1 ? el("button", { "data-control": "layers.all-off", type: "button", class: "side-a-chip side-a-chip-clear",
+      onclick: () => layers.setLayers(layers.active().map((st) => st.layer.id), false) }, "Turn all off") : "";
+    onMap.replaceChildren(clear, ...active.map((st) => el("span", { class: `side-a-chip${focus?.id === st.layer.id ? " is-focus" : ""}${st.status === "error" ? " is-error" : ""}` },
+      el("button", { "data-control": "layers.chip-settings", type: "button", class: "side-a-chip-main", title: [`${st.layer.name}: choose how it is drawn`, st.error || st.note].filter(Boolean).join("\n"), onclick: () => openFromChip(st.layer.id) },
         icon(layers.glyphOf(st.layer.id), st.layer.color || "#7be5fb", 15), el("span", {}, st.layer.name), el("small", {}, countText(st))),
+      // A layer Smart layers turned on says so; pressing this keeps it on for the session.
+      smart?.owns(st.layer.id) ? el("button", { "data-control": "smart.keep", type: "button", class: "side-a-chip-auto", "aria-label": `Keep ${st.layer.name} on`,
+        title: "Turned on by Smart layers for this view. Click to keep it on.", onclick: () => smart.pin(st.layer.id) }, "auto") : null,
       el("button", { "data-control": "layers.chip-off", type: "button", class: "side-a-chip-x", "aria-label": `Turn off ${st.layer.name}`, onclick: () => layers.setLayer(st.layer.id, false) }, "✕"))));
   }
 
@@ -254,6 +259,13 @@ export function createSidebar({ layers, ui }) {
     else paintBody();
   }
 
+  // A topic's switch opens its list when turned on and closes it when turned off. "Turn all off" inside the
+  // list leaves it open, so one layer can be picked next.
+  function switchTopic(topic, on) {
+    setTopic(topic, on);
+    if (!on && expanded === topic.id) showTopic(topic, false);
+  }
+
   function memberRow(id, topicId = "search") {
     const st = layers.state(id);
     const { layer } = st;
@@ -261,12 +273,15 @@ export function createSidebar({ layers, ui }) {
     const color = layer.color || "#7be5fb";
     const row = `${topicId}/${id}`;
     const infoLabel = `About ${layer.name}`;
+    const needsKey = reference ? /add ([A-Z0-9_]+) to \.env/.exec(layer.access ?? "")?.[1] : null;
     const settingsOpen = st.selected && focus?.row === row;
     return el("li", { class: `side-a-member${st.selected ? " is-on" : ""}${reference ? " is-reference" : ""}` },
       el("label", { class: "side-a-member-main", title: layer.description ?? "" },
         el("input", { "data-control": "layers.toggle", type: "checkbox", checked: st.selected, disabled: reference, "data-focus": row, onchange: (event) => layers.setLayer(id, event.target.checked) }),
         icon(layers.glyphOf(id), color, 15), el("span", {}, layer.name)),
-      el("small", { title: st.error || layer.access || "" }, reference ? (/add [A-Z0-9_]+ to \.env/.test(layer.access ?? "") ? "needs key" : "info") : st.selected ? countText(st) : ""),
+      needsKey ? el("button", { "data-control": "layers.needs-key", type: "button", class: "link side-a-key", title: `Add ${needsKey} to .env`,
+        "data-focus": `${row}/key`, onclick: () => dock.open("keys") }, "needs key")
+        : el("small", { title: st.error || layer.access || "" }, reference ? "info" : st.selected ? countText(st) : ""),
       st.selected ? el("button", { "data-control": "layers.settings", type: "button", class: "side-a-member-settings", "aria-label": `Settings for ${layer.name}`,
         "aria-expanded": String(settingsOpen), "aria-controls": settingsOpen ? `settings-${row}` : null, "data-focus": `${row}/settings`,
         onclick: () => toggleSettings(id, row) }, settingsOpen ? "⌄" : "›") : null,
@@ -303,7 +318,7 @@ export function createSidebar({ layers, ui }) {
     const detail = on.length ? `${on.length} of ${total} on` : total || "info";
     const pickFrom = PICK_FROM.has(topic.id);
     const toggle = el("input", { "data-control": "sidebar.topic-switch", type: "checkbox", checked: on.length > 0,
-      disabled: !total, "data-focus": `${topic.id}/toggle`, "aria-label": `Show ${topic.name}`, onchange: (event) => setTopic(topic, event.target.checked) });
+      disabled: !total, "data-focus": `${topic.id}/toggle`, "aria-label": `Show ${topic.name}`, onchange: (event) => switchTopic(topic, event.target.checked) });
     toggle.indeterminate = on.length > 0 && on.length < total;
     const open = expanded === topic.id;
     return el("li", { class: `side-a-topic${on.length ? " is-on" : ""}`, "data-topic": topic.id },
@@ -319,6 +334,17 @@ export function createSidebar({ layers, ui }) {
             onclick: () => setTopic(topic, false) }, "Turn all off") : null),
         ...topic.groups.flatMap(({ heading, ids }) => [heading ? el("h4", { class: "side-a-group" }, heading) : "",
           el("ul", { class: "side-a-members", "aria-label": `${heading || topic.name} layers` }, ...ids.map((id) => memberRow(id, topic.id)))])) : null);
+  }
+
+  // One switch for a whole category. Layers of the pick-one kind cover each other, so it leaves them alone.
+  function categoryHead(name, inside, on, total) {
+    const ids = inside.filter((topic) => !PICK_FROM.has(topic.id)).flatMap((topic) => topic.available);
+    const several = !inside.some((topic) => PICK_FROM.has(topic.id));
+    const all = several ? el("input", { "data-control": "sidebar.category-switch", type: "checkbox", checked: on > 0, "data-focus": `${name}/toggle`,
+      "aria-label": `All of ${name}`, onchange: (event) => { layers.setLayers(ids, event.target.checked); paintBody(); } }) : null;
+    if (all) all.indeterminate = on > 0 && on < total;
+    return el("h3", { class: "side-a-sub" }, el("span", {}, name), el("small", {}, on ? `${on} of ${total} on` : `${total} layers`),
+      all ? el("label", { class: "switch side-a-topic-switch", title: on ? `Turn off all of ${name}` : `Turn on all of ${name}` }, all) : null);
   }
 
   function searchResults() {
@@ -351,7 +377,7 @@ export function createSidebar({ layers, ui }) {
       const on = inside.reduce((sum, topic) => sum + onIn(topic).length, 0);
       const total = inside.reduce((sum, topic) => sum + topic.available.length, 0);
       return inside.length ? el("section", { "data-category": index, "aria-label": name },
-        el("h3", { class: "side-a-sub" }, name, el("small", {}, on ? `${on} of ${total} on` : `${total} layers`)),
+        categoryHead(name, inside, on, total),
         el("ul", { class: "side-a-topics" }, ...inside.map(topicRow), ...controls.filter((tool) => tool.category === index).map(toolRow))) : "";
     }));
     if (focusKey) {
@@ -373,7 +399,6 @@ export function createSidebar({ layers, ui }) {
   let timer = 0;
   let pressing = false;
   function repaintSoon() {
-    if (root.hidden) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (pressing) return;
@@ -393,14 +418,41 @@ export function createSidebar({ layers, ui }) {
   window.addEventListener("pointercancel", releasePress);
   window.addEventListener("blur", releasePress);
   layers.onChange(repaintSoon);
+  smart?.onChange(repaintSoon);
   for (const tool of controls) tool.onChange?.(repaintSoon);
 
   // The icons come in once their shapes have loaded; until then rows show a coloured dot.
-  layers.glyphs().then(() => { if (!root.hidden) paintAll(); });
+  layers.glyphs().then(paintAll);
 
+  // For the assistant: show the list, or one of its tools, and hand back how to undo it.
+  function openList(id = null) {
+    const before = { pane: dock.pane, expanded, query };
+    query = search.value = "";
+    dock.open("layers");
+    expanded = id ?? expanded;
+    paintBody(true);
+    return () => { expanded = before.expanded; query = search.value = before.query; dock.open(before.pane); };
+  }
+
+  dock.show();
   return {
-    show() { root.hidden = false; dock.show(); },
-    hide() { closeInfo(); root.hidden = true; dock.hide(); },
+    open: () => openList(),
+    openTool(id) {
+      const tool = controls.find((item) => item.id === `tool-${id}`);
+      if (!tool) return null;
+      const undo = openList(tool.id);
+      tool.opened?.();
+      return undo;
+    },
+    /** Show the list at a category ("cameras"), or where it was ("layers"). False when there is no such category. */
+    openCategory(key) {
+      const index = CATEGORIES.findIndex(([, , short]) => short === key);
+      if (index < 0 && key !== "layers") return false;
+      openList();
+      const part = sectionAt(index);
+      if (part) body.scrollTop = part.offsetTop;
+      return true;
+    },
     focus: openFromChip,
     get node() { return root; },
   };

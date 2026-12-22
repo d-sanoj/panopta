@@ -5,7 +5,7 @@ Layers that work around a point were asked in the middle of their area, or in Ne
 
 | Result | Layers |
 |---|---|
-| Answered | 200 |
+| Answered | 189 |
 | Not asked | 165 |
 | Answered, empty | 15 |
 | Failed | 9 |
@@ -155,7 +155,6 @@ Layers that work around a point were asked in the middle of their area, or in Ne
 | military-flights | Answered | 0.5 | 38 records |
 | natural-events | Answered | 2.2 | 325 records |
 | neutrinos | Answered | 3.3 | 72 records |
-| news-tv | Answered | 2.5 | 727 records |
 | night-sky | Answered | 4.9 | 10,658 records |
 | norway-cameras | Answered | 3.8 | 926 records |
 | norway-ships | Answered | 4.4 | 3,346 records |
@@ -211,16 +210,6 @@ Layers that work around a point were asked in the middle of their area, or in Ne
 | tides | Answered | 4.8 | 20 records |
 | toronto-cameras | Answered | 0.9 | 336 records |
 | tsunami | Answered | 0.1 | 2 records |
-| tv-business | Answered | 0.0 | 37 records |
-| tv-culture | Answered | 0.0 | 460 records |
-| tv-entertainment | Answered | 0.0 | 568 records |
-| tv-general | Answered | 0.0 | 1,528 records |
-| tv-kids | Answered | 0.0 | 186 records |
-| tv-music | Answered | 0.0 | 495 records |
-| tv-parliament | Answered | 0.0 | 119 records |
-| tv-religious | Answered | 0.0 | 543 records |
-| tv-sports | Answered | 0.0 | 252 records |
-| tv-weather | Answered | 0.0 | 14 records |
 | uk-carbon | Answered | 2.5 | 14 records |
 | uk-floods | Answered | 10.1 | 29 records |
 | us-drought | Answered | 4.4 | 5 records |

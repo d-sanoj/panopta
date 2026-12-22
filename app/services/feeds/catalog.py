@@ -473,25 +473,7 @@ if optional.TOMTOM_KEY:
 
 
 # Live video and more cameras -------------------------------------------------------------------
-LIVE = "Live TV & radio"
-IPTV_SOURCE = [("iptv-org", "https://github.com/iptv-org/iptv")]
-for group, name, description in [
-    ("news", "News TV", "Live news channels."),
-    ("parliament", "Parliament TV", "Live feeds from parliaments, congresses and councils."),
-    ("general", "Main TV channels", "National and regional public and general broadcasters."),
-    ("business", "Business TV", "Markets and business news."),
-    ("weather", "Weather TV", "Weather channels."),
-    ("sports", "Sports TV", "Sport, outdoor and motoring channels. Big events are often geo-blocked."),
-    ("music", "Music TV", "Music video and concert channels."),
-    ("culture", "Culture and documentary TV", "Culture, documentary, education, science, travel, cooking and lifestyle."),
-    ("kids", "Kids TV", "Children's and family channels."),
-    ("religious", "Religious TV", "Faith channels."),
-    ("entertainment", "Entertainment TV", "Entertainment, shopping and relaxation channels."),
-]:
-    add("news-tv" if group == "news" else f"tv-{group}", name, LIVE, "Worldwide",
-        f"{description} Watch in the page. Regional channels sit in their state or city; national ones at the capital. "
-        "Film and series channels are left out.",
-        IPTV_SOURCE, loader=media.live_tv(group), refresh=3600, color=media.TV_GROUPS[[g for g, _, _ in media.TV_GROUPS].index(group)][2])
+LIVE = "Live radio & streams"
 add("live-radio", "Live radio", LIVE, "About 20,000 stations worldwide",
     "Internet radio stations at their location; click one to listen in the page.",
     [("Radio Browser", "https://www.radio-browser.info/")], loader=media.live_radio, refresh=43200, color="#f5c96b")

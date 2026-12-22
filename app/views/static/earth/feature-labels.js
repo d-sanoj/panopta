@@ -7,7 +7,9 @@ export function featureTitle(feature) {
 }
 
 export function labelLimit(width, height, altitude) {
-  const density = altitude < 50000 ? 36000 : altitude < 2000000 ? 65000 : 115000;
+  // Release space for labels gradually instead of adding a row of names at once.
+  const travel = Math.min(1, Math.max(0, Math.log2(Math.max(1, altitude) / 20000) / 9));
+  const density = 36000 + 79000 * travel * travel * (3 - 2 * travel);
   return Math.min(24, Math.max(2, Math.floor(width * height / density)));
 }
 
@@ -22,7 +24,7 @@ export function createFeatureLabels(earth, layers, selection, places) {
 
   function draw() {
     const ring = selection();
-    if ((!active.length && !ring && !used) || !document.body.classList.contains("layout-new")) return;
+    if (!active.length && !ring && !used) return;
     const now = performance.now();
     if (now < next && lastRing === ring) {
       // Only reproject the small visible pool between collision passes.
@@ -33,7 +35,7 @@ export function createFeatureLabels(earth, layers, selection, places) {
         const pos = icon._clampedPosition ?? icon.position;
         const point = icon.show && horizon.isPointVisible(pos) &&
           Cesium.SceneTransforms.worldToWindowCoordinates(scene, pos, screen);
-        if (point) positionLabel(pool[i], point.x, point.y, icon === ring?.billboard);
+        if (point) positionLabel(pool[i], point.x, point.y, icon === ring?.billboard, icon);
         else pool[i].hidden = true;
       }
       return;
@@ -46,7 +48,13 @@ export function createFeatureLabels(earth, layers, selection, places) {
     for (let i = used; i < pool.length; i++) if (!pool[i].hidden) pool[i].hidden = true;
   }
 
-  function positionLabel(node, x, y, selected) {
+  function positionLabel(node, x, y, selected, icon) {
+    // Follow the marker through an aggregate fade without easing its screen position.
+    const alpha = selected ? 1 : icon.color.alpha;
+    if (node.markerAlpha !== alpha) {
+      node.markerAlpha = alpha;
+      node.style.opacity = String(alpha);
+    }
     node.style.transform = `translate(${x}px, ${y - (selected ? 56 : 44)}px) translateX(-50%)`;
   }
 
@@ -94,7 +102,7 @@ export function createFeatureLabels(earth, layers, selection, places) {
       if (node.textContent !== text) node.textContent = text;
       if (!node.className) node.className = "feature-label";
       node.classList.toggle("is-selected", selected);
-      positionLabel(node, x, y, selected);
+      positionLabel(node, x, y, selected, icon);
     }
     if (ring && layers.state(ring.target.layer.id)?.selected) add(ring.billboard, true);
     // Interleave layers so a large constellation cannot take every label slot.

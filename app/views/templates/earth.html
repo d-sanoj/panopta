@@ -44,7 +44,7 @@
   <link rel="modulepreload" href="{{ url_for('static', path='earth/models.js') }}">
   <script>window.CESIUM_BASE_URL = "{{ url_for('static', path='vendor/cesium/') }}";</script>
 </head>
-<body data-api="/api/v1">
+<body class="layout-new" data-api="/api/v1">
   <div id="splash" class="splash" role="status" aria-live="polite">
     <div class="splash-core">
       <picture class="splash-mark" aria-hidden="true">
@@ -62,18 +62,16 @@
     <a class="brand" href="/" aria-label="Panopta home"><img class="brand-mark" src="{{ url_for('static', path='earth/panopta.svg') }}" width="39" height="39" alt=""></a>
     <form id="search" class="search" role="search" autocomplete="off">
       <label for="search-input" class="sr-only">Search places, flights, layers or coordinates</label>
-      <input data-control="search.input" id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="200"
+      <input data-control="search.input" id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="600"
         role="combobox" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
       <kbd class="search-key" aria-hidden="true">/</kbd>
       <button data-control="assistant.open" id="ask-button" class="ask-button" type="button" aria-label="Ask the globe (Ctrl+K)" aria-expanded="false"><span aria-hidden="true">✦</span> Ask</button>
       <ul id="search-results" class="search-results" role="listbox" aria-label="Search results" hidden></ul>
     </form>
     <button data-control="app.share" id="share-view" class="button" type="button" aria-label="Share current view">Share</button>
-    <button data-control="app.layout" id="layout-toggle" class="button" type="button" title="Switch between the new and the classic sidebar">Classic sidebar</button>
     <a class="top-link" href="/docs" target="_blank" rel="noopener">API ↗</a>
   </header>
 
-  <nav id="rail" class="rail" aria-label="Panels"></nav>
   <aside id="drawer" class="drawer" hidden aria-label="Panel">
     <header class="drawer-head"><h2 class="drawer-title"></h2><button data-control="panel.close" type="button" class="icon-button drawer-close" aria-label="Close panel">×</button></header>
     <div class="drawer-body"></div>
@@ -107,8 +105,6 @@
   </div>
 
   <footer class="statusbar">
-    <span id="status-camera"></span>
-    <span id="status-layers"></span>
     <span id="status-clock"></span>
     <details class="credits-box"><summary data-control="app.credits" title="Data credits and sources" aria-label="Data credits">Data credits</summary><div id="credits"></div></details>
   </footer>

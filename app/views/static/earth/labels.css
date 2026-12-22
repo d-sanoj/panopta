@@ -40,4 +40,4 @@
   color: #a6eeff; background: #061122dd; border: 1px solid #80ddff80;
 }
 .feature-label.is-selected { background: #191c24ed; color: #ffda8c; border-color: #ffca61; padding: 5px 12px; }
-body:not(.layout-new) .feature-label, .is-clean .feature-label { display: none; }
+.is-clean .feature-label { display: none; }

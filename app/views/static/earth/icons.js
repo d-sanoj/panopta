@@ -322,48 +322,69 @@ export function halo(color, size = 40) {
   });
 }
 
+/** The width of a disc picture for each unit of its body, which leaves room for the glow. */
+export const DISC_SPAN = 128 / 92;
+
 /**
- * A numbered bubble for a cluster. Its size grows a little with the count. `color` is one colour, or
- * [[colour, share], ...] for a cluster of mixed kinds: the ring is then cut into arcs by share, so a
- * bubble of power plants shows its fuel mix before it is opened.
+ * The disc every bubble and cluster is drawn with, in white so it can be tinted: a soft glow outside,
+ * a lighter rim and a slightly translucent body.
  */
-export function bubble(text, color, size = 30) {
-  const parts = Array.isArray(color) ? color : [[color, 1]];
-  const key = parts.map(([c, share]) => `${c}:${share}`).join(",");
-  return remember(`bubble|${text}|${key}|${size}`, () => {
-    const [node, g] = canvas(size);
-    const r = size / 2;
-    g.beginPath();
-    g.arc(r, r, r - 1.5, 0, Math.PI * 2);
-    g.fillStyle = `${parts[0][0]}30`;
-    g.fill();
-    // Arcs drawn over a dark edge, starting at twelve o'clock and going clockwise, biggest share first.
-    g.lineWidth = Math.max(3, size * 0.13);
-    g.strokeStyle = HALO;
-    g.beginPath();
-    g.arc(r, r, r - g.lineWidth / 2 - 0.5, 0, Math.PI * 2);
-    g.stroke();
-    g.lineWidth -= 1.5;
-    let start = -Math.PI / 2;
-    for (const [c, share] of parts) {
-      const end = start + share * Math.PI * 2;
-      g.strokeStyle = c;
-      g.beginPath();
-      g.arc(r, r, r - g.lineWidth / 2 - 1.25, start, end);
-      g.stroke();
-      start = end;
-    }
-    g.beginPath();
-    g.arc(r, r, r * 0.68, 0, Math.PI * 2);
-    g.fillStyle = HALO;
-    g.globalAlpha = 0.82;
-    g.fill();
-    g.globalAlpha = 1;
-    g.fillStyle = "#ffffff";
-    g.font = `650 ${Math.round(size * (text.length > 3 ? 0.3 : 0.36))}px Avenir Next, system-ui, sans-serif`;
+export function drawDisc(g, size) {
+  const c = size / 2, body = c / DISC_SPAN, unit = size / 128;
+  const glow = g.createRadialGradient(c, c, body - 6 * unit, c, c, c);
+  glow.addColorStop(0, "rgba(255,255,255,0.42)");
+  glow.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = glow;
+  g.fillRect(0, 0, size, size);
+  g.globalCompositeOperation = "destination-out";
+  g.beginPath(); g.arc(c, c, body, 0, Math.PI * 2); g.fill();
+  g.globalCompositeOperation = "source-over";
+  g.fillStyle = "rgba(214,214,214,0.82)";
+  g.beginPath(); g.arc(c, c, body, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 3 * unit;
+  g.strokeStyle = "rgba(255,255,255,0.95)";
+  g.beginPath(); g.arc(c, c, body - 1.5 * unit, 0, Math.PI * 2); g.stroke();
+}
+
+/** A short text on its own, `size` pixels high, for the number on a bubble. */
+export function caption(text, color, size) {
+  return remember(`caption|${text}|${color}|${size}`, () => {
+    const font = `650 ${size}px Avenir Next, system-ui, sans-serif`;
+    const node = document.createElement("canvas"), g = node.getContext("2d");
+    g.font = font;
+    node.width = (Math.ceil(g.measureText(text).width) + 2) * RATIO; // this clears the context's settings
+    node.height = Math.ceil(size * 1.4) * RATIO;
+    g.scale(RATIO, RATIO);
+    g.font = font;
+    g.fillStyle = color;
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText(text, r, r + 0.5);
+    g.fillText(text, node.width / RATIO / 2, node.height / RATIO / 2 + 0.5);
+    return node;
+  });
+}
+
+/** A numbered cluster `size` pixels across (its glow reaches a little further), in one colour. */
+export function bubble(text, color, size = 30) {
+  return remember(`bubble|${text}|${color}|${size}`, () => {
+    const full = Math.round(size * DISC_SPAN), c = full / 2;
+    const [node, g] = canvas(full);
+    drawDisc(g, full);
+    // Multiply tints the white disc but also fills the empty corners: the second disc cuts them away.
+    const [mask, m] = canvas(full);
+    drawDisc(m, full);
+    g.globalCompositeOperation = "multiply";
+    g.fillStyle = color;
+    g.fillRect(0, 0, full, full);
+    g.globalCompositeOperation = "destination-in";
+    g.drawImage(mask, 0, 0, full, full);
+    g.globalCompositeOperation = "source-over";
+    const [red, green, blue] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+    g.fillStyle = 0.299 * red + 0.587 * green + 0.114 * blue > 140 ? "#060e18" : "#ffffff";
+    g.font = `650 ${Math.round(size * (text.length > 3 ? 0.32 : 0.4))}px Avenir Next, system-ui, sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, c, c + 0.5);
     return node;
   });
 }

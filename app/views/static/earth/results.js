@@ -1,6 +1,6 @@
 // The results box: what a search found ("wildfires in California", "flights from JFK to London"), as a
 // scrollable list on the right. While it is open, the globe shows only those results; closing it (×)
-// turns off the layers the search turned on, and shows the rest in full again. An exact request ("show me TV99")
+// turns off the layers the search turned on, and shows the rest in full again. An exact request ("show me flight AI 102")
 // also hides the other data layers meanwhile and brings them back on closing. Clicking a row flies there and opens
 // its details; aircraft rows can also be followed.
 

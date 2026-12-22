@@ -3,8 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AGGREGATE, BUBBLE, PLANS, STYLE_NAMES, bubbleLevel, bubbleParent, bubbleRadius, bubbleStep, bubbleTone, bubbleTree, cellSize, clusterGrid, countLabel, findValueKey, heatImage, heatBounds, hexResolution, hexCorners, hexbin,
-  latOfTileY, latOfY, mercY, normalize, squareMeters, tileX, tileY, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey, valueOf,
+  AGGREGATE, BUBBLE, PLANS, STYLE_NAMES, detailWeight, bubbleLevel, bubbleParent, bubblePoints, bubbleRadius, bubbleStep, bubbleTone, bubbleTree, cellSize, clusterGrid, countLabel, findValueKey, heatImage, heatBounds, hexResolution, hexCorners, hexbin,
+  countRadius, latOfTileY, latOfY, mainKind, mercY, normalize, squareMeters, tileX, tileY, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey, valueOf,
 } from "../../app/views/static/earth/stylemodel.js";
 
 test("every plan names known views and a sane value range", () => {
@@ -178,6 +178,15 @@ test("summary geography is independent of row order and heat preserves the basem
   assert.ok(image.every((value,i) => i % 4 !== 3 || value <= 174));
 });
 
+test("detail crossfades smoothly over an octave at every scale", () => {
+  for (const threshold of [1000, 10000, 300000]) {
+    assert.equal(detailWeight(threshold * 2, threshold), 0);
+    assert.equal(detailWeight(threshold, threshold), 1);
+    assert.ok(Math.abs(detailWeight(threshold * Math.SQRT2, threshold) - 0.5) < 1e-8);
+    assert.equal(detailWeight(-1, threshold), 1);
+  }
+});
+
 // --- Nested bubbles ---------------------------------------------------------------------------
 // A cloud of points around a few places, the same on every run.
 function sample(count = 4000) {
@@ -274,4 +283,34 @@ test("the bubble step follows the zoom and holds steady near a boundary", () => 
   assert.equal(bubbleStep(at(6.7), 0, 6), 7);
   assert.equal(bubbleStep(at(40)), BUBBLE.maxLevel);
   assert.equal(bubbleStep(1e9), 1);
+});
+
+test("a small cluster opens into its own points", () => {
+  const rows = [[10, 20], [10.2, 20.1], [10.4, 19.9], [-60, -30]];
+  const tree = bubbleTree(rows);
+  const cell = bubbleLevel(tree, 3).cells.find((item) => item.n === 3);
+  const points = bubblePoints(tree, cell);
+  assert.deepEqual(points.map((point) => point.first).sort(), [0, 1, 2]);
+  for (const point of points) {
+    assert.equal(point.n, 1);
+    assert.equal(point.ix, cell.ix); // same square, so a split still finds its parent
+    assert.equal(point.iy, cell.iy);
+    assert.ok(Math.abs(point.x * 360 - 180 - rows[point.first][0]) < 1e-9);
+    assert.ok(Math.abs(latOfTileY(point.y) - rows[point.first][1]) < 1e-9);
+  }
+});
+
+test("a cluster is never too small for its count, nor bigger than its square", () => {
+  for (const n of [2, 42, 480, 9999, 125000]) {
+    const text = countLabel(n), least = countRadius(text);
+    assert.ok(bubbleRadius(n, 1e6, least) >= least, text);
+    assert.ok(least <= BUBBLE.fill * BUBBLE.target, text);
+  }
+  assert.equal(bubbleRadius(1, 1e6), BUBBLE.min);
+});
+
+test("a cluster takes a kind's colour only when most of its points share it", () => {
+  assert.equal(mainKind(new Map([["wind", 6], ["solar", 4]]), 10), "wind");
+  assert.equal(mainKind(new Map([["wind", 4], ["solar", 3], ["gas", 3]]), 10), null);
+  assert.equal(mainKind(new Map([[null, 9], ["gas", 1]]), 10), null);
 });

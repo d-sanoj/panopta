@@ -1,15 +1,14 @@
-// The app shell: a left icon rail opens one drawer at a time (layer groups, globe, imagery time
-// machine, director, keys); a search box flies to places, aircraft and layers; a status bar shows
-// where the camera is; toasts report what happened.
+// The app shell: the layers sidebar and the dock (sidebar.js, workspace-dock.js) open one drawer at a time
+// (globe, imagery time machine, director, keys); a search box flies to places, aircraft and layers; pills at
+// the foot of the map show where the camera is; toasts report what happened.
 
-import { hasArchiveDate } from "./layermodel.js";
 import { DENSITY_NAMES, DENSITY_STOPS } from "./tactical.js";
 import { Cesium, BASEMAPS, isStreetBasemap } from "./scene.js";
-import { GROUPS } from "./layers.js";
 import { OPTICS } from "./optics.js";
 import { distanceKm, getJSON } from "./net.js";
 import { createSearch } from "./searchbox.js";
 import { createWorkflows } from "./workflows.js";
+import { createSidebar } from "./sidebar.js";
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -32,13 +31,8 @@ export function say(message, { ttl = 4200 } = {}) {
   setTimeout(() => { node.classList.add("is-out"); setTimeout(() => node.remove(), 400); }, ttl);
 }
 
-const ICONS = {
-  active: "◈", navigate: "➤", globe: "◐", imagery: "⧗", director: "✎", keys: "⚿", library: "▤", context: "⌖",
-};
-
 export function createUI(app) {
   const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, sdr, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
-  const rail = document.querySelector("#rail");
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
   const drawerBody = drawer.querySelector(".drawer-body");
@@ -46,37 +40,26 @@ export function createUI(app) {
   let open = null;
   const workflows = createWorkflows({ api, earth, layers, inspect });
 
-  // --- Rail ------------------------------------------------------------------------------------
+  // --- Drawer ----------------------------------------------------------------------------------
   const sections = [
-    { id: "active", name: "On the map", icon: ICONS.active, render: renderActive },
-    { id: "context", name: "View context", icon: ICONS.context, render: renderContext },
-    ...GROUPS.map((group) => ({ id: group.id, name: group.name, icon: group.icon, render: () => renderGroup(group) })),
-    { id: "sep" },
-    { id: "navigate", name: "Directions", icon: ICONS.navigate, render: () => nav.panel },
-    { id: "globe", name: "Globe & 3D", icon: ICONS.globe, render: renderGlobe },
-    { id: "imagery", name: "Imagery time machine", icon: ICONS.imagery, render: () => { timemachine.open(); return timemachine.panel; } },
-    { id: "library", name: "Data Library", icon: ICONS.library, render: renderLibrary },
-    { id: "workflows", name: "Analysis workflows", icon: "≡", render: workflows.open },
-    { id: "director", name: "Director", icon: ICONS.director, render: () => director.panel },
-    { id: "stories", name: "Stories", icon: "▱", render: () => stories.panel },
-    { id: "keys", name: "API keys", icon: ICONS.keys, render: renderKeys },
+    { id: "active", name: "On the map", render: renderActive },
+    { id: "context", name: "View context", render: renderContext },
+    { id: "navigate", name: "Directions", render: () => nav.panel },
+    { id: "globe", name: "Globe & 3D", render: renderGlobe },
+    { id: "imagery", name: "Imagery time machine", render: () => { timemachine.open(); return timemachine.panel; } },
+    { id: "library", name: "Data Library", render: renderLibrary },
+    { id: "workflows", name: "Analysis workflows", render: workflows.open },
+    { id: "director", name: "Director", render: () => director.panel },
+    { id: "stories", name: "Stories", render: () => stories.panel },
+    { id: "keys", name: "API keys", render: renderKeys },
   ];
-
-  for (const section of sections) {
-    if (section.id === "sep") { rail.append(el("hr")); continue; }
-    const badge = el("span", { class: "rail-badge", hidden: true });
-    const button = el("button", { "data-control": "panel.open", type: "button", class: "rail-button", "data-id": section.id, "aria-label": section.name, title: section.name, "aria-expanded": "false",
-      onclick: () => toggle(section.id) }, el("span", { class: "rail-icon", "aria-hidden": "true" }, section.icon), badge);
-    section.button = button;
-    section.badge = badge;
-    rail.append(button);
-  }
 
   function toggle(id) {
     if (open === id) { close(); return; }
-    open = id;
-    for (const section of sections) section.button?.setAttribute("aria-expanded", String(section.id === id));
     const section = sections.find((item) => item.id === id);
+    if (!section) return;
+    open = id;
+    drawer.dataset.panel = id; // set before the drawer shows: the dock reads it to light the right button
     drawerTitle.textContent = section.name;
     drawer.hidden = false;
     document.body.classList.add("has-drawer");
@@ -85,9 +68,9 @@ export function createUI(app) {
 
   function close() {
     open = null;
+    delete drawer.dataset.panel;
     drawer.hidden = true;
     document.body.classList.remove("has-drawer");
-    for (const section of sections) section.button?.setAttribute("aria-expanded", "false");
   }
   drawer.querySelector(".drawer-close").addEventListener("click", close);
 
@@ -204,33 +187,6 @@ export function createUI(app) {
   watchPanel.addEventListener("toggle", loadSpaceWatch);
   watchSource.addEventListener("change", () => { watchLoaded = null; void loadSpaceWatch(); });
 
-  function renderGroup(group) {
-    const states = layers.inGroup(group.id).map((layer) => layers.state(layer.id));
-    const usable = states.filter((st) => st.layer.mode !== "reference");
-    const reference = states.filter((st) => st.layer.mode === "reference");
-    const onCount = usable.filter((st) => st.selected).length;
-    // Weather and Transport carry their animations above the layer list.
-    const motion = group.id === "weather" ? weather?.panel : group.id === "ground" ? traffic?.panel : group.id === "air" ? sky?.panel : null;
-    return el("div", {},
-      motion,
-      group.id === "cameras" ? streetViewControls() : null,
-      group.id === "air" ? sdr?.panel : null,
-      group.id === "air" ? watchPanel : null,
-      usable.some((st) => st.selected && hasArchiveDate(st.layer)) ? el("label", { class: "drawer-tools" },
-        el("span", {}, "Archive date (UTC)"),
-        el("input", { "data-control": "layers.archive-date", type: "date", value: layers.archiveDay ?? "", max: new Date().toISOString().slice(0, 10),
-          "aria-label": "Archive date (UTC)", onchange: (event) => layers.setArchiveDay(event.target.value || null) })) : null,
-      el("div", { class: "drawer-tools" },
-        el("span", { class: "drawer-count" }, `${onCount} of ${usable.length} on`),
-        onCount < usable.length ? el("button", { "data-control": "panel.all-on", type: "button", class: "link",
-          onclick: () => { layers.setLayers(usable.map((st) => st.layer.id), true); paint(); } }, "Turn all on") : null,
-        onCount ? el("button", { "data-control": "panel.all-off", type: "button", class: "link",
-          onclick: () => { layers.setLayers(usable.map((st) => st.layer.id), false); paint(); } }, "Turn all off") : null),
-      el("ul", { class: "layers" }, ...usable.map(row)),
-      reference.length ? el("details", { class: "reference" }, el("summary", { "data-control": "panel.more-sources" }, `More sources (${reference.length}): keys, licences and plans`),
-        el("ul", { class: "layers" }, ...reference.map(row))) : null);
-  }
-
   // Street View costs nothing here: keyless it is a Google Maps link; with GOOGLE_STREET_VIEW_EMBED_KEY it
   // opens in the info panel through the free Maps Embed API, after you allow Google (it sees your address
   // and sets its own cookies). With GOOGLE_MAPS_API_KEY the server first finds the nearest panorama
@@ -298,7 +254,7 @@ export function createUI(app) {
       smartSwitch(),
       importBox(),
       filter,
-      active.length ? null : el("p", { class: "drawer-note" }, "Nothing is on. Pick a group on the left, or search above."),
+      active.length ? null : el("p", { class: "drawer-note" }, "Nothing is on. Turn layers on in the Layers list, or search above."),
       list,
       active.length ? el("button", { "data-control": "layers.all-off", type: "button", class: "button is-quiet", onclick: () => { layers.setLayers(active.map((st) => st.layer.id), false); paint(); } }, "Turn everything off") : null);
   }
@@ -568,44 +524,23 @@ export function createUI(app) {
   const search = createSearch({ earth, layers, air, say, api });
 
   // --- Status bar ------------------------------------------------------------------------------
-  const status = document.querySelector("#status-camera");
-  // In the new layout, where the camera is and where it looks are two pills at the foot of the map.
+  // Where the camera is and where it looks are two pills at the foot of the map.
   const coordinates = el("span", { id: "camera-coordinates" });
   const looking = el("span", { id: "camera-heading" });
   const readout = el("div", { id: "camera-readout" }, coordinates, looking);
   const footRow = document.querySelector(".bottom-row");
   if (footRow) footRow.prepend(readout); else document.body.append(readout);
-  const classicPosition = el("span", { class: "classic-position" });
-  const altitude = el("span", {});
-  status.replaceChildren(classicPosition, altitude);
-  const layerCount = document.querySelector("#status-layers");
   function updateStatus() {
     const c = earth.viewer.camera.positionCartographic;
     const lat = Cesium.Math.toDegrees(c.latitude); const lon = Cesium.Math.toDegrees(c.longitude);
     const h = c.height;
     coordinates.textContent = `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? "E" : "W"}`;
-    classicPosition.textContent = coordinates.textContent + " · ";
-    altitude.textContent = `${h > 10000 ? `${(h / 1000).toFixed(h > 1e5 ? 0 : 1)} km` : `${Math.round(h)} m`} · hdg ${Math.round(Cesium.Math.toDegrees(earth.viewer.camera.heading))}°`;
-    looking.textContent = altitude.textContent;
+    looking.textContent = `${h > 10000 ? `${(h / 1000).toFixed(h > 1e5 ? 0 : 1)} km` : `${Math.round(h)} m`} · hdg ${Math.round(Cesium.Math.toDegrees(earth.viewer.camera.heading))}°`;
   }
   earth.viewer.camera.changed.addEventListener(updateStatus);
   earth.viewer.camera.percentageChanged = 0.01;
   updateStatus();
   // The status-bar clock is drawn by clock.js (it shows the world time when that is not now).
-
-  function refreshBadges() {
-    const active = layers.active();
-    layerCount.textContent = `${active.length} layer${active.length === 1 ? "" : "s"} on`;
-    for (const section of sections) {
-      if (!section.badge) continue;
-      const group = GROUPS.find((item) => item.id === section.id);
-      const count = section.id === "active" ? active.length : group ? active.filter((st) => group.categories.includes(st.layer.category)).length : 0;
-      section.badge.hidden = !count;
-      section.badge.textContent = String(count);
-      const busy = group ? active.some((st) => group.categories.includes(st.layer.category) && (st.status === "loading" || st.status === "error")) : false;
-      section.button.classList.toggle("is-busy", busy);
-    }
-  }
 
   // --- Spotlight pill --------------------------------------------------------------------------
   // While a spotlight is on, a pill under the search bar says what is lit and clears it.
@@ -627,7 +562,6 @@ export function createUI(app) {
   imports?.onChange(() => { if (open === "active") paint(); });
   smart?.onChange(() => { if (open === "active" && (!drawer.contains(document.activeElement) || document.activeElement.type === "checkbox")) paint(); });
   layers.onChange(() => {
-    refreshBadges();
     paintSpot();
     if (open && !["director", "imagery", "globe", "keys", "navigate"].includes(open)) {
       clearTimeout(paintTimer);
@@ -649,40 +583,11 @@ export function createUI(app) {
   if (prefs.exaggeration) air.setExaggeration(prefs.exaggeration);
   if (prefs.resolution) { earth.viewer.resolutionScale = prefs.resolution; earth.frames?.rebase(); }
   if (prefs.photoreal && earth.photorealSource && !isStreetBasemap(earth.basemapId)) earth.setPhotoreal(true).then(() => buildings.sync()).catch(() => {});
+  delete prefs.sidebar; // there was once a second, icon-only layout; forget which one was picked
   delete prefs.sunOffset; // the world clock replaced the saved sun offset; every visit starts live
-  refreshBadges();
   document.addEventListener("earth:terrainready", () => { if (open === "globe") paint(); });
 
-  // --- Layout: the new sidebar or the classic rail ---------------------------------------------
-  // The new sidebar is the default; the classic rail stays one click away, and each is remembered.
-  // The new one's code loads only when it is first shown.
   let sidebar = null;
-  // The switch sits in the top bar so it is in view whichever sidebar is showing; it names the other one.
-  const layoutToggle = document.querySelector("#layout-toggle");
-  layoutToggle?.addEventListener("click", () => setLayout(document.body.classList.contains("layout-new") ? "classic" : "new"));
-  async function setLayout(mode) {
-    const isNew = mode !== "classic";
-    prefs.sidebar = isNew ? "new" : "classic";
-    savePrefs();
-    document.body.classList.toggle("layout-new", isNew);
-    if (layoutToggle) {
-      layoutToggle.textContent = isNew ? "Classic sidebar" : "New sidebar";
-      layoutToggle.setAttribute("aria-label", isNew ? "Switch to the classic sidebar" : "Switch to the new sidebar");
-      layoutToggle.setAttribute("aria-pressed", String(isNew));
-    }
-    if (isNew) {
-      // A layer group's drawer belongs to the classic rail; the new sidebar lists layers itself.
-      if (open === "active" || GROUPS.some((group) => group.id === open)) close();
-      sidebar ??= import("./sidebar.js").then(({ createSidebar }) => createSidebar({ earth, layers, ui: shell }))
-        .catch((error) => { say(`The new sidebar could not load, so the classic one is shown. ${error.message}`); sidebar = null; setLayout("classic"); return null; });
-      (await sidebar)?.show();
-    } else {
-      (await sidebar)?.hide();
-    }
-    earth.scene.requestRender();
-  }
-  const linkedLayout = new URLSearchParams(location.search).get("sidebar");
-  void setLayout(linkedLayout === "classic" || linkedLayout === "new" ? linkedLayout : prefs.sidebar ?? "new");
 
   function setBasemap(id, remember = true) {
     earth.setBasemap(id);
@@ -713,10 +618,14 @@ export function createUI(app) {
 
   const shell = {
     tools,
-    setLayout, setBasemap, setMapLabels, search,
-    get layout() { return document.body.classList.contains("layout-new") ? "new" : "classic"; },
-    toggle, close, paint, refreshBadges,
+    setBasemap, setMapLabels, search,
+    toggle, close, paint,
     show(id) { if (open !== id) toggle(id); }, // open a panel, never close it
+    get panel() { return open; },
+    panels: sections.map(({ id }) => id),
+    /** The layers sidebar and the dock. They list the catalog, so main.js calls this once it has loaded. */
+    mountSidebar() { sidebar ??= createSidebar({ layers, smart, ui: shell }); return sidebar; },
+    get sidebar() { return sidebar; },
     enableDefaultBuildings() {
       if (linkedBuildings === "0" || prefs.buildings === false || buildings.enabled ||
           earth.photoreal?.show || earth.osmBuildings?.show || earth.cityMeshInView()) return;

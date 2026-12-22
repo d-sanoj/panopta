@@ -20,8 +20,8 @@ export function createDock(ui, root, menu, refreshLayers) {
   const panels = document.querySelector("#panels");
   const extra = ".flight-hud, .awareness-panel, .drone-check, .iss-telemetry";
   const hasDetails = () => !info.hidden || Boolean(panels.querySelector(":is(" + extra + "):not([hidden])"));
+  const drawerPane = () => (drawer.dataset.panel === "context" ? "inspect" : drawer.dataset.panel || "drawer");
   let pane = "layers", inspect = false;
-  const active = () => body.classList.contains("layout-new");
 
   // The inspector occupies its own slot. Changing tools never rebuilds the layer list or closes Ask.
   function paint() {
@@ -61,8 +61,7 @@ export function createDock(ui, root, menu, refreshLayers) {
     button.addEventListener("click", () => open(body.dataset.pane === id ? "" : id));
     dock.append(button);
   }
-  // On wide screens the dock and the map controls share one thin row at the foot of the map. Elsewhere the row
-  // adds no box of its own (display: contents), so both keep their places.
+  // The dock and the map controls share one thin row at the foot of the map.
   const row = document.createElement("div");
   row.className = "bottom-row";
   // The coordinate pills lead the row, so the dock follows them at the same spacing however wide they read.
@@ -82,15 +81,13 @@ export function createDock(ui, root, menu, refreshLayers) {
     addEventListener("resize", measure);
     measure();
   }
-  const extras = [...document.querySelectorAll(".topbar > :is(#share-view,.top-link,.locale-picker)")];
+  menu.append(...document.querySelectorAll(".topbar > :is(#share-view,.top-link,.locale-picker)"));
   // Follow keyboard shortcuts, map picks and programmatic selections as well as dock clicks.
   const observer = new MutationObserver((changes) => {
-    if (!active()) return;
     for (const { target } of changes) {
       if (target === drawer) {
         if (!drawer.hidden) {
-          const id = document.querySelector('.rail-button[aria-expanded="true"]')?.dataset.id;
-          pane = id === "context" ? "inspect" : id || "drawer";
+          pane = drawerPane();
         } else if (!["layers", "tools"].includes(pane)) pane = "";
       } else if (target === info || (target.parentElement === panels && target.matches(extra))) {
         if (!target.hidden) {
@@ -101,29 +98,23 @@ export function createDock(ui, root, menu, refreshLayers) {
       paint();
     }
   });
-  observer.observe(drawer, { attributes: true, attributeFilter: ["hidden"] });
+  observer.observe(drawer, { attributes: true, attributeFilter: ["hidden", "data-panel"] });
   observer.observe(panels, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
   document.addEventListener("pointerdown", ({ target }) => {
     if (!menu.hidden && !menu.contains(target) && !dock.contains(target)) open("");
   });
   document.addEventListener("keydown", (event) => {
-    if (!active() || event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
     if (!menu.hidden) open("");
   });
   root.querySelector(".side-close").onclick = () => open("");
   return {
     open,
+    get pane() { return pane; },
     show() {
-      menu.append(...extras);
       inspect = hasDetails();
-      pane = drawer.hidden ? "layers" : "drawer";
+      pane = drawer.hidden ? "layers" : drawerPane();
       paint();
-    },
-    hide() {
-      document.querySelector(".topbar").append(...extras);
-      menu.hidden = true;
-      delete body.dataset.pane;
-      body.classList.remove("has-inspector");
     },
     count(n) { dock.firstChild.dataset.count = n || ""; },
   };

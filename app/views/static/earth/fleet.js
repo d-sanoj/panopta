@@ -25,9 +25,32 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
   let busy = false;
   let trailing = 0;
 
+  function restoreIcon(slot) {
+    if (!slot.billboard || slot.billboard.isDestroyed?.()) return;
+    slot.billboard.show = true;
+    slot.billboard.translucencyByDistance = slot.originalFade;
+  }
+
+  // Only touch the bounded pool of nearby models. Leave icon colours and
+  // spotlight opacity alone, and never hide an icon before its mesh is ready.
+  const iconFade = new Cesium.NearFarScalar(range * 0.65, 0, range, 1);
+  scene.preRender.addEventListener(() => {
+    for (const slot of slots) {
+      if (!slot.key || !slot.model.ready || slot.billboard.isDestroyed?.()) continue;
+      const distance = Cesium.Cartesian3.distance(viewer.camera.positionWC, slot.billboard.position);
+      const alpha = Math.max(0, Math.min(1, (range - distance) / (range * 0.35)));
+      if (slot.alpha === alpha) continue;
+      slot.alpha = alpha;
+      slot.model.color = Cesium.Color.WHITE.withAlpha(alpha);
+      slot.billboard.translucencyByDistance = iconFade;
+      slot.billboard.show = alpha < 1;
+    }
+  });
+
   function release(slot) {
-    if (slot.billboard && !slot.billboard.isDestroyed?.()) slot.billboard.show = true;
+    restoreIcon(slot);
     slot.key = null;
+    slot.alpha = null;
     slot.billboard = null;
     if (slot.model) slot.model.show = false;
   }
@@ -77,11 +100,13 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
             }
           }
         }
-        // A newer layer refresh may have replaced the icon; always hide the current one.
-        if (slot.billboard && slot.billboard !== billboard && !slot.billboard.isDestroyed?.()) slot.billboard.show = true;
+        if (slot.billboard !== billboard) {
+          restoreIcon(slot);
+          slot.billboard = billboard;
+          slot.originalFade = billboard.translucencyByDistance;
+          slot.alpha = null;
+        }
         slot.key = key;
-        slot.billboard = billboard;
-        billboard.show = false;
         const [lon, lat] = feature.geometry.coordinates;
         const { height, heading, scale } = place(p, lon, lat, slot);
         const hpr = new Cesium.HeadingPitchRoll(heading, 0, 0);

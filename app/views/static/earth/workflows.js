@@ -1,4 +1,5 @@
 import { distanceKm, getJSON } from "./net.js";
+import { control } from "./controls.js";
 
 function node(tag, text) {
   const element = document.createElement(tag);
@@ -19,15 +20,15 @@ export function createWorkflows({ api, earth, layers, inspect }) {
   const panel = node("section");
   panel.className = "viewport-context";
   const form = node("form");
-  const method = node("select");
+  const method = control("workflow.method", node("select"));
   method.setAttribute("aria-label", "Workflow");
   method.className = "filter";
   method.add(new Option("Next satellite passes", "passes"));
   method.add(new Option("Public cameras near the view", "cameras"));
-  const source = node("select");
+  const source = control("workflow.source", node("select"));
   source.className = "filter";
   source.setAttribute("aria-label", "Camera source");
-  const parameter = node("input");
+  const parameter = control("workflow.value", node("input"));
   parameter.className = "filter";
   parameter.type = "number";
   parameter.required = true;
@@ -37,9 +38,9 @@ export function createWorkflows({ api, earth, layers, inspect }) {
   const status = node("p");
   status.className = "drawer-note";
   status.setAttribute("role", "status");
-  const runButton = node("button", "Run at map center");
+  const runButton = control("workflow.run", node("button", "Run at map center"));
   runButton.className = "button is-primary";
-  const cancel = node("button", "Cancel");
+  const cancel = control("workflow.cancel", node("button", "Cancel"));
   cancel.type = "button";
   cancel.className = "button";
   cancel.hidden = true;
@@ -67,7 +68,7 @@ export function createWorkflows({ api, earth, layers, inspect }) {
     records.replaceChildren(...run.rows.map((row) => {
       const item = node("li");
       if (row.open) {
-        const open = node("button", row.label);
+        const open = control("workflow.result", node("button", row.label));
         open.type = "button";
         open.className = "link";
         open.onclick = row.open;
@@ -84,7 +85,7 @@ export function createWorkflows({ api, earth, layers, inspect }) {
     runs = [run, ...runs].slice(0, 12);
     history.replaceChildren(...runs.map((entry) => {
       const row = node("li");
-      const button = node("button", entry.title);
+      const button = control("workflow.history", node("button", entry.title));
       button.type = "button";
       button.className = "link";
       button.addEventListener("click", () => render(entry));

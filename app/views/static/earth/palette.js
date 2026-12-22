@@ -14,7 +14,7 @@ const FAMILIES = {
   "Cameras": ["#f472b6", "#fb7185", "#e879f9"],
   "Society": ["#fb923c", "#f43f5e", "#a78bfa", "#2dd4bf"],
   "News": ["#facc15", "#fdba74"],
-  "Live TV & radio": ["#e879f9", "#f0abfc", "#c084fc"],
+  "Live radio & streams": ["#e879f9", "#f0abfc", "#c084fc"],
   "Street-level imagery": ["#38bdf8"],
   "Maps & imagery": ["#94a3b8"],
 };

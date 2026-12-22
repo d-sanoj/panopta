@@ -183,13 +183,14 @@ export function lineStyle(properties = {}, layerColor = "#cccccc") {
   if (draw === "rail") {
     const kind = properties._kind;
     const minor = Boolean(properties._service) || ["industrial", "military", "test"].includes(properties._usage);
-    if (properties._tunnel || kind === "subway") return { color: "#8e949c", width: 2, dash: 10, casing: null };
-    if (kind === "tram") return { color: "#b25a5a", width: 2, dash: 0, casing: null };
-    if (kind === "construction") return { color: "#9aa0a6", width: 2, dash: 6, casing: null };
+    if (properties._tunnel || kind === "subway") return { color: "#8e949c", width: 1, dash: 10, casing: null };
+    if (kind === "tram") return { color: "#c67d74", width: 1, railStroke: true, alpha: 0.85, dash: 0, casing: null };
+    if (kind === "construction") return { color: "#9aa0a6", width: 1, dash: 6, casing: null };
     const tracks = Number(properties._tracks) || 1;
     // A single stroke keeps parallel routes legible without alternating high-contrast bands.
-    return { color: minor ? "#beaa91" : "#efc181", width: minor ? 1 : tracks > 1 ? 2.25 : 1.6,
-      dash: 0, casing: null, alpha: minor ? 0.74 : 0.94 };
+    return { color: minor ? "#b8b0a2" : "#e1c69e", width: minor ? 0.85 : tracks > 1 ? 1.65 : 1.25,
+      railStroke: true,
+      dash: 0, casing: null, alpha: minor ? 0.65 : 0.88 };
   }
   if (draw === "bus") return { color: properties._tint || layerColor, width: 3.5, dash: 0, casing: "#ffffff", casingWidth: 6.5 };
   if (draw === "ferry") return { color: "#6fc3ff", width: 2.5, dash: 16, casing: null };
