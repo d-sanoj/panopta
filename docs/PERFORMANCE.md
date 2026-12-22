@@ -4,6 +4,10 @@ One run of `scripts/perf.py` on the development machine. It's a reference for co
 machine, not a hardware requirement. Feeds change minute to minute, so feature counts and activation times
 move with the upstreams as well as with the code.
 
+> **Dated record (10 December 2026).** These numbers have not been measured again since. The Noto scene pack in
+> the Scenes table was removed with the Director panel on December 22, so that row cannot be repeated, and
+> `scripts/perf.py` no longer measures it. Rerun the script (below) for a current baseline.
+
 | Setting | Value |
 | --- | --- |
 | Captured | 2026-12-10T16:30:45+00:00 |
@@ -68,7 +72,7 @@ How to read it:
   rate is unchanged under it.
 - **Thermal optics** (a post-process shader) costs nothing measurable.
 - **Layers by location.** Cameras and some ships load only around the view, so the script measures a fixed
-  set (London cameras, Baltic AIS). AISStream is not used.
+  set (London cameras, Baltic AIS). AISStream is not used (it left the catalog on December 22).
 
 ## Rerun
 

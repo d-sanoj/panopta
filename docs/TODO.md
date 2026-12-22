@@ -36,7 +36,7 @@ Follow-ups this tier surfaced:
 - [ ] Shade relief tiles in a worker: they cost about 10 FPS while moving (PERFORMANCE.md).
 - [ ] HackRF One in the browser SDR (only RTL-SDR is supported).
 - [ ] Try the SDR with a real dongle, and Liveuamap and Street View with real keys, when the owner has them.
-- [ ] Owner's design pass over the placeholder panels (SDR, Street View consent, sonar, pack cards).
+- [ ] Owner's design pass over the placeholder panels (SDR, Street View consent, sonar).
 
 ## Open data round (December 13)
 
@@ -71,7 +71,8 @@ Follow-ups:
 
 ## 0. Housekeeping
 
-- [ ] Commit the uncommitted work listed in HANDOFF "State at handoff" (only when the owner asks).
+- [x] Commit the uncommitted work listed in HANDOFF "State at handoff" (committed and pushed to
+      `duetedits_feature` by December 22).
 - [ ] Re-audit `FEATURES.md` against the 3D globe (its rows predate removing the 2D page); mark what is
       really in the globe now.
 
@@ -145,8 +146,9 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 
 ## 6. Map library
 
-- [x] Search and filter 96 catalog entries, with attribution, terms and coverage. Enable 54 entries
-      by default through imagery and feature adapters. Verify GSI imagery, EPA, NOAA and Smithsonian data.
+- [x] Search and filter the map library's catalog entries, with attribution, terms and coverage, and enable them
+      by default through imagery and feature adapters (96 and 54 at first; 94 entries, 93 shown by default, since
+      December 22). Verify GSI imagery, EPA, NOAA and Smithsonian data.
 - [ ] Add specialized renderers for the remaining eligible datasets and terrain packs. Verify per-source
       legends, regional coverage, date options, and eligibility before promoting entries.
 
@@ -184,6 +186,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
       least es, fr, de, hi, ja, zh-CN, ar (right-to-left). The assistant answers in the interface language.
       `scripts/extract_strings.py` rebuilds the catalogue and reports coverage;
       `scripts/translate_strings.py` fills gaps with Gemini and caches them in `i18n/<locale>.json`.
+      All 14 locales were complete on December 22 (1,378 strings each).
 
 ## 11. Rendering robustness
 

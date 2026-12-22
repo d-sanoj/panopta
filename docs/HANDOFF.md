@@ -2,17 +2,21 @@
 
 Written December 2026 so another agent (Codex) can continue without the earlier conversations.
 Start with `AGENTS.md` (rules and commands), then this file, then `docs/TODO.md` (the work queue).
+Last brought up to date on December 22, 2026. Dated reviews and earlier handoffs are in `docs/archive/`; read
+them as history, not as the current state.
 
 ## What the product is
 
-A browser globe at `/` (CesiumJS, real terrain and imagery) showing live public data: about 160 layers
-(aircraft, ships, satellites, weather, quakes, fires, cameras, news, TV, radio, infrastructure, transit),
+A browser globe at `/` (CesiumJS, real terrain and imagery) showing live public data: about 400 layers
+(aircraft, ships, satellites, weather, quakes, fires, cameras, news, radio, infrastructure, transit, rail,
+routes and trails; `GET /api/v1/layers` lists them, with data, tile and reference rows told apart by `mode`),
 plus tools: an AI assistant, recent satellite imagery, an imagery time machine with a swipe compare,
 directions, traffic simulation, weather animation, camera
 viewsheds and the Sun, Moon and planets at true positions. The owner's goal is parity with the best open
 globes. Panopta keeps its FastAPI and Cesium architecture. The Data Library adapts the upstream catalog
-under its MIT notice and preserves provider terms. `FEATURES.md` predates the removal of the old 2D page.
-See `docs/TODO.md` for current parity status.
+under its MIT notice and preserves provider terms. `FEATURES.md` still has rows written for the old 2D
+(MapLibre) page; re-auditing it against the globe is an open item in `docs/TODO.md`, which also has the
+current parity status.
 
 ## December 9 integration
 
@@ -83,7 +87,7 @@ Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke
 | 16 Drone airspace | c33cd26 | FAA layers and `/drone-airspace/check` ("Can I fly here?", U), DC FRZ and SFRA rules. |
 | 17 Sea marks and pistes | 4493e3c | Verified over Rotterdam and Zermatt; ODbL and CC BY-SA credits. |
 | 18 First-run missions | fda74a5 | Removed December 22: the "Where to start" card no longer shows on a first visit. |
-| 19 Command bar | 6357402 | Removed: `commands.js` read plain commands without a model. Every request now goes to the AI (see the Director below). |
+| 19 Command bar | 6357402 | Removed: `commands.js` read plain commands without a model. Every request now goes to the AI (see The assistant below). |
 | 20 Radio tuner | d2d189f | `radiotuner.js`: the Live radio stations in view on a dial with tuning static; R, [ and ]. |
 | — | c8b7cbd | Fix: Live radio skips Radio Browser mirrors that answer with an empty list (it was empty for 12 h). |
 | 21 CCTV gizmo | 4d3cd29 | `cctvgizmo.js`: drag rings, arrows and knobs on a camera to set heading, pitch, position, mast, range and FOV. |
@@ -91,8 +95,9 @@ Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke
 Placeholder look for every new panel (tuner, gizmo, drone check, awareness panel); the owner decides
 the design.
 
-ISS telemetry stays off on this server (the relay was checked live with a script). New UI strings since
-item 9 are English until `scripts/translate_strings.py` runs again.
+ISS telemetry was off at first; since December 22 it is on by default for personal use. All 14 locales were
+completed on December 22 (every string in `en.json`); new strings stay English until they are translated
+(`scripts/extract_strings.py` reports coverage).
 
 ## Parity, Tier 3 (December 10)
 
@@ -114,9 +119,10 @@ unless the owner adds a key; every key path has a daily or per-hour cap and read
 | Boot sequence | 3c46478 | `boot.js`: timed stages, slow-stage hints, readable failures; `#splash[data-stage]`, `--boot-progress` for styling. |
 | Translations | 23694ce | 114 new strings; all 14 locales at 851/851 (machine translation). |
 
-Placeholder look for every new panel (SDR panel, Street View consent, sonar, packs cards); the owner decides the
-design. The boot sequence adds no markup or CSS: the owner's own splash and monogram work (uncommitted
-`earth.html`, `earth.css`, `panopta-monogram.webp`) was left as it is and is not in any of these commits.
+Placeholder look for every new panel (SDR panel, Street View consent, sonar); the owner decides the design.
+The boot sequence adds no markup or CSS: the owner's own splash work was left as it is. The logo is now
+`earth/panopta.svg` and `earth/panopta-loading.svg`; the unused `panopta-monogram.webp` was deleted on
+December 22.
 
 Not verified, and why:
 - Real hardware and paid services: no RTL-SDR dongle is attached (the decoder was checked on reference
@@ -196,6 +202,38 @@ Traps found this round:
 - ERDDAP's WMS 1.1.1 wants `srs=EPSG:4326` with a lon/lat bbox: the template token `{bbox-epsg-4326}` makes
   `layers.js` use a geographic tiling scheme.
 
+## December 18 to 22 (branch `duetedits_feature`)
+
+- **Assistant rebuilt** around a tool loop on the open map (the same tools for typed requests, voice and MCP);
+  see [Assistant workspace](ASSISTANT-WORKSPACE.md).
+- **Buildings** stand on the drawn ground (`building-ground.js`), heights come from data before guesses
+  (`estimateHeights` in `building-mesh.js`), and the destination's buildings are prepared during a flight.
+- **Layout:** desktop only; glass pill rows at the top and bottom edges, one bar for search and the assistant,
+  the workspace dock and map controls in one row. New logo (`panopta.svg`, curling `panopta-loading.svg`;
+  `busy.js` curls the corner mark while something loads).
+- **Bundled data refresh** (`app/services/refresh/`, status at `GET /api/v1/data/refresh`): cities, airports,
+  landmarks, cameras, transit feeds and the map library's provider checks are rebuilt into `.cache/data`.
+- **New map layers:** rail (OpenStreetMap, BTS, OpenRailwayMap styles), airfields and runways, bus and ferry
+  routes, FAA airspace, pipelines, cables, official boundaries, Waymarked Trails, CyclOSM, OpenTopoMap and the
+  World Bank shipping density map (`feeds/ways.py`, `feeds/gtfs_routes.py`, drawn by `ways.js`).
+- **Count and average views** are nested round bubbles on a fixed tile grid that split as you zoom.
+- **Removed on December 22:** the classic layers bar (the topic sidebar is the only one), the 11 iptv-org TV
+  layers, the Director panel (drawings, camera tours, scene packs, scene files), Stories and the six guided
+  tours, the first-visit "Where to start" card, and the AISStream, APRS, Grid carbon worldwide and duplicate
+  NYC and Florida camera rows. Share links and the orbit key use `scenes.js`. `tests/test_removed_director.py`
+  keeps the removed code out.
+- **Fixes from the December 22 review:** G-AIRMETs, landslides (NASA COOLR map service), meteorites (a saved
+  copy in `app/data/meteorites.csv.gz`), upstream errors that name their cause and are remembered briefly,
+  German motorways and ocean gliders answering in parts, Tor relays counted per country.
+- **Personal-use layers:** the reference rows held back only by non-commercial licences or missing terms are
+  now working layers (bird song, OONI, magnetic observatories, neutron monitors, hydrothermal vents, weather
+  stations, whale buoys, food insecurity, gravitational waves), plus ISS telemetry, Wikimedia ship photos,
+  Overture places and a Re:Earth terrain choice. Data Library entries that wait for an operator opt-in are on
+  by default (`MAP_LIBRARY_OPT_IN` narrows them).
+- **Housekeeping:** all 14 interface languages complete; the keys panel names the real cost of each key
+  (OpenAI is paid per use; Gemini has a free tier); Python packages updated (FastAPI 0.168, sse-starlette 4,
+  pyarrow 27); the unused Cesium builds (`Cesium.js`, `index.cjs`) and `panopta-monogram.webp` removed.
+
 ## CI/CD (December 11)
 
 Workflows live in `.github/workflows/`; the README's "CI and releases" table says what runs where.
@@ -207,8 +245,9 @@ Workflows live in `.github/workflows/`; the README's "CI and releases" table say
 - On GitHub Actions the smoke runner writes `::error` annotations and a results table to the job summary.
 - Lint rules are in `pyproject.toml` `[tool.ruff]`: mistakes only (pyflakes, bugbear, syntax), not style.
 - The Dockerfile's uv must read `uv.lock` (format revision 5 needs uv 0.13 or later).
-- Not run yet on GitHub: nothing has been pushed. The first run may surface runner differences (fonts,
-  software WebGL timing) in the core smoke checks; the job uploads screenshots and the server log.
+- The workflows trigger only for `main` (push, pull request, schedule). Work on `duetedits_feature` is not
+  checked by them until it reaches `main`. On December 22 the latest nightly end-to-end and Security runs on
+  `main` had failed; their logs are on the repository's Actions page.
 
 ## Architecture
 
@@ -270,7 +309,7 @@ are one action, `show_on_map`. The plan step fills in a small search; `POST /ass
 (`layers.pin`), hides the other data layers until the results close, and always flies there: one
 flight is followed, several are listed. The search plan is data: the server runs nothing from it.
 
-**Control catalog.** Every button, switch, slider, list and field carries `data-control="<id>"`, its name in `app/views/static/earth/control-catalog.js` (tagged with `control(id, node)` from `controls.js`, or a `"data-control"` attribute). Each entry says what the control does, what using it takes, and which assistant actions already do the same. `tests/js/controls.test.mjs` fails when a control has no name, a name has no entry, or an entry names an action that does not exist; the smoke check `every_control_is_named` does the same on screen. `node scripts/controls_report.mjs` writes `docs/CONTROLS.md`, the list of what the assistant cannot operate yet. This is phase 1 of the hands-free assistant: later phases let a director agent and its task agents operate any control by name.
+**Control catalog.** Every button, switch, slider, list and field carries `data-control="<id>"`, its name in `app/views/static/earth/control-catalog.js` (tagged with `control(id, node)` from `controls.js`, or a `"data-control"` attribute). Each entry says what the control does, what using it takes, and which assistant actions already do the same. `tests/js/controls.test.mjs` fails when a control has no name, a name has no entry, or an entry names an action that does not exist; the smoke check `every_control_is_named` does the same on screen. `node scripts/controls_report.mjs` writes `docs/CONTROLS.md`, the list of what the assistant cannot operate yet. The assistant operates these controls by name through the Operator (see The page's dispatcher below).
 
 **The page's dispatcher.** Every request goes to the AI when one is ready; nothing decides in front of it (no phrase tables, keyword commands or word matching; the owner's rule). `dispatch.js` is the one way a checked plan, a voice session or a connected app reaches the page: an action from the server's list (`GET /assistant/actions`) with the arguments that list allows, or a control from the catalog through the Operator (`agent-operator.js`), which opens the control's panel, refuses controls the catalog leaves to the person and holds confirm controls until a later request. The search box (`searchbox.js`) puts a result first only when its name is what was typed and otherwise offers the assistant first, and a hands-free conversation ends when the AI calls `stop_listening`, however the person says it. Tests: `tests/js/agents.test.mjs`, `tests/js/plan.test.mjs`, `tests/test_model.py`, smoke `a_plan_can_only_do_listed_things`, `without_ai_only_places_and_switches`, `two_countries_are_one_answer` and `agent_understands_misspellings` (real local model).
 
@@ -299,10 +338,24 @@ which is why 3D cities outside well-mapped OSM areas look flat.
 
 ## State at handoff
 
-- Last commit on `main`: 3e66f76 (3D traffic and satellite models), pushed.
-- **Uncommitted**: traffic as 3D models only (no dots), the open data sources above, and the CI workflows in
-  `.github/workflows/`.
-- Earlier work, since committed:
+- Work happens on `duetedits_feature`, which is pushed to GitHub. On December 22 it was 53 commits ahead of
+  `main` and nothing behind; `main` was last changed on December 13 (7f6256c, "Improve globe navigation and
+  terrain detail"). Commit and push only when the owner asks (`AGENTS.md`).
+- The `.mcp.json` file on the owner's machine holds a private path and `.env` holds keys: never commit either.
+- Still open from the December 19 handoff (`docs/archive/HANDOFF-2026-12-19.md`):
+  - 3D buildings: the sinking and jumping were fixed on December 20, but its "done when" check (screenshots at
+    1,200, 300 and 69 m in Miami Gardens, a downtown, San Francisco and Hyderabad, with and without the Cesium
+    key) has no recorded result.
+  - The assistant said there is no traffic simulation (it is the `traffic_simulation` action, not a layer).
+    `find_capability` now lists `other_kinds_that_fit`; whether `look_at_map` reports a running simulation was
+    not rechecked.
+  - The full assistant question sets (`scripts/assistant_eval.py`) have never been completed, and realtime voice
+    has only been tried with a stand-in.
+- Not checked in a browser on December 22: the completed translations, the removal of the unused Cesium builds
+  and the package updates (the Python and browser-module unit tests pass; `scripts/smoke.py` was not run).
+  In a sandbox without free network, `tests/test_capabilities.py::test_a_connected_app_gets_the_tools_and_uses_them_on_that_map`
+  hangs both before and after the package update; it passed in the December 22 review's run.
+- Earlier work (December 9 to 11), since committed:
   - `/places`: Photon and OpenStreetMap Nominatim in parallel (first with results wins, 7 s cap each),
     `near=lat,lon` ranking, 404 JSON when nothing matches; `FeedError` messages kept through the cache.
   - `app/main.py`: catch-all exception handler that answers JSON (no bare text 500s).

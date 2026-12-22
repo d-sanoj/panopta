@@ -1,7 +1,8 @@
 # Panopta: instructions for coding agents
 
 Panopta is a live 3D globe (FastAPI + CesiumJS) of aircraft, ships, satellites, weather, hazards, cameras,
-news and imagery, driven by an AI assistant. Repo: `github.com/d-sanoj/panopta` (private), branch `main`.
+news and imagery, driven by an AI assistant. Repo: `github.com/d-sanoj/panopta` (GitHub showed it as public on
+December 22, 2026). The default branch is `main`; current work happens on `duetedits_feature`.
 Read `docs/HANDOFF.md` for the architecture and current state, and `docs/TODO.md` for the work queue.
 
 ## Run

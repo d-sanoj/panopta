@@ -1,5 +1,11 @@
 # Panopta branch review
 
+> **Archived December 22, 2026.** A review of commit 49314ce from December 18. Much of what it describes has changed:
+> the AI Director it recommends keeping (`agent-director.js`) was replaced by the assistant rebuild on December 19,
+> and the Director panel, Stories, the guided tours and the TV layers were removed on December 22. Read it as history.
+> The current state is in `docs/HANDOFF.md`; the source inventory beside it (`source-audit-49314ce.csv`) is from
+> the same day.
+
 Reviewed 18 December 2026 • duetedits_feature • 49314ce • working tree initially clean
 
 **First priority — make map actions verifiable.** The globe, feeds and local model are already capable of useful work. In the most important test the assistant made four plausible claims while failing the requested outcome four times. Fix the contract between the assistant and the globe before increasing model size or adding more controls.

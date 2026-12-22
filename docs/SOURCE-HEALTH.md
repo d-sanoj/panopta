@@ -1,5 +1,25 @@
 # Source health
 
+> **Dated record (checked December 22, 2026).** This run is from 19 December and was not repeated: the machine that
+> brought the docs up to date could not reach most upstream hosts, so a new run there would only have measured its
+> own network. Since this run:
+> - **Added and not yet asked (28):** data layers `osm-railways`, `us-rail-network`, `bus-routes`, `osm-bus-routes`,
+>   `ferry-routes`, `airfields`, `runways`, `osm-airfields`, `us-airspace`, `pipelines`, `osm-cables`,
+>   `official-boundaries`; tile layers `railway-map`, `railway-speeds`, `railway-electrification`, `railway-signals`,
+>   `railway-gauges`, `hiking-routes`, `cycling-routes`, `mtb-routes`, `riding-routes`, `skating-routes`,
+>   `winter-routes`, `cycling-map`, `topo-map`, `shipping-density`; reference rows `transitland-routes` and
+>   `openaip-airspace` (need a key).
+> - **Now data layers, listed below as "Not asked" (15):** `bird-song`, `commons-ships`, `food-security`,
+>   `gravitational-waves`, `hydrothermal-vents`, `internet-censorship`, `library-amsterdam-traffic-cameras`,
+>   `library-imf-portwatch-chokepoints`, `library-imf-portwatch-disruptions`, `magnetic-observatories`,
+>   `nasa-isslive`, `neutron-monitors`, `overture`, `weather-stations`, `whale-buoys`.
+> - **Changed since (fixed on December 22):** `g-airmets`, `landslides`, `meteorites` (now a bundled copy),
+>   `autobahn`, `ocean-gliders`, `tor-relays`, `ports`, `water-quality-samples`.
+> - **Removed:** `ais`, `aprs`, `carbon-worldwide`, `library-cctv-florida-fl511`, `library-cctv-nyc-dot`.
+>
+> Rerun `uv run python scripts/source_health.py` against a running server on a machine with normal internet access
+> to replace this file.
+
 Asked through the app on 19 December 2026, 02:39 UTC by `scripts/source_health.py`. One request per layer, so a failure can be a passing one.
 Layers that work around a point were asked in the middle of their area, or in New York when the catalog gives none.
 
