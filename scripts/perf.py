@@ -41,7 +41,6 @@ LAYERS = [
 SCENES = [
     ("Sonar sweep over aircraft", "flights", "window.earth.sonar.set(true)", "window.earth.sonar.set(false)"),
     ("Shaded relief (Mapterhorn)", "library-mapterhorn-terrain", None, None),
-    ("Noto scene pack", None, "window.earth.director.openPack('noto-2024')", "window.earth.director.packs.clear()"),
     ("Thermal optics", None, "window.earth.optics.set('thermal')", "window.earth.optics.set('off')"),
 ]
 
@@ -86,13 +85,13 @@ def settle(page, timeout_s=30):
 
 def startup(browser, base):
     context = browser.new_context(viewport=VIEWPORT)
-    context.add_init_script("try { localStorage.setItem('panopta.firstRun.hide', '1'); localStorage.removeItem('panopta.sonar'); } catch {}")
+    context.add_init_script("try { localStorage.removeItem('panopta.sonar'); } catch {}")
     page = context.new_page()
     page.add_init_script(PROBE)
     client = context.new_cdp_session(page)
     client.send("Network.setCacheDisabled", {"cacheDisabled": True})
     started = time.perf_counter()
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=60000)
     ready = round((time.perf_counter() - started) * 1000)
     settled = ready + settle(page)
@@ -106,9 +105,9 @@ def startup(browser, base):
 
 def fresh_page(browser, base, query=""):
     context = browser.new_context(viewport=VIEWPORT)
-    context.add_init_script("try { localStorage.setItem('panopta.firstRun.hide', '1'); localStorage.removeItem('panopta.sonar'); } catch {}")
+    context.add_init_script("try { localStorage.removeItem('panopta.sonar'); } catch {}")
     page = context.new_page()
-    page.goto(f"{base}/?welcome=0{query}", wait_until="domcontentloaded")
+    page.goto(f"{base}/?{query}", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=60000)
     settle(page)
     return context, page
@@ -132,7 +131,7 @@ def activate(browser, base, layer_id):
 
 
 def scene(browser, base, layer_id, start, stop):
-    context, page = fresh_page(browser, base, f"&layers={layer_id}&c=46.4,8.6,8,0,0" if layer_id == "library-mapterhorn-terrain" else (f"&layers={layer_id}" if layer_id else ""))
+    context, page = fresh_page(browser, base, f"layers={layer_id}&c=46.4,8.6,8,0,0" if layer_id == "library-mapterhorn-terrain" else (f"layers={layer_id}" if layer_id else ""))
     try:
         if layer_id:
             page.wait_for_function(f"['ok','stale'].includes(window.earth.layers.state({json.dumps(layer_id)})?.status)", timeout=90000)

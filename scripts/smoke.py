@@ -136,7 +136,7 @@ def keyless_earth_space_layers(base, page, ctx):
         "note": "New observations pending confirmation.", "rows": [{"name": "Test candidate",
             "detail": "12 observations · NEO score 90", "url": "https://cneos.jpl.nasa.gov/scout/"}]}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=32.7,-97.2,450,0,0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&c=32.7,-97.2,450,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         assert not fetched
         row = find_layer(page, "Meteor tracks · recent archive")
@@ -178,7 +178,7 @@ def runways_and_raised_rail_track(base, page, ctx):
     tracks = [line([[-0.2160, 51.5230 + d], [-0.2060, 51.5236 + d]], _draw="rail", _kind="rail", _gauge=1.435) for d in (0, 0.00004)]
     patterns = [serve_features(page, "runways", [runway, grass]), serve_features(page, "osm-railways", tracks)]
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=51.4776,-0.4592,4,0,0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&c=51.4776,-0.4592,4,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=60000)
         page.evaluate("""() => { window.earth.layers.setLayer('runways', true);
             window.earth.earth.flyTo({ lon: -0.4380, lat: 51.4776, range: 700, pitch: -40, heading: 270, duration: 0 }); }""")
@@ -240,7 +240,7 @@ def bus_routes_airspace_and_map_overlays(base, page, ctx):
         for key in ("railway-map", "hiking-routes", "cycling-map", "topo-map", "shipping-density", "official-boundaries", "pipelines"):
             assert layers[key]["access"] == "Keyless", key
         assert layers["osm-railways"]["follow"] and layers["submarine-cables"].get("follow") is None
-        page.goto(base + "/?welcome=0&buildings=0&c=30.24,-97.70,60,0,0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&c=30.24,-97.70,60,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=60000)
         page.evaluate("""() => { window.earth.layers.setLayer('bus-routes', true); window.earth.layers.setLayer('us-airspace', true);
             window.earth.earth.flyTo({ lon: -97.70, lat: 30.05, range: 45000, pitch: -30, heading: 0, duration: 0 }); }""")
@@ -270,7 +270,7 @@ def ungrouped_satellite_layer(base, page, ctx):
             "properties": {"title": "Test ungrouped satellite", "Altitude (km)": 420, "NORAD ID": 12345},
         }]}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         row = find_layer(page, "Other working satellites")
         assert not page.get_by_text("Satellites · All active", exact=True).count()
@@ -302,7 +302,7 @@ def keyless_live_observations(base, page, ctx):
         "columns": ["Destination", "Scheduled", "Platform", "Status"],
         "rows": [["Gent-Sint-Pieters", "18:40 UTC", "4", "On time"]]}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=50.846,4.357,40,0,0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&c=50.846,4.357,40,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached")
         assert requests == []
         find_layer(page, "Belgian rail departures").get_by_role("checkbox").check()
@@ -409,7 +409,7 @@ def page_loads(base, page, ctx):
 @check
 def day_night_shading_is_off_until_asked_for(base, page, ctx):
     state = "() => { const { earth } = window.earth; return [earth.lighting, earth.nightClose, earth.globe.enableLighting, earth.globe.dynamicAtmosphereLighting]; }"
-    page.goto(base + "/?welcome=0", wait_until="domcontentloaded")
+    page.goto(base + "/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("() => window.earth?.assistant")
     # Street maps are never shaded; the satellite view from orbit is where day and night show.
@@ -533,7 +533,7 @@ def assistant_place(text, lat, lon, km, flies):
     def run(base, page, ctx):
         if not ctx["assistant"]:
             return "SKIP (no assistant key)"
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
         if not ready_ai(page):
             return "SKIP (the local AI is not ready)"
@@ -606,7 +606,7 @@ def selection_ring_stays_on_symbol(base, page, ctx):
     page.route(feed, answer)
     gaps = {}
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         for style in ("icon", "cluster"):
             for layer, (lon, lat, floor) in spots.items():
@@ -741,7 +741,7 @@ def library_formats(base, page, ctx):
     assert status == 200 and len(epc["features"]) > 500, (status, str(epc)[:200])
     assert {"CURRENT_ENERGY_RATING", "Color"} <= set(epc["features"][0]["properties"])
     # Terrarium tiles become shaded relief: the drawn tile is coloured, not the raw encoding.
-    page.goto(base + "/?welcome=0&c=46.4,8.6,8,0,0")
+    page.goto(base + "/?c=46.4,8.6,8,0,0")
     page.locator("#splash").wait_for(state="detached", timeout=25000)
     page.evaluate("window.earth.layers.setLayer('library-mapterhorn-terrain', true)")
     page.wait_for_timeout(6000)
@@ -1060,7 +1060,7 @@ def flight_imagery_stays_consistent(base, page, ctx):
     path = "**/api/v1/aircraft/abc123/track"
     page.route(path, lambda route: route.fulfill(json={"path": []}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=55.1935,87.7557,12,121,0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&c=55.1935,87.7557,12,121,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.evaluate("""() => {
           const { air, earth } = window.earth;
@@ -1113,7 +1113,7 @@ def flight_view_shows_landmarks(base, page, ctx):
     }"""
     try:
         for name, feet, knots, lon, lat in (("low", 2200, 170, -74.035, 40.66), ("cruise", 31000, 460, -74.2, 40.35)):
-            page.goto(base + "/?welcome=0&buildings=1", wait_until="domcontentloaded")
+            page.goto(base + "/?buildings=1", wait_until="domcontentloaded")
             page.locator("#splash").wait_for(state="detached", timeout=30000)
             page.evaluate("""([lon, lat, feet, knots]) => {
               window.earth.ui.setBasemap("dark", false);
@@ -1141,7 +1141,7 @@ def flight_view_shows_landmarks(base, page, ctx):
 
 @check
 def street_roads_stay_crisp(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("window.earth.ui.setBasemap('dark', false)")
     # Screen pixels per painted pixel over the visible street tiles; above 1 the roads are being enlarged.
@@ -1183,7 +1183,7 @@ def concise_feature_and_flight_details(base, page, ctx):
         [now - 4, 87.82, 55.19, 11887, 90],
     ]}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=55.19,87.7,13,90,0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&c=55.19,87.7,13,90,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.evaluate("""() => {
           const { select, air } = window.earth;
@@ -1475,7 +1475,7 @@ def transit_vehicle_trail(base, page, ctx):
 
 @check
 def city_buildings_upload_in_batches(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0&c=40.7505,-73.9880,15.0,320,54", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0&c=40.7505,-73.9880,15.0,320,54", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("""() => {
       const { earth, buildings, ui, Cesium } = window.earth;
@@ -1517,7 +1517,7 @@ def city_buildings_upload_in_batches(base, page, ctx):
 
 @check
 def nearby_building_bevels(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=1&c=51.505,-0.103,16.7,35,42", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=1&c=51.505,-0.103,16.7,35,42", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("""() => [...window.earth.buildings.tiles.values()].some(
       tile => tile.bevelAt && tile.primitive?.ready && tile.primitive.show && !tile.painting)""", timeout=45000)
@@ -1529,7 +1529,7 @@ def nearby_building_bevels(base, page, ctx):
 @check
 def miami_building_foundations(base, page, ctx):
     """A late terrain correction used to bury low houses near NW 20th Avenue."""
-    page.goto(f"{base}/?welcome=0&buildings=1&c=25.9257,-80.2336,18,329,70", wait_until="domcontentloaded")
+    page.goto(f"{base}/?buildings=1&c=25.9257,-80.2336,18,329,70", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     page.wait_for_function("""() => {
       const tile = window.earth.buildings.tiles.get("4540/6969");
@@ -1566,7 +1566,7 @@ def miami_building_foundations(base, page, ctx):
 @check
 def buildings_keep_to_the_ground_while_zooming(base, page, ctx):
     """Finer terrain used to rise over the buildings until the camera stopped: 17 m in San Francisco."""
-    page.goto(f"{base}/?welcome=0&buildings=1&c=37.7945,-122.415,14.5,0,45", wait_until="domcontentloaded")
+    page.goto(f"{base}/?buildings=1&c=37.7945,-122.415,14.5,0,45", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=60000)
     key = page.evaluate("""() => {
       const n = 2 ** 14, r = 37.7945 * Math.PI / 180;
@@ -1648,7 +1648,7 @@ def buildings_keep_to_the_ground_while_zooming(base, page, ctx):
 @check
 def building_heights_come_from_data(base, page, ctx):
     """Hyderabad's buildings were nearly all drawn 5 m tall: the street map's filler, taken for a height."""
-    page.goto(f"{base}/?welcome=0&buildings=1&c=17.4150,78.4350,16.6,20,58", wait_until="domcontentloaded")
+    page.goto(f"{base}/?buildings=1&c=17.4150,78.4350,16.6,20,58", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=60000)
     page.wait_for_function("""() => { const tiles = [...window.earth.buildings.tiles.values()];
       return tiles.some(t => t.primitive?.show) && !tiles.some(t => t.status === "loading"); }""", timeout=90000)
@@ -1671,7 +1671,7 @@ def building_heights_come_from_data(base, page, ctx):
 
 @check
 def street_buildings_on_uneven_terrain(base, page, ctx):
-    page.goto(f"{base}/?welcome=0&buildings=1&c=17.3728,78.4845,16.8,0,55")
+    page.goto(f"{base}/?buildings=1&c=17.3728,78.4845,16.8,0,55")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("window.earth.ui.setBasemap('dark', false)")
     page.wait_for_function("""async () => {
@@ -1728,7 +1728,7 @@ def overture_buildings(base, page, ctx):
 
 @check
 def procedural_residential_roofs(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=1&c=32.6594,-97.3831,16,25,47")
+    page.goto(base + "/?buildings=1&c=32.6594,-97.3831,16,25,47")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("window.earth.ui.setBasemap('esri', false)")
     page.wait_for_function("""() => [...window.earth.buildings.tiles.values()].some((tile) =>
@@ -1777,7 +1777,7 @@ def building_street_address(base, page, ctx):
 
     page.route(path, addresses)
     try:
-        page.goto(base + "/?welcome=0&c=32.75,-97.33,16,0,35", wait_until="domcontentloaded")
+        page.goto(base + "/?c=32.75,-97.33,16,0,35", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         # Keep the address test independent of remote building tiles and terrain.
         page.evaluate("""() => {
@@ -1999,7 +1999,7 @@ def procedural_city_detail(base, page, ctx):
 def sphere_landmark_display(base, page, ctx):
     try:
         page.emulate_media(reduced_motion="no-preference")
-        page.goto(f"{base}/?welcome=0&buildings=1&c=36.121244,-115.162067,15.4,35,0")
+        page.goto(f"{base}/?buildings=1&c=36.121244,-115.162067,15.4,35,0")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         sphere = """() => {
           const p = window.earth?.earth.scene.primitives;
@@ -2049,7 +2049,7 @@ def sphere_landmark_display(base, page, ctx):
 
 @check
 def designed_buildings_and_night_lighting(base, page, ctx):
-    page.goto(f"{base}/?welcome=0&buildings=1&c=39.77073,-86.1570453,16,25,0")
+    page.goto(f"{base}/?buildings=1&c=39.77073,-86.1570453,16,25,0")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     courthouse = """() => {
       const p = window.earth?.earth.scene.primitives;
@@ -2107,7 +2107,7 @@ def landmark_loading_accepts_a_cached_buildings_module(base, page, ctx):
 
     page.route(source, cached_buildings)
     try:
-        page.goto(f"{base}/?welcome=0&buildings=1&c=48.8582685,2.2945138,15.4,270,50", wait_until="domcontentloaded")
+        page.goto(f"{base}/?buildings=1&c=48.8582685,2.2945138,15.4,270,50", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.wait_for_function("""() => {
           const { earth, buildings } = window.earth;
@@ -2123,7 +2123,7 @@ def landmark_loading_accepts_a_cached_buildings_module(base, page, ctx):
 
 @check
 def eiffel_replaces_generated_tower(base, page, ctx):
-    page.goto(f"{base}/?welcome=0&buildings=0&c=48.8582685,2.2945138,15.4,270,50")
+    page.goto(f"{base}/?buildings=0&c=48.8582685,2.2945138,15.4,270,50")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     eiffel = """() => {
       const p = window.earth.earth.scene.primitives;
@@ -2219,7 +2219,7 @@ def landmark_model_refinement(base, page, ctx):
 
         page.on("response", observe)
         try:
-            page.goto(f"{base}/?welcome=0&buildings=1&c={position}", wait_until="domcontentloaded")
+            page.goto(f"{base}/?buildings=1&c={position}", wait_until="domcontentloaded")
             page.locator("#splash").wait_for(state="detached", timeout=30000)
             if "detail" in tiers:
                 page.evaluate("""() => {
@@ -2322,7 +2322,7 @@ def every_control_is_named(base, page, ctx):
       }
       return { seen: [...seen], unnamed, unknown };
     }"""
-    panels = ["active", "context", "navigate", "globe", "imagery", "library", "workflows", "director", "stories", "keys"]
+    panels = ["active", "context", "navigate", "globe", "imagery", "library", "workflows", "stories", "keys"]
     seen = set()
     page.goto(f"{base}/?c=51.5,-0.12,11,0,0", wait_until="domcontentloaded")
     page.wait_for_function("window.earth?.clockUI && window.earth.ui.sidebar", timeout=60000)
@@ -2534,39 +2534,8 @@ def sea_marks_and_pistes(base, page, ctx):
 
 
 @check
-def first_run_missions(base, page, ctx):
-    page.goto(f"{base}/?welcome=1", wait_until="domcontentloaded")
-    page.wait_for_function("window.earth?.firstRun?.isOpen", timeout=60000)
-    rules = page.evaluate("""async () => {
-          const { shouldShow } = await import('/static/earth/firstrun.js');
-          const store = (value) => () => ({ getItem: () => value, setItem() {} });
-          const none = store(null), yes = store('1'), broken = () => { throw new Error('SecurityError'); };
-          return { fresh: shouldShow({ search: '', hash: '', localStore: none, sessionStore: none }),
-            shared: shouldShow({ search: '?c=1,2,3', hash: '', localStore: none, sessionStore: none }),
-            story: shouldShow({ search: '', hash: '#play=ring-of-fire', localStore: none, sessionStore: none }),
-            hidden: shouldShow({ search: '', hash: '', localStore: yes, sessionStore: none }),
-            seen: shouldShow({ search: '', hash: '', localStore: none, sessionStore: yes }),
-            replay: shouldShow({ search: '?welcome=1&c=1,2', hash: '', localStore: yes, sessionStore: yes }),
-            off: shouldShow({ search: '?welcome=0', hash: '', localStore: none, sessionStore: none }),
-            privateMode: shouldShow({ search: '', hash: '', localStore: broken, sessionStore: broken }) };
-        }""")
-    expected = {"fresh": True, "shared": False, "story": False, "hidden": False, "seen": False, "replay": True, "off": False, "privateMode": True}
-    assert rules == expected, rules
-    page.screenshot(path=str(OUT / "first-run.png"))
-    result = page.evaluate("""async () => {
-      document.querySelector('[data-mission="sky"]').click();
-      await new Promise((r) => setTimeout(r, 1500));
-      return { open: window.earth.firstRun.isOpen, on: window.earth.layers.active().map((st) => st.layer.id),
-        seen: sessionStorage.getItem('panopta.firstRun.seen') };
-    }""")
-    assert not result["open"] and {"flights", "military-flights"} <= set(result["on"]) and result["seen"] == "1", result
-    page.evaluate("for (const id of ['flights', 'military-flights']) window.earth.layers.setLayer(id, false)")
-    return "show policy holds (share links, ?welcome, session and durable flags, private mode); Live sky mission turns its layers on"
-
-
-@check
 def radio_tuner(base, page, ctx):
-    page.goto(f"{base}/?welcome=0&layers=live-radio", wait_until="domcontentloaded")
+    page.goto(f"{base}/?layers=live-radio", wait_until="domcontentloaded")
     page.wait_for_function("window.earth?.radioTuner && window.earth.layers.states.length > 0", timeout=60000)
     rules = page.evaluate("""async () => {
       const { dialStations, tapeTicks } = await import('/static/earth/radiotuner.js');
@@ -2606,7 +2575,7 @@ def radio_tuner(base, page, ctx):
 
 @check
 def cctv_gizmo(base, page, ctx):
-    page.goto(f"{base}/?welcome=0&layers=hong-kong-cameras&c=22.2828,114.1575,15,0,50", wait_until="domcontentloaded")
+    page.goto(f"{base}/?layers=hong-kong-cameras&c=22.2828,114.1575,15,0,50", wait_until="domcontentloaded")
     page.wait_for_function("window.earth?.viewshed?.gizmo && window.earth.layers.features('hong-kong-cameras').length > 0", timeout=60000)
     math = page.evaluate("""async () => {
       const g = await import('/static/earth/cctvgizmo.js');
@@ -2658,41 +2627,8 @@ def cctv_gizmo(base, page, ctx):
 
 
 @check
-def scene_packs(base, page, ctx):
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=30000)
-    result = page.evaluate("""async () => {
-      const d = window.earth.director;
-      const tour = d.openPack('noto-2024');
-      await new Promise((r) => setTimeout(r, 11000));
-      const both = [...d.packs.active].sort();
-      const cards = [...document.querySelectorAll('.pack-card strong')].map((e) => e.textContent);
-      await tour;
-      const last = [...d.packs.active];
-      const quakes = window.earth.earth.viewer.dataSources.getByName('pack-noto-quakes')[0]?.entities.values.length;
-      const saved = d.snapshot();
-      // A changed file must be refused: same pack, wrong checksum.
-      const { readPack, checkPack } = await import('/static/earth/packs.js');
-      const tampered = { ...saved.packs[0], source: { ...saved.packs[0].source, sha256: '0'.repeat(64) } };
-      let refused = '';
-      try { await readPack(tampered); } catch (e) { refused = e.message; }
-      const inline = { id: 'mine', version: 1, format: 'geojson', title: 'Mine',
-        source: { adapter: 'inline', data: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [137, 37] }, properties: { title: 'x' } }] } },
-        attribution: { text: 'Me', license: 'CC0' }, placement: {} };
-      return { both, cards, last, quakes, savedPacks: saved.packs.length, shotPacks: saved.shots.map((s) => s.packIds),
-               refused, inlineOk: checkPack(inline).length === 0, badUrl: checkPack({ ...inline, attribution: { text: 'a', license: 'b', url: 'javascript:x' } }) };
-    }""")
-    assert result["both"] == ["noto-quakes", "noto-shaking"] and len(result["cards"]) == 2, result
-    assert result["last"] == ["noto-quakes"] and result["quakes"] > 50 and result["savedPacks"] == 2, result
-    assert "checksum" in result["refused"] and result["inlineOk"] and result["badUrl"], result
-    page.screenshot(path=str(OUT / "scene-packs.jpg"), type="jpeg", quality=80)
-    page.evaluate("window.earth.director.packs.clear()")
-    return f"Noto pack tour: {result['quakes']} quakes, heat map, per-shot packs, credits; tampered file refused"
-
-
-@check
 def cyber_sonar(base, page, ctx):
-    page.goto(f"{base}/?welcome=0&layers=flights", wait_until="domcontentloaded")
+    page.goto(f"{base}/?layers=flights", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("window.earth.layers.state('flights')?.features?.length > 100", timeout=60000)
     maths = page.evaluate("""async () => {
@@ -2740,7 +2676,7 @@ def ghostmaps(base, page, ctx):
 
 @check
 def browser_sdr(base, page, ctx):
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     # The decoder on reference messages, in the page (the same module the worker runs).
     decoded = page.evaluate("""async () => {
@@ -2776,7 +2712,7 @@ def browser_sdr(base, page, ctx):
 
 @check
 def matching_glass_toolbars(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0")
+    page.goto(base + "/?buildings=0")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     dock = page.get_by_role("navigation", name="Workspace")
     layout = dock.evaluate("""(dock) => {
@@ -2798,7 +2734,7 @@ def matching_glass_toolbars(base, page, ctx):
 def street_view(base, page, ctx):
     status, body = api(base, "/api/v1/streetview/nearest?lat=51.5&lon=-0.12")
     assert status in (200, 404, 503) and (status == 200 or "detail" in body), (status, body)
-    page.goto(f"{base}/?welcome=0&c=51.5007,-0.1246,17,0,0", wait_until="domcontentloaded")
+    page.goto(f"{base}/?c=51.5007,-0.1246,17,0,0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     # Keyless: both actions fit within a narrow drawer, even when the primary label wraps.
     if not page.evaluate("window.earth.earth.config.street_view_browser_key"):
@@ -2856,7 +2792,7 @@ def local_map_first_frame(base, page, ctx):
     cdp.send("Fetch.enable", {"patterns": [{"urlPattern": pattern} for pattern in patterns]})
     try:
         with page.expect_response(lambda response: response.ok and "NaturalEarthII/" in response.url, timeout=10000):
-            page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+            page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         # The loading screen waits for the finished view, but never longer than 10 s: with every remote
         # provider and the layer list withheld it still opens on the bundled map.
         page.locator("#splash").wait_for(state="detached", timeout=12500)
@@ -2877,7 +2813,7 @@ def sharp_orbital_imagery(base, page, ctx):
         "width": 1440, "height": 900, "deviceScaleFactor": 2, "mobile": False,
     })
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=30,-95,0,0,0")
+        page.goto(base + "/?buildings=0&c=30,-95,0,0,0")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.wait_for_function("window.earth?.earth")
         page.evaluate("""() => {
@@ -2903,7 +2839,7 @@ def sharp_orbital_imagery(base, page, ctx):
 
 @check
 def camera_view_presets(base, page, ctx):
-    page.goto(base + "/?welcome=0&c=32.75,-97.33,16,0,20")
+    page.goto(base + "/?c=32.75,-97.33,16,0,20")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("window.earth?.earth.globe.tilesLoaded")
     page.evaluate("""() => {
@@ -2955,7 +2891,7 @@ def camera_view_presets(base, page, ctx):
 
 @check
 def camera_tilt_and_street_level(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=1&c=51.5079,-0.1280,16,0,20")
+    page.goto(base + "/?buildings=1&c=51.5079,-0.1280,16,0,20")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("window.earth?.earth.globe.tilesLoaded")
     page.evaluate("""() => {
@@ -3019,7 +2955,7 @@ def ships_become_models_and_an_empty_sea_rests(base, page, ctx):
     pattern = "**/api/v1/layers/wa-ferries/features*"
     page.route(pattern, lambda route: route.fulfill(json=ships))
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=47.60,-122.444,13,0,40", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&c=47.60,-122.444,13,0,40", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.wait_for_function("window.earth?.earth.globe.tilesLoaded && window.earth.earth.governor.rate === 0", timeout=60000)
         page.evaluate("window.earth.layers.setLayer('wa-ferries', true)")
@@ -3046,7 +2982,7 @@ def still_water_and_no_trees(base, page, ctx):
     assert status == 404, status
     requests = []
     page.on("request", lambda request: requests.append(request.url))
-    page.goto(base + "/?welcome=0&buildings=0&c=25,-46,12,0,40", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0&c=25,-46,12,0,40", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("window.earth?.earth.globe.tilesLoaded", timeout=30000)
     state = page.evaluate("""() => {
@@ -3067,7 +3003,7 @@ def still_water_and_no_trees(base, page, ctx):
 
 @check
 def wheel_zoom_refines_immediately(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0&c=41.88,-87.63,4,0,0")
+    page.goto(base + "/?buildings=0&c=41.88,-87.63,4,0,0")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("window.earth?.earth.globe.tilesLoaded")
     for direction in (-1, 1):
@@ -3110,7 +3046,7 @@ def close_satellite_imagery_with_slow_lidar(base, page, ctx):
     cdp.on("Fetch.requestPaused", lambda event: lidar_requests.append(event["request"]["url"]))
     cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "*/terrain/lidar/*"}]})
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=32.7531,-97.2945,6,328,55")
+        page.goto(base + "/?buildings=0&c=32.7531,-97.2945,6,328,55")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.wait_for_function("window.earth?.earth")
         page.evaluate("""() => {
@@ -3143,7 +3079,7 @@ def close_satellite_imagery_with_slow_lidar(base, page, ctx):
 def zoom_floor(base, page, ctx):
     # A fast zoom into a city must never show the bare globe, and the sharp layer (Esri, to level 23) runs at
     # every level so a loading tile shows its own parent, not the differently coloured far mosaic.
-    page.goto(base + "/?welcome=0&buildings=0&c=41.88,-87.63,7,0,0")
+    page.goto(base + "/?buildings=0&c=41.88,-87.63,7,0,0")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_timeout(3000)
     result = page.evaluate("""async () => {
@@ -3193,7 +3129,7 @@ def moving_clouds(base, page, ctx):
     with urllib.request.urlopen(request, timeout=240) as response:
         body = response.read()
         assert response.headers["Content-Type"] == "image/jpeg" and body[:2] == b"\xff\xd8" and len(body) > 200_000, len(body)
-    page.goto(base + "/?welcome=0&c=20,-20,3,0,0")
+    page.goto(base + "/?c=20,-20,3,0,0")
     page.wait_for_function("() => window.earth?.clouds && window.earth?.layers", timeout=60000)
     page.evaluate("() => window.earth.layers.setLayer('clouds', true)")
     page.wait_for_function("() => window.earth.clouds.shown", timeout=240000)
@@ -3212,7 +3148,7 @@ def class_rings(base, page, ctx):
     assert status == 200 and data["shown"] > 50 and len(data["rings"][0]["points"]) % 3 == 0, (status, data.get("shown"))
     status, big = api(base, "/api/v1/satellites/rings?layer=sat-starlink")
     assert status == 200 and big["shown"] <= 240 < big["total"], (big.get("shown"), big.get("total"))
-    page.goto(base + "/?welcome=0&c=20,0,0,0,0")
+    page.goto(base + "/?c=20,0,0,0,0")
     page.wait_for_function("() => window.earth?.space", timeout=60000)
     shown = page.evaluate("() => window.earth.space.showClassRings('sat-gnss')")
     assert shown["shown"] == data["shown"], shown
@@ -3226,7 +3162,7 @@ def class_rings(base, page, ctx):
 @check
 def imagery_compare(base, page, ctx):
     # Recent imagery: a start pick, an earlier clear pass of the same kind, and both on a swipe in one step.
-    page.goto(base + "/?welcome=0&c=25.2,55.27,12,0,0")
+    page.goto(base + "/?c=25.2,55.27,12,0,0")
     page.wait_for_function("() => window.earth?.timemachine", timeout=60000)
     page.evaluate("() => window.earth.ui.show('imagery')")
     found = page.evaluate("async () => { const d = await window.earth.timemachine.searchRecent(); return { n: d.results.length, best: d.best, before: d.before }; }")
@@ -3244,7 +3180,7 @@ def imagery_compare(base, page, ctx):
 @check
 def flight_replay(base, page, ctx):
     # The live feed is recorded; moving the clock back replays it with trails, live aircraft step aside.
-    page.goto(base + "/?welcome=0&layers=flights&c=41.978,-87.905,9,0,0")
+    page.goto(base + "/?layers=flights&c=41.978,-87.905,9,0,0")
     page.wait_for_function("() => window.earth?.history", timeout=60000)
     page.wait_for_timeout(8000)  # one live refresh records the area
     now = int(time.time())
@@ -3267,7 +3203,7 @@ def long_orbit_ring(base, page, ctx):
     ring = data["ring"]
     assert len(ring) == 361 and ring[0] == ring[-1]
     assert min(p[2] for p in ring) < 40_000_000 and max(p[2] for p in ring) > 100_000_000
-    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     page.evaluate("""async data => {
       const {earth,space,Cesium:C} = window.earth;
@@ -3306,7 +3242,7 @@ def orbit_ring(base, page, ctx):
 @check
 def traffic_keeps_moving(base, page, ctx):
     # Dallas expressway and nearby streets. Queuing is allowed, overlapping is not.
-    page.goto(f"{base}/?welcome=0&c=32.8135,-96.7905,17,0,55", wait_until="domcontentloaded")
+    page.goto(f"{base}/?c=32.8135,-96.7905,17,0,55", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("() => window.earth.traffic.set(true)")
     page.wait_for_function("() => window.earth.traffic.cars.filter(car => car.line.cls === 'motorway').length > 20", timeout=40000)
@@ -3348,7 +3284,7 @@ def traffic_keeps_moving(base, page, ctx):
 def traffic_sits_on_the_ground_and_flows(base, page, ctx):
     # Downtown Dallas: the roads' elevation tiles sit about 27 m above the ellipsoid-based terrain some setups
     # draw (the geoid), and cars once hovered over the streets; one-car-at-a-time junctions stopped a third of them.
-    page.goto(f"{base}/?welcome=0&c=32.7795,-96.8010,16,0,55", wait_until="domcontentloaded")
+    page.goto(f"{base}/?c=32.7795,-96.8010,16,0,55", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("() => window.earth.traffic.set(true)")
     page.wait_for_function("() => window.earth.traffic.cars.length > 800", timeout=40000)
@@ -3381,7 +3317,7 @@ def traffic_sits_on_the_ground_and_flows(base, page, ctx):
 def buildings_fill_the_view(base, page, ctx):
     # After a flight the whole view has buildings, out to the far tiles, even when the terrain under the camera
     # is still coarse on landing (its height once read 11 km off, and no building was ever asked for).
-    page.goto(f"{base}/?welcome=0&buildings=1&c=48.86,2.335,16,10,60", wait_until="domcontentloaded")
+    page.goto(f"{base}/?buildings=1&c=48.86,2.335,16,10,60", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_timeout(2500)
     shown = []
@@ -3401,7 +3337,7 @@ def buildings_fill_the_view(base, page, ctx):
 def traffic_vehicle_models(base, page, ctx):
     # Every vehicle is a tiny 3D model (cars, vans, lorries, buses) in a random colour, drawn instanced;
     # there are no dots, close up or from kilometres up, and turning traffic off clears them.
-    page.goto(f"{base}/?welcome=0&c=51.5031,-0.1500,17.4,20,55", wait_until="domcontentloaded")
+    page.goto(f"{base}/?c=51.5031,-0.1500,17.4,20,55", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("() => window.earth.traffic.set(true)")
     page.wait_for_function("() => Object.values(window.earth.traffic.drawn).reduce((a, b) => a + b, 0) >= 200", timeout=40000)
@@ -3433,7 +3369,7 @@ def traffic_vehicle_models(base, page, ctx):
 @check
 def satellite_model_on_ride(base, page, ctx):
     # Selecting keeps the map glyph. A ride shows the satellite model until that ride ends.
-    page.goto(f"{base}/?welcome=0&layers=sat-stations", wait_until="domcontentloaded")
+    page.goto(f"{base}/?layers=sat-stations", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("() => (window.earth.layers.state('sat-stations')?.features?.length ?? 0) > 0", timeout=60000)
     assert page.evaluate("() => window.earth.space.selectedModel") is None
@@ -3467,7 +3403,7 @@ def tiles_settled(page, timeout=60000):
 def national_buildings(base, page, ctx):
     # Surveyed national models load by themselves inside their country (3DBAG, swisstopo, PLATEAU), replace
     # the generated buildings there, and go again outside it.
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     shown = []
     for mesh, lon, lat, heading, shot in (("3dbag", 4.4777, 51.9165, 0.3, "national-3dbag.jpg"),
@@ -3498,7 +3434,7 @@ def buildings_stand_in_for_a_failed_model(base, page, ctx):
     page.route(hong_kong, refuse)
     page.route(swiss, lambda route: route.continue_() if route.request.url.endswith("/tileset.json") else refuse(route))
     try:
-        page.goto(f"{base}/?welcome=0&buildings=0&mesh=hong-kong", wait_until="domcontentloaded")
+        page.goto(f"{base}/?buildings=0&mesh=hong-kong", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.wait_for_function(stood_in, timeout=60000)
         page.get_by_text("3D model not available right now: Hong Kong").first.wait_for(timeout=5000)
@@ -3523,7 +3459,7 @@ def buildings_stand_in_for_a_failed_model(base, page, ctx):
         # The worldwide sets that need a key, with a made-up one and every answer refused here: nothing leaves this computer.
         for pattern in ("**/v1/3dtiles/**", "https://api.cesium.com/**", "https://*.ion.cesium.com/**"):
             page.route(pattern, refuse)
-        page.goto(f"{base}/?welcome=0&buildings=0&c=48.8566,2.3522,16,0,40", wait_until="domcontentloaded")
+        page.goto(f"{base}/?buildings=0&c=48.8566,2.3522,16,0,40", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.evaluate("window.earth.earth.photorealSource = 'google'; window.earth.earth.config.google_browser_key = null; window.earth.earth.config.cesium_ion_token = 'made-up'")
         for turn, wanted in (("setPhotoreal", "wantsPhotoreal"), ("setOsmBuildings", "wantsOsmBuildings")):
@@ -3542,7 +3478,7 @@ def buildings_stand_in_for_a_failed_model(base, page, ctx):
 def lidar_terrain(base, page, ctx):
     # In the US the globe gets two more terrain levels from 1 m USGS lidar: Half Dome's summit comes out
     # within a few metres of its surveyed 2,694 m.
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("() => window.earth.earth.viewer.terrainProvider?.maximumLevel === 15", timeout=30000)
     height = page.evaluate("""async () => { const E = window.earth, C = E.Cesium;
@@ -3568,7 +3504,7 @@ def open_buildings_heights(base, page, ctx):
     assert len(raw) == 256 * 256 * 2, len(raw)
     tallest = max(int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)) / 10
     assert tallest > 20, tallest
-    page.goto(f"{base}/?welcome=0&buildings=1", wait_until="domcontentloaded")
+    page.goto(f"{base}/?buildings=1", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     fly_and_settle(page, 3.392, 6.448, 900, pitch=-0.55)
     page.wait_for_function("() => window.earth.buildings.count > 0", timeout=90000)
@@ -3591,7 +3527,7 @@ def ndw_live_speeds(base, page, ctx):
     # Amsterdam's ring road: the traffic simulation drives roads next to NDW sensors at the measured speed.
     status, data = api(base, "/api/v1/traffic/ndw?west=4.85&south=52.33&east=4.95&north=52.40")
     assert status == 200 and len(data["sensors"]) > 10, (status, data)
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     fly_and_settle(page, 4.9012, 52.3797, 1200, pitch=-0.7)
     page.evaluate("() => window.earth.traffic.set(true)")
@@ -3610,7 +3546,7 @@ def ais_replay(base, page, ctx):
     csv = ("MMSI,BaseDateTime,LAT,LON,SOG,COG,Heading,VesselName,IMO,CallSign,VesselType,Status,Length,Width,Draft,Cargo,TransceiverClass\n"
            + "".join(f"36700000{v},2024-01-01T00:{m:02d}:00,{29.70 + v * 0.01:.4f},{-95.0 + m * 0.002:.4f},10,90,90,SHIP {v},,,{70 if v % 2 else 80},0,180,30,9,,A\n"
                      for v in range(1, 6) for m in range(0, 50, 2)))
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     loaded = page.evaluate("async (text) => window.earth.ships.load(new File([text], 'ais-sample.csv', { type: 'text/csv' }))", csv)
     assert loaded, "replay did not load"
@@ -3632,7 +3568,7 @@ def population_landcover_floods(base, page, ctx):
     for path in ("/api/v1/tiles/worldpop/9/260/246.png", "/api/v1/tiles/worldcover/10/524/340.png"):
         with urllib.request.urlopen(base + path, timeout=120) as response:
             assert response.status == 200 and response.read(4) == b"\x89PNG", path
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     fly_and_settle(page, 4.48, 51.92, 30000, pitch=-1.4)
     page.evaluate("() => window.earth.layers.setLayer('worldcover', true)")
@@ -3650,7 +3586,7 @@ def population_landcover_floods(base, page, ctx):
 @check
 def seafloor_3d(base, page, ctx):
     # The sea floor in 3D: the Puerto Rico Trench comes out thousands of metres deep, then back to sea level.
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("() => window.earth.earth.setSeafloor(true)")
     page.evaluate("() => window.earth.layers.setLayer('ocean-floor', true)")
@@ -3685,7 +3621,7 @@ def boot_sequence(base, page, ctx):
           tiles: window.earth?.earth?.globe?.tilesLoaded ?? null }); })
       .observe(document, { subtree: true, attributes: true, childList: true });"""
     page.add_init_script(watch)
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     log = page.evaluate("window.__bootLog")
     timings = page.evaluate("window.earth.boot.timings")
@@ -3705,7 +3641,7 @@ def boot_sequence(base, page, ctx):
     held = []
     page.route("**/api/v1/globe", lambda route: held.append(route))
     page.emulate_media(reduced_motion="no-preference")
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     splash_asset = "name => { const img = document.querySelector('.splash-logo'); return img?.complete && img.naturalWidth > 0 && img.currentSrc.endsWith(name); }"
     page.wait_for_function(splash_asset, arg="panopta-loading.svg", timeout=5000)
     page.screenshot(path=str(OUT / "panopta-loading.jpg"), type="jpeg", quality=85)
@@ -3720,13 +3656,13 @@ def boot_sequence(base, page, ctx):
     assert "server" in hint and "settings" in hint, hint
     # A failing server: a readable failure that names the part that failed.
     page.route("**/api/v1/globe", lambda route: route.fulfill(status=500, content_type="text/html", body="<h1>Internal error</h1>"))
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.wait_for_function("document.querySelector('#splash')?.classList.contains('is-error')", timeout=15000)
     failure = page.evaluate("({ text: document.querySelector('.splash-step').textContent, stage: document.querySelector('#splash').dataset.stage })")
     page.screenshot(path=str(OUT / "boot-failure.jpg"), type="jpeg", quality=80)
     page.unroute("**/api/v1/globe")
     # Leave a working globe for the checks that reuse this page.
-    page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+    page.goto(f"{base}/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     assert failure["stage"] == "failed-settings" and "could not read its settings" in failure["text"], failure
     return (f"stages settings→engine→layers→view→done in {timings['total']} ms "
@@ -3808,12 +3744,12 @@ def share_link_restores_search(base, page, ctx):
     page.wait_for_function("() => window.earth.layers.state('earthquakes').filterSpec?.minimum === 4", timeout=30000)
     title = page.evaluate("""() => { const E = window.earth, st = E.layers.state('earthquakes');
       const f = st.features.filter(st.filter)[0]; E.select({ layer: st.layer, feature: f, kind: 'feature' }); return f.properties.title; }""")
-    link = page.evaluate(r"""() => { const d = window.earth.director.snapshot();
+    link = page.evaluate(r"""() => { const d = window.earth.scenes.snapshot();
       return btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }""")
     page.goto(base + "/#scene=" + link)
     page.reload()
     page.wait_for_function("() => window.earth?.layers?.state('earthquakes')?.filterSpec?.minimum === 4", timeout=60000)
-    page.wait_for_function("(t) => window.earth?.director?.snapshot().selection?.title === t", arg=title, timeout=30000)
+    page.wait_for_function("(t) => window.earth?.scenes?.snapshot().selection?.title === t", arg=title, timeout=30000)
     return f"the link brought back the magnitude 4+ search and the selected quake ({title})"
 
 
@@ -3838,7 +3774,7 @@ def cockpit_map_and_briefing(base, page, ctx):
 
 @check
 def close_street_detail(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0&c=40.7484,-73.9857,18,0,0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0&c=40.7484,-73.9857,18,0,0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     fly_and_settle(page, -73.986, 40.7489, 220, pitch=-1.2)
     for theme in ("dark", "osm"):
@@ -3856,7 +3792,7 @@ def close_street_detail(base, page, ctx):
 
 @check
 def landmarks_positron_globe(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=1&c=40.7489,-73.986,16,0,0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=1&c=40.7489,-73.986,16,0,0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate("window.earth.ui.setBasemap('dark', false)")
     assert page.evaluate("window.earth.earth.scene.mode === window.earth.Cesium.SceneMode.SCENE3D")
@@ -3922,7 +3858,7 @@ def landmarks_positron_globe(base, page, ctx):
 
 @check
 def street_mountain_and_landmark_render(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=1", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=1", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     watch_render = """() => {
       const { earth } = window.earth;
@@ -3958,7 +3894,7 @@ def street_mountain_and_landmark_render(base, page, ctx):
     page.evaluate("window.earth.ui.setBasemap('osm', false)")
     assert page.evaluate("window.earth.earth.streetReliefLayer.alpha < 0.7")
     assert page.evaluate("window.streetRenderErrors") == []
-    page.goto(base + "/?welcome=0&buildings=1&c=40.6952,-73.9903,16,317,80", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=1&c=40.6952,-73.9903,16,317,80", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.evaluate(watch_render)
     fly_and_settle(page, -73.9903, 40.6952, 155, pitch=-0.1745, heading=5.5327)
@@ -4003,7 +3939,7 @@ def reference_markers_and_standard_map(base, page, ctx):
         [time.time() - 60, -97.3, 32.79, 1200], [time.time() - 20, -97.3, 32.8, 1300]
     ]}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0&c=32.8,-97.3,12,0,0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&c=32.8,-97.3,12,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         fly_and_settle(page, -97.3, 32.8, 25000, pitch=-1.53)
         page.evaluate("""async () => {
@@ -4181,7 +4117,7 @@ def glass_address_search(base, page, ctx):
     page.route(places, geocode)
     page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     try:
-        page.goto(base + "/?welcome=0", wait_until="domcontentloaded")
+        page.goto(base + "/", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
         box = page.locator("#search-input")
         box.fill("1600 Pennsylvania Ave NW")
@@ -4209,7 +4145,7 @@ def glass_address_search(base, page, ctx):
 
 @check
 def glass_workspace(base, page, ctx):
-    page.goto(base + "/?welcome=0", wait_until="domcontentloaded")
+    page.goto(base + "/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     page.locator(".side-a").wait_for()
     page.screenshot(path=str(OUT / "glass.png"))
@@ -4229,7 +4165,7 @@ def glass_workspace(base, page, ctx):
 
 @check
 def visualization_detail(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     page.evaluate("""() => {
       const {earth,layers,select} = window.earth;
@@ -4332,7 +4268,7 @@ def visualization_detail(base, page, ctx):
 @check
 def corner_mark_curls_while_loading(base, page, ctx):
     # The corner mark stands still, curls while a layer that was just switched on is loading, and stops after.
-    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     mark = "() => document.querySelector('.brand-mark').currentSrc || document.querySelector('.brand-mark').src"
     assert page.evaluate(mark).endswith("/panopta.svg"), page.evaluate(mark)
@@ -4355,7 +4291,7 @@ def corner_mark_curls_while_loading(base, page, ctx):
 @check
 def opening_zoom(base, page, ctx):
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto(base + "/?welcome=0", wait_until="domcontentloaded")
+    page.goto(base + "/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     diameter = page.evaluate("""() => {
       const {earth, Cesium:C} = window.earth;
@@ -4410,7 +4346,7 @@ def opening_zoom(base, page, ctx):
 
 @check
 def moving_selection(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     orbit = "**/api/v1/satellites/32903/orbit*"
     page.route(orbit, lambda route: route.fulfill(json={"ring": [[-98,36,549000],[-97,36,549000],[-96,36,549000]], "ring_epoch": time.time()}))
@@ -4523,7 +4459,7 @@ def moving_selection(base, page, ctx):
 
 @check
 def glass_point_labels(base, page, ctx):
-    page.goto(base + "/?welcome=0", wait_until="domcontentloaded")
+    page.goto(base + "/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     page.locator(".side-a-search").fill("Earthquake")
     page.evaluate("""() => {
@@ -4602,7 +4538,7 @@ def new_sidebar_and_styles(base, page, ctx):
                "properties": {"title": f"Test quake {i}", "Magnitude": 2 + (i % 50) / 10}} for i in range(400)]
     page.route(feed, lambda route: route.fulfill(json={"type": "FeatureCollection", "fetched_at": "2026-12-13T12:00:00Z", "features": quakes}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         sidebar = page.locator("aside.side-a")
         sidebar.wait_for()
@@ -4634,7 +4570,7 @@ def new_sidebar_and_styles(base, page, ctx):
         page.evaluate("""() => { window.earth.layers.setLayer('earthquakes', false);
           const prefs = JSON.parse(localStorage.getItem('panopta.earth.prefs') || '{}');
           localStorage.setItem('panopta.earth.prefs', JSON.stringify({ ...prefs, sidebar: 'classic' })); }""")
-        page.goto(base + "/?welcome=0&buildings=0&sidebar=classic", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&sidebar=classic", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         assert sidebar.is_visible() and not page.locator("#rail").count()
         page.locator('[data-tab="tools"]').click()
@@ -4649,7 +4585,7 @@ def sidebar_layer_settings_expand_in_place(base, page, ctx):
     feed = "**/api/v1/layers/internet-outages/features*"
     page.route(feed, lambda route: route.fulfill(json={"type": "FeatureCollection", "features": []}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         sidebar = page.locator("aside.side-a")
         sidebar.get_by_label("Search layers and topics").fill("internet outages")
@@ -4676,7 +4612,7 @@ def sidebar_layer_settings_expand_in_place(base, page, ctx):
 @check
 def sidebar_lists_every_layer(base, page, ctx):
     # Every layer in the catalog has one place in the new sidebar, reachable without searching.
-    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     sidebar = page.locator("aside.side-a")
     sidebar.locator("[data-topic]").first.wait_for()
@@ -4704,7 +4640,7 @@ def sidebar_lists_every_layer(base, page, ctx):
 
 @check
 def sidebar_layer_info(base, page, ctx):
-    page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     sidebar = page.locator("aside.side-a")
     search = sidebar.get_by_label("Search layers and topics")
@@ -4777,7 +4713,7 @@ def assistant_grounded_workflow(base, page, ctx):
         "which provider is answering": ["Gemini is answering."],
     }, bodies)
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.locator("#ask-button").click()
         ask = page.get_by_role("textbox", name="Ask the globe")
@@ -4833,7 +4769,7 @@ def assistant_workspace(base, page, ctx):
         "matched": len(rows), "fields": {"title": "title", "icao_address": "ICAO address"}}))
     try:
         with FixedGlobe(page):
-            page.goto(f"{base}/?welcome=0&buildings=0", wait_until="domcontentloaded")
+            page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
             # An earlier check may have left earthquakes drawn as clusters, where a highlight is a ring and not a glow.
             page.evaluate("() => localStorage.removeItem('panopta.earth.look')")
             page.reload(wait_until="domcontentloaded")
@@ -4851,7 +4787,7 @@ def assistant_workspace(base, page, ctx):
             state = page.evaluate(STATE)
             assert not state["marks"] and "earthquakes" not in state["on"] and len(state["on"]["airports"]) == 4, state
             page.evaluate("() => window.earth.layers.setLayer('airports', false)")
-        page.goto(f"{base}/?welcome=0&c=31,-99,5,0,0#selection={key}", wait_until="domcontentloaded")
+        page.goto(f"{base}/?c=31,-99,5,0,0#selection={key}", wait_until="domcontentloaded")
         page.wait_for_function("window.earth?.results.current?.items.length === 130")
         assert page.evaluate("window.earth.layers.features('flights').length") == 130
         page.wait_for_function("Math.abs(window.earth.earth.center().lon - 77.65) < 2 && Math.abs(window.earth.earth.center().lat - 20) < 1", timeout=15000)
@@ -4875,7 +4811,7 @@ def two_countries_are_one_answer(base, page, ctx):
     page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     try:
         with FixedGlobe(page) as fixed:
-            page.goto(f"{base}/?welcome=0&buildings=0&c=40,-100,6,0,0", wait_until="domcontentloaded")
+            page.goto(f"{base}/?buildings=0&c=40,-100,6,0,0", wait_until="domcontentloaded")
             page.locator("#splash").wait_for(state="detached", timeout=40000)
             page.evaluate("() => window.earth.assistant.open()")
             page.evaluate(WATCH)
@@ -4928,7 +4864,7 @@ def without_ai_only_places_and_switches(base, page, ctx):
               "turn on earthquakes in Japan", "<script>alert(1)</script>", '{"steps":[{"do":"undo"}]}', "javascript:alert(1)"]
     page.on("request", note)
     try:
-        page.goto(f"{base}/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
         page.evaluate("localStorage.removeItem('panopta.recentPlaces')")
         page.locator("#ask-button").click()
@@ -5012,7 +4948,7 @@ def a_connected_app_controls_one_map(base, page, ctx):
         return out[0]
 
     with FixedGlobe(page) as fixed:
-        page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+        page.goto(f"{base}/", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
         page.wait_for_function("() => window.earth?.assistant")
         page.evaluate("() => window.earth.assistant.open()")
@@ -5069,13 +5005,11 @@ def a_connected_app_controls_one_map(base, page, ctx):
         assert state["following"], state
         _, state = do(("follow", {"stop": True}))
         assert not state["following"]
-        # What is in a shape the person drew, counted by type.
-        page.evaluate("points => window.earth.director.restore({ app: 'panopta', drawings: [{ id: 'smoke', type: 'area', points, color: '#4fd1ff', label: '' }], shots: [] })", DRAWN)
-        (ships,), _ = do(("query_data", {"layer": "vessels", "areas": [{"drawn": True}], "group_by": "Ship type"}))
+        # What is in a shape with no name, counted by type.
+        (ships,), _ = do(("query_data", {"layer": "vessels", "areas": [{"polygon": DRAWN}], "group_by": "Ship type"}))
         counts = json.dumps(ships["groups"])
         assert ships["matched"] == 9 and all(word in counts for word in ("Cargo", "Tanker", "Passenger")), ships
         assert not ships["coverage"]["complete"], "Ships were reported as every ship there is"
-        page.evaluate("() => window.earth.director.clearDrawings()")
         # A source that is down is not a count of zero.
         fixed.down.add("earthquakes")
         (down,), _ = do(("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}]}), ok=False)
@@ -5106,7 +5040,7 @@ def a_full_layer_and_interruptions_survive_the_assistant(base, page, ctx):
     from fixed_globe import STATE, WATCH, FixedGlobe, ROWS
     page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     with FixedGlobe(page) as fixed:
-        page.goto(f"{base}/?welcome=0", wait_until="domcontentloaded")
+        page.goto(f"{base}/", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
         page.evaluate("() => window.earth.layers.setLayer('flights', true)")
         page.wait_for_function("() => window.earth.layers.state('flights').features?.length > 5000", timeout=30000)
@@ -5151,7 +5085,7 @@ def the_assistants_code_is_sealed_off(base, page, ctx):
     the page, the network or storage; an endless loop is stopped; and a wrong or unlisted request is refused in words."""
     page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     try:
-        page.goto(f"{base}/?welcome=0&buildings=0&c=35.6762,139.6503,5,0,0", wait_until="domcontentloaded")
+        page.goto(f"{base}/?buildings=0&c=35.6762,139.6503,5,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.wait_for_function("() => window.earth.assistant && window.earth.clock")
         policy = page.evaluate("async () => (await fetch('/api/v1/assistant/sandbox.js')).headers.get('content-security-policy')")
@@ -5194,7 +5128,7 @@ def the_strongest_two_are_marked(base, page, ctx):
     page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     try:
         with FixedGlobe(page):
-            page.goto(f"{base}/?welcome=0&buildings=0&c=45,150,3,0,0", wait_until="domcontentloaded")
+            page.goto(f"{base}/?buildings=0&c=45,150,3,0,0", wait_until="domcontentloaded")
             page.locator("#splash").wait_for(state="detached", timeout=40000)
             page.evaluate("() => window.earth.assistant.open()")
             still(page)
@@ -5229,7 +5163,7 @@ def satellites_mean_every_satellite(base, page, ctx):
     from fixed_globe import STATE
     page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     try:
-        page.goto(f"{base}/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
         page.evaluate("() => window.earth.assistant.open()")
         still(page)
@@ -5255,7 +5189,7 @@ def agent_understands_misspellings(base, page, ctx):
     state = page.request.post(f"{base}/api/v1/assistant/local").json().get("state")
     if state != "ready":
         return f"SKIP (local AI is {state})"
-    page.goto(f"{base}/?welcome=0&c=48.8566,2.3522,11,0,0", wait_until="domcontentloaded")
+    page.goto(f"{base}/?c=48.8566,2.3522,11,0,0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("() => window.earth.assistant && window.earth.clock")
     result = page.evaluate("""async () => {
@@ -5284,7 +5218,7 @@ def every_visit_starts_with_nothing_on(base, page, ctx):
     on = "() => window.earth.layers.active().map((st) => st.layer.id)"
     try:
         with FixedGlobe(page):
-            page.goto(f"{base}/?welcome=0&buildings=0", wait_until="domcontentloaded")
+            page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
             page.evaluate("""() => { localStorage.setItem('panopta:smart-layers', '1'); localStorage.setItem('panopta.sonar', JSON.stringify({ on: true, settings: {} })); }""")
             page.reload(wait_until="domcontentloaded")
             page.locator("#splash").wait_for(state="detached", timeout=40000)
@@ -5355,7 +5289,7 @@ def assistant_exact_requests(base, page, ctx):
                                                                       "properties": {"title": "Test quake", "Magnitude": 5}}], "fetched_at": "2026-12-17T00:00:00Z"}))
     state = """() => Object.fromEntries(window.earth.layers.active().map((st) => [st.layer.id, (st.filter ? st.features.filter(st.filter) : st.features ?? []).map((f) => f.properties.title).sort()]))"""
     try:
-        page.goto(base + "/?welcome=0&buildings=0&layers=earthquakes", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0&layers=earthquakes", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.locator("#ask-button").click()
         reply, card = page.locator(".ask-reply"), page.locator(".info-panel")
@@ -5412,7 +5346,7 @@ def search_and_assistant_panel(base, page, ctx):
     code = script_ai(page, {"how deep is that lake?": ["It is 594 m deep."],
                             "earthquakes near crater lake": [("set_layer", {"layer": "earthquakes", "on": True})]})
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.evaluate("localStorage.removeItem('panopta.recentPlaces')")
         box, rows = page.get_by_role("combobox", name="Search places, flights, layers or coordinates"), page.get_by_role("option")
@@ -5483,7 +5417,7 @@ def search_and_assistant_panel(base, page, ctx):
 @check
 def sidebar_has_every_control(base, page, ctx):
     # What is not a layer is in the new sidebar too: simulated traffic, moving wind, the sky, a receiver.
-    page.goto(base + "/?welcome=0&buildings=0&c=48.8606,2.3376,16,0,40", wait_until="domcontentloaded")
+    page.goto(base + "/?buildings=0&c=48.8606,2.3376,16,0,40", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     sidebar = page.locator("aside.side-a")
     sidebar.get_by_role("button", name="Travel and transport", exact=True).click()
@@ -5531,7 +5465,7 @@ def far_side_stays_hidden(base, page, ctx):
         route.fulfill(json={"type": "FeatureCollection", "features": features})
     page.route(pattern, feed)
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.evaluate("() => window.earth.layers.setLayers(['delaware-cameras', 'rivers-and-lakes'], true)")
         page.wait_for_function("""() => {
@@ -5568,7 +5502,7 @@ def sidebar_row_shortcuts(base, page, ctx):
     feed = "**/api/v1/layers/*/features*"
     page.route(feed, lambda route: route.fulfill(json={"type": "FeatureCollection", "features": []}))
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         locked = page.evaluate("window.earth.layers.catalog.find((l) => l.mode === 'reference' && /add [A-Z0-9_]+ to \\.env/.test(l.access ?? ''))?.name")
         if locked:
@@ -5615,7 +5549,7 @@ def sidebar_group_toggles(base, page, ctx):
         "total": 1, "epoch": time.time(),
     }))
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         satellites = page.locator('[data-topic="satellites"]')
         master = satellites.get_by_role("checkbox", name="Show Satellites and space stations")
@@ -5711,7 +5645,7 @@ def measurement_averages_and_vehicle_counts(base, page, ctx):
                 for index, value in enumerate(values)]})
         page.route(route_pattern.format(layer=layer), fixture)
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         fly_and_settle(page, -97.3, 32.8, 8e5, pitch=-1.57)
         for layer, style, mean in [("weather", "hexvalue", 10), ("buoys", "hexvalue", 3), ("rail", "hexcount", None)]:
@@ -5769,7 +5703,7 @@ def bubbles_are_round_and_clusters_match(base, page, ctx):
         for i, spot in enumerate(spots)]}))
     ratios = {}
     try:
-        page.goto(base + "/?welcome=0&buildings=0", wait_until="domcontentloaded")
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         for height in (1.2e7, 4e6, 9e5):
             fly_and_settle(page, 0, 10, height, pitch=-1.57)
@@ -5831,8 +5765,6 @@ def main():
 
         def fresh():
             page = browser.new_page(viewport={"width": 1440, "height": 900})
-            # The first-run missions dialog would cover other checks; first_run_missions replays it with ?welcome=1.
-            page.add_init_script("try { localStorage.setItem('panopta.firstRun.hide', '1'); } catch {}")
             page.on("pageerror", lambda error: errors.append(str(error)))
             return page
         page = fresh()

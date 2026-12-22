@@ -83,7 +83,7 @@ export function actionFor(event) {
 const isTyping = (target) => Boolean(target?.closest?.("input, textarea, select, [contenteditable], [contenteditable=true]"));
 
 export function createShortcuts(app, { say = () => {} } = {}) {
-  const { earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness, droneCheck, radioTuner, sonar } = app;
+  const { earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness, droneCheck, radioTuner, sonar } = app;
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   let pointer = null;
@@ -192,9 +192,9 @@ export function createShortcuts(app, { say = () => {} } = {}) {
   });
 
   function toggleOrbit() {
-    if (orbiting || document.body.classList.contains("is-touring")) { director.stop(); orbiting = false; return; }
+    if (orbiting || document.body.classList.contains("is-touring")) { scenes.stop(); orbiting = false; return; }
     orbiting = true;
-    director.orbit();
+    scenes.orbit();
   }
 
   const focusButton = control("app.clean", document.createElement("button"));

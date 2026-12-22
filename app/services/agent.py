@@ -37,7 +37,7 @@ _AREA = _object({
     "item": {"type": "integer", "description": "Only this numbered row of the result."},
     "lat": _NUMBER, "lon": _NUMBER,
     "polygon": _list(_list(_NUMBER), description="[[lon, lat], ...] for a shape that has no name."),
-    "view": {**_YES, "description": "What the camera sees."}, "drawn": {**_YES, "description": "The shape the person drew."},
+    "view": {**_YES, "description": "What the camera sees."},
     "pointer": {**_YES, "description": "Where the mouse is."}, "world": _YES,
 }, description=PLACE)
 

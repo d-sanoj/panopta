@@ -212,7 +212,7 @@ export function ring(color = "#ffffff", size = 44) {
   });
 }
 
-/** A small pin with a letter, for marked places and Director notes. */
+/** A small pin with a letter, for marked places. */
 export function pin(letter, color = "#ffcf6b", size = 30) {
   return remember(`pin|${letter}|${color}|${size}`, () => {
     const [node, g] = canvas(size);

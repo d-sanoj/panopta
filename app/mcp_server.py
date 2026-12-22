@@ -416,7 +416,7 @@ async def scoped_selection(layer_id, scope, criteria):
     options = criteria.model_dump(mode="json", exclude_unset=True) if criteria else {}
     result = await call("POST", f"/layers/{layer_id}/selections", json={**options, **scope})
     if key := result.get("selection_id"):
-        result["view"] = f"{GLOBE_URL}/?welcome=0#selection={key}"
+        result["view"] = f"{GLOBE_URL}/#selection={key}"
     return result
 
 

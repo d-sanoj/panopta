@@ -18,14 +18,14 @@ Tiers 1, 2 and 3 are done (see HANDOFF "Parity"). Tier 3:
 - [x] 15 Military awareness
 - [x] 16 Drone airspace
 - [x] 17 Sea marks and ski runs (verify)
-- [x] 18 First-run missions
+- [x] 18 First-run missions (removed December 22)
 - [x] 19 Keyless command bar
 - [x] 20 Radio tuner
 - [x] 21 CCTV calibration gizmo
 - [x] 23 Realtime voice (key-gated): session cap and idle hang-up
 - [x] 24 Analyst queries
 - [x] 25 Data Library expansion
-- [x] 26 Scene data packs (own data only)
+- [x] 26 Scene data packs (own data only; removed December 22 with the Director)
 - [x] 27 Cyber Sonar HUD
 - [x] 28 GhostMaps (CC BY-NC-SA, attributed)
 - [x] 29 Performance instrumentation and docs/PERFORMANCE.md
@@ -135,8 +135,8 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 
 ## 5. Share links, scenes and stories
 
-- [x] Top bar Share action uses the Director's existing scene links. Restore camera, layers, city mesh,
-      optics, imagery dates and drawings.
+- [x] Top bar Share action uses scene links (`scenes.js` since the Director was removed on December 22).
+      Restore camera, layers, city mesh, optics and imagery dates.
 - [x] Extend the scene codec to restore feature selection and layer filters. Searches are saved as specs
       (`layers.setFilter(id, keep, spec)`) and re-run by `assistant.restoreFilter`; the selection is matched
       by ICAO/NORAD/MMSI/id/title, then by nearest same-titled feature.

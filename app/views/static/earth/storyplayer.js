@@ -146,7 +146,7 @@ export const durationOf = (story) => story.chapters.reduce((sum, chapter) => sum
 const clockText = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export function createStoryPlayer(app, { say = () => {} } = {}) {
-  const { earth, layers, clock, optics, director } = app;
+  const { earth, layers, clock, optics, scenes } = app;
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   const make = (tag, { "data-control": id, ...props } = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); if (id) node.dataset.control = id; node.append(...kids.filter(Boolean)); return node; };
@@ -269,9 +269,9 @@ export function createStoryPlayer(app, { say = () => {} } = {}) {
     chapterIndex = index;
     releaseOrbit();
     if (chapter.scene) {
-      // The person's own chapter: its saved scene (layers, drawings, camera), flown to by the director.
+      // The person's own chapter: its saved scene (layers and camera), flown to and restored.
       flying = true;
-      try { await director.restore(structuredClone(chapter.scene)); } catch (error) { say(`This chapter could not open: ${error.message}`); }
+      try { await scenes.restore(structuredClone(chapter.scene)); } catch (error) { say(`This chapter could not open: ${error.message}`); }
       flying = false;
     } else {
       applyLayers(chapter);

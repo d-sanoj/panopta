@@ -34,7 +34,7 @@ const EXAMPLES = ["Weather in Hyderabad", "Earthquakes near Tokyo", "Fly to Moun
 const SATELLITE_GROUPS = ["sat-stations", "sat-imaging", "sat-weather", "sat-gnss", "sat-telecom", "sat-starlink", "sat-active", "satellites"];
 
 export function createAssistant(app, { api, say }) {
-  const { earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select } = app;
+  const { earth, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select } = app;
   const workspace = createWorkspace(app, showMatches);
   const placemarks = createPlacemarks(earth);
   const button = document.querySelector("#ask-button");
@@ -927,8 +927,8 @@ export function createAssistant(app, { api, say }) {
       } else if (action === "north_up") nav.northUp();
       else if (action === "top_down") earth.viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, Math.max(800, height)), duration: 1.5 });
       else if (action === "tilt_3d") earth.flyTo({ lon, lat, range: Math.max(1500, Math.min(height * 1.6, 4e6)), pitch: -32, heading: earth.viewer.camera.heading / RAD, duration: 1.8 });
-      else if (action === "orbit") director.orbit();
-      else if (action === "stop") { director.stop?.(); nav.stopDrive(); }
+      else if (action === "orbit") scenes.orbit();
+      else if (action === "stop") { scenes.stop(); nav.stopDrive(); }
     },
     set_layers: async ({ on = [], off = [] }) => {
       // Asking for a layer that an exact request has narrowed or hidden ends that request.
@@ -1054,12 +1054,6 @@ export function createAssistant(app, { api, say }) {
     compare_imagery: ({ before_year, after_year }) => { timemachine.compareYears(before_year, after_year); ui.show("imagery"); },
     newest_imagery: () => recentImagery({}),
     recent_imagery: (args) => recentImagery(args),
-    director: ({ action }) => {
-      if (action === "add_shot") director.addShot();
-      else if (action === "play_tour") { if (!director.shotCount) throw new Error("The tour has no shots yet."); director.play(); }
-      else if (action === "clear_drawings") director.clearDrawings();
-      else if (action === "save_scene") director.copyLink();
-    },
     open_panel: ({ panel }) => {
       if (panel === "none") ui.close();
       else if (ui.panels.includes(panel)) ui.show(panel);
@@ -1273,7 +1267,7 @@ export function createAssistant(app, { api, say }) {
   const reader = createStateReader({ earth, layers, air, info, results, nav, get clock() { return clockParts.clock; } });
   // Where a control's area usually lives, so the Operator opens the right panel first.
   const PANEL_OF = { route: "navigate", street: "navigate", imagery: "imagery", stories: "stories", story: "stories", keys: "keys",
-    library: "library", packs: "library", director: "director", tour: "director", draw: "director", layers: "active", context: "context" };
+    library: "library", layers: "active", context: "context" };
   const TOOL_AREA = { traffic: "traffic", wind: "weather", planets: "sky", watchlists: "space", "street-view": "streetview", receiver: "sdr" };
   const operator = createOperator({
     openers: () => [
@@ -1370,7 +1364,7 @@ export function createAssistant(app, { api, say }) {
     live: (item) => (item.icao_address != null ? air.positionOf(String(item.icao_address)) : item.norad_id != null && item.feature ? space.positionOf(item.feature) : null),
     moves: (item) => Boolean(item && (item.icao_address != null || item.norad_id != null)) });
   const tools = createAgentTools({ api, specs: toolSpecs, globe, canvas, layers, workspace, earth, results, context, showFigure,
-    drawnShape: () => director.drawnArea, pointer: () => pointerSpot(), onEvidence: (value) => evidence.push(value),
+    pointer: () => pointerSpot(), onEvidence: (value) => evidence.push(value),
     dispatcher: {
       act: (name, args) => dispatcher.act(name, args, lastRun?.request ?? ""),
       use: async (id, value) => { const result = await dispatcher.use(id, value); if (result.needs) waiting = { control: id, value }; return result; },

@@ -8,7 +8,7 @@ Start with `AGENTS.md` (rules and commands), then this file, then `docs/TODO.md`
 A browser globe at `/` (CesiumJS, real terrain and imagery) showing live public data: about 160 layers
 (aircraft, ships, satellites, weather, quakes, fires, cameras, news, TV, radio, infrastructure, transit),
 plus tools: an AI assistant, recent satellite imagery, an imagery time machine with a swipe compare,
-directions, a director (drawings, camera shots, tours), traffic simulation, weather animation, camera
+directions, traffic simulation, weather animation, camera
 viewsheds and the Sun, Moon and planets at true positions. The owner's goal is parity with the best open
 globes. Panopta keeps its FastAPI and Cesium architecture. The Data Library adapts the upstream catalog
 under its MIT notice and preserves provider terms. `FEATURES.md` predates the removal of the old 2D page.
@@ -82,13 +82,13 @@ Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke
 | 15 Military context | 0341fff | `/awareness`: military aircraft, vessels and installations within 250 km; M or a card action. |
 | 16 Drone airspace | c33cd26 | FAA layers and `/drone-airspace/check` ("Can I fly here?", U), DC FRZ and SFRA rules. |
 | 17 Sea marks and pistes | 4493e3c | Verified over Rotterdam and Zermatt; ODbL and CC BY-SA credits. |
-| 18 First-run missions | fda74a5 | `firstrun.js`: "Where to start" card; never on share links; `?welcome=0/1`. |
+| 18 First-run missions | fda74a5 | Removed December 22: the "Where to start" card no longer shows on a first visit. |
 | 19 Command bar | 6357402 | Removed: `commands.js` read plain commands without a model. Every request now goes to the AI (see the Director below). |
 | 20 Radio tuner | d2d189f | `radiotuner.js`: the Live radio stations in view on a dial with tuning static; R, [ and ]. |
 | — | c8b7cbd | Fix: Live radio skips Radio Browser mirrors that answer with an empty list (it was empty for 12 h). |
 | 21 CCTV gizmo | 4d3cd29 | `cctvgizmo.js`: drag rings, arrows and knobs on a camera to set heading, pitch, position, mast, range and FOV. |
 
-Placeholder look for every new panel (first-run card, tuner, gizmo, drone check, awareness panel); the owner decides
+Placeholder look for every new panel (tuner, gizmo, drone check, awareness panel); the owner decides
 the design.
 
 ISS telemetry stays off on this server (the relay was checked live with a script). New UI strings since
@@ -104,7 +104,7 @@ unless the owner adds a key; every key path has a daily or per-hour cap and read
 | 24 Analyst queries | d5abcad | Replaced by the assistant's `query_data`. `analyst.js`: "how many X near Y", superlatives, "which of those is …" over loaded features, as the `analyst_query` action the AI's code calls. |
 | 23 Realtime voice | e418c4b | Spending guards on the existing voice mode: `REALTIME_SESSIONS_PER_HOUR` (default 20), hang-up after 90 s of silence. |
 | 25 Data Library | 7eef2bb, a0756eb | User entries from `MAP_LIBRARY_DIR`, GeoJSONL, GeoParquet (range reads, partition index), terrarium relief (`relief.js`). |
-| 26 Scene data packs | 559c757 | `/packs`, `packs.js`, sha256-checked manifests; bundled Noto 2024 pack from USGS; director shots carry packs. `docs/SCENE-PACKS.md`. |
+| 26 Scene data packs | 559c757 | Removed December 22 with the Director panel (drawings, camera tours, packs, scene files). Share links, Stories and the orbit key now use `scenes.js`. |
 | 27 Cyber Sonar | 68f28c2 | `sonar.js`: sweep over up to 900 contacts; S or "sonar on"; still under reduced motion. |
 | 28 GhostMaps | d3730a8 | Six S2 Underground products as `ghostmaps-*` layers, commit-pinned, CC BY-NC-SA on every layer. |
 | 29 Performance | 61271c4 | `scripts/perf.py` and `docs/PERFORMANCE.md` (startup 2.7 s, 60 FPS moving, 0 at rest; relief tiles are the next target). |
@@ -122,7 +122,6 @@ Not verified, and why:
 - Real hardware and paid services: no RTL-SDR dongle is attached (the decoder was checked on reference
   messages and synthesized samples); no Liveuamap or Google keys on this server (both checked against mocked
   answers, and the Street View consent flow with Google stubbed out); no live microphone voice session.
-- A scene pack with real media playback (the bundled pack has GeoJSON and an image only).
 - HackRF support is not included in the browser SDR.
 
 ## Open data sources (December 11)
@@ -221,7 +220,7 @@ app/controllers/           HTTP routes, all under /api/v1 (pages.py serves the g
   premium.py               keyed tile proxies and the assistant (POST /assistant)
   media.py, tiles3d.py     image/HLS proxy (CORS), Google 3D tiles proxy (key stays on the server)
   annotations.py           small shared pin board used by the MCP server
-  packs.py, streetview.py  scene data packs; Street View nearest panorama (free metadata lookup)
+  streetview.py            Street View nearest panorama (free metadata lookup)
 app/services/feeds/        one module per family of upstream feeds; http.py = FeedClient (httpx, LRU cache,
                            in-flight de-duplication, stale-on-error); catalog.py = the layer registry
 app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
@@ -245,11 +244,11 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   nav.js        zoom/tilt controls, 2D/3D toggle, directions
   ui.js         drawers, settings, keys panel, foot-of-map pills (sidebar.js lists the layers, workspace-dock.js is the dock)
   info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
-  director.js, optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
+  scenes.js (share links, Stories scenes, orbit), optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
   boot.js       boot stages on the splash (timings in window.earth.boot)
   agent.js      the assistant's loop and memory; agent-tools.js (its tools), globe-results.js (exact rows on the globe),
                 canvas.js (anything it draws), figure.js (charts), code-runner.js + agent-sandbox.js (its own code)
-  packs.js, sonar.js, relief.js, adsb.js + sdr.js + sdr.worker.js (browser SDR)
+  sonar.js, relief.js, adsb.js + sdr.js + sdr.worker.js (browser SDR)
 ```
 
 ### The assistant

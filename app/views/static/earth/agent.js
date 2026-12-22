@@ -94,7 +94,7 @@ export function factsCheck(text, calls) {
 /** What one call is doing, in a few plain words, for the list of steps. */
 export function stepText(name, args = {}, titleOf = () => null) {
   const called = (id, row) => titleOf(id, row) ?? `${id}${row ? ` number ${row}` : ""}`;
-  const places = (list) => [list].flat().filter(Boolean).map((area) => area?.place ?? (area?.result && called(area.result, area.item)) ?? (area?.view ? "the view" : area?.drawn ? "the drawn shape" : area?.pointer ? "the pointer" : area?.polygon || area?.lat != null ? "an area" : typeof area === "string" ? area : "")).filter(Boolean).slice(0, 3).join(", ");
+  const places = (list) => [list].flat().filter(Boolean).map((area) => area?.place ?? (area?.result && called(area.result, area.item)) ?? (area?.view ? "the view" : area?.pointer ? "the pointer" : area?.polygon || area?.lat != null ? "an area" : typeof area === "string" ? area : "")).filter(Boolean).slice(0, 3).join(", ");
   const said = {
     look_at_map: () => "Look at the map",
     find_capability: () => `Look for “${args.about ?? ""}”`,

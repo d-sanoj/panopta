@@ -155,7 +155,7 @@ export function brief(item, number, fields = null) {
 }
 
 /** `globe` is globe-results.js; `canvas`, `dispatcher`, `workspace` and `layers` are the app's. */
-export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher, workspace, earth, results: panel, context, drawnShape, pointer, showFigure, runner = null, onEvidence = () => {} }) {
+export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher, workspace, earth, results: panel, context, pointer, showFigure, runner = null, onEvidence = () => {} }) {
   const kept = new Map(); // result id → set
   const pictures = new Map();
   let serial = 0, drawn = 0, shots = 0;
@@ -254,11 +254,6 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
       parts.push({ name: "the pointer", lat: spot.lat, lon: spot.lon, radius_km: far });
     }
     if (area.polygon) parts.push({ polygon: area.polygon.slice(0, 500) });
-    if (area.drawn) {
-      const points = drawnShape();
-      if (!points) throw new ToolError("The person has not drawn a shape.");
-      parts.push({ name: "the drawn shape", polygon: points.slice(0, 500) });
-    }
     if (area.view) parts.push({ name: "the current view", ...globe.viewArea() });
     if (!parts.length) parts.push({ world: true });
     return parts.length === 1 ? parts[0] : { all: parts };
@@ -652,7 +647,7 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
       results_newest_first: [...kept].slice(-8).reverse().map(([id, set]) => ({ id, what: set.name, count: set.items.length, ...(there.includes(set) ? { on_globe: true } : {}), first: set.items.slice(0, 3).map((item) => item.title) })),
       ...((latest) => (latest ? { last_change: { was: latest.name, ...(latest.back ? { 'remove "last_change" brings back': latest.back } : {}) } } : {}))(workspace.latest?.()),
       drawings: canvas.list(), selected: clicked, pointer: now.pointer, following: now.following_flight, route: now.route, last_place: now.last_place?.name,
-      drawn_shape: drawnShape() ? true : null, voice: now.voice,
+      voice: now.voice,
     }).filter(([, value]) => value != null && !(Array.isArray(value) && !value.length)));
   }
 

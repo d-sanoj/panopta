@@ -17,7 +17,7 @@ function el(tag, attrs = {}, ...children) {
 
 const MORE = [
   ["active", "On the map and Smart layers"], ["context", "View context"], ["library", "Data Library"],
-  ["workflows", "Analysis workflows"], ["director", "Director"], ["stories", "Stories"], ["keys", "API keys"],
+  ["workflows", "Analysis workflows"], ["stories", "Stories"], ["keys", "API keys"],
 ];
 
 export function createSidebar({ layers, smart, ui }) {

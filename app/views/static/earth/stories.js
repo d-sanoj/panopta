@@ -35,21 +35,18 @@ function validate(story) {
   }
   for (const chapter of story.chapters) {
     const scene = chapter?.scene;
+    // Chapters saved before the Director was removed may also hold drawings and tour shots; they are ignored.
     if (typeof chapter?.title !== "string" || typeof chapter.caption !== "string" || scene?.app !== "panopta"
         || !scene.camera || !["lon", "lat", "height", "heading", "pitch"].every((key) => Number.isFinite(scene.camera[key]))
         || Math.abs(scene.camera.lat) > 90 || Math.abs(scene.camera.lon) > 180 || scene.camera.height < 0
-        || !Array.isArray(scene.shots) || !Array.isArray(scene.drawings) || !Array.isArray(scene.layers)
-        || scene.drawings.some((item) => !item || !["pin", "area", "path", "measure"].includes(item.type)
-          || !/^#[a-f\d]{6}$/i.test(item.color) || !Array.isArray(item.points) || item.points.length < (item.type === "pin" ? 1 : item.type === "area" ? 3 : 2)
-          || item.points.some((p) => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite) || Math.abs(p[0]) > 180 || Math.abs(p[1]) > 90))
-        || scene.shots.some((item) => !item || !["lon", "lat", "height", "heading", "pitch", "duration", "hold"].every((key) => Number.isFinite(item[key])))) {
+        || !Array.isArray(scene.layers)) {
       throw new Error("One of the story’s chapters has an invalid scene.");
     }
   }
   return story;
 }
 
-export function createStories({ director, say, player = null }) {
+export function createStories({ scenes, say, player = null }) {
   const panel = element("section");
   panel.className = "viewport-context";
   const caption = element("aside");
@@ -87,7 +84,7 @@ export function createStories({ director, say, player = null }) {
     loading = true;
     render();
     try {
-      await director.restore(structuredClone(chapter.scene));
+      await scenes.restore(structuredClone(chapter.scene));
       caption.replaceChildren(element("strong", chapter.title || `Chapter ${index + 1}`),
         ...(chapter.caption ? [element("p", chapter.caption)] : []),
         button("stories.hide-caption", "Hide caption", () => { caption.hidden = true; }));
@@ -108,10 +105,10 @@ export function createStories({ director, say, player = null }) {
 
   function addChapter() {
     if (loading || story.chapters.length >= MAX_CHAPTERS) return;
-    const next = { title: `Chapter ${story.chapters.length + 1}`, caption: "", scene: structuredClone(director.snapshot()) };
+    const next = { title: `Chapter ${story.chapters.length + 1}`, caption: "", scene: structuredClone(scenes.snapshot()) };
     const candidate = { ...story, chapters: [...story.chapters, next] };
     if (new Blob([JSON.stringify(candidate)]).size > MAX_FILE_BYTES) {
-      say("This story is too large. Remove drawings or save the scenes individually.");
+      say("This story is too large. Remove a chapter or start a new story.");
       return;
     }
     stop();

@@ -372,12 +372,10 @@ TOOLS = [
      {"place": {"type": "string", "description": "Place name; omit for the current view."}, "lat": HINT_LAT, "lon": HINT_LON,
       "max_cloud": {"type": "number", "description": "Highest cloud cover in percent, e.g. 10."},
       "detail": {"type": "string", "enum": ["10", "30", "250"], "description": "Only this resolution in metres."}}, []),
-    ("director", "Director tools: save the scene, add the current view as a tour shot, play the tour, or clear drawings.",
-     {"action": {"type": "string", "enum": ["save_scene", "add_shot", "play_tour", "clear_drawings"]}, "name": {"type": "string"}}, ["action"]),
     ("open_panel", "Open a side panel (or close it with 'none'), or the layer list at a category ('moving' to 'maps').",
      {"panel": {"type": "string", "enum": ["layers", "moving", "hazards", "weather", "space", "nature", "cameras", "transport", "power",
                                           "news", "maps", "active", "context", "navigate", "globe", "imagery", "library", "workflows",
-                                          "director", "stories", "keys", "none"]}}, ["panel"]),
+                                          "stories", "keys", "none"]}}, ["panel"]),
     ("clear", "Clear the route, the selection and any flight or route camera.", {}, []),
     ("stop_listening", "End the voice conversation (the map state's voice says whether one is on) when the person says they are done.", {}, []),
 ]

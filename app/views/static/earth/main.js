@@ -1,4 +1,4 @@
-// Boot the 3D Earth: scene, data layers, aircraft, satellites, buildings, time machine, director, UI,
+// Boot the 3D Earth: scene, data layers, aircraft, satellites, buildings, time machine, scenes, UI,
 // and clicking on things.
 
 import { TO_HORIZON } from "./farside.js";
@@ -25,7 +25,6 @@ import { createFeatureLabels } from "./feature-labels.js";
 import { createLabels } from "./labels.js";
 import { createBootSequence } from "./boot.js";
 import { createCctvGizmo } from "./cctvgizmo.js";
-import { createFirstRun } from "./firstrun.js";
 import { createSpace } from "./space.js";
 import { createHeights } from "./heights.js";
 import { createWays } from "./ways.js";
@@ -34,7 +33,7 @@ import { createBuildings, insideFootprint } from "./buildings.js";
 import { createOptics } from "./optics.js";
 import { openFacingVisitor } from "./startview.js";
 import { createTimeMachine } from "./timemachine.js";
-import { createDirector } from "./director.js";
+import { createScenes } from "./scenes.js";
 import { createUI, say } from "./ui.js";
 import { createAssistant } from "./assistant.js";
 import { createResults } from "./results.js";
@@ -194,7 +193,7 @@ async function boot() {
   const sky = createSky(earth, { api, say });
   const sdr = createSdr(earth, { say });
   const traffic = createTraffic(earth, { config, say });
-  const director = createDirector(earth, {
+  const scenes = createScenes(earth, {
     say,
     getScene: () => ({
       layers: layers.active().map((st) => st.layer.id), timemachine: timemachine.snapshot(), ...ui.snapshot(),
@@ -217,13 +216,13 @@ async function boot() {
     },
   });
   const issTelemetry = createIssTelemetry({}, { say });
-  const storyPlayer = createStoryPlayer({ earth, layers, clock, optics, director }, { say });
-  const stories = createStories({ director, say, player: storyPlayer });
+  const storyPlayer = createStoryPlayer({ earth, layers, clock, optics, scenes }, { say });
+  const stories = createStories({ scenes, say, player: storyPlayer });
   // Smart layers never retire the layer you are following or have open in the info panel.
   const ships = createAisReplay(earth, { api, say });
   const imports = createGeoImport(earth, { say, ships });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
-  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, sdr,
+  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sky, sdr,
     stories, tactical, smart, imports, clock,
     inspect: (layer, feature) => {
       const kind = AIR_LAYERS.has(layer.id) ? "aircraft"
@@ -232,7 +231,7 @@ async function boot() {
       select({ layer, feature, kind, key });
     } });
   const results = createResults(earth, { layers, air, select: (target) => select(target) });
-  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, director, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say });
+  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say });
   await Promise.resolve(); // Let the splash expose the layer setup stage before switching to the map.
   bootSequence.stage("view");
   // The opening camera owns the visible-tile budget. Optional data and fleet models load when used.
@@ -562,7 +561,6 @@ async function boot() {
 
   const handler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
   handler.setInputAction((click) => {
-    if (document.body.classList.contains("is-drawing")) return;
     // A forgiving 15-pixel pick box: aircraft and satellites are small and moving.
     let target = resolve(scene.pick(click.position, 15, 15), click.position);
     if (!target && buildings.active) {
@@ -594,7 +592,7 @@ async function boot() {
     hoverAt = move.endPosition;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
-      const target = document.body.classList.contains("is-drawing") ? null : resolve(scene.pick(hoverAt, 11, 11));
+      const target = resolve(scene.pick(hoverAt, 11, 11));
       scene.canvas.style.cursor = target ? "pointer" : "";
     }, 90);
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
@@ -607,11 +605,6 @@ async function boot() {
     if (info.current?.layerId === event.detail.id) info.close();
   });
 
-  // --- Opening view -------------------------------------------------------------------------------
-  const firstRun = createFirstRun({ earth, layers, storyPlayer, Cesium }, { say });
-  openingView.then(() => {
-    setTimeout(() => { if (!storyPlayer.story) firstRun.maybeOpen(); }, 900);
-  });
   // More actions for the assistant's code, from parts made after it.
   assistant.extend({
     clear_layers: () => { results.close({ restore: false }); for (const st of layers.active()) layers.setLayer(st.layer.id, false); },
@@ -631,7 +624,7 @@ async function boot() {
 
   const selection = /^#selection=([a-zA-Z0-9_-]{32})$/.exec(location.hash);
   if (selection) openingView.then(() => assistant.openSelection(selection[1])).catch((error) => say(error.message));
-  const restored = await director.fromHash() || await stories.fromHash() || storyPlayer.fromHash();
+  const restored = await scenes.fromHash() || await stories.fromHash() || storyPlayer.fromHash();
   const mesh = new URLSearchParams(location.search).get("mesh");
   if (!restored && mesh && config.city_meshes?.some((entry) => entry.id === mesh)) {
     earth.setCityMesh(mesh, { fly: !linked }).then(() => { buildings.sync(); ui.paint(); })
@@ -645,9 +638,9 @@ async function boot() {
   const flightHistory = createHistory(earth, clock, { api, air, say });
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
   assistant.attach({ clock, clockUI });
-  const shortcuts = createShortcuts({ earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
+  const shortcuts = createShortcuts({ earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, director, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, firstRun, boot: bootSequence, Cesium };
+  window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, stories, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, storyPlayer, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

@@ -1,5 +1,5 @@
 // The app shell: the layers sidebar and the dock (sidebar.js, workspace-dock.js) open one drawer at a time
-// (globe, imagery time machine, director, keys); a search box flies to places, aircraft and layers; pills at
+// (globe, imagery time machine, keys); a search box flies to places, aircraft and layers; pills at
 // the foot of the map show where the camera is; toasts report what happened.
 
 import { DENSITY_NAMES, DENSITY_STOPS } from "./tactical.js";
@@ -32,11 +32,11 @@ export function say(message, { ttl = 4200 } = {}) {
 }
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, director, nav, api, weather, traffic, sky, sdr, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
+  const { earth, layers, air, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sky, sdr, inspect, stories, tactical, smart, imports, clock: worldClock } = app;
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
   const drawerBody = drawer.querySelector(".drawer-body");
-  document.querySelector("#share-view").addEventListener("click", director.copyLink);
+  document.querySelector("#share-view").addEventListener("click", scenes.copyLink);
   let open = null;
   const workflows = createWorkflows({ api, earth, layers, inspect });
 
@@ -49,7 +49,6 @@ export function createUI(app) {
     { id: "imagery", name: "Imagery time machine", render: () => { timemachine.open(); return timemachine.panel; } },
     { id: "library", name: "Data Library", render: renderLibrary },
     { id: "workflows", name: "Analysis workflows", render: workflows.open },
-    { id: "director", name: "Director", render: () => director.panel },
     { id: "stories", name: "Stories", render: () => stories.panel },
     { id: "keys", name: "API keys", render: renderKeys },
   ];
@@ -563,7 +562,7 @@ export function createUI(app) {
   smart?.onChange(() => { if (open === "active" && (!drawer.contains(document.activeElement) || document.activeElement.type === "checkbox")) paint(); });
   layers.onChange(() => {
     paintSpot();
-    if (open && !["director", "imagery", "globe", "keys", "navigate"].includes(open)) {
+    if (open && !["imagery", "globe", "keys", "navigate"].includes(open)) {
       clearTimeout(paintTimer);
       // Repaint the open drawer, but never while the user is typing in it.
       paintTimer = setTimeout(() => { if (!drawer.contains(document.activeElement) || document.activeElement.type === "checkbox") paint(); }, 120);

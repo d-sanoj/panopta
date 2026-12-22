@@ -83,7 +83,6 @@ a:hover, a:focus-visible { color: var(--accent); }
 }
 #viewer .cesium-viewer, #viewer .cesium-widget, #viewer canvas { width: 100%; height: 100%; }
 .cesium-viewer-bottom, .cesium-widget-credits { display: none !important; }
-body.is-drawing #viewer canvas { cursor: crosshair !important; }
 
 /* --- Splash ---------------------------------------------------------------------------------- */
 .splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #000; transition: opacity 0.6s ease; }
@@ -236,21 +235,7 @@ select, input[type="date"], input[type="number"] { height: 32px; padding: 0 8px;
 .swipe-label.is-left { right: 12px; }
 .swipe-label.is-right { left: 12px; }
 
-/* Director */
-.tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.tool { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border-radius: 10px; border: 1px solid var(--line); background: none; cursor: pointer; font-size: 12px; color: var(--muted); }
-.tool.is-on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.tool-icon { font-size: 18px; }
-.swatches { display: flex; gap: 8px; margin: 10px 0; }
-.swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; background: var(--c); cursor: pointer; }
-.swatch.is-on { border-color: var(--on-accent-light); box-shadow: 0 0 0 2px var(--c); }
-.drawn, .shots { list-style: none; padding: 0; margin: 8px 0; }
-.drawn li, .shots li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--accent) 6%, transparent); }
-.drawn .link { flex: 1; }
-.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
-.shots li { font-size: 12.5px; color: var(--muted); }
-.shots .link { min-width: 52px; }
-.shots input { width: 52px; height: 26px; }
+/* Orbit (the O key) hides the panels while the camera turns. */
 body.is-touring .drawer, body.is-touring .topbar, body.is-touring .panels { opacity: 0; pointer-events: none; transition: opacity 0.4s; }
 
 /* Keys */
@@ -429,7 +414,7 @@ body.is-clean .ask { display: none; }
 .ask-evidence { color: var(--muted); font-size: 12px; max-width: 95%; }
 .ask-evidence summary { cursor: pointer; width: fit-content; }
 .ask-evidence ul { margin: 5px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
-/* The Director's steps as they run: one line each, marked pending, running, done or failed. */
+/* The assistant's steps as they run: one line each, marked pending, running, done or failed. */
 .ask-steps { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 12px; max-width: 95%; }
 .ask-steps li { padding: 1px 0; }
 .ask-steps li[data-status="running"] { color: var(--text, inherit); }
@@ -746,24 +731,6 @@ body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .sto
 .drone-rules li span { display: block; color: var(--muted); }
 .drone-note { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
 
-/* First-run missions (firstrun.js); placeholder look. */
-.first-run { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 60; width: min(560px, calc(100vw - 32px));
-  padding: 16px 18px 14px; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 14px; box-shadow: 0 20px 60px color-mix(in srgb, var(--shadow) 55%, transparent); }
-.first-run[hidden] { display: none; }
-.first-run header { display: flex; align-items: center; font-size: 16px; }
-.first-run header button { margin-left: auto; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
-.first-run-lead { margin: 6px 0 12px; color: var(--muted); font-size: 13px; }
-.first-run-missions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.first-run-missions button { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; text-align: left; padding: 10px 12px;
-  background: color-mix(in srgb, var(--text) 5%, transparent); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: 10px; color: inherit; font: inherit; cursor: pointer; }
-.first-run-missions button:hover, .first-run-missions button:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: var(--accent); }
-.first-run-icon { grid-row: span 2; font-size: 20px; line-height: 1.2; color: var(--accent); }
-.first-run-missions span:last-child { font-size: 12px; color: var(--muted); }
-.first-run footer { display: flex; align-items: center; margin-top: 12px; font-size: 12px; color: var(--muted); }
-.first-run footer label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
-.first-run-explore { margin-left: auto; background: none; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); color: inherit; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; }
-
 /* Radio tuner (placeholder look; the owner decides the design). */
 .radio-tuner { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 30; width: min(440px, calc(100vw - 140px));
   padding: 8px 12px 10px; background: var(--panel); border: 1px solid var(--line);
@@ -785,13 +752,6 @@ body.has-story .clock-bar, body.has-story .weather-timeline, body.has-story .sto
 /* CCTV calibration gizmo (placeholder look). */
 .viewshed-controls .button.is-on { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
 body.is-gizmo-drag, body.is-gizmo-drag canvas { cursor: grabbing !important; }
-
-/* Scene data packs: credits for each pack on screen (placeholder look; the owner decides the design). */
-.pack-cards { position: fixed; right: 12px; bottom: 44px; z-index: 30; display: grid; gap: 6px; max-width: 320px; }
-.pack-card { background: color-mix(in srgb, var(--bg) 86%, transparent); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 8px; padding: 8px 10px; font-size: 12px; display: grid; gap: 4px; }
-.pack-card a, .pack-card span { color: var(--muted); }
-.pack-card video, .pack-card audio { width: 100%; max-height: 180px; }
-.director .packs { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; }
 
 /* Cyber Sonar overlay (placeholder look; the owner decides the design). */
 .sonar-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 4; mix-blend-mode: screen; }

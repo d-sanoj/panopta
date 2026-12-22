@@ -193,9 +193,8 @@ def main():
         for turn in range(options.repeats):
             for name, case in cases.items():
                 page = browser.new_page(viewport={"width": 1440, "height": 900})
-                page.add_init_script("try { localStorage.setItem('panopta.firstRun.hide', '1'); } catch {}")
                 fixed = None if options.live else FixedGlobe(page).__enter__()
-                page.goto(f"{options.base}/?welcome=0", wait_until="domcontentloaded")
+                page.goto(f"{options.base}/", wait_until="domcontentloaded")
                 page.locator("#splash").wait_for(state="detached", timeout=40000)
                 if options.provider == "local":
                     page.wait_for_function("async () => (await (await fetch('/api/v1/assistant/providers')).json()).local.state === 'ready'", timeout=120000)

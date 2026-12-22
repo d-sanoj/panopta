@@ -24,8 +24,7 @@ Every feature, what it does and its status.
 | Home country | Opens on the visitor's country (CDN country header, else time zone, else language region; no location request); ⌂ returns there, the `world` command shows the whole globe | ✅ |
 | Keyless search | Coordinates, `geo:` URIs and bundled cities/airports fly without a geocoder; Photon after (with a 6 s cap, falling back to the bundled list) | ✅ |
 | Mark places and distance | `dallas and new york` pins both; `distance` draws the great-circle link with km/mi and flight time on each leg; `clear pins` | ✅ |
-| Share links | Camera, optics, layers, city mesh, imagery and drawings in a scene link | ✅ |
-| First-run missions | Presets that stage layers and fly the camera (space, environment, explore) | ✅ |
+| Share links | Camera, optics, layers, city mesh and imagery in a scene link | ✅ |
 | Faster worldwide aircraft (optional) | A free OpenSky account (`OPENSKY_CLIENT_ID`/`OPENSKY_CLIENT_SECRET`) refreshes worldwide positions every 90 s instead of every 20 min | 🔑 |
 | Keyboard shortcuts | `1`–`5` optics, `H` HUD, `D` detection, `T` track, `C` chase, `I` in view, `W` wind, `N` north, `/` command, `` ` `` frame rate, `Esc` out | ✅ |
 
@@ -200,10 +199,7 @@ Every feature, what it does and its status.
 |---|---|---|
 | Directions | Two-click driving route | ✅ |
 | Walk and cycle routes, steps, fly-along | More profiles, turn-by-turn list and a camera flight along the route | ✅ |
-| Draw | Area, line and pin annotations with colors and names, saved in the browser | ✅ |
-| Measure | Distance and area readouts while drawing | ✅ |
 | Import | Load your own GeoJSON, GPX or KML files onto the globe | ✅ |
-| Scene director | Record camera keyframes, play them as a tour, export and import scene files | ✅ |
 | Stories | Order scenes into chapters, add captions, play them back and share a chapter or story file | ✅ |
 | Analysis workflows | Find cameras near the view or calculate the next pass of a satellite, with selectable results | ✅ |
 | Recent imagery | Drape the newest low-cloud Sentinel-2 scene preview over the map center; pick from the last 45 days | ✅ |
@@ -225,6 +221,6 @@ Every feature, what it does and its status.
 
 | Feature | Reason |
 |---|---|
-| Nepal flood scene | Bundled non-commercial dataset for one demo; the scene director covers the capability |
+| Nepal flood scene | Bundled non-commercial dataset for one demo |
 | CCTV calibration gizmo | The projection plane has heading, pitch and range controls. Terrain-aware calibration is pending |
 | Codex/ChatGPT OAuth voice | Tied to the OpenAI voice feature |
