@@ -257,8 +257,6 @@ ref("commons-ships", "Wikimedia ship photos", "Oceans & nature", "Media coverage
 add("acartia", "Salish Sea wildlife", "Oceans & nature", "Salish Sea",
     "Public marine mammal reports, with originating provider and reduced coordinate precision.",
     [("Acartia", "https://acartia.io/")], loader=expanded.acartia, refresh=1800, color="#a3e5a1")
-ref("ais", "AISStream vessel tracking", "Oceans & nature", "Receiver coverage worldwide", "New keys closed",
-    "The provider has announced that its service will shut down on December 31, 2026.", "https://aisstream.io/documentation")
 add("baltic-ais", "Baltic AIS vessels", "Oceans & nature", "Fintraffic receiver coverage",
     "Recent public AIS positions with MMSI, course and speed where present.",
     [("Fintraffic / Finnish Transport Infrastructure Agency", "https://www.digitraffic.fi/en/marine-traffic/")],

@@ -69,7 +69,6 @@ Every feature, what it does and its status.
 | Satellites by class | Stations, imaging, weather, GNSS, telecom, Starlink and debris, each toggled with a count | ✅ |
 | Orbit rings | Ground track of one orbit for a selected satellite | ✅ |
 | ISS | Space station position and NASA live video link | ✅ |
-| Live vessels (AISStream) | Global AIS ships | ⏭️ AISStream closed new keys and shuts down 2026-12-31 |
 | Baltic vessels | Keyless Fintraffic AIS | ✅ |
 | Norway vessels | Ships along the Norwegian coast with course and speed, from the Norwegian Coastal Administration's Kystdatahuset web API | ✅ |
 | Transit | 60 registered GTFS-Realtime feeds. Selecting an identified vehicle records a trail from incoming position fixes | ✅ |

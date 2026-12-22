@@ -9,7 +9,7 @@ Trails keep the last 12 hours, at most 400 points each, for at most 20,000 ships
 from collections import OrderedDict, deque
 from time import time
 
-VESSEL_LAYERS = {"baltic-ais", "norway-ships", "wa-ferries", "aisstream"}
+VESSEL_LAYERS = {"baltic-ais", "norway-ships", "wa-ferries"}
 KEEP_SECONDS = 12 * 3600
 MAX_POINTS = 400
 MAX_SHIPS = 20_000

@@ -228,7 +228,6 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Wikidata shipwrecks | Map data · Global, uneven · Keyless | [Wikidata](https://www.wikidata.org/wiki/Q852190) · [Wikimedia Commons](https://commons.wikimedia.org/) |
 | Wikimedia ship photos | Reference · Media coverage varies · Per-image license | [Wikimedia ship photos](https://commons.wikimedia.org/wiki/Category:Ships) |
 | Salish Sea wildlife | Map data · Salish Sea · Keyless | [Acartia](https://acartia.io/) |
-| AISStream vessel tracking | Reference · Receiver coverage worldwide · New keys closed | [AISStream vessel tracking](https://aisstream.io/documentation) |
 | Baltic AIS vessels | Map data · Fintraffic receiver coverage · Keyless | [Fintraffic / Finnish Transport Infrastructure Agency](https://www.digitraffic.fi/en/marine-traffic/) |
 | River gage heights | Map data · United States, regional view · Keyless | [USGS Water Data API](https://api.waterdata.usgs.gov/docs/ogcapi) |
 | Ocean floor | Map imagery · Global · Public domain | [GEBCO Grid](https://www.gebco.net/) |
