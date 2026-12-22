@@ -19,7 +19,7 @@ See `docs/TODO.md` for current parity status.
 - Camera stills and HLS video can project in the Cesium scene. King County has live snapshots.
   Houston needs permission and an opt-in. Estonia's Tark Tee needs a registered key. Google Street View
   uses the optional Maps Embed browser key. See `.env.example` for the variables.
-- The Data Library has 96 entries and 54 renderable by default. `MAP_LIBRARY_OPT_IN` enables supported
+- The Data Library has 94 entries and 54 renderable by default. `MAP_LIBRARY_OPT_IN` enables supported
   restricted entries by ID when their terms are satisfied. City mesh choices are Hong Kong, Helsinki and Lyon.
 - Weather supports global GFS and IFS wind with temperature and surface-pressure fields. Transit has 60
   registered providers and a trail for the selected vehicle.

@@ -333,38 +333,6 @@
       "status": "community"
     },
     {
-      "id": "cctv-florida-fl511",
-      "kind": "pack",
-      "family": "cameras",
-      "title": "Florida cameras (FL511)",
-      "provider": "FL511",
-      "coverage": {
-        "countries": [
-          "US"
-        ],
-        "bbox": [
-          -87.64,
-          24.4,
-          -79.97,
-          31.0
-        ]
-      },
-      "source": {
-        "format": "host",
-        "url": "https://fl511.com/"
-      },
-      "licence": {
-        "name": "FL511 content: individual personal use only",
-        "url": "https://fl511.com/privacy#disclaimer",
-        "operatorOptIn": true
-      },
-      "attribution": {
-        "text": "Florida DOT — FL511.com",
-        "url": "https://fl511.com/"
-      },
-      "status": "verified"
-    },
-    {
       "id": "cctv-lithuania",
       "kind": "pack",
       "family": "cameras",
@@ -393,37 +361,6 @@
       "attribution": {
         "text": "Via Lietuva / eismoinfo.lt",
         "url": "https://eismoinfo.lt/"
-      },
-      "status": "verified"
-    },
-    {
-      "id": "cctv-nyc-dot",
-      "kind": "pack",
-      "family": "cameras",
-      "title": "New York City cameras (NYC DOT TMC)",
-      "provider": "NYC DOT",
-      "coverage": {
-        "countries": [
-          "US"
-        ],
-        "bbox": [
-          -74.26,
-          40.49,
-          -73.69,
-          40.92
-        ]
-      },
-      "source": {
-        "format": "host",
-        "url": "https://webcams.nyctmc.org/api/cameras"
-      },
-      "licence": {
-        "name": "NYC DOT camera feed: data-sharing agreement required",
-        "url": "https://www.nyc.gov/html/dot/html/about/datafeeds.shtml",
-        "operatorOptIn": true
-      },
-      "attribution": {
-        "text": "NYC DOT Traffic Management Center"
       },
       "status": "verified"
     },

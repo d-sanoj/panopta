@@ -706,10 +706,10 @@ def shared_annotation_board(base, page, ctx):
 @check
 def map_library(base, page, ctx):
     status, data = api(base, "/api/v1/library")
-    assert status == 200 and len(data["entries"]) == 96
+    assert status == 200 and len(data["entries"]) == 94
     status, catalog = api(base, "/api/v1/layers")
     library = {layer["id"]: layer for layer in catalog if layer["library_family"]}
-    assert status == 200 and library["library-cctv-florida-fl511"]["mode"] == "reference"
+    assert status == 200 and library["library-amsterdam-traffic-cameras"]["mode"] == "reference"
     assert library["library-gsi-japan-photo"]["mode"] == "tiles"
     assert library["library-epa-superfund-sites"]["mode"] == "data"
 
@@ -725,7 +725,7 @@ def map_library(base, page, ctx):
     page.screenshot(path=str(OUT / "map-library.jpg"), type="jpeg", quality=80)
     page.get_by_label("Japan aerial photos (GSI)", exact=True).uncheck()
     assert page.evaluate("() => !window.earth.layers.state('library-gsi-japan-photo').imagery")
-    return "96 entries, acknowledgement gates, and live GSI tiles in Cesium"
+    return "94 entries, acknowledgement gates, and live GSI tiles in Cesium"
 
 
 @check
