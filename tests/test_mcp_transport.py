@@ -30,7 +30,9 @@ INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
 def mcp_http():
     """Panopta's MCP server over HTTP, as `python -m app.mcp_server --http PORT` serves it. Its globe is not running."""
     port = free_port()
-    with serving(mcp.http_app(port), port) as (server, _):
+    # Port 9 answers nobody. The usual address would find the developer's own Panopta when that is running.
+    with pytest.MonkeyPatch.context() as patch, serving(mcp.http_app(port), port) as (server, _):
+        point_at(patch, mcp, "http://127.0.0.1:9")
         yield f"http://127.0.0.1:{port}", port, server
 
 
@@ -75,7 +77,7 @@ def test_tool_errors_over_raw_http(mcp_http):
     nan = post(f"{url}/mcp", content=b'{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"show_in_panopta","arguments":{"lat":NaN,"lon":2}}}').json()
     assert nan["result"]["isError"] and "lat must be a finite number" in nan["result"]["content"][0]["text"]
     down = post(f"{url}/mcp", body={"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "provider_status", "arguments": {}}}).json()
-    assert down["result"]["isError"] and "not answering at" in down["result"]["content"][0]["text"]
+    assert down["result"]["isError"] and "not answering at http://127.0.0.1:9" in down["result"]["content"][0]["text"]
 
 
 @pytest.mark.parametrize(("headers", "status"), [
