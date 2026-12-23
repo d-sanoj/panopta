@@ -65,6 +65,19 @@ test("buildings stand on the higher of the drawn and the finest ground", () => {
   assert.equal(draw(terrainTile(12, () => 3)), 3, "another terrain provider starts over");
 });
 
+test("rough terrain from a flight neither replaces measured heights nor lingers off screen", () => {
+  const west = { west: 0, south: 0, east: 0.01, north: 0.02 };
+  const under = new TileGround(area, Float64Array.from({ length: 4 }, () => 10), 11);
+  const at = (u) => gridSampler(under.standing())(u, 0.5);
+  under.read([terrainTile(3, () => 110)], cesium, { ms: 1000 });
+  assert.equal(under.rough(4), 1, "new buildings wait: the ground on screen is 100 m off");
+  under.read([terrainTile(14, () => 11, west)], cesium, { ms: 1000 });
+  assert.ok(Math.abs(at(0.25) - 11) < 0.01);
+  assert.ok(Math.abs(at(0.75) - 10) < 0.01, "the half that went off screen is back at its measured height");
+  assert.equal(under.rough(4), 0);
+  assert.equal(new TileGround(area, Float64Array.from({ length: 4 }, () => 10), 11).rough(4), 0, "nothing drawn, nothing to wait for");
+});
+
 test("every vertex names its building, and the parts of one building share its ground", async () => {
   const part = (id, west, more = {}) => ({ id, ring: [west, 0, west + 0.0002, 0, west + 0.0002, 0.0002, west, 0.0002],
     west, east: west + 0.0002, south: 0, north: 0.0002, uv: [west * 1000, 0.5], base: 0, height: 5, tint: 1, ...more });

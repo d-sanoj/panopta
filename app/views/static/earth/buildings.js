@@ -30,6 +30,11 @@ const REACH = { low: 3500, medium: 6500, high: 10000 };
 const MOST = { low: 9, medium: 16, high: 30 };
 const SPARE = { low: 0, medium: 4, high: 10 }; // tiles just outside the view, made ready for the next pan
 const PAN_GRACE_MS = 1800; // finish recently visible tiles while the camera turns back
+// New buildings wait until the ground on screen is within this many metres of its real height (by detail, near to far),
+// so that they appear in their place instead of dropping there with the ground. After GROUND_WAIT_MS they come anyway.
+const GROUND_TOLERANCE = [4, 8, 16];
+const GROUND_WAIT_MS = 8000;
+const GROUND_REST_MS = 700; // the globe also says it has loaded everything just before it asks for a new view's tiles
 const HOLD_MS = 650; // reveal groups without making nearby buildings wait for the farthest tile
 // The ground steps up at once when finer terrain arrives, and a building goes with it in the same frame: slower, it
 // would stand in the ground meanwhile. Down it eases, because its foundation fills the gap.
@@ -226,29 +231,34 @@ const gridPlaces = (x, y, size = GRID) => {
 
 async function groundGrid(viewer, x, y, street, detail) {
   const terrain = viewer.terrainProvider;
+  let measured = true;
   const within = (work, ms) => {
     let timer;
     return Promise.race([work, new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); })])
       .catch(() => null).finally(() => clearTimeout(timer));
   };
-  let heights = null;
+  let heights = null, size = detail ? GRID : DETAIL_GRID;
   // Read straight from the elevation tiles where they are ours. Asking the globe tests a ray for every point,
   // on this thread, which adds up over a view of thirty tiles.
   if (terrain.heightsAt) {
-    const places = gridPlaces(x, y, detail ? GRID : DETAIL_GRID);
+    const places = gridPlaces(x, y, size);
     heights = await within(terrain.heightsAt(places, detail ? 12 : 14), 4000);
   }
   if (!heights) {
     // Nine heights along a 2 km tile miss whole hills: buildings in San Francisco started 18 m too low.
-    const points = gridPlaces(x, y, street ? DETAIL_GRID / 2 : GRID).map(([lon, lat]) => Cesium.Cartographic.fromDegrees(lon, lat));
+    size = street ? DETAIL_GRID / 2 : GRID;
+    const points = gridPlaces(x, y, size).map(([lon, lat]) => Cesium.Cartographic.fromDegrees(lon, lat));
     const sampled = await within(street ? Cesium.sampleTerrain(terrain, detail ? 13 : 14, points) : sampleGround(viewer, points), street ? 1800 : 6000);
+    measured = Boolean(sampled);
     heights = points.map((point) => (sampled && validHeight(point.height) ? point.height : viewer.scene.globe.getHeight(point)));
   }
   // A gap takes the middle of what is known. Zero would put it far off: terrain heights count from the ellipsoid.
   const known = [...heights].filter(validHeight).sort((a, b) => a - b);
   const under = viewer.scene.globe.getHeight(viewer.camera.positionCartographic);
   const usual = known.length ? known[known.length >> 1] : validHeight(under) ? under : 0;
-  return Float64Array.from(heights, (height) => (validHeight(height) ? height : usual));
+  // How fine these heights are, as a terrain level: 65 points over 180 degrees at level 0.
+  const level = measured && known.length === heights.length ? 7 + Math.floor(Math.log2(size)) : 0;
+  return { heights: Float64Array.from(heights, (height) => (validHeight(height) ? height : usual)), level };
 }
 
 // --- Workers -----------------------------------------------------------------------------------------
@@ -458,7 +468,14 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     const old = entry.primitive;
     entry.packedFootprints = footprints;
     entry.primitive = primitive;
-    if (!old && entry.status === "loading" && wantedKeys.has(entry.key)) entry.held = true;
+    if (!old && entry.status === "loading") {
+      // A tile outside the view as it is planned now can still be on screen: the plan changes as a flight lands.
+      if (wantedKeys.has(entry.key)) entry.held = true;
+      else if (!grounded(entry)) {
+        entry.held = groundHeld = true;
+        holdTimer ||= setTimeout(reveal, 250);
+      }
+    }
     if (primitive) primitive.show = visible() && !entry.held;
     // The same buildings again (other roof edges, other walls) go on from where they stand.
     if (primitive && old?.version === primitive.version) primitive.moveTo(Float32Array.from(primitive.grounds, (_, i) => old.standing(i)), { atOnce: true });
@@ -507,7 +524,9 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     }
     landmarkWaitUntil = 0;
     let some = false;
+    groundHeld = false;
     for (const entry of tiles.values()) if (entry.held) {
+      if (!grounded(entry)) { groundHeld = true; continue; }
       entry.held = false;
       some = true;
       if (entry.primitive) entry.primitive.show = visible();
@@ -516,7 +535,27 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
     if (designed.syncVisibility() || localChanged || some) scene.requestRender();
     // Whatever was slower than that comes in one more group, not one at a time.
     if (waiting()) holdTimer = setTimeout(reveal, HOLD_MS);
+    else if (groundHeld) holdTimer = setTimeout(reveal, 250); // followGround is quicker, when new terrain is drawn
     else spares();
+  }
+
+  let restingSince = null; // since when the camera and the globe's loading have been still, as far as was seen
+  let groundHeld = false; // some buildings are ready and wait for their ground
+  /** Whether the ground on screen under a tile is near enough to where its buildings will stand. */
+  function grounded(entry) {
+    const { under } = entry;
+    if (!entry.primitive || !under) return true;
+    entry.heldSince ??= performance.now();
+    const late = performance.now() - entry.heldSince > GROUND_WAIT_MS;
+    const read = under.read(scene.globe._surface?._tilesToRender ?? [], Cesium, { ms: 8 });
+    if (under.changed) settle(entry);
+    // Once the globe has all it wants for this view, the ground will not get any better.
+    if (movingCamera || !scene.globe.tilesLoaded) restingSince = null;
+    else restingSince ??= performance.now();
+    const rested = restingSince != null && performance.now() - restingSince > GROUND_REST_MS;
+    if (!late && !(read && (rested || under.rough(GROUND_TOLERANCE[entry.detail] ?? 16) < 0.03))) return false;
+    entry.heldSince = null;
+    return true;
   }
 
   // Around the part of the view close to the camera, get the next tiles ready before a pan asks for them.
@@ -554,14 +593,14 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       // Heights already on the server's disk arrive with the footprints; a cold read (several seconds) is
       // not waited for, and is ready the next time the tile loads.
       const heights = heightsAsk && await Promise.race([heightsAsk, new Promise((resolve) => setTimeout(() => resolve(null), 1500))]);
-      let ground = await groundAsk;
+      const first = await groundAsk;
       if (entry.cancelled) return;
       const [west, north] = toLonLat(x, y, 0, 0, 1), [east, south] = toLonLat(x, y, 1, 1, 1);
       entry.area = { west, east, south, north };
-      entry.under ??= new TileGround(entry.area, ground);
+      entry.under ??= new TileGround(entry.area, first.heights, first.level);
       entry.under.read(scene.globe._surface?._tilesToRender ?? [], Cesium, { placed: refresh, ms: 12 });
       entry.ground = entry.under.finest;
-      ground = entry.under.standing();
+      const ground = entry.under.standing();
       const landmark = refresh ? entry.landmark
         : await landmarkMeshes.attach(key, gridSampler(ground), (lon, lat) => uvOf(x, y, lon, lat), visible() && readyToShow(key));
       if (entry.cancelled) return;
@@ -857,6 +896,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
 
   let groundDrawn = []; // the terrain meshes of the last frame
   let groundKeys; // and the building tiles that were on screen
+  let fresh = false; // new terrain was drawn since held buildings were last looked at
   let groundQueue = []; // tiles whose ground is to be read again, nearest first
   function followGround() {
     if (!visible()) return;
@@ -865,6 +905,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       groundDrawn = drawn.map((tile) => tile.data?.renderedMesh);
       groundKeys = wantedKeys;
       groundQueue = [...wantedKeys];
+      fresh = true;
       designed.keepToGround(); // models in tiles whose buildings are not there yet stand on the finest terrain loaded
     }
     const until = performance.now() + (movingCamera ? 4 : 6);
@@ -875,6 +916,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
       if (under?.changed) settle(entry);
     }
     if (groundQueue.length) scene.requestRender();
+    else if (groundHeld && fresh) { fresh = false; reveal(); }
   }
   scene.postRender.addEventListener(followGround);
 
@@ -882,7 +924,7 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   function settle(entry) {
     if (entry.cancelled || !entry.under) return;
     entry.under.changed = false;
-    if (entry.primitive?.footing) entry.primitive.moveTo(groundsOn(entry.primitive.footing, entry.under.standing()));
+    if (entry.primitive?.footing) entry.primitive.moveTo(groundsOn(entry.primitive.footing, entry.under.standing()), { atOnce: !entry.primitive.show });
     designed.keepToGround(entry.key);
     scene.requestRender();
   }
@@ -947,7 +989,13 @@ export function createBuildings(earth, { tilesUrl, api = "/api/v1" }) {
   const visible = () => allowed() && !high;
   function sync() {
     // Read again here: "changed" skips small moves, and the ground itself moves as finer terrain loads.
+    const was = high;
     high = clearance() > MAX_HEIGHT;
+    // Back down to buildings from an earlier visit: the terrain may be rough again, so they wait for it like new ones.
+    if (was && !high) {
+      for (const entry of tiles.values()) if (entry.primitive && !entry.held && !grounded(entry)) entry.held = groundHeld = true;
+      if (groundHeld) holdTimer ||= setTimeout(reveal, 250);
+    }
     const show = visible();
     for (const entry of tiles.values()) if (entry.primitive) entry.primitive.show = show && !entry.held;
     if (landmarkMeshes.sync(key => show && readyToShow(key))) scene.requestRender();

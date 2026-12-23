@@ -66,13 +66,18 @@ function unpack(mesh, scratch) {
 const RAD = Math.PI / 180;
 
 export class TileGround {
-  /** `area` in degrees; `first` is a square grid of heights known before any terrain was drawn. */
-  constructor(area, first) {
+  /**
+   * `area` in degrees; `first` is a square grid of heights known before any terrain was drawn, about as fine as
+   * terrain of `level` (0: a guess). Rougher terrain than that does not replace it: a flight ends over terrain that is
+   * still that of a whole region, 100 m off in New York.
+   */
+  constructor(area, first, level = 0) {
     const size = STANDING_GRID, at = gridSampler(first);
-    Object.assign(this, { area, size, changed: false, applied: new Set(), levels: new Uint8Array((size + 1) ** 2) });
+    Object.assign(this, { area, size, changed: false, applied: new Set(), levels: new Uint8Array((size + 1) ** 2).fill(level) });
     this.finest = new Float32Array((size + 1) ** 2);
     for (let j = 0; j <= size; j++) for (let i = 0; i <= size; i++) this.finest[j * (size + 1) + i] = at(i / size, j / size);
     this.drawn = new Float32Array((size + 1) ** 2).fill(NaN);
+    this.source = new Array((size + 1) ** 2).fill(null); // the terrain mesh each drawn height was read from
     this.top = null; // standing(), until something changes
   }
 
@@ -80,6 +85,7 @@ export class TileGround {
   forget() {
     this.levels.fill(0);
     this.drawn.fill(NaN);
+    this.source.fill(null);
     this.applied.clear();
     this.top = null;
   }
@@ -93,7 +99,7 @@ export class TileGround {
   /** Read the terrain tiles that came on screen since last time, for about `ms`. True when all are read. */
   read(tiles, Cesium, { placed = false, ms = 3 } = {}) {
     const until = performance.now() + ms, here = this.over(tiles), now = new Set(here.map((tile) => tile.data.renderedMesh));
-    for (const mesh of this.applied) if (!now.has(mesh)) this.applied.delete(mesh);
+    for (const mesh of this.applied) if (!now.has(mesh)) { this.applied.delete(mesh); this.stale = true; }
     const { area, size } = this, scratch = new Cesium.Cartesian2();
     for (const tile of here) {
       const mesh = tile.data.renderedMesh;
@@ -110,11 +116,35 @@ export class TileGround {
         if (fine !== this.finest[at] || Math.abs(height - (this.drawn[at] || 0)) > 0.05) this.changed = true;
         this.finest[at] = fine;
         this.drawn[at] = height;
+        this.source[at] = mesh;
         this.top = null;
       });
       this.applied.add(mesh);
     }
+    // Ground that went off screen with nothing in its place is not drawn any more. Kept, rough ground from a flight
+    // would hold the buildings there up, to drop when a pan brings them into view.
+    if (this.stale) {
+      this.stale = false;
+      for (let at = 0; at < this.source.length; at++) if (this.source[at] && !now.has(this.source[at])) {
+        this.source[at] = null;
+        this.drawn[at] = NaN;
+        this.top = null;
+        this.changed = true;
+      }
+    }
     return true;
+  }
+
+  /** The share (0 to 1) of the ground on screen that is more than `tolerance` metres from its best known height. */
+  rough(tolerance) {
+    let seen = 0, off = 0;
+    for (let at = 0; at < this.drawn.length; at++) {
+      const height = this.drawn[at];
+      if (height !== height) continue; // NaN: not on screen
+      seen++;
+      if (Math.abs(height - this.finest[at]) > tolerance) off++;
+    }
+    return seen ? off / seen : 0;
   }
 
   /** The heights buildings stand on now. Shared: read it, do not change it. */

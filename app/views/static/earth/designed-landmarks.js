@@ -130,7 +130,7 @@ export function createDesignedLandmarks(earth, api, lighting, {
       if (!row.current || (tile && row.tile !== tile)) continue;
       const target = groundFor(row.site, row.ground);
       if (Math.abs(target - row.ground) < 0.02) continue;
-      row.ground = target > row.ground ? target : Math.max(target, row.ground - Math.max(0.15, (row.ground - target) * 0.2));
+      row.ground = target > row.ground || !row.current.show ? target : Math.max(target, row.ground - Math.max(0.15, (row.ground - target) * 0.2));
       row.current.modelMatrix = matrixFor(row.site, row.ground);
       later ||= row.ground > target;
     }
