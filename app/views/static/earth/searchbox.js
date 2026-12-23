@@ -2,7 +2,7 @@
 // type (basic.js and the server's /basic/search), and offers the places you went to lately when it is empty. No model
 // reads the text. A house number needs an explicit, full address lookup even after suggestions have finished.
 
-import { getJSON, isShortPlusCode, placeSearchUrl, addressQuery } from "./net.js";
+import { getJSON, isShortPlusCode, placeSearchUrl, addressQuery, addressSource } from "./net.js";
 import { control } from "./controls.js";
 import { createBasic, STATUS } from "./basic.js";
 
@@ -155,12 +155,13 @@ export function createSearch({ earth, layers, air, say, api }) {
     const mine = controller = new AbortController();
     show([], { note: "Checking the house number and street…" });
     try {
-      const data = await getJSON(placeSearchUrl(api, q), { signal: mine.signal });
+      // The view is where the person most likely means: the geocoders look there first.
+      const data = await getJSON(placeSearchUrl(api, q, earth.center()), { signal: mine.signal });
       if (mine.signal.aborted || input.value.trim() !== q) return;
       const matches = (Array.isArray(data) ? data : data.features ?? []).filter(f =>
         f.geometry?.type === "Point" && f.properties?.["House number"] && f.properties.Street);
       const choices = matches.map(({ properties: p, geometry }) => placeRow({
-        title: p.title, sub: p.subtitle, lon: geometry.coordinates[0], lat: geometry.coordinates[1], zoom: 18, address: true,
+        title: p.title, sub: [p.subtitle, addressSource(p)].filter(Boolean).join(" · "), lon: geometry.coordinates[0], lat: geometry.coordinates[1], zoom: 18, address: true,
       }));
       if (choices.length === 1 && matches[0].properties["Locality verified"]) {
         choose(choices[0]);

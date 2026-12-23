@@ -229,8 +229,15 @@ async def weather(client, lat, lon, *, field="forecast", model=None):
     return collect([point(lon, lat, title, f"{current.get('time', '')} UTC", url="https://open-meteo.com/", **details)]), "Point estimate at the map center. The public service is for eligible noncommercial use."
 
 
-async def place_search(client, query):
-    data = await json_data(client, "https://photon.komoot.io/api/", {"q": query, "limit": 6, "lang": "en"})
+# A soft pull toward where the person is looking: matches nearby rank first, far ones still come back.
+PHOTON_BIAS = {"zoom": 12, "location_bias_scale": 0.3}
+
+
+async def place_search(client, query, near=None):
+    params = {"q": query, "limit": 6, "lang": "en"}
+    if near:
+        params.update(lat=near[0], lon=near[1], **PHOTON_BIAS)
+    data = await json_data(client, "https://photon.komoot.io/api/", params)
     features = []
     for row in data["features"]:
         props = row["properties"]
@@ -241,7 +248,9 @@ async def place_search(client, query):
         if number and street:
             name = f"{number} {street}"
         features.append(shape(row.get("geometry"), name, subtitle, Kind=props.get("type"),
-                              Zoom=17 if number and street else None, **{"House number": number, "Street": street}))
+                              Zoom=17 if number and street else None, Source="OpenStreetMap (Photon)",
+                              Pin="Exact" if number and street else None,
+                              **{"House number": number, "Street": street}))
     return collect(features)
 
 async def wind_grid(client, lat, lon, *, model):

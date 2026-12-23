@@ -3922,6 +3922,7 @@ def glass_address_search(base, page, ctx):
         row = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-77.036552, 38.897639]},
                "properties": {"title": "1600 Pennsylvania Avenue Northwest", "Street": "Pennsylvania Avenue Northwest",
                               "House number": "1600", "subtitle": "Washington, DC 20500",
+                              "Source": "US Census", "Pin": "Estimated along the block",
                               "Locality verified": "20500" in params["q"][0]}}
         route.fulfill(json=[row])
 
@@ -3936,6 +3937,7 @@ def glass_address_search(base, page, ctx):
         assert not calls
         box.press("Enter")
         page.locator(".search-note").filter(has_text="Confirm the city").wait_for(timeout=5000)
+        page.locator(".search-text small").filter(has_text="US Census, estimated along the block").wait_for(timeout=5000)
         assert not page.locator(".place-mark").count()
         box.fill("1601 Pennsylvania Ave NW, Washington DC 20500")
         box.press("Enter")
@@ -3944,12 +3946,12 @@ def glass_address_search(base, page, ctx):
         box.press("Enter")
         page.locator(".place-mark-label").filter(has_text="1600 Pennsylvania").wait_for(timeout=10000)
         page.wait_for_function("Math.abs(window.earth.earth.center().lat - 38.8976) < .001", timeout=12000)
-        assert len(calls) == 3 and all("suggest" not in params for params in calls)
+        assert len(calls) == 3 and all("suggest" not in params and "near" in params for params in calls)
         assert "Pennsylvania" not in page.evaluate("localStorage.getItem('panopta.recentPlaces') || ''")
         page.screenshot(path=str(OUT / "glass-address.png"))
     finally:
         page.unroute(places)
-    return "Address lookup waits for submission, confirms incomplete locations and pins a verified building"
+    return "Address lookup waits for submission, looks near the view, labels the pin's source and pins a verified building"
 
 
 @check

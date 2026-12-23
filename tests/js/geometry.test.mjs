@@ -233,3 +233,15 @@ test("resolvePlace: coordinates, hints and the nearest match", async (t) => {
   assert.deepEqual(await resolvePlace("/api", "", { lat: 1, lon: 2 }), { name: "There", lat: 1, lon: 2 });
   assert.deepEqual((await resolvePlace("/api", "Paris", { lat: 0, lon: 0 })).name, "Paris"); // 0,0 is not a usable hint
 });
+
+test("resolvePlace: an address is looked for near the hint but never moved to it", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const asked = [];
+  globalThis.fetch = fakeFetch((url) => {
+    asked.push(new URL(url, "http://x").searchParams.get("near"));
+    return { status: 502, body: "" };
+  });
+  await assert.rejects(resolvePlace("/api", "6600 McKinney Ranch Pkwy, McKinney TX", { lat: 33.2, lon: -96.7 }));
+  assert.deepEqual(asked, ["33.2000,-96.7000"]);
+});

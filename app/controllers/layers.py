@@ -701,9 +701,12 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
     if bundled or local and (local[0].properties.get("Kind") == "coordinates" or not addresses.normalize(q)[0]):
         return local
     client = request.app.state.feed_client
+    # The geocoders are pulled toward the view, so the answer depends on it. A tenth of a degree (about
+    # 10 km) is fine enough for that pull and keeps panning around one city on the same cached answer.
+    bias = (round(point_near[0], 1), round(point_near[1], 1)) if point_near else None
     try:
-        snapshot = await client.snapshot(("place-v3", q.casefold(), suggest), 300 if suggest else 3600,
-            lambda: remote_place_results(client, q, suggest=suggest))
+        snapshot = await client.snapshot(("place-v4", q.casefold(), suggest, bias), 300 if suggest else 3600,
+            lambda: remote_place_results(client, q, suggest=suggest, near=bias))
     except FeedError as error:
         raise HTTPException(404 if "No place" in str(error) else 502, str(error)) from error
     features = list(snapshot.features)
@@ -730,15 +733,24 @@ async def region_outline(request: Request, q: Annotated[str, Query(min_length=2,
         raise HTTPException(502, "The region lookup (OpenStreetMap Nominatim) did not answer.") from error
 
 
-async def remote_place_results(client, q, *, suggest=False):
-    remote, note = await remote_places(client, q, suggest=suggest)
+async def remote_place_results(client, q, *, suggest=False, near=None):
+    remote, note = await remote_places(client, q, suggest=suggest, near=near)
     if not remote:
         raise FeedError(note or f"No place called {q} was found.")
-    return remote, "Photon or OpenStreetMap Nominatim."
+    return remote, "Photon, OpenStreetMap Nominatim, the US Census geocoder or Overture Maps addresses."
 
 
-async def nominatim_places(client, q):
+def nominatim_viewbox(lat, lon, reach=0.3):
+    """A box about 30 km around the view. With bounded=0 Nominatim ranks matches in it first and still
+    finds ones outside it."""
+    return ",".join(f"{value:g}" for value in (max(-180, lon - reach), min(90, lat + reach),
+                                                 min(180, lon + reach), max(-90, lat - reach)))
+
+
+async def nominatim_places(client, q, near=None):
     params = {"q": q, "format": "jsonv2", "limit": 6, "accept-language": "en", "addressdetails": 1}
+    if near:
+        params.update(viewbox=nominatim_viewbox(*near), bounded=0)
     rows = json.loads(await client.nominatim_search(params, max_bytes=2_000_000))
     features = []
     for row in rows:
@@ -756,47 +768,74 @@ async def nominatim_places(client, q):
             locality = address.get("city") or address.get("town") or address.get("village")
             rest = ", ".join(filter(None, (locality, address.get("state"), address.get("postcode"), address.get("country"))))
         features.append(surface.point(lon, lat, name, rest or row.get("type", "Place"),
-            Kind=row.get("addresstype") or row.get("type") or "place",
-            Zoom=17 if number and street else 15, **{"House number": number, "Street": street}))
+            Kind=row.get("addresstype") or row.get("type") or "place", Zoom=17 if number and street else 15,
+            Source="OpenStreetMap (Nominatim)", Pin=addresses.EXACT if number and street else None,
+            **{"House number": number, "Street": street}))
     return surface.collect(features)
 
 
-async def remote_places(client, q, *, suggest=False):
+# When only an estimated pin (the Census block range) has been confirmed, the providers that place
+# buildings exactly get this much longer to answer before the estimate is used.
+EXACT_GRACE = 0.6
+
+
+async def remote_places(client, q, *, suggest=False, near=None):
+    """Ask the geocoders at once and answer with the first one that confirms the place. A numbered address
+    must match house number, street and locality; an exact building beats a point estimated along the block."""
     number, query = addresses.normalize(q)
-    providers = [surface.place_search]
+    providers = [(surface.place_search, 7)]
     if not suggest:
-        providers.append(nominatim_places)
-    tasks = [asyncio.create_task(asyncio.wait_for(provider(client, query), 7)) for provider in providers]
+        providers.append((nominatim_places, 7))
+        if number and addresses.us_address(query, near):
+            providers.append((addresses.census_places, 5))
+    pending = {asyncio.create_task(asyncio.wait_for(provider(client, query, near), cap)) for provider, cap in providers}
+    asked = len(pending)
+    loop = asyncio.get_running_loop()
     failures = 0
-    candidates = []
-    choices = []
+    candidates, choices = [], []
+    estimated, deadline = None, None
     try:
-        for finished in asyncio.as_completed(tasks):
-            try:
-                features = await finished
-            except (FeedError, TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
-                failures += 1
-                continue
-            if number:
+        while pending:
+            wait = None if deadline is None else max(0, deadline - loop.time())
+            done, pending = await asyncio.wait(pending, timeout=wait, return_when=asyncio.FIRST_COMPLETED)
+            if not done:
+                break
+            for finished in done:
+                try:
+                    features = finished.result()
+                except (FeedError, TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
+                    failures += 1
+                    continue
+                if not number:
+                    if features:
+                        return features, None
+                    continue
                 candidates.extend(features)
                 matches = [f for f in features if addresses.match(f, number, query)]
                 verified = [f for f in matches if f.properties["Locality verified"]]
-                if verified:
-                    return verified, None
+                exact = [f for f in verified if f.properties.get("Pin") != addresses.ESTIMATED]
+                if exact:
+                    return exact, None
+                if verified and estimated is None:
+                    estimated, deadline = verified, loop.time() + EXACT_GRACE
                 choices.extend(matches)
-                continue
-            if features:
-                return features, None
     finally:
-        for task in tasks:
+        for task in pending:
             task.cancel()
+    if estimated:
+        return estimated, None
     if choices:
-        return list({tuple(f.geometry["coordinates"]): f for f in choices}.values()), None
+        # Exact buildings first, then estimates; one choice per spot.
+        choices.sort(key=lambda f: f.properties.get("Pin") == addresses.ESTIMATED)
+        unique = {}
+        for feature in choices:
+            unique.setdefault(tuple(feature.geometry["coordinates"]), feature)
+        return list(unique.values()), None
     if number and not suggest and candidates:
         matches = await addresses.nearby_match(client, candidates, number, query)
         if matches:
             return matches, None
-    if failures == len(tasks):
+    if failures == asked:
         return [], "The place search services did not answer. Try again in a moment."
     return [], None
 

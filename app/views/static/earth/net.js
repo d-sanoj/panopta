@@ -69,6 +69,14 @@ export function placeSearchUrl(api, text, near, { suggest = false } = {}) {
   return `${api}/places?${params}`;
 }
 
+// Where an address pin came from and how sure it is, for the line under the address:
+// "OpenStreetMap, exact" or "US Census, estimated along the block".
+export function addressSource(properties = {}) {
+  const source = String(properties.Source ?? "").replace(/\s*\(.*\)$/, "");
+  const pin = properties.Pin ? String(properties.Pin).toLowerCase() : "";
+  return [source, pin].filter(Boolean).join(", ");
+}
+
 // Resolve a place name to { name, lat, lon }. Many places share a name ("Apple Park" is a suburb in South
 // Africa and parks in five US states), so when the caller knows roughly where the place is (`hint`, e.g.
 // coordinates a connected app knows for a landmark) the match nearest the hint wins, and the hint
@@ -86,7 +94,8 @@ export async function resolvePlace(api, name, hint = null, { within = 40 } = {})
   }
   let features = [];
   try {
-    const data = await getJSON(placeSearchUrl(api, text, near));
+    // An address is never moved to the hint, but the geocoders still look near it first.
+    const data = await getJSON(placeSearchUrl(api, text, near ?? (address && usable(hint) ? hint : null)));
     features = (Array.isArray(data) ? data : data?.features ?? []).filter((f) => f?.geometry?.type === "Point");
   } catch (error) {
     if (near && error.status !== 422) return { name: text, ...near, approximate: true };

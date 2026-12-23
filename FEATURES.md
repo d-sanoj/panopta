@@ -212,7 +212,7 @@ Panopta has no built-in assistant (removed December 22, 2026). Any MCP client co
 | Feature | What it does | Status |
 |---|---|---|
 | Connect through MCP | The yellow MCP pill sits in glass that drips open like a tear, with two choices, copy the prompt or replace it. Paste it into an MCP client that has the Panopta server; it can then search, draw and work every setting of the open map | ✅ |
-| Search box | Places, addresses, coordinates, flights by call sign, and one layer's switch ("turn on earthquakes") | ✅ |
+| Search box | Places, addresses, coordinates, flights by call sign, and one layer's switch ("turn on earthquakes"). Addresses are looked for near the view, US addresses also in the keyless US Census geocoder, and each pin says its source and whether it is exact or estimated along the block | ✅ |
 
 ## Not carried over
 
