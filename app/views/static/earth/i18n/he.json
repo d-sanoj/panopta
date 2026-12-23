@@ -1264,6 +1264,13 @@
   "Zoom out": "רחק",
   "Zoom out or fly somewhere else.": "התרחק בזום או טוס למקום אחר.",
   "Zoom out past the satellites to see every orbit": "התרחק אל מעבר ללוויינים כדי לראות את כל המסלולים",
-  "Zoom out to see all satellites": "התרחק כדי לראות את כל הלווينات"
+  "Zoom out to see all satellites": "התרחק כדי לראות את כל הלווينات",
+  "Fly to where a layer is": "טיסה למקום שבו נמצאת שכבה",
+  "Marked on the globe: the places of {layer}. Pick one to go there.": "המקומות של {layer} מסומנים על הגלובוס. בחרו אחד כדי להגיע אליו.",
+  "Not answering right now: {layer}. Panopta keeps trying.": "לא מגיב כרגע: {layer}. Panopta ממשיך לנסות.",
+  "Outlined on the globe: {layer}. Press Show me to go there.": "מסומן בקו על הגלובוס: {layer}. לחצו על ״הראה לי״ כדי להגיע לשם.",
+  "Show me": "הראה לי",
+  "This source is not answering right now. Panopta keeps trying.": "המקור הזה לא מגיב כרגע. Panopta ממשיך לנסות.",
+  "Traffic": "תנועה"
  }
 }

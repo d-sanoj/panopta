@@ -33,6 +33,21 @@ class Layer(BaseModel):
     follow: float | None = None
     # How a tile set's pixels are encoded when they are data, not a picture (terrarium = elevation).
     encoding: str | None = None
+    # Aerial photos, and other fixed maps from a slow service: the tiles are kept in the browser, so a place
+    # seen once opens at once.
+    photo: bool = False
+    # Where a layer that covers only part of the world is, in words people know ("Arkansas, United States").
+    place: str | None = None
+    # The first zoom that has pictures; unset, it follows from the size of the area.
+    first_zoom: int | None = None
+    # Ready-made pictures (256 px) shown between two zooms, for a source that is slow to draw its own.
+    overview_tiles: str | None = None
+    overview_min_zoom: int = 0
+    overview_max_zoom: int = 0
+    # How many days it takes until a day's pictures are published, for a daily tile set.
+    lag_days: int = 2
+    # A tile set whose far zooms are blank (sea marks): places to see it are marked on the globe instead.
+    far_empty: bool = False
 
 
 class Feature(BaseModel):

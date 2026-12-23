@@ -34,6 +34,10 @@
 .globe-label.is-poi, .globe-label.is-park { color: var(--map-label-local); }
 .globe-label.is-address { font-size: 9px; color: var(--map-label-local); }
 
+/* The places of a layer that is too far away to draw itself (whereabouts.js), and the area one covers. */
+.globe-label.is-spot { font-weight: 600; transition: none; }
+.globe-label.is-area { font-size: 13px; font-weight: 600; color: var(--accent); transition: none; }
+
 .feature-label {
   position: absolute; left: 0; top: 0; padding: 4px 9px; max-width: 190px; overflow: hidden;
   white-space: nowrap; text-overflow: ellipsis; border-radius: 20px; font: 600 11px/14px var(--font);

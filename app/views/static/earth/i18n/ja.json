@@ -1264,6 +1264,13 @@
   "Zoom out": "縮小",
   "Zoom out or fly somewhere else.": "ズームアウトするか、別の場所に移動してください。",
   "Zoom out past the satellites to see every orbit": "衛星より外までズームアウトすると、すべての軌道が見えます",
-  "Zoom out to see all satellites": "すべての衛星を表示するにはズームアウトしてください"
+  "Zoom out to see all satellites": "すべての衛星を表示するにはズームアウトしてください",
+  "Fly to where a layer is": "レイヤーのある場所へ移動",
+  "Marked on the globe: the places of {layer}. Pick one to go there.": "{layer} の場所を地球上に表示しました。選ぶとそこへ移動します。",
+  "Not answering right now: {layer}. Panopta keeps trying.": "現在応答していません: {layer}。Panopta は再試行を続けます。",
+  "Outlined on the globe: {layer}. Press Show me to go there.": "{layer} の範囲を地球上に線で示しました。「見せて」を押すとそこへ移動します。",
+  "Show me": "見せて",
+  "This source is not answering right now. Panopta keeps trying.": "この提供元は現在応答していません。Panopta は再試行を続けます。",
+  "Traffic": "交通"
  }
 }

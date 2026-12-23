@@ -1264,6 +1264,13 @@
   "Zoom out": "تصغير",
   "Zoom out or fly somewhere else.": "تصغير العرض أو الانتقال إلى مكان آخر.",
   "Zoom out past the satellites to see every orbit": "ابتعد إلى ما بعد الأقمار الصناعية لرؤية كل المدارات",
-  "Zoom out to see all satellites": "قم بالتصغير لرؤية جميع الأقمار الصناعية"
+  "Zoom out to see all satellites": "قم بالتصغير لرؤية جميع الأقمار الصناعية",
+  "Fly to where a layer is": "الانتقال إلى مكان الطبقة",
+  "Marked on the globe: the places of {layer}. Pick one to go there.": "تم تمييز أماكن {layer} على الكرة الأرضية. اختر مكانًا للانتقال إليه.",
+  "Not answering right now: {layer}. Panopta keeps trying.": "لا يستجيب الآن: {layer}. يواصل Panopta المحاولة.",
+  "Outlined on the globe: {layer}. Press Show me to go there.": "تم رسم حدود {layer} على الكرة الأرضية. اضغط على «أرني» للانتقال إلى هناك.",
+  "Show me": "أرني",
+  "This source is not answering right now. Panopta keeps trying.": "هذا المصدر لا يستجيب الآن. يواصل Panopta المحاولة.",
+  "Traffic": "حركة المرور"
  }
 }

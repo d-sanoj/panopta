@@ -20,14 +20,16 @@ LOCAL_PRECISION = {"transit": 2, "kartaview": 400, "panoramax": 25, "google-news
 
 def add(identifier, name, category, coverage, description, sources, *, loader=None, local=False,
         access="Keyless", refresh=300, color="#78dbc7", tiles=(), min_zoom=0, max_zoom=18,
-        tile_size=256, opacity=0.8, bbox=None, precision=None, follow=None):
+        tile_size=256, opacity=0.8, bbox=None, precision=None, follow=None, place=None, far_empty=False,
+        lag_days=2, photo=False):
     if identifier in LAYERS:
         raise ValueError(f"Layer {identifier} is registered twice.")
     layer = Layer(id=identifier, name=name, category=category,
         mode="data" if loader else "tiles" if tiles else "reference",
         coverage=coverage, description=description, sources=[Source(name=n, url=u) for n, u in sources],
         access=access, refresh=refresh, local=local, color=color, tiles=list(tiles), min_zoom=min_zoom,
-        max_zoom=max_zoom, tile_size=tile_size, opacity=opacity, bbox=bbox, follow=follow)
+        max_zoom=max_zoom, tile_size=tile_size, opacity=opacity, bbox=bbox, follow=follow, place=place, far_empty=far_empty,
+        lag_days=lag_days, photo=photo)
     LAYERS[identifier] = layer
     if loader:
         DATA_LOADERS[identifier] = loader
@@ -171,12 +173,12 @@ add("sea-marks", "Nautical marks", "Maps & imagery", "Worldwide where mapped",
     "OpenSeaMap marks such as lighthouses, buoys, beacons and harbour marks. Zoom in along a coast to see them.",
     [("Sea marks © OpenSeaMap contributors (CC BY-SA 2.0)", "https://www.openseamap.org/"),
      ("Data © OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")],
-    tiles=["https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"], min_zoom=8, max_zoom=18, opacity=0.92)
+    tiles=["https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"], min_zoom=8, max_zoom=18, opacity=0.92, far_empty=True)
 add("ski-pistes", "Ski pistes", "Maps & imagery", "Worldwide where mapped",
     "Downhill and cross-country runs and lifts from OpenStreetMap. Zoom in on a ski area to see them.",
     [("Ski pistes © www.opensnowmap.org (CC BY-SA)", "https://www.opensnowmap.org/"),
      ("Data © OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")],
-    tiles=["https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png"], min_zoom=9, max_zoom=18, opacity=0.95)
+    tiles=["https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png"], min_zoom=9, max_zoom=18, opacity=0.95, far_empty=True)
 add("gibs", "NASA daily true-color imagery", "Maps & imagery", "Global with cloud and acquisition gaps",
     "VIIRS NOAA-20 corrected reflectance from two days ago, which allows time for processing.",
     [("NASA GIBS", "https://www.earthdata.nasa.gov/data/projects/gibs")],
@@ -192,7 +194,7 @@ add("worldcover", "Land cover", "Maps & imagery", "Worldwide land, 10 m",
     "ESA WorldCover 2021: trees, shrubs, grass, cropland, built-up, bare ground, snow, water, wetland, mangroves "
     "and moss. Zoom in to region level to see it.", [("ESA WorldCover 2021 (CC BY 4.0)", "https://esa-worldcover.org/"),
     ("AWS Open Data", "https://registry.opendata.aws/esa-worldcover-vito/")],
-    tiles=["/api/v1/tiles/worldcover/{z}/{x}/{y}.png"], min_zoom=7, max_zoom=16, opacity=0.7, refresh=86400)
+    tiles=["/api/v1/tiles/worldcover/{z}/{x}/{y}.png"], min_zoom=7, max_zoom=16, opacity=0.7, refresh=86400, far_empty=True)
 add("ocean-floor", "Ocean floor (GEBCO)", "Oceans & nature", "World oceans",
     "GEBCO's latest global grid, colour-shaded by depth and height. Turn on \"Sea floor in 3D\" in the Globe panel "
     "to see the relief itself.", [("GEBCO Compilation Group, GEBCO Grid (public domain)", "https://www.gebco.net/")],
@@ -797,8 +799,8 @@ add("argo-floats", "Argo floats", "Oceans & nature", "World ocean",
 add("coral-bleaching", "Coral bleaching alerts", "Oceans & nature", "Tropical seas",
     "NOAA Coral Reef Watch's daily 5 km bleaching alert areas, from no stress (clear) to alert level 2 (red).",
     [("NOAA Coral Reef Watch", "https://coralreefwatch.noaa.gov/product/5km/")],
-    tiles=["https://coastwatch.pfeg.noaa.gov/erddap/wms/NOAA_DHW/request?service=WMS&request=GetMap&version=1.1.1"
-           "&layers=NOAA_DHW:CRW_BAA&styles=&srs=EPSG:4326&bbox={bbox-epsg-4326}&width=256&height=256&format=image/png&transparent=true"],
+    tiles=["https://pae-paha.pacioos.hawaii.edu/erddap/wms/dhw_5km/request?service=WMS&request=GetMap&version=1.1.1"
+           "&layers=dhw_5km:CRW_BAA&styles=&srs=EPSG:4326&bbox={bbox-epsg-4326}&width=256&height=256&format=image/png&transparent=true"],
     max_zoom=7, refresh=86400, opacity=0.75)
 add("marine-forecast", "Waves and currents", "Oceans & nature", "World ocean, near the map center",
     "Wave height and direction, swell, currents and sea temperature now, on a 1° grid around the map center.",
@@ -829,11 +831,11 @@ DE_AFRICA = ("Digital Earth Africa", "https://www.digitalearthafrica.org/platfor
 AFRICA = (-26.0, -36.0, 64.0, 38.0)
 add("africa-water", "Africa surface water", "Maps & imagery", "Africa",
     "How often each spot in Africa has been under water in 40 years of Landsat images, from never to always.",
-    [DE_AFRICA], tiles=[wms_3857("https://ows.digitalearth.africa/wms", "wofs_ls_summary_alltime")],
+    [DE_AFRICA], tiles=[wms_3857("https://ows.digitalearth.africa/wms", "wofs_ls_summary_alltime").replace("=256", "=512")], tile_size=512, photo=True,
     max_zoom=12, refresh=30 * 86400, opacity=0.8, bbox=AFRICA)
 add("africa-crops", "Africa cropland", "Maps & imagery", "Africa",
     "Where crops are grown across Africa, mapped from satellite images.",
-    [DE_AFRICA], tiles=[wms_3857("https://ows.digitalearth.africa/wms", "crop_mask")],
+    [DE_AFRICA], tiles=[wms_3857("https://ows.digitalearth.africa/wms", "crop_mask").replace("=256", "=512")], tile_size=512, photo=True,
     max_zoom=12, refresh=30 * 86400, opacity=0.7, bbox=AFRICA)
 
 # The human world
@@ -969,13 +971,13 @@ add("british-stations", "Great Britain rail, metro and ferry stops", "Transport"
     loader=open_earth.british_stops, min_zoom=5, refresh=86400, color="#cbb9ff")
 
 
-def gibs_overlay(identifier, title, category, product, level, description, *, date="{archive-date}", opacity=0.85, min_zoom=0):
+def gibs_overlay(identifier, title, category, product, level, description, *, date="{archive-date}", opacity=0.85, min_zoom=0, lag_days=2):
     times = f"{date}/" if date else ""
     add(identifier, title, category, "Global where available", description,
         [("NASA GIBS", "https://nasa-gibs.github.io/gibs-api-docs/access-basics/")],
         tiles=[f"https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/{product}/default/{times}"
                f"GoogleMapsCompatible_Level{level}/{{z}}/{{y}}/{{x}}.png"],
-        max_zoom=level, min_zoom=min_zoom, opacity=opacity, refresh=3600)
+        max_zoom=level, min_zoom=min_zoom, opacity=opacity, refresh=3600, lag_days=lag_days)
 
 
 gibs_overlay("earth-night-lights", "Earth at night · city lights", "Maps & imagery",
@@ -985,9 +987,9 @@ gibs_overlay("night-radiance", "Nighttime satellite radiance", "Maps & imagery",
 gibs_overlay("volcanic-so2", "Volcanic sulfur dioxide", "Weather",
     "OMPS_NOAA20_SO2_Upper_Troposphere_and_Stratosphere", 6, "Satellite observations of sulfur dioxide in the upper troposphere and stratosphere.")
 gibs_overlay("satellite-floods", "Flood water · satellite observations", "Hazards",
-    "MODIS_Combined_Flood_3-Day", 9, "MODIS three-day flood-water detection. Cloud or missing coverage can obscure events.")
+    "MODIS_Combined_Flood_3-Day", 9, "MODIS three-day flood-water detection. Cloud or missing coverage can obscure events.", lag_days=7)
 gibs_overlay("surface-water-satellite", "Surface water · Landsat and Sentinel-2", "Oceans & nature",
-    "OPERA_L3_Dynamic_Surface_Water_Extent-HLS", 12, "NASA OPERA water extent mapped from harmonized Landsat and Sentinel-2 observations.", min_zoom=5)
+    "OPERA_L3_Dynamic_Surface_Water_Extent-HLS", 12, "NASA OPERA water extent mapped from harmonized Landsat and Sentinel-2 observations.", min_zoom=5, lag_days=4)
 gibs_overlay("sea-ice", "Daily sea ice concentration", "Oceans & nature",
     "GHRSST_L4_MUR_Sea_Ice_Concentration", 7, "Daily estimated sea ice concentration in both polar regions. The Web Mercator view ends at 85°.")
 gibs_overlay("sea-temperature", "Daily sea surface temperature", "Oceans & nature",
@@ -1219,10 +1221,10 @@ add("hawaii-coastal-currents", "Hawaiʻi coastal current radar", "Oceans & natur
     tiles=["https://pae-paha.pacioos.hawaii.edu/thredds/wms/hfradar_ushi_1km?service=WMS&request=GetMap&version=1.1.1"
            "&layers=surface_sea_water_velocity&styles=vector/rainbow&srs=EPSG:4326&bbox={bbox-epsg-4326}"
            "&width=256&height=256&format=image/png&transparent=true"],
-    bbox=(-161, 18, -154, 23), min_zoom=6, max_zoom=10, opacity=.84, refresh=3600)
+    bbox=(-161, 18, -154, 23), place="Hawaii, United States", min_zoom=6, max_zoom=10, opacity=.84, refresh=3600)
 add("us-protected-forest-areas", "PAD-US designated forest lands", "Oceans & nature", "US Forest Service coverage",
     "Forest Service National Designated Areas from the USFS publication of PAD-US.",
     [("USDA Forest Service / USGS PAD-US", "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_PADUS_01/MapServer")],
     tiles=["https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_PADUS_01/MapServer/export?bbox={bbox-epsg-3857}"
            "&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&layers=show:1&f=image"],
-    bbox=(-180, 17, -65, 72), min_zoom=5, max_zoom=13, opacity=.65, refresh=86400)
+    bbox=(-180, 17, -65, 72), min_zoom=6, max_zoom=13, opacity=.65, refresh=86400, far_empty=True)

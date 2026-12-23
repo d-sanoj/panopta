@@ -59,8 +59,8 @@ export function createSidebar({ layers, smart, ui }) {
   // --- On the map: one chip per layer that is on ----------------------------------------------
   function countText(st) {
     if (st.status === "loading") return "loading…";
-    if (st.status === "zoom") return "zoom in";
-    if (st.status === "error") return "error";
+    if (st.status === "zoom") return st.places ? `${st.places} places` : "zoom in";
+    if (st.status === "error") return st.layer.mode === "tiles" ? "not answering" : "error";
     if (st.status === "stale") return `${(st.shown ?? st.count ?? 0).toLocaleString()} · old`;
     return st.count == null ? "on" : (st.shown ?? st.count).toLocaleString();
   }
@@ -281,6 +281,9 @@ export function createSidebar({ layers, smart, ui }) {
         icon(layers.glyphOf(id), color, 15), el("span", {}, layer.name)),
       needsKey ? el("button", { "data-control": "layers.needs-key", type: "button", class: "link side-a-key", title: `Add ${needsKey} to .env`,
         "data-focus": `${row}/key`, onclick: () => dock.open("keys") }, "needs key")
+        // Out of view: one press flies to it, so nobody has to know where on the globe it is.
+        : st.selected && st.status !== "error" && layers.away?.(id) ? el("button", { "data-control": "layers.show-me", type: "button", class: "link side-a-show", title: `Fly to ${layer.place || layer.name}`,
+          "data-focus": `${row}/show`, onclick: () => layers.showMe(id) }, "Show me")
         : el("small", { title: st.error || layer.access || "" }, reference ? "info" : st.selected ? countText(st) : ""),
       st.selected ? el("button", { "data-control": "layers.settings", type: "button", class: "side-a-member-settings", "aria-label": `Settings for ${layer.name}`,
         "aria-expanded": String(settingsOpen), "aria-controls": settingsOpen ? `settings-${row}` : null, "data-focus": `${row}/settings`,

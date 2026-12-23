@@ -280,7 +280,7 @@ export function createLabels(earth) {
     const order = candidates.filter((c) => c.seen).sort((a, b) => b.score - a.score);
     for (const c of candidates) if (!c.seen && c.on) { c.node.classList.remove("is-on"); c.on = false; }
     const boxes = [];
-    const numbers = earth.bubbleNumbers ?? []; // counts on cluster bubbles; a name across one makes both unreadable
+    const numbers = [...(earth.bubbleNumbers ?? []), ...(earth.markBoxes ?? [])]; // counts on cluster bubbles and a layer's marked places; a name across one makes both unreadable
     placedBoxes = boxes;
     const namedStreets = new Set();
     const namedFeatures = new Map();

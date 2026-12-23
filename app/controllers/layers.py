@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
-from app.services import ais_replay, rasters
+from app.services import ais_replay, overviews, rasters
 from app.services.selections import ResultSets
 from app.services import addresses, aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
 from app.services import recent_imagery as latest
@@ -79,6 +79,15 @@ async def read_layer(request: Request, layer_id: str, lat: Annotated[float | Non
     STATUS[layer_id] = {"ok": True, "checked": started, "count": len(snapshot.features), "stale": snapshot.stale,
                         "fetched_at": snapshot.fetched_at.isoformat(), "ms": round((time() - started) * 1000)}
     return snapshot
+
+
+@router.get("/layers/{layer_id}/overview", summary="Where a layer has data, for the far view")
+async def read_overview(request: Request, layer_id: str):
+    """Named places to go to and the outline of the area, for a layer that draws nothing from far away."""
+    info = _info(layer_id)
+    if not info or info.mode == "reference":
+        raise HTTPException(404, "No such layer.")
+    return await overviews.overview(request.app.state.feed_client, info)
 
 
 def _info(layer_id):

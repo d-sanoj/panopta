@@ -1264,6 +1264,13 @@
   "Zoom out": "縮小",
   "Zoom out or fly somewhere else.": "縮小或飛往其他地方。",
   "Zoom out past the satellites to see every orbit": "縮小至衛星外側以檢視所有軌道",
-  "Zoom out to see all satellites": "縮小便可檢視所有衛星"
+  "Zoom out to see all satellites": "縮小便可檢視所有衛星",
+  "Fly to where a layer is": "飛到圖層所在的位置",
+  "Marked on the globe: the places of {layer}. Pick one to go there.": "已在地球上標出{layer}的地點。選擇一個即可前往。",
+  "Not answering right now: {layer}. Panopta keeps trying.": "目前沒有回應：{layer}。Panopta 會繼續嘗試。",
+  "Outlined on the globe: {layer}. Press Show me to go there.": "已在地球上圈出{layer}的範圍。按「帶我去看」即可前往。",
+  "Show me": "帶我去看",
+  "This source is not answering right now. Panopta keeps trying.": "此來源目前沒有回應。Panopta 會繼續嘗試。",
+  "Traffic": "交通"
  }
 }

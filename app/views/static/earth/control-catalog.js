@@ -77,6 +77,7 @@ export const CONTROLS = [
     { id: "layers.archive-date", input: "date", does: "Show layers as they were on a past day" },
     { id: "layers.about", input: "press", does: "Read about a layer" },
     { id: "layers.info", input: "press", does: "Read about a layer and its source" },
+    { id: "layers.show-me", input: "press", does: "Fly to where a layer is" },
     { id: "layers.needs-key", input: "press", does: "Open the keys panel for a layer that needs a key" },
     { id: "smart.toggle", input: "toggle", does: "Turn Smart layers on or off" },
     { id: "smart.keep", input: "press", does: "Keep a layer that Smart layers turned on" },

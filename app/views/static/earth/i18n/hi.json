@@ -1264,6 +1264,13 @@
   "Zoom out": "ज़ूम आउट",
   "Zoom out or fly somewhere else.": "زوم آؤٹ کریں یا کہیں اور جائیں۔",
   "Zoom out past the satellites to see every orbit": "हर कक्षा देखने के लिए उपग्रहों से आगे ज़ूम आउट करें",
-  "Zoom out to see all satellites": "सभी उपग्रहों को देखने के लिए ज़ूम आउट करें"
+  "Zoom out to see all satellites": "सभी उपग्रहों को देखने के लिए ज़ूम आउट करें",
+  "Fly to where a layer is": "लेयर जहाँ है वहाँ जाएँ",
+  "Marked on the globe: the places of {layer}. Pick one to go there.": "ग्लोब पर चिह्नित: {layer} की जगहें। वहाँ जाने के लिए कोई एक चुनें।",
+  "Not answering right now: {layer}. Panopta keeps trying.": "अभी जवाब नहीं दे रहा: {layer}। Panopta कोशिश जारी रखे हुए है।",
+  "Outlined on the globe: {layer}. Press Show me to go there.": "ग्लोब पर रेखांकित: {layer}। वहाँ जाने के लिए “मुझे दिखाएँ” दबाएँ।",
+  "Show me": "मुझे दिखाएँ",
+  "This source is not answering right now. Panopta keeps trying.": "यह स्रोत अभी जवाब नहीं दे रहा है। Panopta कोशिश जारी रखे हुए है।",
+  "Traffic": "यातायात"
  }
 }

@@ -1264,6 +1264,13 @@
   "Zoom out": "Отдалить",
   "Zoom out or fly somewhere else.": "Уменьшите масштаб или переместитесь в другое место.",
   "Zoom out past the satellites to see every orbit": "Отдалитесь за спутники, чтобы увидеть все орбиты",
-  "Zoom out to see all satellites": "Отдалите, чтобы увидеть все спутники"
+  "Zoom out to see all satellites": "Отдалите, чтобы увидеть все спутники",
+  "Fly to where a layer is": "Перелететь туда, где находится слой",
+  "Marked on the globe: the places of {layer}. Pick one to go there.": "На глобусе отмечены места слоя «{layer}». Выберите одно, чтобы перейти к нему.",
+  "Not answering right now: {layer}. Panopta keeps trying.": "Сейчас не отвечает: {layer}. Panopta продолжает попытки.",
+  "Outlined on the globe: {layer}. Press Show me to go there.": "На глобусе обведено: {layer}. Нажмите «Показать мне», чтобы перейти туда.",
+  "Show me": "Показать мне",
+  "This source is not answering right now. Panopta keeps trying.": "Этот источник сейчас не отвечает. Panopta продолжает попытки.",
+  "Traffic": "Движение"
  }
 }

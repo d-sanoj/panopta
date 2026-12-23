@@ -16,16 +16,23 @@
           51.2,
           -129,
           71.4551
-        ]
+        ],
+        "place": "Alaska, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://apps.geo.fpac.usda.gov/nrcs-imagery/rest/services/ortho_imagery/alaska_vivid_2023_30cm/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://apps.geo.fpac.usda.gov/nrcs-imagery/rest/services/ortho_imagery/alaska_vivid_2023_30cm/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -46,7 +53,7 @@
         "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
       },
       "attribution": {
-        "text": "USDA / Alaska Geospatial Council",
+        "text": "USDA / Alaska Geospatial Council; while it loads: USGS The National Map",
         "url": "https://gis.data.alaska.gov/"
       },
       "status": "community"
@@ -114,11 +121,12 @@
           32.9545,
           -89.584,
           36.5414
-        ]
+        ],
+        "place": "Arkansas, United States"
       },
       "source": {
-        "format": "bbox",
-        "url": "https://gis.arkansas.gov/arcgis/rest/services/ImageServices/IMAGERY_9IN_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "format": "xyz",
+        "url": "https://gis.arkansas.gov/arcgis/rest/services/ImageServices/IMAGERY_9IN_2023/ImageServer/tile/{z}/{y}/{x}",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
@@ -164,7 +172,8 @@
           31.2527,
           -108.8553,
           37.1065
-        ]
+        ],
+        "place": "Arizona, United States"
       },
       "source": {
         "format": "xyz",
@@ -204,7 +213,7 @@
       "id": "bayern-dop40",
       "kind": "tiles",
       "family": "imagery",
-      "title": "Digitales Orthophoto Bayern (DOP 40 cm, open)",
+      "title": "Bavaria (Germany) aerial photos (DOP 40 cm)",
       "provider": "LDBV Bayern",
       "coverage": {
         "countries": [
@@ -215,16 +224,18 @@
           47.27,
           13.84,
           50.56
-        ]
+        ],
+        "place": "Bavaria, Germany"
       },
       "source": {
         "format": "bbox",
-        "url": "https://geoservices.bayern.de/od/wms/dop/v1/dop40?service=WMS&request=GetMap&version=1.3.0&layers=by_dop40c&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "url": "https://geoservices.bayern.de/od/wms/dop/v1/dop40?service=WMS&request=GetMap&version=1.3.0&layers=by_dop40c&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=512&height=512&format=image/jpeg",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 8,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -266,16 +277,18 @@
           46.6527,
           -100.5815,
           46.9844
-        ]
+        ],
+        "place": "Bismarck, North Dakota"
       },
       "source": {
         "format": "bbox",
-        "url": "https://ndgishub.nd.gov/arcgis/rest/services/Imagery/AerialImage_BisMan_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://ndgishub.nd.gov/arcgis/rest/services/Imagery/AerialImage_BisMan_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -379,11 +392,12 @@
           40.9738,
           -71.7784,
           42.0598
-        ]
+        ],
+        "place": "Connecticut, United States"
       },
       "source": {
-        "format": "bbox",
-        "url": "https://cteco.uconn.edu/ctraster/rest/services/images/Ortho_2019_tiled/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "format": "xyz",
+        "url": "https://cteco.uconn.edu/ctraster/rest/services/images/Ortho_2019_tiled/ImageServer/tile/{z}/{y}/{x}",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
@@ -430,16 +444,18 @@
           44.4582,
           -92.7129,
           44.9358
-        ]
+        ],
+        "place": "Dakota County, Minnesota"
       },
       "source": {
         "format": "bbox",
-        "url": "https://gisimg.co.dakota.mn.us/arcgis/rest/services/AerialPhotography/2025AirPhotoLeafOff6Inch_Spring/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://gisimg.co.dakota.mn.us/arcgis/rest/services/AerialPhotography/2025AirPhotoLeafOff6Inch_Spring/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -481,16 +497,23 @@
           38.7855,
           -76.9007,
           39.0018
-        ]
+        ],
+        "place": "Washington, D.C."
       },
       "source": {
         "format": "bbox",
-        "url": "https://imagery.dcgis.dc.gov/dcgis/rest/services/Ortho/Ortho_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://imagery.dcgis.dc.gov/dcgis/rest/services/Ortho/Ortho_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -511,7 +534,7 @@
         "url": "https://opendata.dc.gov/pages/terms-of-use"
       },
       "attribution": {
-        "text": "Office of the Chief Technology Officer",
+        "text": "Office of the Chief Technology Officer; while it loads: USGS The National Map",
         "url": "https://opendata.dc.gov/"
       },
       "status": "community"
@@ -531,16 +554,23 @@
           38.4498,
           -75.0334,
           39.8439
-        ]
+        ],
+        "place": "Delaware, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://imagery.firstmap.delaware.gov/imagery/rest/services/DE_Imagery_SP/DE_Imagery_2024/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://imagery.firstmap.delaware.gov/imagery/rest/services/DE_Imagery_SP/DE_Imagery_2024/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -562,7 +592,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "This data is meant for use by requested parties. This data cannot be used without express consent.This data is meant for use by requested parties. This data cannot be used without express consent.",
+        "text": "This data is meant for use by requested parties. This data cannot be used without express consent.This data is meant for use by requested parties. This data cannot be used without express consent.; while it loads: USGS The National Map",
         "url": "https://firstmap.delaware.gov/"
       },
       "status": "community"
@@ -571,7 +601,7 @@
       "id": "ee-maa-amet-ortofoto",
       "kind": "tiles",
       "family": "imagery",
-      "title": "Eesti ortofoto (Maa-amet)",
+      "title": "Estonia aerial photos (Maa-amet)",
       "provider": "Estonian Land Board (Maa-amet)",
       "coverage": {
         "countries": [
@@ -582,7 +612,8 @@
           57.51,
           28.21,
           59.68
-        ]
+        ],
+        "place": "Estonia"
       },
       "source": {
         "format": "xyz",
@@ -591,7 +622,8 @@
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 18,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 6
       },
       "display": {
         "opacity": 1,
@@ -1072,16 +1104,18 @@
           47.8072,
           -96.92,
           48.0153
-        ]
+        ],
+        "place": "Grand Forks, North Dakota"
       },
       "source": {
         "format": "bbox",
-        "url": "https://ndgishub.nd.gov/arcgis/rest/services/Imagery/AerialImage_GrandForks_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://ndgishub.nd.gov/arcgis/rest/services/Imagery/AerialImage_GrandForks_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -1123,7 +1157,8 @@
           20,
           154,
           46
-        ]
+        ],
+        "place": "Japan"
       },
       "source": {
         "format": "xyz",
@@ -1161,7 +1196,8 @@
           20,
           154,
           46
-        ]
+        ],
+        "place": "Japan"
       },
       "source": {
         "format": "xyz",
@@ -1258,16 +1294,23 @@
           40.3273,
           -90.0366,
           43.5847
-        ]
+        ],
+        "place": "Iowa, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://ortho.gis.iastate.edu/arcgis/rest/services/ortho/naip_2023_cir/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://ortho.gis.iastate.edu/arcgis/rest/services/ortho/naip_2023_cir/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 0,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -1289,7 +1332,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "USDA NAIP, Iowa State University GIS Facility",
+        "text": "USDA NAIP, Iowa State University GIS Facility; while it loads: USGS The National Map",
         "url": "https://geodata.iowa.gov/"
       },
       "status": "community"
@@ -1309,16 +1352,23 @@
           41.8913,
           -110.597,
           49.0918
-        ]
+        ],
+        "place": "Idaho, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://insideidaho.org/arcgis/rest/services/imagery/idaho_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://insideidaho.org/arcgis/rest/services/imagery/idaho_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -1339,7 +1389,7 @@
         "url": "https://insideidaho.org/"
       },
       "attribution": {
-        "text": "United States Department of Agriculture, Farm Production and Conservation Business Center, Geospatial Enterprise Operations (FPAC-BC-GEO)",
+        "text": "United States Department of Agriculture, Farm Production and Conservation Business Center, Geospatial Enterprise Operations (FPAC-BC-GEO); while it loads: USGS The National Map",
         "url": "https://insideidaho.org/"
       },
       "status": "community"
@@ -1359,7 +1409,8 @@
           41.2,
           9.8,
           51.2
-        ]
+        ],
+        "place": "France"
       },
       "source": {
         "format": "xyz",
@@ -1410,16 +1461,23 @@
           36.97,
           -87.469,
           41.0314
-        ]
+        ],
+        "place": "Illinois, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://data.isgs.illinois.edu/arcgis/rest/services/Imagery/IDOT_2017/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://data.isgs.illinois.edu/arcgis/rest/services/Imagery/IDOT_2017/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -1441,7 +1499,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "Illinois State Geological Survey / IDOT",
+        "text": "Illinois State Geological Survey / IDOT; while it loads: USGS The National Map",
         "url": "https://clearinghouse.isgs.illinois.edu/"
       },
       "status": "community"
@@ -1560,16 +1618,23 @@
           37.77,
           -84.78,
           41.76
-        ]
+        ],
+        "place": "Indiana, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_2016_2019_Imagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_2016_2019_Imagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -1590,7 +1655,7 @@
         "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode"
       },
       "attribution": {
-        "text": "Indiana Geographic Information Office (CC0)",
+        "text": "Indiana Geographic Information Office (CC0); while it loads: USGS The National Map",
         "url": "https://registry.opendata.aws/in-imagery/"
       },
       "status": "community"
@@ -1654,7 +1719,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "bbox",
@@ -1703,7 +1769,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "bbox",
@@ -1742,7 +1809,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "bbox",
@@ -1847,7 +1915,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "bbox",
@@ -1886,7 +1955,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "xyz",
@@ -1925,7 +1995,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "bbox",
@@ -1964,7 +2035,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "xyz",
@@ -2003,7 +2075,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "xyz",
@@ -2042,7 +2115,8 @@
           57.6,
           32,
           71.6
-        ]
+        ],
+        "place": "Norway"
       },
       "source": {
         "format": "xyz",
@@ -2081,16 +2155,23 @@
           36.738,
           -94.035,
           40.211
-        ]
+        ],
+        "place": "Kansas, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://services.kgs.ku.edu/arcgis7/rest/services/IMAGERY_STATEWIDE/FSA_NAIP_2021_Color/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://services.kgs.ku.edu/arcgis7/rest/services/IMAGERY_STATEWIDE/FSA_NAIP_2021_Color/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -2112,7 +2193,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "FSA, USDA,",
+        "text": "FSA, USDA,; while it loads: USGS The National Map",
         "url": "https://www.kansasgis.org/"
       },
       "status": "community"
@@ -2132,16 +2213,23 @@
           36.457,
           -81.8842,
           39.1519
-        ]
+        ],
+        "place": "Kentucky, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_KYAPED_Phase3_3IN_IR/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_KYAPED_Phase3_3IN_IR/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -2162,7 +2250,7 @@
         "url": "https://kygeonet.ky.gov/"
       },
       "attribution": {
-        "text": "KyFromAbove",
+        "text": "KyFromAbove; while it loads: USGS The National Map",
         "url": "https://registry.opendata.aws/kyfromabove/"
       },
       "status": "community"
@@ -2182,16 +2270,18 @@
           41.1501,
           -87.2023,
           41.7204
-        ]
+        ],
+        "place": "Lake County, Indiana"
       },
       "source": {
         "format": "xyz",
-        "url": "https://tiles.arcgis.com/tiles/8CXRnvSfSpwdf0R6/arcgis/rest/services/LakeIN2023Aerial/MapServer/tile/{z}/{y}/{x}",
+        "url": "https://tiles.arcgis.com/tiles/8CXRnvSfSpwdf0R6/arcgis/rest/services/LakeIN2026/MapServer/tile/{z}/{y}/{x}",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 22,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 8
       },
       "display": {
         "opacity": 1,
@@ -2203,7 +2293,7 @@
         "resolution": "sub-foot to 1 ft (local program)",
         "resolutionM": 0.15,
         "trueOrtho": false,
-        "vintage": "2023–present",
+        "vintage": "2026",
         "updateCycle": "Local flight cycle (typically annual to 3-yearly)",
         "registry": "https://imagery-registry.netlify.app/"
       },
@@ -2233,7 +2323,8 @@
           38.8881,
           -95.113,
           39.0507
-        ]
+        ],
+        "place": "Lawrence, Kansas"
       },
       "source": {
         "format": "xyz",
@@ -2284,16 +2375,18 @@
           26.3138,
           -81.5591,
           26.796
-        ]
+        ],
+        "place": "Lee County, Florida"
       },
       "source": {
         "format": "bbox",
-        "url": "https://gisimageserver.leegov.com/imageserver/rest/services/Aerials/Aerials2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://gisimageserver.leegov.com/imageserver/rest/services/Aerials/Aerials2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -2335,16 +2428,18 @@
           38.823,
           -77.2907,
           39.3358
-        ]
+        ],
+        "place": "Loudoun County, Virginia"
       },
       "source": {
         "format": "bbox",
-        "url": "https://logis.loudoun.gov/image/rest/services/Aerial/COLOR_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://logis.loudoun.gov/image/rest/services/Aerial/COLOR_2025/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -2386,16 +2481,18 @@
           37.4289,
           -84.8574,
           38.7994
-        ]
+        ],
+        "place": "Louisville, Kentucky"
       },
       "source": {
         "format": "bbox",
-        "url": "https://services.lojic.org/arcgis/rest/services/Lojic/Imagery/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://services.lojic.org/arcgis/rest/services/Lojic/Imagery/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -2438,7 +2535,8 @@
           41.24,
           -69.93,
           42.89
-        ]
+        ],
+        "place": "Massachusetts, United States"
       },
       "source": {
         "format": "xyz",
@@ -2447,7 +2545,8 @@
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 22,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 7
       },
       "display": {
         "opacity": 1,
@@ -2605,7 +2704,8 @@
           34.3427,
           -89.5141,
           34.3953
-        ]
+        ],
+        "place": "Oxford, Mississippi"
       },
       "source": {
         "format": "xyz",
@@ -2614,7 +2714,8 @@
         "cacheSeconds": 86400,
         "minZoom": 13,
         "maxZoom": 22,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 13
       },
       "display": {
         "opacity": 1,
@@ -2656,16 +2757,23 @@
           37.8702,
           -74.9964,
           39.778
-        ]
+        ],
+        "place": "Maryland, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://mdgeodata.md.gov/imagery/rest/services/NAIP/MD_NAIPImagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://mdgeodata.md.gov/imagery/rest/services/NAIP/MD_NAIPImagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -2687,7 +2795,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "Maryland iMAP",
+        "text": "Maryland iMAP; while it loads: USGS The National Map",
         "url": "https://imap.maryland.gov/"
       },
       "status": "community"
@@ -2707,16 +2815,23 @@
           42.98,
           -66.95,
           47.46
-        ]
+        ],
+        "place": "Maine, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://gis.maine.gov/image/rest/services/NAIP/orthoNaip2006/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://gis.maine.gov/image/rest/services/NAIP/orthoNaip2006/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -2738,7 +2853,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "USDA Aerial Photography Field Office",
+        "text": "USDA Aerial Photography Field Office; while it loads: USGS The National Map",
         "url": "https://www.maine.gov/geolib/"
       },
       "status": "community"
@@ -2747,7 +2862,7 @@
       "id": "mi-statewide-imagery",
       "kind": "tiles",
       "family": "imagery",
-      "title": "Michigan Statewide Imagery (2024)",
+      "title": "Michigan Statewide Imagery (2022)",
       "provider": "MiSAIL / DTMB",
       "coverage": {
         "countries": [
@@ -2758,16 +2873,23 @@
           41.7,
           -82.41,
           45.9
-        ]
+        ],
+        "place": "Michigan, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://imagery.michigan.gov/server/rest/services/Michigan_imagery_2024/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://imagery.michigan.gov/server/rest/services/Michigan_NAIP_2022/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -2776,10 +2898,10 @@
       },
       "imagery": {
         "type": "ortho",
-        "resolution": "30 cm – 1 m",
-        "resolutionM": 0.3,
+        "resolution": "60 cm (NAIP)",
+        "resolutionM": 0.6,
         "trueOrtho": false,
-        "vintage": "2024–present",
+        "vintage": "2022",
         "updateCycle": "Rolling",
         "registry": "https://imagery-registry.netlify.app/"
       },
@@ -2789,7 +2911,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "State of Michigan",
+        "text": "State of Michigan; while it loads: USGS The National Map",
         "url": "https://gis-michigan.opendata.arcgis.com/"
       },
       "status": "community"
@@ -2809,7 +2931,8 @@
           37.9114,
           -107.8244,
           37.9537
-        ]
+        ],
+        "place": "Mountain Village, Colorado"
       },
       "source": {
         "format": "xyz",
@@ -2818,7 +2941,8 @@
         "cacheSeconds": 86400,
         "minZoom": 13,
         "maxZoom": 22,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 13
       },
       "display": {
         "opacity": 1,
@@ -2860,7 +2984,8 @@
           30.17,
           -88.1,
           35
-        ]
+        ],
+        "place": "Mississippi, United States"
       },
       "source": {
         "format": "xyz",
@@ -2911,16 +3036,23 @@
           44.3115,
           -103.9988,
           49.064
-        ]
+        ],
+        "place": "Montana, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://gisservice.mt.gov/arcgis/rest/services/MSDI_Framework/NAIP_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://gisservice.mt.gov/arcgis/rest/services/MSDI_Framework/NAIP_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -2941,7 +3073,7 @@
         "url": "https://msl.mt.gov/geoinfo/"
       },
       "attribution": {
-        "text": "Montana State Library",
+        "text": "Montana State Library; while it loads: USGS The National Map",
         "url": "https://msl.mt.gov/geoinfo/"
       },
       "status": "community"
@@ -2950,7 +3082,7 @@
       "id": "naip",
       "kind": "tiles",
       "family": "imagery",
-      "title": "NAIP — National Agriculture Imagery Program",
+      "title": "United States aerial photos (NAIP)",
       "provider": "USDA FSA / USGS",
       "coverage": {
         "countries": [
@@ -2961,16 +3093,22 @@
           24,
           -66.9,
           49.4
-        ]
+        ],
+        "place": "United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "maxZoom": 16
+        },
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -2991,7 +3129,7 @@
         "url": "https://naip-usdaonline.hub.arcgis.com/"
       },
       "attribution": {
-        "text": "USDA NAIP",
+        "text": "USDA NAIP; overview: USGS The National Map",
         "url": "https://naip-usdaonline.hub.arcgis.com/"
       },
       "status": "community"
@@ -3098,16 +3236,24 @@
           33.6938,
           -75.4041,
           36.6379
-        ]
+        ],
+        "place": "North Carolina, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://services.nconemap.gov/secure/rest/services/Imagery/Orthoimagery_2020_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://services.nconemap.gov/secure/rest/services/Imagery/Orthoimagery_2020_2023/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 5,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -3128,7 +3274,7 @@
         "url": "https://www.nconemap.gov/pages/terms"
       },
       "attribution": {
-        "text": "NC911, NCCGIA",
+        "text": "NC911, NCCGIA; while it loads: USGS The National Map",
         "url": "https://www.nconemap.gov/pages/imagery"
       },
       "status": "community"
@@ -3148,16 +3294,18 @@
           32.5326,
           -96.9946,
           33.0056
-        ]
+        ],
+        "place": "Dallas–Fort Worth, Texas"
       },
       "source": {
         "format": "bbox",
-        "url": "https://mapitimage.tarrantcounty.com/arcgis/rest/services/Aerials/2011_NCTCOG_Ortho/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://mapitimage.tarrantcounty.com/arcgis/rest/services/Aerials/2011_NCTCOG_Ortho/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -3199,7 +3347,8 @@
           45.7993,
           -96.3961,
           49.1166
-        ]
+        ],
+        "place": "North Dakota, United States"
       },
       "source": {
         "format": "xyz",
@@ -3250,7 +3399,8 @@
           29.8415,
           -89.9951,
           29.9701
-        ]
+        ],
+        "place": "New Orleans, Louisiana"
       },
       "source": {
         "format": "xyz",
@@ -3290,7 +3440,7 @@
       "id": "nh-statewide-imagery",
       "kind": "tiles",
       "family": "imagery",
-      "title": "New Hampshire Statewide Imagery (2022)",
+      "title": "New Hampshire Statewide Imagery (2016)",
       "provider": "NH GRANIT",
       "coverage": {
         "countries": [
@@ -3301,16 +3451,23 @@
           42.6862,
           -70.5548,
           45.3128
-        ]
+        ],
+        "place": "New Hampshire, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://nhgeodata.unh.edu/image/rest/services/ImageServices/NH_2021_2022_6in_RGB/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://nhgeodata.unh.edu/image/rest/services/ImageServices/NH_NAIP_2016_RGB/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -3319,10 +3476,10 @@
       },
       "imagery": {
         "type": "ortho",
-        "resolution": "6 in",
-        "resolutionM": 0.1524,
+        "resolution": "1 m (NAIP)",
+        "resolutionM": 1.0,
         "trueOrtho": false,
-        "vintage": "2022–present",
+        "vintage": "2016",
         "updateCycle": "Multi-year cycles",
         "registry": "https://imagery-registry.netlify.app/"
       },
@@ -3332,7 +3489,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "NH GRANIT, University of New Hampshire",
+        "text": "NH GRANIT, University of New Hampshire; while it loads: USGS The National Map",
         "url": "https://www.granit.unh.edu/"
       },
       "status": "community"
@@ -3352,7 +3509,8 @@
           38.93,
           -73.89,
           41.36
-        ]
+        ],
+        "place": "New Jersey, United States"
       },
       "source": {
         "format": "xyz",
@@ -3443,7 +3601,7 @@
       "id": "nrw-dop",
       "kind": "tiles",
       "family": "imagery",
-      "title": "Digitale Orthophotos NRW (DOP 10 cm)",
+      "title": "North Rhine-Westphalia (Germany) aerial photos (DOP 10 cm)",
       "provider": "Geobasis NRW",
       "coverage": {
         "countries": [
@@ -3454,16 +3612,18 @@
           50.32,
           9.46,
           52.53
-        ]
+        ],
+        "place": "North Rhine-Westphalia, Germany"
       },
       "source": {
         "format": "bbox",
-        "url": "https://www.wms.nrw.de/geobasis/wms_nw_dop?service=WMS&request=GetMap&version=1.3.0&layers=nw_dop_rgb&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "url": "https://www.wms.nrw.de/geobasis/wms_nw_dop?service=WMS&request=GetMap&version=1.3.0&layers=nw_dop_rgb&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=512&height=512&format=image/jpeg",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 8,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -3494,7 +3654,7 @@
       "id": "nsw-imagery",
       "kind": "tiles",
       "family": "imagery",
-      "title": "NSW Imagery (Six Maps)",
+      "title": "New South Wales (Australia) aerial photos (Six Maps)",
       "provider": "Spatial Services NSW (DCS)",
       "coverage": {
         "countries": [
@@ -3505,7 +3665,8 @@
           -37.6,
           153.7,
           -28.1
-        ]
+        ],
+        "place": "New South Wales, Australia"
       },
       "source": {
         "format": "xyz",
@@ -3619,7 +3780,8 @@
           35.7407,
           -93.7939,
           36.5179
-        ]
+        ],
+        "place": "Northwest Arkansas"
       },
       "source": {
         "format": "xyz",
@@ -3628,7 +3790,8 @@
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 22,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 8
       },
       "display": {
         "opacity": 1,
@@ -3732,7 +3895,8 @@
           40.2704,
           -71.2889,
           45.1325
-        ]
+        ],
+        "place": "New York, United States"
       },
       "source": {
         "format": "xyz",
@@ -3782,16 +3946,18 @@
           42.4077,
           -83.0521,
           42.9141
-        ]
+        ],
+        "place": "Oakland County, Michigan"
       },
       "source": {
         "format": "bbox",
-        "url": "https://gisservices.oakgov.com/arcgis/rest/services/ImageServices/EnterpriseOrthoTC2025ImageService/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://gisservices.oakgov.com/arcgis/rest/services/ImageServices/EnterpriseOrthoTC2025ImageService/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -3833,7 +3999,8 @@
           38.3739,
           -80.4714,
           42.0065
-        ]
+        ],
+        "place": "Ohio, United States"
       },
       "source": {
         "format": "xyz",
@@ -3883,16 +4050,23 @@
           41.7968,
           -116.3087,
           46.4332
-        ]
+        ],
+        "place": "Oregon, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://imagery.oregonexplorer.info/arcgis/rest/services/NAIP_2000/NAIP_2000_SL/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://imagery.oregonexplorer.info/arcgis/rest/services/NAIP_2000/NAIP_2000_SL/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -3913,7 +4087,7 @@
         "url": "https://www.oregon.gov/geo/"
       },
       "attribution": {
-        "text": "Oregon, GEO, DAS",
+        "text": "Oregon, GEO, DAS; while it loads: USGS The National Map",
         "url": "https://www.oregon.gov/geo/Pages/imagery.aspx"
       },
       "status": "community"
@@ -3933,16 +4107,23 @@
           39.72,
           -74.69,
           42.27
-        ]
+        ],
+        "place": "Pennsylvania, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://imagery.pasda.psu.edu/arcgis/rest/services/pasda/Aerials0306StateWide/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://imagery.pasda.psu.edu/arcgis/rest/services/pasda/Aerials0306StateWide/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -3964,7 +4145,7 @@
         "url": "https://www.pasda.psu.edu/"
       },
       "attribution": {
-        "text": "PASDA / PAMAP, Commonwealth of Pennsylvania",
+        "text": "PASDA / PAMAP, Commonwealth of Pennsylvania; while it loads: USGS The National Map",
         "url": "https://www.pasda.psu.edu/"
       },
       "status": "community"
@@ -3973,7 +4154,7 @@
       "id": "pl-ortofotomapa",
       "kind": "tiles",
       "family": "imagery",
-      "title": "Ortofotomapa Polski (GUGiK)",
+      "title": "Poland aerial photos (GUGiK)",
       "provider": "GUGiK / geoportal.gov.pl",
       "coverage": {
         "countries": [
@@ -3984,16 +4165,18 @@
           49,
           24.15,
           54.84
-        ]
+        ],
+        "place": "Poland"
       },
       "source": {
         "format": "bbox",
-        "url": "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution?service=WMS&request=GetMap&version=1.3.0&layers=Raster&styles=default&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "url": "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution?service=WMS&request=GetMap&version=1.3.0&layers=Raster&styles=default&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=512&height=512&format=image/jpeg",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 7,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -4024,7 +4207,7 @@
       "id": "pnoa-ma",
       "kind": "tiles",
       "family": "imagery",
-      "title": "PNOA Máxima Actualidad",
+      "title": "Spain aerial photos (PNOA)",
       "provider": "IGN España / CNIG",
       "coverage": {
         "countries": [
@@ -4035,16 +4218,18 @@
           36,
           3.35,
           43.8
-        ]
+        ],
+        "place": "Spain"
       },
       "source": {
         "format": "bbox",
-        "url": "https://www.ign.es/wms-inspire/pnoa-ma?service=WMS&request=GetMap&version=1.3.0&layers=OI.OrthoimageCoverage&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "url": "https://www.ign.es/wms-inspire/pnoa-ma?service=WMS&request=GetMap&version=1.3.0&layers=OI.OrthoimageCoverage&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=512&height=512&format=image/jpeg",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -4086,7 +4271,8 @@
           45.234,
           -122.3675,
           45.7026
-        ]
+        ],
+        "place": "Portland, Oregon"
       },
       "source": {
         "format": "xyz",
@@ -4095,7 +4281,8 @@
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 22,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 8
       },
       "display": {
         "opacity": 1,
@@ -4126,7 +4313,7 @@
       "id": "pt-dgt-ortos",
       "kind": "tiles",
       "family": "imagery",
-      "title": "Ortofotos de Portugal Continental (DGT)",
+      "title": "Portugal aerial photos (DGT)",
       "provider": "Direção-Geral do Território",
       "coverage": {
         "countries": [
@@ -4137,16 +4324,18 @@
           36.96,
           -6.19,
           42.15
-        ]
+        ],
+        "place": "Portugal"
       },
       "source": {
         "format": "bbox",
-        "url": "https://ortos.dgterritorio.gov.pt/wms/ortosat2023?service=WMS&request=GetMap&version=1.3.0&layers=ortoSat2023-CorVerdadeira&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "url": "https://ortos.dgterritorio.gov.pt/wms/ortosat2023?service=WMS&request=GetMap&version=1.3.0&layers=ortoSat2023-CorVerdadeira&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=512&height=512&format=image/jpeg",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 7,
         "maxZoom": 18,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -4188,7 +4377,8 @@
           41.1437,
           -71.1078,
           42.0276
-        ]
+        ],
+        "place": "Rhode Island, United States"
       },
       "source": {
         "format": "xyz",
@@ -4240,7 +4430,8 @@
           45.8,
           10.5,
           47.9
-        ]
+        ],
+        "place": "Switzerland"
       },
       "source": {
         "format": "xyz",
@@ -4292,16 +4483,23 @@
           25.84,
           -93.51,
           36.5
-        ]
+        ],
+        "place": "Texas, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP22_NCCIR_60cm/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP22_NCCIR_60cm/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -4322,7 +4520,7 @@
         "url": "https://geographic.texas.gov/"
       },
       "attribution": {
-        "text": "Texas Geographic Information Office (TxGIO)",
+        "text": "Texas Geographic Information Office (TxGIO); while it loads: USGS The National Map",
         "url": "https://data.geographic.texas.gov/"
       },
       "status": "community"
@@ -4342,16 +4540,18 @@
           39.9845,
           -83.0745,
           40.5493
-        ]
+        ],
+        "place": "Union County, Ohio"
       },
       "source": {
         "format": "bbox",
-        "url": "https://www7.co.union.oh.us/unioncountyohio/rest/services/AerialPhoto2023/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://www7.co.union.oh.us/unioncountyohio/rest/services/AerialPhoto2023/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 11,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -4394,7 +4594,8 @@
           13,
           -64,
           72
-        ]
+        ],
+        "place": "United States"
       },
       "source": {
         "format": "xyz",
@@ -4432,7 +4633,8 @@
           13,
           -64,
           72
-        ]
+        ],
+        "place": "United States"
       },
       "source": {
         "format": "xyz",
@@ -4470,7 +4672,8 @@
           36.54,
           -75.24,
           39.47
-        ]
+        ],
+        "place": "Virginia, United States"
       },
       "source": {
         "format": "xyz",
@@ -4521,11 +4724,12 @@
           42.6871,
           -71.4363,
           45.0631
-        ]
+        ],
+        "place": "Vermont, United States"
       },
       "source": {
-        "format": "bbox",
-        "url": "https://maps.vcgi.vermont.gov/arcgis/rest/services/EGC_services/IMG_VCGI_CIR_WM_CACHE/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "format": "xyz",
+        "url": "https://maps.vcgi.vermont.gov/arcgis/rest/services/EGC_services/IMG_VCGI_CIR_WM_CACHE/ImageServer/tile/{z}/{y}/{x}",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
@@ -4560,7 +4764,7 @@
       "id": "wallonie-ortho",
       "kind": "tiles",
       "family": "imagery",
-      "title": "Orthophotos de Wallonie",
+      "title": "Wallonia (Belgium) aerial photos",
       "provider": "Service public de Wallonie (SPW)",
       "coverage": {
         "countries": [
@@ -4571,16 +4775,18 @@
           49.49,
           6.41,
           50.85
-        ]
+        ],
+        "place": "Wallonia, Belgium"
       },
       "source": {
         "format": "bbox",
-        "url": "https://geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+        "url": "https://geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=512&height=512&format=image/jpeg",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 8,
         "maxZoom": 20,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512
       },
       "display": {
         "opacity": 1,
@@ -4622,16 +4828,24 @@
           42.3829,
           -86.6018,
           47.1427
-        ]
+        ],
+        "place": "Wisconsin, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://di-wisdot.img.arcgis.com/arcgis/rest/services/Statewide/WisconsinNAIP20/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://di-wisdot.img.arcgis.com/arcgis/rest/services/Statewide/WisconsinNAIP20/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "firstZoom": 5,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -4653,7 +4867,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "WisDOT - NAIP 2020",
+        "text": "WisDOT - NAIP 2020; while it loads: USGS The National Map",
         "url": "https://www.wisconsinview.org/"
       },
       "status": "community"
@@ -4737,16 +4951,23 @@
           37.1844,
           -77.681,
           40.6905
-        ]
+        ],
+        "place": "West Virginia, United States"
       },
       "source": {
         "format": "bbox",
-        "url": "https://services.wvgis.wvu.edu/arcgis/rest/services/Imagery_BaseMaps_EarthCover/wv_imagery_NAIP_2018_60cm/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image",
+        "url": "https://services.wvgis.wvu.edu/arcgis/rest/services/Imagery_BaseMaps_EarthCover/wv_imagery_NAIP_2018_60cm/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image",
         "fetch": "browser-direct",
         "cacheSeconds": 86400,
         "minZoom": 6,
         "maxZoom": 19,
-        "bounded": true
+        "bounded": true,
+        "tileSize": 512,
+        "overview": {
+          "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "minZoom": 10,
+          "maxZoom": 15
+        }
       },
       "display": {
         "opacity": 1,
@@ -4769,7 +4990,7 @@
         "operatorOptIn": true
       },
       "attribution": {
-        "text": "WV GIS Technical Center, West Virginia University",
+        "text": "WV GIS Technical Center, West Virginia University; while it loads: USGS The National Map",
         "url": "https://wvgis.wvu.edu/"
       },
       "status": "community"

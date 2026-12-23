@@ -20,7 +20,7 @@
 .side-a-chip.is-error { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
 .side-a-chip-main { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 4px 3px 7px; border: 0; background: none; cursor: pointer; }
 .side-a-chip-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
-.side-a-chip-main small { color: var(--muted); }
+.side-a-chip-main small { color: var(--muted); white-space: nowrap; }
 .side-a-chip-x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 3px 8px 3px 2px; font-size: 11px; }
 .side-a-chip-clear { padding: 3px 9px; color: var(--muted); background: none; cursor: pointer; }
 .side-a-chip-clear:hover, .side-a-chip-auto:hover { color: var(--accent); }

@@ -7,7 +7,9 @@ import { reliefProvider } from "./relief.js";
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { BANDS, buildGrid, featureSignature, hasArchiveDate, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
+import { tf } from "./i18n.js";
 import { getJSON } from "./net.js";
+import { createWatch, firstZoom, photoProvider, watchProvider } from "./photo-tiles.js";
 import { featureKind, glyphFor } from "./glyphmap.js";
 import { assignColors, kindColor } from "./palette.js";
 import { AGGREGATE, FAR_LIFT, LIFT_BELOW, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueOf } from "./stylemodel.js";
@@ -123,12 +125,23 @@ export function createLayers(earth, { api, say }) {
   // nowCOAST layers can show a past frame (the weather timeline); null is the latest.
   let tileTime = null;
   let archiveDay = null;
-  const tileUrl = (layer, template) => buildTileUrl(layer, template, { tileTime, archiveDay, origin: location.origin });
+  const tileUrl = (layer, template) => buildTileUrl(layer, template, { tileTime, archiveDay, origin: location.origin,
+    daysBack: states.get(layer.id)?.daysBack ?? 0 });
   // Each overlay keeps the place its catalog position gives it, whatever order layers are turned on in
   // and however often they refresh, so radar never ends up under the sea marks it was over a minute ago.
   const rankFor = (layer) => rankOf(catalog.indexOf(layer), catalog.length);
 
-  // Let tiles refine across two zoom levels before they reach full opacity.
+  // How close the view is, counted from the ground below and not from sea level: over La Paz, at 3,600 m, a
+  // layer that needs a street view could otherwise never be reached.
+  function closeness() {
+    const { height, longitude, latitude } = viewer.camera.positionCartographic;
+    if (height > 20000) return earth.zoom();
+    const ground = scene.globe.getHeight(new Cesium.Cartographic(longitude, latitude)) ?? 0;
+    return earth.zoom() + Math.log2(height / Math.max(1, height - Math.max(0, ground)));
+  }
+
+  // A tile set that is blank from far away fades in as it gets something to show. Everything else is drawn
+  // at every zoom.
   const zoomRasters = new Set();
   function rasterOpacity(st, zoom) {
     const t = Math.max(0, Math.min(1, (zoom - st.layer.min_zoom + 2) / 2));
@@ -136,7 +149,7 @@ export function createLayers(earth, { api, say }) {
   }
   scene.preRender.addEventListener(() => {
     if (!zoomRasters.size) return;
-    const zoom = earth.zoom();
+    const zoom = closeness();
     for (const st of zoomRasters) rasterOpacity(st, zoom);
   });
   // A module can provide its own renderer, with plain tiles as fallback.
@@ -168,23 +181,49 @@ export function createLayers(earth, { api, say }) {
       tileWidth: layer.tile_size || 256,
       tileHeight: layer.tile_size || 256,
       maximumLevel: layer.max_zoom ?? 18,
-      minimumLevel: 0,
+      minimumLevel: firstZoom(layer),
       rectangle: layer.bbox ? Cesium.Rectangle.fromDegrees(...layer.bbox) : undefined,
       tilingScheme: isGeographic(layer.tiles[0]) ? new Cesium.GeographicTilingScheme() : undefined,
       credit: new Cesium.Credit(layer.sources.map((source) => source.name).join(", ")),
     });
     provider.errorEvent.addEventListener((error) => { error.retry = false; });
     if (layer.encoding === "terrarium") reliefProvider(provider, layer.tile_size || 256);
+    if (layer.photo) photoProvider(provider, layer);
+    st.unwatch?.();
+    // A source that was down stays marked so until a picture arrives.
+    if (!st.down) { st.status = "ok"; st.error = null; }
+    const watch = createWatch({ onChange: (now) => {
+      if (st.watch !== watch || !st.selected) return;
+      clearTimeout(st.retryTimer);
+      // A daily map is published some days late, and the delay varies: look further back before giving up.
+      if (now === "empty" && !archiveDay && /\{(archive|imagery)-date\}/.test(layer.tiles[0]) && (st.daysBack ?? 0) < 12) {
+        st.daysBack = (st.daysBack ?? 0) + 2;
+        showRaster(st);
+        return;
+      }
+      const down = now === "down", first = !st.down;
+      st.down = down;
+      st.status = down ? "error" : "ok";
+      st.error = down ? "This source is not answering right now. Panopta keeps trying." : null;
+      if (down && first) say(tf("Not answering right now: {layer}. Panopta keeps trying.", { layer: layer.name }));
+      // Asking again means a new provider: Cesium does not repeat a tile that failed.
+      if (down) st.retryTimer = setTimeout(() => { if (st.watch === watch && st.selected) { st.imageryUrl = null; showRaster(st); } }, 60000);
+      notify();
+    } });
+    st.watch = watch;
+    st.unwatch = watchProvider(provider, watch, {
+      // The globe draws only when asked. A picture is unpacked after its request has ended, and then takes a few
+      // frames to reach the ground, so without this it could wait unseen until the next move of the camera.
+      onPicture: () => earth.governor.burst(600),
+    });
     st.imagery = placeImagery(viewer.imageryLayers, new Cesium.ImageryLayer(provider), BANDS.overlay, rankFor(layer));
     st.imageryUrl = url;
     st.imagery.alpha = (layer.opacity ?? 0.85) * (look.opacity[layer.id] ?? 1);
-    // Overlays that only make sense up close (sea marks, ski pistes) fade in near their minimum zoom.
-    if (layer.min_zoom > 3) {
+    if (layer.far_empty) {
       st.imagery.minimumTerrainLevel = Math.max(0, layer.min_zoom - 2);
       zoomRasters.add(st);
-      rasterOpacity(st, earth.zoom());
+      rasterOpacity(st, closeness());
     }
-    st.status = "ok";
     st.count = null;
   }
 
@@ -196,6 +235,10 @@ export function createLayers(earth, { api, say }) {
 
   function hideRaster(st) {
     zoomRasters.delete(st);
+    clearTimeout(st.retryTimer);
+    st.unwatch?.();
+    st.watch = null;
+    if (!st.selected) st.down = false;
     for (const old of st.fading ?? []) dropFaded(st, old);
     if (st.overridden) { rasterOverrides.get(st.layer.id)?.hide(st); st.overridden = false; }
     if (st.imagery) viewer.imageryLayers.remove(st.imagery, true);
@@ -635,7 +678,7 @@ export function createLayers(earth, { api, say }) {
   // Use the group queue so a single zoom cannot launch every waiting feed at once.
   viewer.camera.changed?.addEventListener(() => {
     if (!waitingForZoom.size) return;
-    const zoom = earth.zoom();
+    const zoom = closeness();
     for (const st of waitingForZoom) {
       if (zoom < st.layer.min_zoom) continue;
       waitingForZoom.delete(st);
@@ -667,7 +710,7 @@ export function createLayers(earth, { api, say }) {
       return;
     }
     if (layer.mode !== "data") return;
-    if (layer.local && layer.min_zoom > 0 && earth.zoom() < layer.min_zoom) {
+    if (layer.local && layer.min_zoom > 0 && closeness() < layer.min_zoom) {
       st.controller?.abort();
       st.controller = null;
       waitingForZoom.add(st);
@@ -815,7 +858,7 @@ export function createLayers(earth, { api, say }) {
       const here = position();
       for (const st of states.values()) {
         if (!st.selected || st.pinned || !st.layer.local || st.layer.mode !== "data") continue;
-        if (st.layer.min_zoom > 0 && earth.zoom() < st.layer.min_zoom) {
+        if (st.layer.min_zoom > 0 && closeness() < st.layer.min_zoom) {
           if (st.status !== "zoom") refresh(st);
           continue;
         }
@@ -983,6 +1026,9 @@ export function createLayers(earth, { api, say }) {
       if (st.selected) showRaster(st);
       notify();
     },
+    closeness,
+    /** Tell everything that lists the layers that something about them changed. */
+    changed: notify,
     // Colours of the groups a connected app was asked to paint, and what is really drawn, by identity.
     setTints, tintOf, held,
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },

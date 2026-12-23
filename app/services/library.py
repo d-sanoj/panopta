@@ -88,11 +88,16 @@ def check_entry(entry):
             problems.append("A bbox url needs {bbox-epsg-3857}.")
         if source.get("encoding") not in (None, *ENCODINGS):
             problems.append(f"source.encoding must be one of {', '.join(sorted(ENCODINGS))}.")
-        for key, low, high in (("minZoom", 0, 24), ("maxZoom", 0, 24)):
+        for key, low, high in (("minZoom", 0, 24), ("maxZoom", 0, 24), ("firstZoom", 0, 24)):
             if key in source and not (isinstance(source[key], int) and low <= source[key] <= high):
                 problems.append(f"source.{key} must be a whole number from {low} to {high}.")
         if source.get("tileSize", 256) not in (256, 512):
             problems.append("source.tileSize must be 256 or 512.")
+        overview = source.get("overview")
+        if overview is not None and not (isinstance(overview, dict) and _https(overview.get("url")) and "{z}" in overview["url"]
+                                         and all(isinstance(overview.get(key, 0), int) and 0 <= overview.get(key, 0) <= 24 for key in ("minZoom", "maxZoom"))
+                                         and "maxZoom" in overview):
+            problems.append("source.overview needs an https url with {z} and a maxZoom from 0 to 24.")
     elif entry.get("kind") == "dataset":
         if fmt not in DATA_FORMATS:
             problems.append(f"A dataset needs source.format {', '.join(sorted(DATA_FORMATS))}.")
@@ -107,6 +112,9 @@ def check_entry(entry):
         for key, high in (("maxFeatures", 10000), ("maxBytes", 16 * 1024 * 1024)):
             if key in source and not (isinstance(source[key], int) and 0 < source[key] <= high):
                 problems.append(f"source.{key} must be a whole number up to {high}.")
+    place = (entry.get("coverage") or {}).get("place")
+    if place is not None and not (isinstance(place, str) and 0 < len(place) <= 80):
+        problems.append("coverage.place must be a short name such as \"Arkansas, United States\".")
     bbox = (entry.get("coverage") or {}).get("bbox")
     if bbox is not None and not (isinstance(bbox, list) and len(bbox) == 4 and all(isinstance(v, (int, float)) for v in bbox)
                                  and -180 <= bbox[0] <= 180 and -180 <= bbox[2] <= 180 and -90 <= bbox[1] < bbox[3] <= 90):
@@ -205,6 +213,9 @@ def layer_for(entry):
         tiles=[raw["url"]] if mode == "tiles" else [], tile_size=raw.get("tileSize", 256),
         max_zoom=raw.get("maxZoom", 18), min_zoom=raw.get("minZoom", 12 if view else 0),
         opacity=display.get("opacity", 0.85), encoding=raw.get("encoding") if mode == "tiles" else None,
+        photo=mode == "tiles" and bool(display.get("aerial")), place=coverage.get("place"), first_zoom=raw.get("firstZoom"),
+        overview_tiles=(raw.get("overview") or {}).get("url"), overview_max_zoom=(raw.get("overview") or {}).get("maxZoom", 0),
+        overview_min_zoom=(raw.get("overview") or {}).get("minZoom", 0),
     )
 
 

@@ -4480,12 +4480,9 @@ def sidebar_layer_info(base, page, ctx):
     assert details.is_hidden()
     assert info.evaluate("(node) => document.activeElement === node")
 
-    search.fill("")
-    sidebar.locator('[data-topic="satellites"] .side-a-topic-main').click()
-    topic = sidebar.locator('[data-topic="satellites"]')
-    reference = topic.get_by_role("checkbox", name="NASA ISS engineering telemetry", exact=True)
-    assert reference.is_disabled()
-    topic.get_by_role("button", name="About NASA ISS engineering telemetry", exact=True).hover()
+    search.fill("OpenSky Network")
+    assert sidebar.get_by_role("checkbox", name="OpenSky Network", exact=True).is_disabled()
+    sidebar.get_by_role("button", name="About OpenSky Network", exact=True).hover()
     assert details.inner_text().strip()
     return "layer info floats above the map on hover and keyboard focus, including for reference entries"
 
@@ -5217,7 +5214,6 @@ def sidebar_group_toggles(base, page, ctx):
         assert choices.count() == satellites.locator(".side-a-members input:enabled:checked").count()
         assert satellites.get_by_role("checkbox", name="Other working satellites", exact=True).is_checked()
         assert satellites.get_by_role("button", name="Turn all off", exact=True).is_visible()
-        assert satellites.get_by_role("checkbox", name="NASA ISS engineering telemetry", exact=True).is_disabled()
         page.wait_for_function("""() => {
           const { layers } = window.earth;
           return ['satellites', 'iss', 'sat-stations'].every(id => layers.state(id)?.renderer?.billboards(layers.state(id))?.length === 1);
@@ -5456,6 +5452,51 @@ def bubbles_keep_their_size_when_the_globe_turns(base, page, ctx):
         for feed in feeds:
             page.unroute(feed)
     return f"the same bubbles at every latitude; numbers shown: {numbers}"
+
+
+@check
+def far_layers_say_where_they_are(base, page, ctx):
+    # A layer that can only be read near the ground marks its places by name; photos of one state show from
+    # space inside an outline; a source that is down is named.
+    marks = [{"name": "Lisbon, Portugal", "lat": 38.72, "lon": -9.14, "count": 15}, {"name": "Rabat, Morocco", "lat": 34.02, "lon": -6.84, "count": 1},
+             {"name": "Tokyo, Japan", "lat": 35.69, "lon": 139.69, "count": 4}]
+    picture = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    page.route("**/api/v1/layers/bikeshare/overview", lambda route: route.fulfill(json={"area": None, "spots": marks, "own": True}))
+    page.route("**/api/v1/layers/bikeshare/features*", lambda route: route.fulfill(json={"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-9.14, 38.72]}, "properties": {"title": "Test dock"}}]}))
+    page.route("**/gis.arkansas.gov/**", lambda route: route.fulfill(body=picture, content_type="image/png", headers={"access-control-allow-origin": "*"}))
+    page.route("**/ogc.bgs.ac.uk/**", lambda route: route.fulfill(status=500, body="Site maintenance"))
+    try:
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        fly_and_settle(page, -20, 36, 1.3e7, pitch=-1.57)
+        page.evaluate("window.earth.layers.setLayer('bikeshare', true)")
+        lisbon = page.locator(".globe-label.is-spot.is-on", has_text="Lisbon, Portugal · 15")
+        lisbon.wait_for()
+        assert page.locator(".globe-label.is-spot.is-on").count() == 2, "a place on the far side of the globe is named"
+        page.screenshot(path=str(OUT / "whereabouts-marks.jpg"), type="jpeg", quality=85)
+        box = lisbon.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_function("""() => { const { earth, layers } = window.earth, at = earth.center();
+            return Math.abs(at.lat - 38.72) < 0.1 && Math.abs(at.lon + 9.14) < 0.1 && layers.state('bikeshare').count === 1; }""")
+        assert page.locator(".globe-label.is-spot").count() == 0, "marks stay on after the layer has loaded"
+        page.evaluate("window.earth.layers.setLayer('bikeshare', false); window.earth.earth.viewer.camera.cancelFlight()")
+
+        fly_and_settle(page, -40, 40, 1.2e7, pitch=-1.57)
+        page.evaluate("window.earth.layers.setLayers(['library-ar-statewide-imagery', 'british-bedrock'], true)")
+        page.locator(".globe-label.is-area.is-on", has_text="Arkansas, United States").wait_for()
+        page.wait_for_function("window.earth.layers.state('library-ar-statewide-imagery').watch.state === 'ok'")
+        page.wait_for_function("window.earth.layers.state('british-bedrock').status === 'error'")
+        page.screenshot(path=str(OUT / "whereabouts-area.jpg"), type="jpeg", quality=85)
+        page.locator("aside.side-a").get_by_label("Search layers and topics").fill("arkansas")
+        page.locator("aside.side-a").get_by_role("button", name="Show me").first.click()
+        page.wait_for_function("""() => { const at = window.earth.earth.center();
+            return Math.abs(at.lat - 34.75) < 1 && Math.abs(at.lon + 92.2) < 1; }""")
+        page.wait_for_function("!window.earth.layers.away('library-ar-statewide-imagery')")
+    finally:
+        for pattern in ("**/api/v1/layers/bikeshare/overview", "**/api/v1/layers/bikeshare/features*", "**/gis.arkansas.gov/**", "**/ogc.bgs.ac.uk/**"):
+            page.unroute(pattern)
+    return "far layers mark their places, a name or Show me flies there, state photos show from space, and a dead source is named"
 
 
 def main():

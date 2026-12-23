@@ -60,8 +60,8 @@ export const isGeographic = (template = "") => template.includes("{bbox-epsg-432
 
 /** The URL Cesium fetches for a tile layer. Only the parts that really change (the imagery day, a live
  * layer's refresh period, the weather timeline's frame) change it, so the same URL means the same tiles. */
-export function tileUrl(layer, template, { now = Date.now(), tileTime = null, archiveDay = null, origin = "" } = {}) {
-  const day = new Date(now - 2 * 86400000).toISOString().slice(0, 10);
+export function tileUrl(layer, template, { now = Date.now(), tileTime = null, archiveDay = null, origin = "", daysBack = 0 } = {}) {
+  const day = new Date(now - ((layer.lag_days ?? 2) + daysBack) * 86400000).toISOString().slice(0, 10);
   const year = Number(archiveDay?.slice(0, 4));
   const forestYear = year >= 2001 && year <= 2024 ? `&start_year=${year}&end_year=${year}` : "";
   let url = (template.startsWith("/") ? origin + template : template)

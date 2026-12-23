@@ -172,6 +172,9 @@ Where the code is:
 | `feeds/noncommercial.py` | Personal-use layers: bird song (BirdWeather), internet censorship (OONI), magnetic observatories (INTERMAGNET), neutron monitors (NMDB), hydrothermal vents (InterRidge, bundled), weather stations (Meteostat), whale-listening buoys (WHOI via MARACOOS), food insecurity (FEWS NET), gravitational-wave alerts (GraceDB). |
 | `catalog.py` (end of file) | Registration, the `switch()` helper for opt-in sources, `wms_3857()` for WMS servers that need a Web Mercator bbox, four tile layers (coral bleaching, Africa water and crops, Roman empire) and the "Not built:" references. |
 | `earth/heights.js` | Draws what sits above the ground: meteor streaks at their height and wind turbine masts with a rotor ring. |
+| `services/overviews.py` | What a layer shows from far away: named places (the source's own list, else well-known cities) and the outline of the area it covers. `GET /layers/{id}/overview`. |
+| `earth/whereabouts.js` | Draws those marks and outlines, flies to them, and tells the layer list when a layer is out of view ("Show me"). |
+| `earth/photo-tiles.js` | Aerial photo tiles: kept in the browser (5,000 pictures, 60 days), ready-made USGS pictures while a slow US service draws, and the watch that names a source that is down. |
 | `earth/layermodel.js` | Pure functions the renderers share: imagery bands, tile URL templates, redraw signatures, the icon grid. |
 
 Removed completely: `vegetation.js`, `water.js`, `services/vegetation.py`, the `/vegetation` route, the water mask

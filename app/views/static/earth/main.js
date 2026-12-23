@@ -46,6 +46,7 @@ import { createNavigation } from "./nav.js";
 import { createWeather } from "./weather.js";
 import { createClouds } from "./clouds.js";
 import { createTraffic } from "./traffic.js";
+import { createWhereabouts } from "./whereabouts.js";
 import { createSky, SKY_LAYER } from "./planets.js";
 import * as icons from "./icons.js";
 import { distanceKm, getJSON } from "./net.js";
@@ -193,6 +194,10 @@ async function boot() {
   const sky = createSky(earth, { api, say });
   const sdr = createSdr(earth, { say });
   const traffic = createTraffic(earth, { config, say });
+  // Simulated traffic needs streets in view as well, so it is offered the same cities as the street layers.
+  const trafficPlaces = { layer: { id: "traffic", name: "Traffic simulation", mode: "data", min_zoom: 11, glyph: "car", far_empty: true }, overviewOf: "osm-bus-routes" };
+  const whereabouts = createWhereabouts(earth, { api, layers, say, extras: () => (traffic.on ? [trafficPlaces] : []) });
+  traffic.onChange(() => whereabouts.update());
   const scenes = createScenes(earth, {
     say,
     getScene: () => ({
@@ -452,7 +457,7 @@ async function boot() {
     if (id.kind === "sky") return id.feature ? { kind: "sky", layer: SKY_LAYER, feature: id.feature, key: id.key } : null;
     if (id.kind === "annotation") return id;
     if (id.kind === "imported") return { kind: "feature", layer: id.layer, feature: id.feature };
-    if (id.kind === "cluster") return id;
+    if (id.kind === "cluster" || id.kind === "whereabouts") return id;
     const st = id.layerId && layers.state(id.layerId);
     if (!st || !id.feature) return null;
     return { kind: id.kind ?? "feature", layer: st.layer, feature: id.feature, key: id.key };
@@ -564,7 +569,7 @@ async function boot() {
   const handler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
   handler.setInputAction((click) => {
     // A forgiving 15-pixel pick box: aircraft and satellites are small and moving.
-    let target = resolve(scene.pick(click.position, 15, 15), click.position);
+    let target = resolve(scene.pick(click.position, 15, 15), click.position) ?? whereabouts.markAt(click.position);
     if (!target && buildings.active) {
       // The imagery can show a mapped building before its mesh is visible.
       const ray = viewer.camera.getPickRay(click.position);
@@ -575,6 +580,7 @@ async function boot() {
     if (!target) return;
     // A cluster bubble or hexagon opens up: fly in until its markers separate.
     if (target.kind === "cluster") { layers.zoomToCluster(target); return; }
+    if (target.kind === "whereabouts") { target.go(); return; }
     // In flight view, clicking another aircraft hops straight into its flight view.
     const following = air.following;
     if (following && target.kind === "aircraft") {
@@ -594,7 +600,7 @@ async function boot() {
     hoverAt = move.endPosition;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
-      const target = resolve(scene.pick(hoverAt, 11, 11));
+      const target = resolve(scene.pick(hoverAt, 11, 11)) ?? whereabouts.markAt(hoverAt);
       scene.canvas.style.cursor = target ? "pointer" : "";
     }, 90);
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
@@ -636,7 +642,7 @@ async function boot() {
   control.attach({ clock, clockUI });
   const shortcuts = createShortcuts({ earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
+  window.earth = { get ring() { return ring; }, earth, layers, whereabouts, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

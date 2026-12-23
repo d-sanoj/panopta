@@ -1264,6 +1264,13 @@
   "Zoom out": "Zoom arrière",
   "Zoom out or fly somewhere else.": "Dézoomez ou envolez-vous ailleurs.",
   "Zoom out past the satellites to see every orbit": "Dézoomez au-delà des satellites pour voir toutes les orbites",
-  "Zoom out to see all satellites": "Effectuez un zoom arrière pour voir tous les satellites"
+  "Zoom out to see all satellites": "Effectuez un zoom arrière pour voir tous les satellites",
+  "Fly to where a layer is": "Aller là où se trouve une couche",
+  "Marked on the globe: the places of {layer}. Pick one to go there.": "Marqués sur le globe : les lieux de {layer}. Choisissez-en un pour y aller.",
+  "Not answering right now: {layer}. Panopta keeps trying.": "Ne répond pas pour le moment : {layer}. Panopta continue d’essayer.",
+  "Outlined on the globe: {layer}. Press Show me to go there.": "Délimitée sur le globe : {layer}. Appuyez sur Montre-moi pour y aller.",
+  "Show me": "Montre-moi",
+  "This source is not answering right now. Panopta keeps trying.": "Cette source ne répond pas pour le moment. Panopta continue d’essayer.",
+  "Traffic": "Trafic"
  }
 }

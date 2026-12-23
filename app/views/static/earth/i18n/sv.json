@@ -1264,6 +1264,13 @@
   "Zoom out": "Zooma ut",
   "Zoom out or fly somewhere else.": "Zooma ut eller flyga någon annanstans.",
   "Zoom out past the satellites to see every orbit": "Zooma ut förbi satelliterna för att se alla banor",
-  "Zoom out to see all satellites": "Zooma ut för att se alla satelliter"
+  "Zoom out to see all satellites": "Zooma ut för att se alla satelliter",
+  "Fly to where a layer is": "Flyg dit ett lager finns",
+  "Marked on the globe: the places of {layer}. Pick one to go there.": "Markerade på jordgloben: platserna för {layer}. Välj en för att åka dit.",
+  "Not answering right now: {layer}. Panopta keeps trying.": "Svarar inte just nu: {layer}. Panopta fortsätter att försöka.",
+  "Outlined on the globe: {layer}. Press Show me to go there.": "Inramat på jordgloben: {layer}. Tryck på Visa mig för att åka dit.",
+  "Show me": "Visa mig",
+  "This source is not answering right now. Panopta keeps trying.": "Den här källan svarar inte just nu. Panopta fortsätter att försöka.",
+  "Traffic": "Trafik"
  }
 }
