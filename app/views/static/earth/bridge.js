@@ -19,7 +19,7 @@ export function createBridge(earth, { layers, air }) {
   panel.className = "flight-hud";
   panel.hidden = true;
   panel.innerHTML = `<header><p class="kicker">Vessel bridge</p>
-    <button data-control="bridge.leave" type="button" class="icon-button" aria-label="Leave bridge view">×</button></header>
+    <button data-control="bridge.leave" type="button" class="icon-button box-close" aria-label="Leave bridge view">×</button></header>
     <h2 class="flight-hud-title"></h2><p class="flight-hud-route">Estimated bridge position from the last reported fix</p>
     <dl class="flight-hud-stats"><div><dt>Speed</dt><dd></dd></div><div><dt>Heading or course</dt><dd></dd></div></dl>`;
   document.querySelector("#panels").append(panel);

@@ -1,5 +1,6 @@
 // What a connected app has added to the map: graphics of its own, and one list of changes for undo. Searches and their
 // results belong to globe-results.js; opening a shared selection shows the rows the server kept and reads no feed.
+import { ACCENT } from "./palette.js";
 import { Cesium } from "./scene.js";
 
 const isPoint = (row) => Number.isFinite(row.lon) && Number.isFinite(row.lat);
@@ -18,7 +19,7 @@ export function createWorkspace({ earth }, showMatches) {
   const state = () => ({ changes: edits.map((edit) => edit.name) });
 
   async function draw(name, rows, options, signal, geometry = null) {
-    const color = Cesium.Color.fromCssColorString(options.color ?? "#ffbc62");
+    const color = Cesium.Color.fromCssColorString(options.color ?? ACCENT);
     if (!color || !color.alpha) throw new Error("Use a visible CSS color.");
     const features = geometry?.features ?? rows.map((row) => ({
       type: "Feature", properties: { title: row.title },
@@ -45,7 +46,7 @@ export function createWorkspace({ earth }, showMatches) {
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND };
     }
     signal.throwIfAborted();
-    source.name = "Connected app · " + name;
+    source.name = "MCP client · " + name;
     await viewer.dataSources.add(source);
     const remove = () => viewer.dataSources.remove(source, true);
     if (signal.aborted || !viewer.dataSources.contains(source)) {

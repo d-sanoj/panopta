@@ -154,8 +154,8 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 
 ## 7. Realtime voice
 
-Removed on December 22 with the rest of the built-in assistant. AI apps connect through MCP
-([how](CONNECT-AN-AI-APP.md)).
+Removed on December 22 with the rest of the built-in assistant. MCP clients connect instead
+([how](CONNECT-THROUGH-MCP.md)).
 
 ## 8. Cockpit mode
 

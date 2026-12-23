@@ -65,25 +65,20 @@
       <input data-control="search.input" id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="200"
         role="combobox" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
       <kbd class="search-key" aria-hidden="true">/</kbd>
-      <button data-control="connect.open" id="connect-button" class="connect-button" type="button" aria-label="Connect an AI app" title="Connect an AI app" aria-expanded="false" aria-controls="connect"><span aria-hidden="true">✦</span></button>
       <ul id="search-results" class="search-results" role="listbox" aria-label="Search results" hidden></ul>
     </form>
+    <div class="mcp">
+      <button data-control="connect.open" id="connect-button" class="connect-button" type="button" aria-label="Connect through MCP" title="Connect through MCP" aria-expanded="false" aria-controls="connect"><svg class="mcp-logo" viewBox="8 -0.1 163.2 180.6" width="8.8" height="9.75" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" aria-hidden="true"><path d="M18 84.8528L85.8822 16.9706C95.2548 7.59798 110.451 7.59798 119.823 16.9706V16.9706C129.196 26.3431 129.196 41.5391 119.823 50.9117L68.5581 102.177"/><path d="M69.2652 101.47L119.823 50.9117C129.196 41.5391 144.392 41.5391 153.765 50.9117L154.118 51.2652C163.491 60.6378 163.491 75.8338 154.118 85.2063L92.7248 146.6C89.6006 149.724 89.6006 154.789 92.7248 157.913L105.331 170.52"/><path d="M102.853 33.9411L52.6482 84.1457C43.2756 93.5183 43.2756 108.714 52.6482 118.087V118.087C62.0208 127.459 77.2167 127.459 86.5893 118.087L136.794 67.8822"/></svg><span data-no-i18n>MCP</span></button>
+      <div id="connect" class="connect" role="group" aria-label="Connect through MCP" hidden></div>
+    </div>
     <button data-control="app.share" id="share-view" class="button" type="button" aria-label="Share current view">Share</button>
     <a class="top-link" href="/docs" target="_blank" rel="noopener">API ↗</a>
   </header>
 
   <aside id="drawer" class="drawer" hidden aria-label="Panel">
-    <header class="drawer-head"><h2 class="drawer-title"></h2><button data-control="panel.close" type="button" class="icon-button drawer-close" aria-label="Close panel">×</button></header>
+    <header class="drawer-head"><h2 class="drawer-title"></h2><button data-control="panel.close" type="button" class="icon-button box-close drawer-close" aria-label="Close panel">×</button></header>
     <div class="drawer-body"></div>
   </aside>
-
-  <section id="connect" class="connect" aria-label="Connect an AI app" hidden>
-    <header class="connect-head">
-      <h2><span aria-hidden="true">✦</span> Connect an AI app</h2>
-      <button data-control="connect.close" type="button" class="icon-button connect-close" aria-label="Close">×</button>
-    </header>
-    <div class="connect-body"></div>
-  </section>
 
   <div id="panels" class="panels"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>

@@ -2,7 +2,7 @@
 
 This is an allowlist: no model reads the text. It reads no intent: text is a place's name, one layer's name, a whole
 command that switches exactly one layer, or it is none of those and gets one notice and no action. It reads only the
-place index, the place search and the layer list, and shares nothing with the tools a connected AI app uses (map_tools.py).
+place index, the place search and the layer list, and shares nothing with the tools a connected MCP client uses (map_tools.py).
 """
 
 import re
@@ -11,7 +11,7 @@ from functools import lru_cache
 from app.services import lookup, places
 from app.services.feeds.catalog import LAYERS
 
-NOTICE = "Search finds places and switches layers. For anything more, connect an AI app with the star button."
+NOTICE = "Search finds places and switches layers. For anything more, connect an MCP client with the MCP button."
 STATUS = "Places, flights and layer switches"  # as in basic.js
 MOST_LAYERS, MOST_PLACES = 5, 6
 _SWITCH = re.compile(r"(?:turn|switch) (?:(on|off) (?:the )?(.+?)|(?:the )?(.+?) (on|off))(?: layer)?", re.IGNORECASE)

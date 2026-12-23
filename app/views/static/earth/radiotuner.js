@@ -56,7 +56,7 @@ export function createRadioTuner({ earth, layers }, { open: openStation }) {
   box.hidden = true;
   box.setAttribute("aria-label", "Radio tuner");
   box.innerHTML = `<header><strong>Radio tuner</strong><span class="radio-count"></span>
-      <button data-control="radio.close" type="button" class="icon-button radio-close" aria-label="Close radio tuner">×</button></header>
+      <button data-control="radio.close" type="button" class="icon-button box-close radio-close" aria-label="Close radio tuner">×</button></header>
     <div class="radio-readout" aria-live="polite"><b class="radio-name"></b><small class="radio-meta"></small></div>
     <div class="radio-dial" role="slider" tabindex="0" aria-label="Station dial" aria-valuemin="1">
       <canvas></canvas></div>

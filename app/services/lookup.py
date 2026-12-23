@@ -1,6 +1,6 @@
 """Finds the one layer a name means, or says which it could be.
 
-The AI app that asks has already worked out what the person wants and named it; this only matches that name to an id. When
+The MCP client that asks has already worked out what the person wants and named it; this only matches that name to an id. When
 two things fit equally well it answers with both, so the app (or the person) chooses. It never takes a guess.
 """
 

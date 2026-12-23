@@ -1,5 +1,5 @@
 """The built-in assistant (its chat, its voice, the models and keys behind it and the sandbox for code they wrote) was
-removed on December 22. An AI app works the map only by connecting to it (controllers/capabilities.py)."""
+removed on December 22. An MCP client works the map only by connecting to it (controllers/capabilities.py)."""
 
 from pathlib import Path
 

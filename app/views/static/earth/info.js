@@ -315,7 +315,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     const kicker = el("p", layer.name, "kicker");
     kicker.style.setProperty("--tint", layer.color || "#7be5fb");
     const title = el("h2", String(p.title ?? layer.name).trim());
-    const close_ = control("card.close", el("button", "×", "icon-button"));
+    const close_ = control("card.close", el("button", "×", "icon-button box-close"));
     close_.type = "button";
     close_.setAttribute("aria-label", "Close");
     close_.addEventListener("click", close);

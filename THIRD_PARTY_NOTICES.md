@@ -33,6 +33,12 @@ are adapted from software released under the MIT License:
 - @jtarrio/webrtlsdr 3.0.7, Copyright 2024 Jacobo Tarrio Barreiro, Apache License 2.0:
   `app/views/static/vendor/webrtlsdr/LICENSE`.
 
+## Logos
+
+- Model Context Protocol logo, on the MCP button: public domain, by the Model Context Protocol project
+  ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Model_Context_Protocol_logo.svg)). It is a trademark of its owner
+  and only marks what the button connects to.
+
 ## Data
 
 Maps, imagery, models and feeds keep their providers' terms. Each is credited in the app (Data credits) and

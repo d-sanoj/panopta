@@ -207,11 +207,11 @@ Every feature, what it does and its status.
 
 ## AI
 
-Panopta has no built-in assistant (removed December 22, 2026). Any AI app connects instead.
+Panopta has no built-in assistant (removed December 22, 2026). Any MCP client connects instead.
 
 | Feature | What it does | Status |
 |---|---|---|
-| Connect an AI app | The yellow star button shows a prompt to paste into an AI app that has the MCP server; it can then search, draw and work every setting of the open map | ✅ |
+| Connect through MCP | The yellow MCP pill sits in glass that drips open like a tear, with two choices, copy the prompt or replace it. Paste it into an MCP client that has the Panopta server; it can then search, draw and work every setting of the open map | ✅ |
 | Search box | Places, addresses, coordinates, flights by call sign, and one layer's switch ("turn on earthquakes") | ✅ |
 
 ## Not carried over
@@ -220,4 +220,4 @@ Panopta has no built-in assistant (removed December 22, 2026). Any AI app connec
 |---|---|
 | Nepal flood scene | Bundled non-commercial dataset for one demo |
 | CCTV calibration gizmo | The projection plane has heading, pitch and range controls. Terrain-aware calibration is pending |
-| Chat, voice and AI readouts | Removed with the built-in assistant; a connected AI app does this |
+| Chat, voice and AI readouts | Removed with the built-in assistant; a connected MCP client does this |

@@ -1,4 +1,4 @@
-"""The tools a connected AI app has on an open map, and how to use them well.
+"""The tools a connected MCP client has on an open map, and how to use them well.
 
 No model runs here. An app on this computer (through MCP) thinks; it gets this list and this guide when the person at a
 map lets it in, sends tool calls, and the page (map-tools.js) carries them out and says what really happened. A tool

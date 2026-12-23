@@ -66,7 +66,7 @@ export function createPlacemarks(earth) {
     }
     const close = control("pins.remove", document.createElement("button"));
     close.type = "button";
-    close.className = "place-mark-remove";
+    close.className = "place-mark-remove box-close";
     close.setAttribute("aria-label", `Remove pin for ${name}`);
     close.textContent = "×";
     label.append(text, close);

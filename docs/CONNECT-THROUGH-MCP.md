@@ -1,22 +1,23 @@
-# Connecting an AI app
+# Connecting through MCP
 
-Panopta has no assistant of its own. An AI app you already use (Claude Code, for example) works the map through MCP,
+Panopta has no assistant of its own. An MCP client you already use (Claude Code, for example) works the map,
 with every tool, action and setting the map has. This page says how to connect one, what it can do and how it is built.
 
 ## Connect one
 
-1. Run Panopta, and register its MCP server with your app once. For Claude Code:
+1. Run Panopta, and register its MCP server with your client once. For Claude Code:
 
    ```sh
    claude mcp add panopta -- uv run --directory /path/to/panopta python -m app.mcp_server
    ```
 
-2. On the map, press the yellow star button at the end of the search bar. It shows a prompt with a code in it, which works
-   once, within five minutes. Press **Copy prompt**.
-3. Paste it into the app. It calls `connect_globe`, which tells it how to work and lists the tools, and then `control_globe`
+2. On the map, press the yellow **MCP** button beside the search bar, then **Copy prompt**. The prompt has a code in it,
+   which works once, within five minutes. The small arrow shows the prompt itself, and the
+   round one replaces it with a new one.
+3. Paste it into the client. It calls `connect_globe`, which tells it how to work and lists the tools, and then `control_globe`
    with up to eight tool calls at a time.
-4. The panel says that an app is connected, and lists what it does and what it draws. Closing the panel does not end the
-   connection. **Stop the connected AI app**, closing the tab, or half an hour does.
+4. The button then has a green ring. Pressed, it says **Connected**, and a small card lists what the client does and draws.
+   Hiding that does not end the connection. **Disconnect**, closing the tab, or half an hour does.
 
 The server speaks stdio, or HTTP for this computer only:
 
@@ -57,7 +58,7 @@ verified, and, for what is not possible, why. `GET /api/v1/capabilities/layers` 
 
 ```mermaid
 flowchart TB
-  C[AI app] --> S["MCP server: app/mcp_server.py"]
+  C[MCP client] --> S["MCP server: app/mcp_server.py"]
   S -->|questions about data| Q["Registry: app/services/capabilities.py"]
   S -->|tool calls for a map you shared| P["Paired tab: live.py, live.js, connect.js"] --> D["The tools: map-tools.js"]
   D --> Q
@@ -149,6 +150,6 @@ The registry refuses to start with a duplicate name or an input that accepts unk
 |---|---|
 | `uv run pytest -q` | Outlines against a second method, searches, the search box, sharing and MCP, all offline |
 | `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'` | Arguments, the camera rule, marks, results, colors and undo |
-| `scripts/smoke.py --only star_button connected_app two_countries strongest_two satellites_mean wrong_requests search_finds` | The same in a real browser, with fixed data (`scripts/fixed_globe.py`) |
+| `scripts/smoke.py --only mcp_pill connected_app two_countries strongest_two satellites_mean wrong_requests search_finds` | The same in a real browser, with fixed data (`scripts/fixed_globe.py`) |
 | `uv run python scripts/mcp_check.py` | A real MCP client over stdio and HTTP, with live data |
 | `uv run python scripts/source_health.py` | Which sources answer right now; writes [SOURCE-HEALTH.md](SOURCE-HEALTH.md) |

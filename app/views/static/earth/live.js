@@ -1,12 +1,12 @@
-// Lets another app on this computer control this map for a while (services/live.py). Nothing runs until the person
+// Lets an MCP client on this computer control this map for a while (services/live.py). Nothing runs until the person
 // asks to share; then the page waits for commands, uses the map's tools (map-tools.js) as it asks, each where the person
 // can see it, and reports what happened. Stopping, closing the tab or half an hour ends it.
 import { getJSON } from "./net.js";
 
 const body = (value) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
 
-/** What to paste into the other app. Short, because connect_globe answers with the instructions and tools. For a model, so always in English. */
-export const connectPrompt = (code) => `Connect to my open Panopta map: call the Panopta connect_globe tool with code ${code}, then use control_globe for what I ask.`;
+/** What to paste into the MCP client. Short, because connect_globe answers with the instructions and tools. For a model, so always in English. */
+export const connectPrompt = (code) => `Use the Panopta MCP server: call connect_globe with code ${code} to connect to my open map, then control_globe for what I ask.`;
 
 export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {} }) {
   let session = null;
@@ -26,7 +26,7 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {} })
       } catch (error) {
         if (session !== mine) return;
         // A server that restarted no longer knows this map, and one that stays away is not worth waiting on.
-        if (error.status === 410 || ++misses > 5) { session = null; onEnd("Sharing this map ended, because the connection was lost."); return; }
+        if (error.status === 410 || ++misses > 5) { session = null; onEnd("The MCP connection to this map was lost."); return; }
         await new Promise((resolve) => setTimeout(resolve, 1000 * misses));
       }
     }

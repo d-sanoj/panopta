@@ -1,5 +1,7 @@
 // Map symbols drawn on canvases once and reused by every billboard (Cesium caches by id).
 
+import { ACCENT } from "./palette.js";
+
 const cache = new Map();
 const RATIO = 2;
 
@@ -213,7 +215,7 @@ export function ring(color = "#ffffff", size = 44) {
 }
 
 /** A small pin with a letter, for marked places. */
-export function pin(letter, color = "#ffcf6b", size = 30) {
+export function pin(letter, color = ACCENT, size = 30) {
   return remember(`pin|${letter}|${color}|${size}`, () => {
     const [node, g] = canvas(size);
     const r = size * 0.36;

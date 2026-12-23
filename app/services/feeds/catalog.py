@@ -185,7 +185,7 @@ add("gibs", "NASA daily true-color imagery", "Maps & imagery", "Global with clou
 
 # Population, land cover, ocean floor and river floods: keyless map services rendered as tiles.
 add("worldpop", "Population density", "Maps & imagery", "Worldwide, 100 m",
-    "People per 100 m cell (WorldPop 2020, constrained to built areas). A connected AI app can count the "
+    "People per 100 m cell (WorldPop 2020, constrained to built areas). A connected MCP client can count the "
     "people near a place.", [("WorldPop (CC BY 4.0)", "https://www.worldpop.org/")],
     tiles=["/api/v1/tiles/worldpop/{z}/{x}/{y}.png"], max_zoom=14, opacity=0.75, refresh=86400)
 add("worldcover", "Land cover", "Maps & imagery", "Worldwide land, 10 m",

@@ -111,7 +111,7 @@ export function createResults(earth, { layers, air, select }) {
       el("header", { class: "results-head" },
         el("p", { class: "kicker", text: kicker }),
         el("h2", { text: title }),
-        el("button", { "data-control": "results.close", type: "button", class: "icon-button", "aria-label": "Close results and show everything", title: "Close and show everything again", text: "×", onclick: () => close() }),
+        el("button", { "data-control": "results.close", type: "button", class: "icon-button box-close", "aria-label": "Close results and show everything", title: "Close and show everything again", text: "×", onclick: () => close() }),
         summary ? el("p", { class: "results-summary", text: summary }) : null),
       items.length > 8 ? search : null,
       el("ul", { class: "results-list" })].filter(Boolean));

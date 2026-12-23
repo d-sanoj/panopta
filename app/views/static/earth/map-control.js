@@ -1,4 +1,4 @@
-// What a connected AI app can do on this map: the named actions, the results and drawings it makes, and the tools
+// What a connected MCP client can do on this map: the named actions, the results and drawings it makes, and the tools
 // (map-tools.js) that use them. No model runs here and nothing reads a request: the app thinks, this carries out its
 // calls. connect.js is the panel where the person allows it.
 

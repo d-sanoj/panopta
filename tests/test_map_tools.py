@@ -1,4 +1,4 @@
-"""What a connected AI app is told it can do on an open map (app/services/map_tools.py), and how the names it uses for
+"""What a connected MCP client is told it can do on an open map (app/services/map_tools.py), and how the names it uses for
 layers and subjects are understood (app/services/lookup.py)."""
 
 import pytest

@@ -33,7 +33,7 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
   box.hidden = true;
   box.setAttribute("aria-label", "Military context");
   box.innerHTML = `<header><strong>Military context</strong><span class="awareness-where"></span>
-    <button data-control="military.close" type="button" class="icon-button" aria-label="Close military context">×</button></header>
+    <button data-control="military.close" type="button" class="icon-button box-close" aria-label="Close military context">×</button></header>
     <div class="awareness-top"><svg class="awareness-compass" viewBox="0 0 120 120" aria-hidden="true"></svg>
     <p class="awareness-summary" role="status"></p></div><div class="awareness-body"></div>
     <p class="awareness-note">Only what public feeds show: transponders that broadcast, AIS that is switched on, and

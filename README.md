@@ -1,6 +1,6 @@
 # Panopta
 
-A live 3D globe served by FastAPI and drawn with CesiumJS: aircraft, ships, satellites, weather, hazards, cameras, news and live media from public feeds, on real terrain and satellite imagery, and any AI app you connect can work it. Everything works without a key; optional keys add more (see the **API keys** panel).
+A live 3D globe served by FastAPI and drawn with CesiumJS: aircraft, ships, satellites, weather, hazards, cameras, news and live media from public feeds, on real terrain and satellite imagery, and any MCP client you connect can work it. Everything works without a key; optional keys add more (see the **API keys** panel).
 
 ## Run locally
 
@@ -13,11 +13,11 @@ uv run fastapi dev --port 4173
 
 Open [the globe](http://127.0.0.1:4173) or [the interactive API docs](http://127.0.0.1:4173/docs).
 
-### Connect an AI app
+### Connect through MCP
 
-Press the yellow star button at the end of the search bar, copy the prompt it shows and paste it into an AI app that has
+Press the yellow MCP button beside the search bar, then **Copy prompt**, and paste it into an MCP client that has
 Panopta's [MCP server](#mcp-server), such as Claude Code. It can then search every layer, draw on the map and work its
-switches for half an hour. Panopta has no assistant of its own and contacts no AI service. [How it works](docs/CONNECT-AN-AI-APP.md).
+switches for half an hour. Panopta has no assistant of its own and contacts no AI service. [How it works](docs/CONNECT-THROUGH-MCP.md).
 
 ## The globe
 
@@ -33,7 +33,7 @@ The app lives in `app/views/static/earth/` and uses the backend's API for every 
 - **Recent imagery** (⧗, top of the panel). Every satellite pass over the view in the last 30 days, newest first, as picture cards with date, satellite, resolution, cloud cover and how much of the view it covers: Sentinel-2 at 10 m ([Element 84 Earth Search](https://earth-search.aws.element84.com/v1), rendered into tiles by this server from each scene's true-colour COG on AWS Open Data with [rio-tiler](https://github.com/cogeotiff/rio-tiler)), NASA HLS Sentinel-2 and Landsat 8/9 at 30 m (found in NASA CMR, drawn from NASA GIBS) and VIIRS at 250 m (daily). It starts on the newest clear image at the finest detail; filter by cloud (≤50/20/10%) and resolution, click a card to drape it, or press A to swipe it against another. All keyless (`GET /api/v1/imagery/latest?bbox=w,s,e,n`).
 - **Imagery time machine** (⧗). Esri Wayback (every release since 2014), yearly Sentinel-2 mosaics, NASA HLS (30 m) and VIIRS daily imagery. A before/after swipe divider compares any two of them. Planet monthly basemaps and Sentinel Hub band combinations and radar appear when their keys are set.
 - **Directions** (➤). Driving, cycling and walking routes with turn-by-turn steps, or a flight arc for long trips, and a camera that can fly the route.
-- **Connected AI app** (✦). Ask in your own AI app: "show satellites over the USA", "mark the top two earthquakes", "flights over India and Pakistan in different colors", "put a volcano symbol on the five tallest volcanoes", "loop the radar". It searches every layer, shows exactly what matched, and draws any mark, line, area or symbol. Your view moves only when you ask for it. [How it works](docs/CONNECT-AN-AI-APP.md).
+- **Connected MCP client**. Ask in your own MCP client: "show satellites over the USA", "mark the top two earthquakes", "flights over India and Pakistan in different colors", "put a volcano symbol on the five tallest volcanoes", "loop the radar". It searches every layer, shows exactly what matched, and draws any mark, line, area or symbol. Your view moves only when you ask for it. [How it works](docs/CONNECT-THROUGH-MCP.md).
 - **Optics.** Night vision, thermal, CRT and black-and-white post-processing.
 - **API keys panel** (⚿). Lists every optional key, whether it is set, its tier (free, metered or paid), what it unlocks and where to get it (`GET /api/v1/keys`; values never leave the server).
 
@@ -69,7 +69,7 @@ It speaks stdio; `--http 4174` serves the same tools at `http://127.0.0.1:4174/m
 - **Any layer:** `query_layer` (filter, rank, count, follow up), `describe_layer`, `run_workflow` (compare places,
   what is near events, an area brief), `select_region`, `select_radius`, `select_areas`, `read_selection`, `list_capabilities`.
 - **An open map:** `connect_globe`, `control_globe`, `globe_state`, `disconnect_globe`. The person at the map presses
-  the yellow star button and gives you the prompt it shows ([how it works](docs/CONNECT-AN-AI-APP.md)).
+  the yellow MCP button, then **Copy prompt**, and gives you that ([how it works](docs/CONNECT-THROUGH-MCP.md)).
 
 - **Air and space:** `aircraft_in_area` (with `military` and `group_by`), `find_aircraft`, `get_aircraft_track`,
   `get_aircraft_info`, `flight_route`, `get_flight_briefing`, `next_satellite_pass`, `satellite_passes`,

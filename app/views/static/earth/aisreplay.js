@@ -150,7 +150,7 @@ export function createAisReplay(earth, { api = "/api/v1", say = () => {} } = {})
     clockText = Object.assign(document.createElement("output"), { className: "ais-clock" });
     const title = Object.assign(document.createElement("strong"), { textContent: "Ship replay" });
     bar = Object.assign(document.createElement("div"), { className: "ais-player", role: "group", ariaLabel: "NOAA AIS ship replay" });
-    bar.append(title, playButton, pace, slider, clockText, button("ships.replay-close", "×", () => api_.close(), "Close the ship replay"));
+    bar.append(title, playButton, pace, slider, clockText, Object.assign(button("ships.replay-close", "×", () => api_.close(), "Close the ship replay"), { className: "icon-button box-close" }));
     document.body.append(bar);
     paint();
   }

@@ -51,7 +51,7 @@ server = MCPServer(
         "An empty answer means none only when coverage.complete is true. "
         "A border ends at the shore: off_coast counts what lies at sea beside it, such as earthquakes off Japan, so mention it. select_region and select_radius also give a link to an exact map; "
         "a link changes nothing until someone opens it. Asked to show, mark or highlight something without a connection, give that link at once: it opens a map with exactly those things on it. "
-        "To change a map that is already open, its owner must allow it: they press the yellow star button beside the search box and give you the prompt or the code in it, which works once, within five minutes. "
+        "To change a map that is already open, its owner must allow it: they press the yellow MCP button beside the search box, then Copy prompt, and give you the prompt or the code in it, which works once, within five minutes. "
         "Then connect_globe gives you the map's own tools (find, show, draw any marker, line, area, label or symbol of your own, follow, layers, every button and setting), "
         "and control_globe uses them. Report only what it says was done."
     ),
@@ -187,7 +187,7 @@ async def list_capabilities() -> dict[str, Any]:
 
 # --- One open map, shared by the person at it ------------------------------------------------------------
 
-@tool("Connect to a Panopta map that is open in a browser. The person presses the yellow star button and pastes you the prompt it shows, with a code in it. "
+@tool("Connect to a Panopta map that is open in a browser. The person presses the yellow MCP button, then Copy prompt, and pastes it to you, with a code in it. "
       "Returns a connection for control_globe, which works for 30 minutes on that map only, with the map's tools, their arguments and how to work with them.", changes=True)
 async def connect_globe(code: str) -> dict[str, Any]:
     return await call("POST", "/live/connect", json={"code": code})

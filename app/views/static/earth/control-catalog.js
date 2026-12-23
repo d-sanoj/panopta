@@ -1,6 +1,6 @@
 // The control catalog: one entry for every kind of button, switch, slider, list and field in the
 // app. Each element on screen carries the entry's id as data-control (see controls.js), so a connected
-// AI app can find and work any control by name, and tests/js/controls.test.mjs fails when a control is
+// MCP client can find and work any control by name, and tests/js/controls.test.mjs fails when a control is
 // added without an entry. One entry may cover many elements: "layers.toggle" is the switch on every
 // layer row.
 //
@@ -27,7 +27,7 @@ export const AREAS = {
   imagery: "Imagery time machine",
   tools: "Tools",
   files: "Imported files",
-  connect: "Connected AI app",
+  connect: "MCP connection",
   app: "App",
 };
 
@@ -235,14 +235,14 @@ export const CONTROLS = [
     { id: "import.remove", input: "press", does: "Remove an imported file", confirm: true },
   ]),
   ...area("connect", [
-    { id: "connect.open", input: "press", does: "Show the prompt that connects an AI app to this map", self: true },
-    { id: "connect.close", input: "press", does: "Hide the connection panel", self: true },
-    { id: "connect.copy", input: "press", does: "Copy the prompt that connects an AI app", self: true },
+    { id: "connect.open", input: "press", does: "Show the prompt that connects an MCP client to this map", self: true },
+    { id: "connect.copy", input: "press", does: "Copy the prompt that connects an MCP client", self: true },
+    { id: "connect.read", input: "press", does: "Show the prompt", self: true },
     { id: "connect.renew", input: "press", does: "Get a new prompt", self: true },
-    { id: "connect.stop", input: "press", does: "Stop the connected AI app", self: true },
-    { id: "connect.drawing", input: "press", does: "Show or hide the list of what the app drew", self: true },
-    { id: "connect.drawing-go", input: "press", does: "Fly to a thing the app marked", self: true },
-    { id: "connect.drawing-remove", input: "press", does: "Remove one of the app's drawings", self: true },
+    { id: "connect.stop", input: "press", does: "Disconnect the MCP client", self: true },
+    { id: "connect.drawing", input: "press", does: "Show or hide the list of what the MCP client drew", self: true },
+    { id: "connect.drawing-go", input: "press", does: "Fly to a thing the MCP client marked", self: true },
+    { id: "connect.drawing-remove", input: "press", does: "Remove one of the MCP client's drawings", self: true },
     { id: "connect.clear-pins", input: "press", does: "Remove every pin" },
   ]),
   ...area("app", [

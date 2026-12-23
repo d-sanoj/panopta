@@ -1,21 +1,25 @@
-// The star button beside the search: the prompt that lets an AI app on this computer (Claude Code, for example) work
-// this map, ready to copy. Once the app has used it, the same panel says so, lists what the app does and draws, and
-// stops it. Nothing is shared before the button is pressed.
+// The MCP pill beside the search. Pressed, it offers two things: copy the prompt that connects an MCP client on this
+// computer (Claude Code, for example) to this map, and replace that prompt. Once a client has used it, the same place
+// says so and disconnects it, and a small card lists what the client does and draws. Nothing is shared before the pill
+// is pressed.
 
 import { setBusy } from "./busy.js";
 import { control } from "./controls.js";
 import { t, tf } from "./i18n.js";
+import { createLiquid } from "./liquid.js";
 import { connectPrompt, createLiveLink } from "./live.js";
 import { clip, stepText } from "./map-tools.js";
 
 const MARK = { waiting: "·", running: "…", done: "✓", failed: "✗" };
+const REFRESH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 12a8 8 0 1 1-2.34-5.66L20 8.7"/><path d="m20 3.6v5.1h-5.1"/></svg>';
+const ARROW = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>';
+const LEAVE_MS = 160; // the words fade first; the liquid takes longer
 const MOST_STEPS = 40, MOST_RESULT = 24000;
 
 /** `tools`, `canvas`, `globe` and `placemarks` are map-control.js's. */
 export function createConnect({ tools, canvas, globe, placemarks }, { api, earth }) {
   const button = document.querySelector("#connect-button");
   const panel = document.querySelector("#connect");
-  const body = panel.querySelector(".connect-body");
   const make = (tag, className = "", textContent = "") => Object.assign(document.createElement(tag), { className, textContent });
   const press = (id, className, text, run) => {
     const node = control(id, make("button", className, t(text)));
@@ -23,87 +27,125 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
     node.addEventListener("click", run);
     return node;
   };
+  const named = (node, name) => { node.title = t(name); node.setAttribute("aria-label", node.title); return node; };
 
-  const note = make("p", "connect-note");
-  note.setAttribute("aria-live", "polite");
-  const text = make("pre", "connect-prompt");
+  // The drop: copy and refresh, or, once a client has used the prompt, that it is connected and how to end that.
+  const copy = press("connect.copy", "connect-copy", "", () => { void copyPrompt(); });
+  copy.append(make("span", "", t("Copy prompt")), make("span", "", t("Copied"))); // one over the other, so its width never changes
+  const read = named(press("connect.read", "connect-read", "", () => { void unfold(!reading); }), "Show the prompt");
+  read.innerHTML = ARROW;
+  const line = make("span", "connect-line");
+  const renew = named(press("connect.renew", "connect-renew", "", () => { void newPrompt(); }), "Get a new prompt");
+  renew.innerHTML = REFRESH;
+  const on = make("span", "connect-on", t("Connected"));
+  const stop = named(press("connect.stop", "connect-stop", "Disconnect", () => { live.close(); end(t("The MCP client can no longer control this map.")); }), "Disconnect the MCP client");
+  const drop = make("div", "connect-drop");
+  drop.append(on, copy, read, line, renew, stop);
+
+  // The card under it, which is only there when it has something to show.
+  const problem = make("p", "connect-problem");
+  const text = make("pre", "connect-prompt"); // folded away until the arrow is pressed, or the browser does not let the page copy it
   text.tabIndex = 0;
   text.dataset.noI18n = "";
-  const copy = press("connect.copy", "button is-primary", "Copy prompt", copyPrompt);
-  const renew = press("connect.renew", "button is-primary", "Get a new prompt", () => { void newPrompt(); });
-  const stop = press("connect.stop", "button is-quiet", "Stop the connected AI app", () => { live.close(); end(t("The AI app can no longer control this map.")); });
   const clearPins = press("connect.clear-pins", "button is-quiet clear-place-marks", "Clear all pins", placemarks.clear);
   clearPins.hidden = true;
-  placemarks.onChange((count) => { clearPins.hidden = count === 0; });
   const steps = make("ol", "connect-steps");
   steps.dataset.noI18n = "";
   const drawings = make("div", "connect-drawings");
-  const spoken = make("p", "sr-only");
-  spoken.setAttribute("aria-live", "polite");
-  const actions = make("div", "connect-actions");
-  actions.append(copy, renew, stop, clearPins);
-  body.append(note, text, actions, steps, drawings, spoken);
+  const more = make("div", "connect-more");
+  more.append(problem, text, steps, drawings, clearPins);
+  const fit = () => { more.hidden = !problem.textContent && text.hidden && !steps.children.length && !drawings.children.length && clearPins.hidden; };
+  placemarks.onChange((count) => { clearPins.hidden = count === 0; fit(); });
+
+  const note = make("p", "connect-note sr-only");
+  const spoken = make("p", "connect-spoken sr-only");
+  for (const node of [note, spoken]) node.setAttribute("aria-live", "polite");
+  panel.append(drop, more, note, spoken);
 
   // --- The prompt and the connection ---------------------------------------------------------------
-  // idle: nothing shared. ready: a prompt is waiting to be used. connected: an app has used it. ended: a new one is needed.
-  let state = "idle", making = false, expiry = 0, back = 0;
+  // idle: nothing shared. ready: a prompt is waiting to be used. connected: a client has used it. ended: a new one is
+  // needed, which either button makes.
+  let state = "idle", making = null, expiry = 0, back = 0, reading = false;
 
-  function show(next, said) {
+  function show(next, said, wrong = "") {
     state = next;
     note.textContent = said;
-    text.hidden = copy.hidden = next !== "ready";
-    renew.hidden = next !== "ended";
-    stop.hidden = next !== "connected";
+    problem.textContent = wrong;
+    copy.classList.remove("is-copied");
+    on.hidden = stop.hidden = next !== "connected";
+    copy.hidden = read.hidden = renew.hidden = next === "connected";
     button.classList.toggle("is-connected", next === "connected");
+    fold();
   }
 
-  function end(said) {
+  function fold() {
+    text.hidden = !reading || state !== "ready";
+    read.setAttribute("aria-expanded", String(!text.hidden));
+    fit();
+  }
+
+  /** Shows the prompt itself, or folds it away. One that no longer works is not worth reading: it is replaced first. */
+  async function unfold(wanted) {
+    reading = wanted;
+    if (wanted && state !== "ready") await newPrompt();
+    fold();
+  }
+
+  function end(said, wrong = "") {
     clearTimeout(expiry);
     request?.abort();
-    show("ended", said);
+    show("ended", said, wrong);
   }
 
-  async function newPrompt() {
-    if (making) return;
-    making = renew.disabled = true;
-    try {
-      const { code, code_seconds: seconds } = await live.open();
-      text.textContent = connectPrompt(code);
-      copy.textContent = t("Copy prompt");
-      const minutes = Math.round(seconds / 60);
-      show("ready", `${tf("Paste this prompt into the other AI app. It works once, within {minutes} minutes.", { minutes })} ${t("The app can then control this map for half an hour.")}`);
-      clearTimeout(expiry);
-      expiry = setTimeout(() => {
-        if (state !== "ready") return;
-        live.close();
-        end(t("This prompt has expired."));
-      }, seconds * 1000);
-    } catch (error) {
-      end(error.message);
-    } finally {
-      making = renew.disabled = false;
-    }
+  function newPrompt() {
+    return making ??= (async () => {
+      renew.classList.add("is-busy");
+      try {
+        const { code, code_seconds: seconds } = await live.open();
+        text.textContent = connectPrompt(code);
+        steps.replaceChildren();
+        const minutes = Math.round(seconds / 60);
+        copy.title = `${tf("Paste this prompt into your MCP client. It works once, within {minutes} minutes.", { minutes })} ${t("The client can then control this map for half an hour.")}`;
+        show("ready", copy.title);
+        clearTimeout(expiry);
+        expiry = setTimeout(() => {
+          if (state !== "ready") return;
+          live.close();
+          end(t("This prompt has expired."));
+        }, seconds * 1000);
+      } catch (error) {
+        end("", error.message);
+      } finally {
+        making = null;
+        renew.classList.remove("is-busy");
+      }
+    })();
   }
 
+  /** A prompt that was used or has expired is replaced first, so what is copied always works. */
   async function copyPrompt() {
+    if (making || state !== "ready") await newPrompt();
+    if (state !== "ready") return;
     try {
       await navigator.clipboard.writeText(text.textContent);
-      copy.textContent = t("Copied");
+      copy.classList.add("is-copied");
+      liquid.bump();
       clearTimeout(back);
-      back = setTimeout(() => { copy.textContent = t("Copy prompt"); }, 2000);
+      back = setTimeout(() => copy.classList.remove("is-copied"), 2000);
     } catch {
+      problem.textContent = t("The browser blocked copying. The prompt is selected: copy it with the keyboard.");
+      void unfold(true);
       getSelection()?.selectAllChildren(text);
-      note.textContent = t("The browser blocked copying. The prompt is selected: copy it with the keyboard.");
     }
   }
 
-  const live = createLiveLink({ api, carryOut, onEnd: end, onConnected(on) {
+  const live = createLiveLink({ api, carryOut, onEnd: (said) => end("", t(said)), onConnected(on) {
     if (on) {
       clearTimeout(expiry);
-      show("connected", t("An AI app is connected and can control this map."));
+      show("connected", t("An MCP client is connected and can control this map."));
     } else if (state === "connected") {
       live.close();
-      end(t("The AI app can no longer control this map."));
+      end(t("The MCP client can no longer control this map."));
     }
   } });
 
@@ -114,7 +156,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
     row.dataset.status = call.status;
     row.title = call.note ?? "";
     row.textContent = `${MARK[call.status]} ${call.label}`;
-    body.scrollTop = body.scrollHeight;
+    steps.scrollTop = steps.scrollHeight;
   }
 
   /** Tool calls from the connected app, as the server passed them on, each carried out where the person can see it. */
@@ -125,6 +167,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
     const calls = asked.map(({ tool, arguments: args }) => ({ name: tool, args, label: stepText(tool, args, tools.titleOf), status: "waiting" }));
     const rows = calls.map((call) => { const row = make("li"); steps.append(row); paintStep(row, call); return row; });
     while (steps.children.length > MOST_STEPS) steps.firstChild.remove();
+    fit();
     try {
       for (const [at, call] of calls.entries()) {
         call.status = "running";
@@ -156,7 +199,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
   // the keyboard can reach. It goes when the drawing goes.
   const lists = new Map();
   function listDrawing({ added, removed }) {
-    if (removed) { lists.get(removed.id)?.remove(); lists.delete(removed.id); return; }
+    if (removed) { lists.get(removed.id)?.remove(); lists.delete(removed.id); fit(); return; }
     const details = Object.assign(make("details", "connect-drawing"), { open: added.groups.length <= 12 });
     details.dataset.noI18n = "";
     const summary = control("connect.drawing", make("summary", "", `${t("On the map")}: ${added.title}`));
@@ -185,24 +228,46 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
     details.append(summary, list, press("connect.drawing-remove", "connect-link", "Remove from the map", () => canvas.remove(added.id)));
     lists.set(added.id, details);
     drawings.append(details);
+    fit();
     spoken.textContent = `${t("Drawn on the map")}: ${added.title}. ${added.groups.slice(0, 8).map((group) => `${group.meaning}, ${group.count}`).join(". ")}`;
   }
 
   // --- The panel ---------------------------------------------------------------------------------------
+  let shown = false, leaving = 0, drawIn = 0;
   function open() {
+    if (shown) return;
+    shown = true;
+    clearTimeout(leaving);
+    clearTimeout(drawIn);
+    panel.classList.remove("is-leaving");
+    reading = false;
+    fold();
     panel.hidden = false;
+    liquid.set(true, drop);
     button.setAttribute("aria-expanded", "true");
     if (state === "idle" || state === "ended") void newPrompt();
   }
   /** Hiding the panel does not end the connection: the app goes on working while the person looks at the map. */
   function close() {
-    panel.hidden = true;
+    if (!shown) return;
+    shown = false;
+    panel.classList.add("is-leaving");
+    drawIn = setTimeout(() => liquid.set(false, drop), 50); // the words are gone before the liquid is
+    leaving = setTimeout(() => { panel.hidden = true; }, LEAVE_MS);
     button.setAttribute("aria-expanded", "false");
   }
+  const liquid = createLiquid(button);
   show("idle", "");
-  button.addEventListener("click", () => (panel.hidden ? open() : close()));
-  panel.querySelector(".connect-close").addEventListener("click", () => { close(); button.focus(); });
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.defaultPrevented && !panel.hidden) close(); });
+  for (const near of ["pointerenter", "focus"]) button.addEventListener(near, liquid.warm, { once: true });
+  // The liquid follows the words: connected or not, and in every language, the drop is as wide as what it holds.
+  new ResizeObserver(() => { if (shown) liquid.set(true, drop); }).observe(drop);
+  button.addEventListener("click", () => (shown ? close() : open()));
+  document.addEventListener("pointerdown", (event) => { if (!button.contains(event.target) && !panel.contains(event.target)) close(); }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !shown) return;
+    if (panel.contains(document.activeElement)) button.focus();
+    close();
+  });
 
   return { open, close, listDrawing, carryOut, get prompt() { return text.textContent; }, get state() { return state; } };
 }

@@ -2,6 +2,7 @@
 // updates, and a flight view with a 3D aircraft (chase or cockpit camera,
 // recorded flight path, and a telemetry panel).
 
+import { ACCENT } from "./palette.js";
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { aircraftKind, modelUrl } from "./models.js";
@@ -221,7 +222,7 @@ export function createAir(earth, layers, { api, say }) {
         positions: livePositions ?? Cesium.Cartesian3.fromDegreesArrayHeights(coordinates),
         width: 3,
         material: new Cesium.PolylineOutlineMaterialProperty({
-          color: Cesium.Color.fromCssColorString("#f2c14e"),
+          color: Cesium.Color.fromCssColorString(ACCENT),
           outlineColor: Cesium.Color.fromCssColorString("#301d09"),
           outlineWidth: 1,
         }),
@@ -258,7 +259,7 @@ export function createAir(earth, layers, { api, say }) {
   }
   function showRoutes(features) {
     clearRoutes();
-    const color = Cesium.Color.fromCssColorString("#f2c14e").withAlpha(features.length > 25 ? 0.28 : 0.6);
+    const color = Cesium.Color.fromCssColorString(ACCENT).withAlpha(features.length > 25 ? 0.28 : 0.6);
     const drawn = new Set();
     for (const feature of features) {
       const pair = `${feature.properties._from_code}-${feature.properties._to_code}`;
@@ -428,7 +429,7 @@ export function createAir(earth, layers, { api, say }) {
         <button data-control="flight.view" type="button" data-mode="cockpit" aria-pressed="false">Cockpit</button>
         <button data-control="flight.view" type="button" data-mode="free" aria-pressed="false">Free</button>
       </div>
-      <button data-control="flight.leave" type="button" class="icon-button flight-hud-close" aria-label="Leave flight view">×</button></header>
+      <button data-control="flight.leave" type="button" class="icon-button box-close flight-hud-close" aria-label="Leave flight view">×</button></header>
     <h2 class="flight-hud-title"></h2>
     <dl class="props flight-summary"></dl>
     <details class="feature-disclosure flight-tracking"><summary data-control="flight.details">Tracking details</summary>

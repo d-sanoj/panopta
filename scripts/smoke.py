@@ -4,7 +4,7 @@
 
 Runs headless Chromium with GPU flags, drives the globe through `window.earth`, prints one line per check
 and exits non-zero if any fails. Screenshots go to scripts/out/. Add a check for every feature you build.
-The checks of what a connected AI app can do make its tool calls themselves, so no AI is needed or contacted.
+The checks of what a connected MCP client can do make its tool calls themselves, so no AI is needed or contacted.
 """
 
 import argparse
@@ -2092,6 +2092,27 @@ def shortcuts(base, page, ctx):
 
 
 @check
+def boxes_hold_what_is_in_them(base, page, ctx):
+    # Nothing sticks out of a panel, card or bar, and each one's × is in its top right corner (scripts/boxes.py).
+    import boxes
+    page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("window.earth?.clockUI && window.earth.ui.sidebar")
+
+    def look(name, selector):
+        if name == "time, in the past":
+            page.screenshot(path=str(OUT / f"time-box-{page.viewport_size['width']}.jpg"), type="jpeg", quality=85)
+    before, faults = page.viewport_size, []
+    try:
+        for width, height in ((1440, 860), (1100, 680)):
+            faults += [f"{width} wide, {fault}" for fault in boxes.faults(page, width, height, look)]
+    finally:
+        page.set_viewport_size(before)
+    assert not faults, faults
+    return f"{len(boxes.BOXES)} boxes, every tool and every panel hold their contents at two window sizes; each × is top right"
+
+
+@check
 def every_control_is_named(base, page, ctx):
     """Every control on screen carries its control-catalog name, in the sidebar and the panels people open."""
     find_unnamed = """async () => {
@@ -3490,7 +3511,7 @@ def interface_language(base, page, ctx):
     page.wait_for_function("() => document.documentElement.dir === 'rtl'", timeout=10000)
     page.select_option("select.locale-picker", "en")
     page.wait_for_function("() => document.documentElement.lang === 'en' && document.documentElement.dir !== 'rtl'", timeout=10000)
-    assert label.strip() and label.strip() != "Connect an AI app", label
+    assert label.strip() and label.strip() != "Connect through MCP", label
     return f"Spanish ({label.strip()!r}), Arabic right-to-left, and back to English"
 
 
@@ -3840,7 +3861,7 @@ def reference_markers_and_standard_map(base, page, ctx):
             const { Cesium, earth } = window.earth;
             const points = line.polyline.positions.getValue(earth.viewer.clock.currentTime);
             const routeColor = line.polyline.material.color.getValue(earth.viewer.clock.currentTime);
-            return routeColor.equals(Cesium.Color.fromCssColorString("#f2c14e")) &&
+            return routeColor.equals(Cesium.Color.fromCssColorString("#f4c14b")) &&
                    Cesium.Cartographic.fromCartesian(points[0]).height < 1 &&
                    Cesium.Cartesian3.distance(points[1], window.earth.ring.billboard.position) < 50;
         }""")
@@ -3936,8 +3957,8 @@ def glass_workspace(base, page, ctx):
     page.locator("#connect-button").click()
     assert page.locator("#connect").is_visible() and page.locator("#drawer").is_visible()
     page.locator('[data-tab="layers"]').click()
-    assert page.locator(".side-a").is_visible() and page.locator("#connect").is_visible()
-    page.locator(".connect-close").click()
+    assert page.locator(".side-a").is_visible()
+    page.locator("#connect").wait_for(state="hidden", timeout=2000)  # a press elsewhere puts the dropdown away
     page.locator(".workspace-focus").click()
     assert not page.locator(".workspace-dock").is_visible()
     page.locator(".workspace-focus").click()
@@ -4049,21 +4070,24 @@ def visualization_detail(base, page, ctx):
 
 @check
 def corner_mark_curls_while_loading(base, page, ctx):
-    # The corner mark stands still, curls while a layer that was just switched on is loading, and stops after.
+    # The corner mark stands still, curls while a layer that was just switched on is loading, and stops after. Each run
+    # is a copy of its own (busy.js), so that it starts and ends as the still mark.
     page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
-    mark = "() => document.querySelector('.brand-mark').currentSrc || document.querySelector('.brand-mark').src"
+    mark = "() => document.querySelector('.brand-mark').src"
     assert page.evaluate(mark).endswith("/panopta.svg"), page.evaluate(mark)
     held = []
     pattern = "**/api/v1/layers/earthquakes/features*"
     page.route(pattern, lambda route: held.append(route))
     try:
         page.evaluate("window.earth.layers.setLayer('earthquakes', true)")
-        page.wait_for_function(mark + "().endsWith('/panopta-loading.svg')", timeout=5000)
+        page.wait_for_function("() => document.querySelector('.brand-mark[data-curling]')?.complete", timeout=5000)
+        assert page.evaluate(mark).startswith("blob:"), page.evaluate(mark)
         page.screenshot(path=str(OUT / "corner-mark-loading.jpg"), type="jpeg", quality=85)
         for route in held:
             route.fulfill(json={"type": "FeatureCollection", "features": [], "fetched_at": "2026-12-20T00:00:00Z"})
-        page.wait_for_function(mark + "().endsWith('/panopta.svg')", timeout=5000)
+        page.wait_for_function("() => document.querySelector('.brand-mark').src.endsWith('/panopta.svg')", timeout=5000)
+        assert not page.locator(".brand-mark[data-curling]").count()
     finally:
         page.unroute(pattern)
         page.evaluate("window.earth.layers.setLayer('earthquakes', false)")
@@ -4614,7 +4638,7 @@ def search_finds_places_and_works_one_switch(base, page, ctx):
         for text in beyond:
             box.fill(text)
             box.press("Enter")
-            page.locator(".search-note").filter(has_text="connect an AI app with the star button").wait_for(timeout=15000)
+            page.locator(".search-note").filter(has_text="connect an MCP client with the MCP button").wait_for(timeout=15000)
             assert box.input_value() == text, "the words stay in the box"
         assert page.evaluate(shown) == before, "something a refused request named was done"
         assert all(path.startswith("/basic/search") for path in sent), sent
@@ -4649,39 +4673,82 @@ def search_finds_places_and_works_one_switch(base, page, ctx):
 
 
 @check
-def the_star_button_shows_the_connect_prompt(base, page, ctx):
-    """One click shows one prompt to copy into another AI app. What is on the clipboard has to connect to this map, and
-    the panel then says so, survives being hidden, and ends the connection."""
+def the_mcp_pill_drops_copy_and_refresh(base, page, ctx):
+    """The pill drops two choices, copy and refresh. What is copied has to connect to this map, and the same place then
+    says so, survives being hidden, and ends the connection."""
     page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
     page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
-    star, panel, copy = page.locator("#connect-button"), page.locator("#connect"), page.locator('[data-control="connect.copy"]')
-    star.click()
-    copy.click()
-    page.wait_for_function("() => document.querySelector('[data-control=\"connect.copy\"]').textContent === 'Copied'")
-    prompt = page.evaluate("() => navigator.clipboard.readText()")
+    pill, panel, copy = page.locator("#connect-button"), page.locator("#connect"), page.locator('[data-control="connect.copy"]')
+    box = "(one) => { const box = document.querySelector(one).getBoundingClientRect(); return [box.left, box.right, box.top, box.bottom]; }"
+    bar = [page.evaluate(box, one) for one in ("#search", ".mcp", ".statusbar")]
+    assert all(6 <= right[0] - left[1] <= 10 for left, right in zip(bar, bar[1:])) and bar[0][2:] == bar[1][2:], f"MCP is not a pill of its own beside the search: {bar}"
+    assert "MCP" in pill.inner_text() and bar[1][1] - bar[1][0] > 1.5 * (bar[1][3] - bar[1][2]), bar[1]
+    pill.click()
+    page.wait_for_function("() => window.earth.connect.state === 'ready'")
+    page.wait_for_timeout(600)
+    # Small, under its pill, and nothing in it but the choices.
+    drop = page.evaluate(box, ".connect-drop")
+    assert drop[1] - drop[0] < 260 and abs(sum(drop[:2]) - sum(bar[1][:2])) < 4 and 0 < drop[2] - bar[1][3] < 24, (drop, bar[1])
+    assert panel.get_by_role("button").all_inner_texts() == ["Copy prompt", "", ""] and page.locator(".connect-more").is_hidden(), panel.get_by_role("button").all_inner_texts()
     page.screenshot(path=str(OUT / "connect-prompt.jpg"), type="jpeg", quality=85)
-    assert panel.locator("input, textarea, select").count() == 0, "there is nothing to type here"
+    # The arrow unfolds the prompt itself, and folds it away.
+    first = page.evaluate("() => window.earth.connect.prompt")
+    read, words = panel.get_by_role("button", name="Show the prompt"), page.locator(".connect-prompt")
+    read.click()
+    assert words.inner_text() == first and read.get_attribute("aria-expanded") == "true"
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(OUT / "connect-prompt-shown.jpg"), type="jpeg", quality=85)
+    read.click()
+    assert words.is_hidden() and read.get_attribute("aria-expanded") == "false"
+    # The yellow is the logo's and stays in the pill; the neck and the drop are glass.
+    middle = round((bar[1][0] + bar[1][1]) / 2)
+    assert any("liquid-worker" in worker.url for worker in page.workers), "the liquid is drawn on the page's own thread"
+    pixels = page.evaluate("""async ([shot, spots]) => {
+        const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + shot)).blob());
+        const pen = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        pen.drawImage(image, 0, 0);
+        return spots.map(([x, y]) => [...pen.getImageData(x, y, 1, 1).data].slice(0, 3));
+    }""", [base64.b64encode(page.screenshot()).decode(), [[middle, 19], [middle, 47], [middle, 61], [middle - 40, 61]]])
+    assert all(pixel == [244, 193, 75] for pixel in pixels[:2]), pixels
+    assert max(pixels[2]) - min(pixels[2]) < 24 and sum(pixels[2]) > sum(pixels[3]) + 12, f"there is no glass neck between the pill and the drop: {pixels}"
+    assert "path(" in page.evaluate("() => getComputedStyle(document.querySelector('.mcp.is-liquid .connect-frost')).clipPath"), "the frost is not cut to the drop"
+    words, arrow = page.evaluate(box, ".connect-copy > span"), page.evaluate(box, ".connect-read svg")
+    assert 2 < arrow[0] - words[1] < 12, f"the arrow is {arrow[0] - words[1]:.0f} px from the words"
+    panel.get_by_role("button", name="Get a new prompt").click()
+    page.wait_for_function("(old) => window.earth.connect.state === 'ready' && window.earth.connect.prompt !== old", arg=first)
+    assert api(base, "/api/v1/live/connect", {"code": re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", first)[0]})[0] == 410, "a replaced prompt still works"
+    copy.click()
+    page.wait_for_function("() => document.querySelector('.connect-copy').innerText === 'Copied'")
+    assert page.evaluate(box, ".connect-drop") == drop, "the drop changed size when the prompt was copied"
+    prompt = page.evaluate("() => navigator.clipboard.readText()")
     code = re.search(r"code ([A-Z0-9]{4}-[A-Z0-9]{4})", prompt)
     assert code and "connect_globe" in prompt and "control_globe" in prompt, "The prompt is incomplete"
-    # Hiding and showing the panel keeps the prompt that may already be on the clipboard.
+    # Hiding and showing it, by key or by a press elsewhere, keeps the prompt that may already be on the clipboard.
     page.keyboard.press("Escape")
-    assert panel.is_hidden()
-    star.click()
+    panel.wait_for(state="hidden", timeout=2000)
+    page.wait_for_function("() => !document.querySelector('.mcp').classList.contains('is-liquid')", timeout=4000)
+    pill.click()
+    page.mouse.click(700, 500)
+    panel.wait_for(state="hidden", timeout=2000)
+    pill.click()
     assert page.evaluate("() => window.earth.connect.prompt") == prompt
     status, held = api(base, "/api/v1/live/connect", {"code": code[1]})
     assert status == 200 and held["connection"], status
-    panel.get_by_text("An AI app is connected and can control this map.").wait_for(timeout=5000)
+    page.locator(".connect-on").wait_for(timeout=5000)
     assert copy.is_hidden() and page.evaluate("() => document.querySelector('#connect-button').classList.contains('is-connected')")
+    page.wait_for_timeout(500)
     page.screenshot(path=str(OUT / "connect-connected.jpg"), type="jpeg", quality=85)
-    panel.get_by_role("button", name="Stop the connected AI app").click()
-    panel.get_by_text("The AI app can no longer control this map.").wait_for()
-    page.wait_for_timeout(300)
+    panel.get_by_role("button", name="Disconnect the MCP client").click()
+    copy.wait_for()
     assert api(base, "/api/v1/live/disconnect", {"connection": held["connection"]})[0] == 410
-    panel.get_by_role("button", name="Get a new prompt").click()
-    page.wait_for_function("(old) => window.earth.connect.state === 'ready' && window.earth.connect.prompt !== old", arg=prompt)
-    return f"a prompt of {len(prompt)} characters, whose code connected; hiding, stopping and a new prompt work"
-
+    # A used prompt is never copied again: the button makes a new one first.
+    copy.click()
+    page.wait_for_function("() => document.querySelector('.connect-copy').innerText === 'Copied'")
+    again = page.evaluate("() => navigator.clipboard.readText()")
+    assert again != prompt, "the used prompt was copied again"
+    assert api(base, "/api/v1/live/connect", {"code": re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", again)[0]})[0] == 200
+    return f"a drop {drop[1] - drop[0]:.0f} px wide with copy and refresh; the prompt connected, and hiding, stopping and a new prompt work"
 
 @check
 def a_connected_app_controls_one_map(base, page, ctx):
@@ -4864,7 +4931,7 @@ def the_strongest_two_are_marked(base, page, ctx):
         page.screenshot(path=str(OUT / "marked-top-two.jpg"), type="jpeg", quality=88)
         entries = page.locator(".connect-drawing .connect-link")
         assert entries.all_inner_texts() == ["1. M7.2 Kamchatka, Russia", "2. M7.1 East of Hokkaido, Japan", "Remove from the map"], entries.all_inner_texts()
-        assert "Strongest earthquakes this week, 2" in page.locator("#connect .sr-only[aria-live]").inner_text()
+        assert "Strongest earthquakes this week, 2" in page.locator("#connect .connect-spoken").inner_text()
         refused, = tell(page, ("move_camera", {"result": found["result"], "item": 1, "asked_with": "mark", "those_words_ask": "to show, mark, draw, find or compare things"}))
         assert "does not ask" in refused["failed"], refused
         assert page.evaluate(STATE)["camera"] == was

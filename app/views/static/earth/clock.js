@@ -140,19 +140,21 @@ export function createClockUI(earth, clock, { weather, space, history } = {}) {
   const slider = make("input", { "data-control": "time.scrub", type: "range", min: String(-RANGE_MS / 60000), max: String(RANGE_MS / 60000), step: "5", value: "0",
     className: "clock-slider", ariaLabel: "World time, minutes from now" });
   const readout = make("output", { className: "clock-readout" });
+  const shownTime = make("strong"), shownSun = make("span"), shownOffset = make("span", { className: "clock-offset" });
+  readout.append(shownTime, shownSun, shownOffset);
   const note = make("p", { className: "clock-note" }, "Daylight, Sun, Moon, planets, satellites, clouds and the rain radar follow this time. In the past, aircraft replay from this server's recordings (48 h); ships and cameras stay live.");
   // Aircraft replay controls (history.js): trail length, one place's traffic only, and recording a place.
-  const replayInfo = make("span", { className: "clock-note" });
+  const replayInfo = make("p", { className: "clock-note", hidden: !history });
   const trail = make("select", { "data-control": "time.trail", className: "clock-speed", title: "Trail length", ariaLabel: "Trail length" },
     ...(history?.trailChoices ?? []).map((minutes) => new Option(`${minutes} min trails`, String(minutes))));
   const nearButton = make("button", { "data-control": "time.through-here", type: "button", title: "Only aircraft that passed within 15 km of the map centre (an airport or a base)" }, "Only through here");
   const recordButton = make("button", { "data-control": "time.record", type: "button", title: "Record the traffic around the map centre every 30 s for 6 hours, even when nobody is looking" }, "Record traffic here");
-  const watchList = make("span", { className: "clock-note" });
-  const replayRow = make("div", { className: "clock-row", hidden: !history }, replayInfo, trail, nearButton, recordButton, watchList);
-  replayRow.style.flexWrap = "wrap";
-  const close = make("button", { "data-control": "time.hide", type: "button", className: "icon-button", title: "Hide the timeline", ariaLabel: "Hide the timeline" }, "×");
+  const watchList = make("div", { className: "clock-watches" });
+  const close = make("button", { "data-control": "time.hide", type: "button", className: "icon-button box-close", title: "Hide the timeline", ariaLabel: "Hide the timeline" }, "×");
   const bar = make("div", { className: "clock-bar", hidden: true },
-    make("div", { className: "clock-row" }, liveButton, back, playButton, fwd, speed, slider, readout, close), replayRow, note);
+    readout, close, slider,
+    make("div", { className: "clock-row" }, liveButton, back, playButton, fwd, speed),
+    make("div", { className: "clock-row", hidden: !history }, trail, nearButton, recordButton, replayInfo), watchList, note);
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", "World clock");
   document.body.append(bar);
@@ -207,7 +209,7 @@ export function createClockUI(earth, clock, { weather, space, history } = {}) {
         const stop = make("button", { "data-control": "time.record-stop", type: "button", title: `Stop recording ${item.name}` }, "×");
         stop.addEventListener("click", async () => { await history.unwatch(item.id); paintWatches(); });
         const hours = Math.max(0, item.remaining_s / 3600);
-        return make("span", {}, `● ${item.name} · ${item.fixes.toLocaleString()} fixes · ${hours.toFixed(1)} h left${item.error ? " · retrying" : ""} `, stop);
+        return make("span", { className: "clock-watch" }, `● ${item.name} · ${item.fixes.toLocaleString()} fixes · ${hours.toFixed(1)} h left${item.error ? " · retrying" : ""} `, stop);
       }));
     } catch { watchList.textContent = ""; }
   }
@@ -233,7 +235,9 @@ export function createClockUI(earth, clock, { weather, space, history } = {}) {
     const date = new Date(s.time);
     const utc = `${date.toISOString().slice(0, 10)} ${date.toISOString().slice(11, 16)} UTC`;
     const lon = lookLon();
-    readout.textContent = `${utc}${lon == null ? "" : ` · solar ${solarTime(s.time, lon)} here`}${s.live ? "" : ` · ${offsetText(s.offset)}`}`;
+    shownTime.textContent = utc;
+    shownSun.textContent = lon == null ? "" : `solar ${solarTime(s.time, lon)} here`;
+    shownOffset.textContent = s.live ? "" : offsetText(s.offset);
     if (document.activeElement !== slider) slider.value = String(Math.round(s.offset / 60000));
     liveButton.classList.toggle("is-on", s.live);
     playButton.textContent = s.playing ? "❚❚" : "▶";

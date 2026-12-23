@@ -1,3 +1,6 @@
+/** The logo's yellow, the one the interface uses; --accent in earth.css is the same. */
+export const ACCENT = "#f4c14b";
+
 // Colours for layers and for the kinds inside a layer. Each topic has its own family of hues (hazards
 // warm, weather blue, nature green, air and space cyan and violet, ...), and the layers of a topic take
 // turns through it, so two layers on at once rarely share a colour. The hues keep apart for the common

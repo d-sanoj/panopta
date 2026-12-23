@@ -49,7 +49,7 @@ export function createSidebar({ layers, smart, ui }) {
   const menu = el("div", { class: "side-a-menu", hidden: true, role: "menu" });
   const root = el("aside", { class: "side-a", "aria-label": "Layers" },
     el("div", { class: "side-a-head" }, search,
-      el("button", { "data-control": "panel.close", type: "button", class: "icon-button side-close", "aria-label": "Close layers" }, "×")),
+      el("button", { "data-control": "panel.close", type: "button", class: "icon-button box-close side-close", "aria-label": "Close layers" }, "×")),
     onMap, jumps, body);
   document.body.append(root);
   menu.append(...MORE.map(([id, name]) => el("button", { "data-control": "sidebar.menu-item", type: "button",

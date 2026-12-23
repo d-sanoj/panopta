@@ -1,7 +1,7 @@
 # Panopta: instructions for coding agents
 
 Panopta is a live 3D globe (FastAPI + CesiumJS) of aircraft, ships, satellites, weather, hazards, cameras,
-news and imagery, which an AI app can work through MCP. Repo: `github.com/d-sanoj/panopta` (GitHub showed it as public on
+news and imagery, which any MCP client can work. Repo: `github.com/d-sanoj/panopta` (GitHub showed it as public on
 December 22, 2026). The default branch is `main`; current work happens on `duetedits_feature`.
 Read `docs/HANDOFF.md` for the architecture and current state, and `docs/TODO.md` for the work queue.
 
@@ -62,4 +62,5 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
   `app/views/static/vendor/cesium/`. Fetch JSON only through `getJSON` in `net.js`; resolve place names
   only through `resolvePlace` in `net.js`.
 - Comments explain why, in plain sentences. Match the existing style; keep files cohesive.
+- One yellow, the logo's: `var(--accent)` in CSS, `ACCENT` from `palette.js` in modules.
 - `sky.js` is the shared GPU line renderer (`LinePrimitive`), not astronomy; planets live in `planets.js`.

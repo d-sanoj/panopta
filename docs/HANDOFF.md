@@ -10,7 +10,7 @@ them as history, not as the current state.
 A browser globe at `/` (CesiumJS, real terrain and imagery) showing live public data: about 400 layers
 (aircraft, ships, satellites, weather, quakes, fires, cameras, news, radio, infrastructure, transit, rail,
 routes and trails; `GET /api/v1/layers` lists them, with data, tile and reference rows told apart by `mode`),
-plus tools: MCP control by any AI app, recent satellite imagery, an imagery time machine with a swipe compare,
+plus tools: control by any MCP client, recent satellite imagery, an imagery time machine with a swipe compare,
 directions, traffic simulation, weather animation, camera
 viewsheds and the Sun, Moon and planets at true positions. The owner's goal is parity with the best open
 globes. Panopta keeps its FastAPI and Cesium architecture. The Data Library adapts the upstream catalog
@@ -203,13 +203,15 @@ Traps found this round:
 ## December 18 to 22 (branch `duetedits_feature`)
 
 - **The built-in assistant was removed on December 22** (chat, voice, the local and cloud models, their keys and the
-  sandbox for code they wrote). Any AI app connects through MCP instead and has the same tools; the yellow star button
-  shows the prompt. See [Connecting an AI app](CONNECT-AN-AI-APP.md). `tests/test_removed_assistant.py` keeps it out.
+  sandbox for code they wrote). Any MCP client connects instead and has the same tools; the yellow MCP button
+  shows the prompt. See [Connecting through MCP](CONNECT-THROUGH-MCP.md). `tests/test_removed_assistant.py` keeps it out.
 - **Buildings** stand on the drawn ground (`building-ground.js`), heights come from data before guesses
   (`estimateHeights` in `building-mesh.js`), and the destination's buildings are prepared during a flight.
-- **Layout:** desktop only; glass pill rows at the top and bottom edges, one search bar with the star button,
+- **Layout:** desktop only; glass pill rows at the top and bottom edges, one search bar with the MCP pill,
   the workspace dock and map controls in one row. New logo (`panopta.svg`, curling `panopta-loading.svg`;
-  `busy.js` curls the corner mark while something loads).
+  `busy.js` curls the corner mark while something loads, and lets it finish its round). The curling one has no
+  filter, which browsers draw in coarse pixels: `scripts/build_loading_logo.py` turns the drawing `scripts/panopta-curl.svg`
+  into one plain outline for each frame. Run that again after changing the drawing.
 - **Bundled data refresh** (`app/services/refresh/`, status at `GET /api/v1/data/refresh`): cities, airports,
   landmarks, cameras, transit feeds and the map library's provider checks are rebuilt into `.cache/data`.
 - **New map layers:** rail (OpenStreetMap, BTS, OpenRailwayMap styles), airfields and runways, bus and ferry
@@ -277,7 +279,8 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   space.js      satellites (SGP4 positions from the server, orbits, ride-along)
   planets.js    Sun, Moon, planets from /sky
   map-control.js  what a connected app can do with the open map (ACTIONS table); results.js shows matches in the right-hand box
-  connect.js    the star button: the prompt, the connection's state, its steps and drawings; live.js (the link to the server)
+  connect.js    the MCP pill and its drop: copy or replace the prompt, the connection's state, its steps and drawings; live.js (the link to the server),
+                liquid.js (the glass drop's shape, springs and light) and liquid-worker.js (the thread it is drawn on)
   searchbox.js  the search box; basic.js (places and one layer's switch)
   net.js        getJSON (safe JSON fetch) and resolvePlace (geocode)
   nav.js        zoom/tilt controls, 2D/3D toggle, directions
@@ -290,11 +293,11 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   sonar.js, relief.js, adsb.js + sdr.js + sdr.worker.js (browser SDR)
 ```
 
-### A connected AI app
+### A connected MCP client
 
-Panopta has no AI of its own. An app reaches the open map through MCP: `connect_globe` with the code from the star button's
+Panopta has no AI of its own. An app reaches the open map through MCP: `connect_globe` with the code from the MCP pill's
 prompt, then `control_globe`. The page carries out each tool call (`connect.js`, `map-tools.js`) and says what really
-happened. [Connecting an AI app](CONNECT-AN-AI-APP.md) describes the tools, what stays with the person and how to check it.
+happened. [Connecting through MCP](CONNECT-THROUGH-MCP.md) describes the tools, what stays with the person and how to check it.
 
 **Exact requests** ("cameras in Texas", "flights from the USA to India") are one action, `show_on_map`. `POST /live/find`
 (`services/finder.py`) runs it on the cached feeds without turning layers on, and keeps the matches for 30 minutes so

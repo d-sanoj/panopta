@@ -1,4 +1,4 @@
-// The tools a connected AI app has on this map (services/map_tools.py describes them to it), carried out on this page.
+// The tools a connected MCP client has on this map (services/map_tools.py describes them to it), carried out on this page.
 // Each tool does one plain thing and says what really happened, with counts and ids the app can go on with. One that
 // cannot do something says why and what would work; nothing here guesses what was meant or changes what was asked.
 //

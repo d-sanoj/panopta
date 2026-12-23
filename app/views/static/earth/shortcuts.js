@@ -102,7 +102,7 @@ export function createShortcuts(app, { say = () => {} } = {}) {
   title.textContent = "Keyboard shortcuts";
   const closeButton = control("shortcuts.close", document.createElement("button"));
   closeButton.type = "button";
-  closeButton.className = "icon-button";
+  closeButton.className = "icon-button box-close";
   closeButton.setAttribute("aria-label", "Close shortcuts");
   closeButton.textContent = "×";
   closeButton.addEventListener("click", () => help(false));

@@ -1,6 +1,7 @@
 // Boot the 3D Earth: scene, data layers, aircraft, satellites, buildings, time machine, scenes, UI,
 // and clicking on things.
 
+import { ACCENT } from "./palette.js";
 import { TO_HORIZON } from "./farside.js";
 import { Cesium, createScene, sampleGround } from "./scene.js";
 import { createLayers } from "./layers.js";
@@ -159,7 +160,7 @@ async function boot() {
     async showObservationMap(geometry) {
       const data = geometry.type === "FeatureCollection" ? geometry : { type: "Feature", geometry, properties: {} };
       const source = await Cesium.GeoJsonDataSource.load(data, {
-        clampToGround: true, stroke: Cesium.Color.fromCssColorString("#ffbc62"), strokeWidth: 3,
+        clampToGround: true, stroke: Cesium.Color.fromCssColorString(ACCENT), strokeWidth: 3,
       });
       await viewer.dataSources.add(source);
       scene.requestRender();
@@ -228,7 +229,7 @@ async function boot() {
       select({ layer, feature, kind, key });
     } });
   const results = createResults(earth, { layers, air, select: (target) => select(target) });
-  // What a connected AI app can do here, and the star button that lets one in.
+  // What a connected MCP client can do here, and the MCP pill that lets one in.
   let connect = null;
   const control = createMapControl({ earth, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say, onDrawing: (change) => connect.listDrawing(change) });
   connect = createConnect(control, { api, earth });
