@@ -49,3 +49,6 @@ class LayerSnapshot(BaseModel):
     note: str = ""
     # Seconds until a fuller answer is ready, when this one is partial (a slow source still filling in).
     retry_after: int | None = None
+    # The answer leaves out part of what the source covers here: some of its feeds did not answer, or none covers this
+    # place. Then finding nothing is not a count of zero.
+    partial: bool = False

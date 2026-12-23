@@ -264,7 +264,7 @@ async def autobahn(client, *_):
         return collect(features), note + f" Still loading {missing} of {len(keys)} road lists; they appear in a moment.", 20
     if missing:
         note += f" {missing} of {len(keys)} road lists did not answer."
-    return collect(features), note
+    return collect(features), note, None, bool(missing)
 
 
 # --- German river levels (Pegelonline) ---------------------------------------------------------

@@ -178,10 +178,10 @@ async def test_autobahn_falls_back_to_each_roads_last_answer(feed, monkeypatch):
         kind = str(request.url).rstrip("/").rsplit("/", 1)[1]
         return httpx.Response(200, json={kind: [item] if kind == "warning" else []})
 
-    (features, note), _ = await run(extra.autobahn, feed, routes=[
+    (features, note, _, partial), _ = await run(extra.autobahn, feed, routes=[
         ("GET", r"verkehr\.autobahn\.de/o/autobahn/$", answer(roads)), ("GET", r"/services/", service)])
     assert set(by_title(valid(features, 2))) == {"A1 | Köln", "A2 | Berlin"}
-    assert "1 of 4 road lists did not answer" in note  # A2's closures: nothing cached for them
+    assert "1 of 4 road lists did not answer" in note and partial  # A2's closures: nothing cached for them, so none found is not zero
 
 
 async def test_autobahn_answers_partially_when_roads_are_slow(feed, monkeypatch):

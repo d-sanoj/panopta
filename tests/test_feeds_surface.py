@@ -127,15 +127,15 @@ async def test_transit_merges_sources_and_reports_failures(feed, monkeypatch):
     providers = [{"id": "a", "name": "Alpha", "region": "R", "url": "https://a.example/vp.pb", "license_url": "https://a.example", "credit": "A"},
                  {"id": "b", "name": "Beta", "region": "R", "url": "https://b.example/vp.pb", "license_url": "https://b.example", "credit": "B"}]
     monkeypatch.setattr(surface, "transit_sources", lambda lat, lon: providers)
-    (features, note), _ = await run(surface.transit, feed, 42.36, -71.06, routes=[
+    (features, note, _, partial), _ = await run(surface.transit, feed, 42.36, -71.06, routes=[
         ("GET", r"a\.example", answer(vehicle_feed())), ("GET", r"b\.example", answer("x", 503))])
-    assert len(valid(features)) == 1 and note == "Sources: Alpha. Temporarily unavailable: Beta."
+    assert len(valid(features)) == 1 and note == "Sources: Alpha. Temporarily unavailable: Beta." and partial
     feed.cache.clear()
     with pytest.raises(FeedError, match="could not be reached"):
         await run(surface.transit, feed, 42.36, -71.06, routes=[("GET", r"\.example", answer("x", 500))])
     monkeypatch.setattr(surface, "transit_sources", lambda lat, lon: [])
-    features, note = await surface.transit(feed, 0, 0)
-    assert features == [] and "No registered" in note
+    features, note, _, partial = await surface.transit(feed, 0, 0)
+    assert features == [] and "No registered" in note and partial  # no feed here: finding none is not a count of zero
 
 
 @pytest.mark.parametrize(("field", "model", "host", "title"), [("forecast", "ecmwf_ifs025", r"api\.open-meteo\.com", "Current modeled weather"),

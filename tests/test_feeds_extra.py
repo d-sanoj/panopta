@@ -141,7 +141,7 @@ async def test_autobahn(feed):
             return answer(closure)
         return answer({}) if "A99" in path else answer("<html>", 500)
 
-    (features, _), calls = await run(extra.autobahn, feed, routes=[
+    (features, *_), calls = await run(extra.autobahn, feed, routes=[
         ("GET", r"verkehr\.autobahn\.de/o/autobahn/$", answer(roads)), ("GET", r"/services/", service)])
     titles = by_title(valid(features, 2))
     assert titles["A1 | Köln"].properties["_color"] == "#ff4d4d" and titles["A1 | Köln"].properties["Details"] == "Stau 10 km"

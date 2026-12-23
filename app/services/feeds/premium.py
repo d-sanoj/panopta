@@ -44,7 +44,10 @@ async def firms_viirs(client, *_):
         text = (await client.read(url, max_bytes=60_000_000)).decode("utf-8", "replace")
         if text.lstrip().lower().startswith("invalid"):
             raise ValueError("NASA FIRMS rejected the map key.")
-        for row in csv.DictReader(io.StringIO(text)):
+        table = csv.DictReader(io.StringIO(text))
+        if not {"latitude", "longitude"} <= set(table.fieldnames or ()):
+            raise FeedError("NASA FIRMS answered without its fire table.")
+        for row in table:
             if (row.get("confidence") or "").lower() in ("l", "low"):
                 continue
             when = f"{row.get('acq_date')} {row.get('acq_time', '').zfill(4)[:2]}:{row.get('acq_time', '').zfill(4)[2:]} UTC"

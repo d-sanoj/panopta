@@ -152,4 +152,5 @@ The registry refuses to start with a duplicate name or an input that accepts unk
 | `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'` | Arguments, the camera rule, marks, results, colors and undo |
 | `scripts/smoke.py --only mcp_pill connected_app two_countries strongest_two satellites_mean wrong_requests search_finds` | The same in a real browser, with fixed data (`scripts/fixed_globe.py`) |
 | `uv run python scripts/mcp_check.py` | A real MCP client over stdio and HTTP, with live data |
+| `uv run pytest -q tests/test_mcp_*.py` | The MCP server under attack, offline: every tool with hostile, wrong and huge arguments against a fake globe and the real app; raw and broken JSON-RPC over HTTP and stdio; only this computer and no web page may connect; every way Panopta and its upstreams can fail, and that a failure is never reported as none found; hundreds of calls at once; and pairing with an open map end to end (codes, guessing, expiry, a closed tab, a slow map, repeated requests) |
 | `uv run python scripts/source_health.py` | Which sources answer right now; writes [SOURCE-HEALTH.md](SOURCE-HEALTH.md) |

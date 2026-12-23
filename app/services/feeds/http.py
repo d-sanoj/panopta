@@ -108,11 +108,13 @@ class FeedClient:
 
     async def snapshot(self, key, ttl, loader):
         """A layer's snapshot. A loader may return (features, note, retry_after) when its answer is partial:
-        the snapshot is then kept only that many seconds, and tells the browser when to ask again."""
+        the snapshot is then kept only that many seconds, and tells the browser when to ask again. A fourth value, True,
+        says the answer is partial for good: some of its feeds failed, or none covers this place."""
         async def load():
             features, note, *rest = await loader()
             retry = int(rest[0]) if rest and rest[0] else None
-            return LayerSnapshot(features=features, fetched_at=datetime.now(UTC), note=note, retry_after=retry)
+            partial = bool(retry) or (len(rest) > 1 and bool(rest[1]))
+            return LayerSnapshot(features=features, fetched_at=datetime.now(UTC), note=note, retry_after=retry, partial=partial)
 
         return await self.cached(key, ttl, load, lambda value: value.model_copy(update={"stale": True}),
                                  ttl_of=lambda value: min(ttl, value.retry_after) if value.retry_after else ttl)

@@ -142,7 +142,11 @@ async def active_fires(client, *_):
     url = "https://firms.modaps.eosdis.nasa.gov/data/active_fire/modis-c6.1/csv/MODIS_C6_1_Global_24h.csv"
     text = (await client.read(url, max_bytes=20_000_000)).decode("utf-8", "replace")
     features = []
-    for row in csv.DictReader(io.StringIO(text)):
+    rows = csv.DictReader(io.StringIO(text))
+    if not {"latitude", "longitude"} <= set(rows.fieldnames or ()):
+        # An error page or an empty body has no rows either; only the real table, even an empty one, may mean "no fires".
+        raise FeedError("NASA FIRMS answered without its fire table.")
+    for row in rows:
         confidence = finite(row.get("confidence"))
         if confidence is not None and confidence < 50:
             continue
@@ -257,8 +261,14 @@ def distance_km(lat_a, lon_a, lat_b, lon_b):
 
 
 async def bikeshare(client, lat, lon):
-    networks = await client.cached(("citybikes-networks",), 86400,
-        lambda: json_data(client, "https://api.citybik.es/v2/networks?fields=id,name,location,company"))
+    async def listing():
+        found = await json_data(client, "https://api.citybik.es/v2/networks?fields=id,name,location,company")
+        # CityBikes lists hundreds of networks; an answer without that list is a failure, not a world without bikeshare.
+        if not isinstance(found, dict) or not isinstance(found.get("networks"), list) or not found["networks"]:
+            raise FeedError("CityBikes answered without its list of networks.")
+        return found
+
+    networks = await client.cached(("citybikes-networks",), 86400, listing)
     nearby = sorted(
         ((distance_km(lat, lon, item["location"]["latitude"], item["location"]["longitude"]), item)
          for item in networks.get("networks", []) if item.get("location")),
@@ -266,11 +276,13 @@ async def bikeshare(client, lat, lon):
     )[:2]
     nearby = [(distance, item) for distance, item in nearby if distance < 60]
     if not nearby:
-        return [], "No bikeshare network within 60 km of the map center."
+        return [], "No bikeshare network within 60 km of the map center.", None, True  # none covers here: not a count of zero
     features = []
     for _distance, network in nearby:
         payload = await json_data(client, f"https://api.citybik.es/v2/networks/{network['id']}")
-        for station in (payload.get("network") or {}).get("stations") or []:
+        if not isinstance(payload, dict) or not isinstance(payload.get("network"), dict):
+            raise FeedError(f"CityBikes answered without the stations of {network.get('name') or 'a network'}.")
+        for station in payload["network"].get("stations") or []:
             extra = station.get("extra") or {}
             features.append(point(station.get("longitude"), station.get("latitude"), station.get("name"),
                                   f"{network.get('name')} · {station.get('free_bikes')} bikes, {station.get('empty_slots')} docks",
@@ -414,6 +426,8 @@ async def submarine_cables(client, *_):
         json_data(client, "https://www.submarinecablemap.com/api/v3/cable/cable-geo.json"),
         json_data(client, "https://www.submarinecablemap.com/api/v3/landing-point/landing-point-geo.json"),
     )
+    if not all(isinstance(part, dict) and isinstance(part.get("features"), list) for part in (cables, landings)):
+        raise FeedError("The submarine cable map answered without its cables or landing points.")
     features = []
     for item in cables.get("features", []):
         props = item.get("properties") or {}
@@ -452,6 +466,9 @@ async def overpass(client, query):
             remark = str(payload.get("remark") or "")
             if remark and (not payload.get("elements") or remark.startswith("runtime error")):
                 raise ValueError(remark)
+            # Even an empty map is {"elements": []}: an answer without that list is a failure, not "nothing here".
+            if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
+                raise ValueError("Overpass answered without its list of elements.")
             return payload
         except (httpx.HTTPError, ValueError) as error:
             last_error = error

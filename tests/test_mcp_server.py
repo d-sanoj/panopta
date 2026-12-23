@@ -86,6 +86,11 @@ async def run_capability(name, body):
 
 @pytest.fixture
 def api(monkeypatch):
+    return fake_globe(monkeypatch)
+
+
+def fake_globe(monkeypatch):
+    """Answer the MCP server's calls to the globe API from LAYER_DATA, through the app's own capabilities. Returns the calls made."""
     calls = []
     DOWN.clear()
 

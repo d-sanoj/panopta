@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { connectPrompt, createLiveLink, shrink } from "../../app/views/static/earth/live.js";
+
+// A scripted server for the page's side of pairing (services/live.py). Each path answers from its own list of
+// replies: { status, json }, or "down" for a network failure. /live/next waits, like the real long poll, once its
+// replies run out, until the page gives up on it.
+function server(script) {
+  const sent = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const path = new URL(url, "http://x").pathname.replace("/api/v1", "");
+    const body = options.body ? JSON.parse(options.body) : null;
+    sent.push({ path, body });
+    const reply = (script[path] ?? []).shift();
+    if (reply === undefined) {
+      if (path !== "/live/next") return new Response("{}", { status: 200 });
+      return new Promise((_, reject) => options.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    }
+    if (reply === "down") throw new TypeError("fetch failed");
+    return new Response(JSON.stringify(reply.json ?? {}), { status: reply.status ?? 200, headers: { "content-type": "application/json" } });
+  };
+  return sent;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+async function until(check) {
+  for (let i = 0; i < 200; i++) { if (check()) return; await settle(); }
+  throw new Error("it never happened");
+}
+
+function link(extra = {}) {
+  const heard = { ends: [], connected: [], ran: [], pauses: [] };
+  const live = createLiveLink({
+    api: "/api/v1",
+    carryOut: async (command) => { heard.ran.push(command); return extra.carryOut ? extra.carryOut(command) : { ok: true, did: command.calls.length }; },
+    onEnd: (said) => heard.ends.push(said),
+    onConnected: (on) => heard.connected.push(on),
+    pause: async (ms) => { heard.pauses.push(ms); },
+  });
+  return { live, heard };
+}
+
+const opened = () => ({ "/live/open": [{ json: { session: "s1", code: "ABCD-EFGH", code_seconds: 300 } }] }); // fresh each time: replies are used up
+const command = (id, calls = [{ tool: "look_at_map", arguments: {} }]) => ({ json: { command: { request_id: id, calls }, connected: true } });
+
+test("the prompt names the tool and the code, in English for the model", () => {
+  const prompt = connectPrompt("ABCD-EFGH");
+  assert.match(prompt, /connect_globe with code ABCD-EFGH/);
+  assert.match(prompt, /control_globe/);
+});
+
+test("a command is carried out once and its result reported for its request", async () => {
+  const sent = server({ ...opened(), "/live/next": [{ json: { command: null, connected: true } }, command("r1"), { status: 410, json: { detail: "Sharing has ended." } }] });
+  const { live, heard } = link();
+  assert.equal((await live.open()).code, "ABCD-EFGH");
+  await until(() => heard.ends.length);
+  assert.deepEqual(heard.connected, [true]);
+  assert.equal(heard.ran.length, 1);
+  const [report] = sent.filter((one) => one.path === "/live/report");
+  assert.deepEqual(report.body, { session: "s1", request_id: "r1", result: { ok: true, did: 1 } });
+  assert.deepEqual(heard.ends, ["The MCP connection to this map was lost."]);
+  assert.equal(live.on, false);
+});
+
+test("a command that throws is reported as failed, not dropped", async () => {
+  const sent = server({ ...opened(), "/live/next": [command("r2"), { status: 410 }] });
+  const { live, heard } = link({ carryOut: () => { throw new Error("No such layer"); } });
+  await live.open();
+  await until(() => heard.ends.length);
+  const report = sent.find((one) => one.path === "/live/report");
+  assert.deepEqual(report.body.result, { ok: false, code: "failed", note: "No such layer" });
+});
+
+test("a report that does not arrive is sent again, and the command is not run again", async () => {
+  const sent = server({ ...opened(), "/live/next": [command("r3"), { status: 410 }], "/live/report": ["down", { status: 503 }, { json: { ok: true } }] });
+  const { live, heard } = link();
+  await live.open();
+  await until(() => heard.ends.length);
+  assert.equal(sent.filter((one) => one.path === "/live/report").length, 3);
+  assert.equal(heard.ran.length, 1);
+  assert.deepEqual(heard.pauses.slice(0, 2), [500, 1000]);
+});
+
+test("a report the server refuses as too large is cut to what each call did", async () => {
+  const result = { ok: false, calls: [{ tool: "draw", ok: true, result: { huge: "x".repeat(10) } }, { tool: "follow", ok: false, error: "No such flight" }], state: { big: true } };
+  const sent = server({ ...opened(), "/live/next": [command("r4"), { status: 410 }], "/live/report": [{ status: 422, json: { detail: "The report is too large." } }, { json: { ok: true } }] });
+  const { live, heard } = link({ carryOut: () => result });
+  await live.open();
+  await until(() => heard.ends.length);
+  const reports = sent.filter((one) => one.path === "/live/report");
+  assert.equal(reports.length, 2);
+  assert.deepEqual(reports[1].body.result, shrink(result));
+  assert.deepEqual(reports[1].body.result.calls, [{ tool: "draw", ok: true }, { tool: "follow", ok: false, error: "No such flight" }]);
+  assert.match(reports[1].body.result.note, /too large/);
+});
+
+test("a report for a map that stopped sharing is not retried", async () => {
+  const sent = server({ ...opened(), "/live/next": [command("r5"), { status: 410 }], "/live/report": [{ status: 410 }] });
+  const { live, heard } = link();
+  await live.open();
+  await until(() => heard.ends.length);
+  assert.equal(sent.filter((one) => one.path === "/live/report").length, 1);
+});
+
+test("a server that stays away ends the link after a few tries, waiting longer each time", async () => {
+  server({ ...opened(), "/live/next": ["down", "down", "down", "down", "down", "down"] });
+  const { live, heard } = link();
+  await live.open();
+  await until(() => heard.ends.length);
+  assert.deepEqual(heard.pauses, [1000, 2000, 3000, 4000, 5000]);
+  assert.deepEqual(heard.ends, ["The MCP connection to this map was lost."]);
+});
+
+test("an app that leaves is heard, and stopping closes the session on the server", async () => {
+  const sent = server({ ...opened(), "/live/next": [{ json: { command: null, connected: true } }, { json: { command: null, connected: false } }] });
+  const { live, heard } = link();
+  await live.open();
+  await until(() => heard.connected.length === 2);
+  assert.deepEqual(heard.connected, [true, false]);
+  assert.equal(live.close(), true);
+  assert.equal(live.close(), false);
+  await settle();
+  assert.deepEqual(sent.filter((one) => one.path === "/live/close").map((one) => one.body), [{ session: "s1" }]);
+  assert.deepEqual(heard.ends, [], "stopping on purpose is not a lost connection");
+});
+
+test("sharing again closes the earlier session first", async () => {
+  const sent = server({ "/live/open": [{ json: { session: "s1", code: "AAAA-AAAA", code_seconds: 300 } }, { json: { session: "s2", code: "BBBB-BBBB", code_seconds: 300 } }] });
+  const { live } = link();
+  await live.open();
+  assert.equal((await live.open()).code, "BBBB-BBBB");
+  await settle();
+  assert.deepEqual(sent.filter((one) => one.path === "/live/close").map((one) => one.body), [{ session: "s1" }]);
+  live.close();
+});
+
+test("shrink keeps only small, plain parts", () => {
+  assert.deepEqual(shrink(null), { ok: false, note: shrink(null).note });
+  assert.deepEqual(shrink({ ok: true, code: "cancelled", calls: [{ tool: "x", ok: true, error: "e".repeat(1000), result: 1 }] }).calls[0].error.length, 300);
+});

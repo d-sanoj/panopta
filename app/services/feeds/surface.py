@@ -153,7 +153,7 @@ def transit_sources(lat, lon):
 async def transit(client, lat, lon):
     providers = transit_sources(lat, lon)
     if not providers:
-        return [], "No registered vehicle-position feed near this view. Try a city listed in the transit catalog."
+        return [], "No registered vehicle-position feed near this view. Try a city listed in the transit catalog.", None, True
     async def fetch_provider(provider):
         async def fresh():
             return await load_transit(client, provider), False
@@ -179,7 +179,7 @@ async def transit(client, lat, lon):
         note += " Temporarily unavailable: " + ", ".join(failures) + "."
     if stale:
         note += " Showing cached positions: " + ", ".join(stale) + "."
-    return features, note
+    return features, note, None, bool(failures)
 
 
 async def load_transit(client, provider):

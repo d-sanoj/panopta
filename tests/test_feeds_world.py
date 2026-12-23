@@ -140,8 +140,15 @@ async def test_bikeshare(feed):
         ("GET", r"networks\?fields", answer(networks)), ("GET", r"networks/santander$", answer(stations))])
     [station] = valid(features)
     assert station.properties["E-bikes"] == 2 and station.properties["Operator"] == "Serco" and "Santander" in note
-    (features, note), _ = await run(world.bikeshare, feed, -33.9, 151.2)
-    assert features == [] and "60 km" in note
+    features, note, _, partial = (await run(world.bikeshare, feed, -33.9, 151.2))[0]
+    assert features == [] and "60 km" in note and partial  # no network here: finding none is not a count of zero
+    feed.cache.clear()
+    for broken in ({}, {"networks": []}, []):
+        with pytest.raises(FeedError, match="list of networks"):
+            await run(world.bikeshare, feed, 51.5, -0.12, routes=[("GET", r"networks\?fields", answer(broken))])
+        feed.cache.clear()
+    with pytest.raises(FeedError, match="stations of Santander"):
+        await run(world.bikeshare, feed, 51.5, -0.12, routes=[("GET", r"networks\?fields", answer(networks)), ("GET", r"networks/santander$", answer({}))])
 
 
 def gdelt_zip(rows):

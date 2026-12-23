@@ -638,6 +638,8 @@ def coverage(info, snapshot, region, query, window=None):
     worldwide = info.id == "flights" and "orldwide positions are unavailable" not in note
     if info.id == "flights" and not worldwide:
         reason = "Worldwide aircraft positions are unavailable right now, so only aircraft near the centre of the search were checked."
+    elif snapshot.partial:
+        reason = f"Only part of this source answered, or it does not cover this place. {note}".strip()
     elif info.local and (region or query.bbox or query.polygon) and not worldwide:
         reason = "Local coverage may be partial across this area."
     elif info.local and not worldwide and len(query.centers) > 1:
