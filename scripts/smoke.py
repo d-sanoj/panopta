@@ -5607,16 +5607,17 @@ def measurement_averages_and_vehicle_counts(base, page, ctx):
     return "weather and buoy cells exclude missing values and average readings, rail cells count vehicles"
 
 
-def dark_pixels(page, clip):
-    """How many nearly black pixels a part of the page shows."""
-    return page.evaluate("""async (png) => {
-        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-        const g = new OffscreenCanvas(image.width, image.height).getContext("2d");
-        g.drawImage(image, 0, 0);
-        const { data } = g.getImageData(0, 0, image.width, image.height);
-        let dark = 0;
-        for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 210) dark++;
-        return dark; }""", base64.b64encode(page.screenshot(clip=clip)).decode())
+def changed_pixels(page, before, after):
+    """How many pixels clearly differ between two screenshots of the same part of the page."""
+    return page.evaluate("""async (pngs) => {
+        const [a, b] = await Promise.all(pngs.map(async (png) => {
+            const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+            const g = new OffscreenCanvas(image.width, image.height).getContext("2d");
+            g.drawImage(image, 0, 0);
+            return g.getImageData(0, 0, image.width, image.height).data; }));
+        let changed = 0;
+        for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 150) changed++;
+        return changed; }""", [base64.b64encode(shot).decode() for shot in (before, after)])
 
 
 @check
@@ -5660,17 +5661,69 @@ def bubbles_are_round_and_clusters_match(base, page, ctx):
                     spot = page.evaluate("""() => { const { earth, layers, Cesium } = window.earth;
                         const c = Cesium.SceneTransforms.worldToWindowCoordinates(earth.scene, layers.state('global-volcanoes').agg.shown[0].billboard.position);
                         return { x: c.x - 9, y: c.y - 9, width: 18, height: 18 }; }""")
-                    shown = dark_pixels(page, spot)
+                    shown = page.screenshot(clip=spot)
                     page.evaluate("""() => { const { earth, layers } = window.earth;
                         for (const text of layers.state('global-volcanoes').agg.labels) text.show = false; earth.scene.requestRender(); }""")
                     page.wait_for_timeout(300)
-                    hidden = dark_pixels(page, spot)
-                    assert shown > hidden + 15, ("count not visible", height, shown, hidden)
+                    changed = changed_pixels(page, shown, page.screenshot(clip=spot))  # numbers are black on light discs, white on dark
+                    assert changed > 15, ("count not visible", height, changed)
         page.evaluate("window.earth.layers.setLayer('global-volcanoes', false)")
         assert page.evaluate("!window.earth.layers.state('global-volcanoes')?.agg")
     finally:
         page.unroute(feed)
     return f"width over height on screen: {ratios}"
+
+
+@check
+def bubbles_keep_their_size_when_the_globe_turns(base, page, ctx):
+    # Turning the globe at one height must not regroup the bubbles, and no two numbers may cover each other,
+    # not even those of two layers whose points share the same places.
+    ids = ["global-volcanoes", "radio"]
+    spots = [((i * 137.508) % 360 - 180, (i * 7.3) % 160 - 80) for i in range(1500)]
+    spots += [(5 + (i % 40) * 0.6, 44 + (i // 40) * 0.6) for i in range(900)]
+    answer = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": spot}, "properties": {"title": f"Test point {i}"}}
+        for i, spot in enumerate(spots)]}
+    feeds = [f"**/api/v1/layers/{layer}/features*" for layer in ids]
+    for feed in feeds:
+        page.route(feed, lambda route: route.fulfill(json=answer))
+    try:
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        fly_and_settle(page, 10, 0, 3.18e7, pitch=-1.57)
+        page.evaluate("""ids => { for (const id of ids) { window.earth.layers.setStyle(id, 'cluster'); window.earth.layers.setLayer(id, true); } }""", ids)
+        page.wait_for_function("ids => ids.every((id) => { const a = window.earth.layers.state(id)?.agg; return a?.shown?.length && !a.motion; })", arg=ids)
+        seen, numbers = {}, {}
+        for lat in (0, 25, 50, 70, 89, -60):
+            page.evaluate("""lat => { const { earth, Cesium } = window.earth;
+                earth.viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(10, lat, 3.18e7), orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } });
+                earth.scene.requestRender(); }""", lat)
+            page.wait_for_timeout(900)
+            state = page.evaluate("""ids => {
+                const { earth, layers, Cesium } = window.earth, { scene, viewer } = earth;
+                const perMeter = scene.canvas.clientHeight / (2 * Math.tan(viewer.camera.frustum.fovy / 2));
+                const aggs = ids.map((id) => layers.state(id).agg), boxes = [];
+                for (const agg of aggs) for (const text of agg.labels) {
+                    if (!text.show) continue;
+                    const at = Cesium.SceneTransforms.worldToWindowCoordinates(scene, text.position);
+                    const size = perMeter * text.scale / Cesium.Cartesian3.distance(viewer.camera.positionWC, text.position);
+                    if (at) boxes.push([at.x, at.y, text.width * size / 2, text.height * size / 2 * 0.75]);
+                }
+                let covered = 0;
+                for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+                    const [a, b] = [boxes[i], boxes[j]];
+                    if (Math.abs(a[0] - b[0]) < a[2] + b[2] - 3 && Math.abs(a[1] - b[1]) < a[3] + b[3] - 3) covered++;
+                }
+                return { bubbles: aggs.map((a) => [a.level, a.shown.length, Math.round(Math.max(...a.shown.map((item) => item.end.diameter)))]), numbers: boxes.length, covered };
+            }""", ids)
+            seen[lat], numbers[lat] = state["bubbles"], state["numbers"]
+            assert state["numbers"] > 5 and state["covered"] == 0, (lat, state)
+            page.screenshot(path=str(OUT / f"bubbles-turned-{lat}.jpg"), type="jpeg", quality=85)
+        assert all(value == seen[0] for value in seen.values()), seen
+    finally:
+        for feed in feeds:
+            page.unroute(feed)
+    return f"the same bubbles at every latitude; numbers shown: {numbers}"
 
 
 def main():

@@ -1033,8 +1033,11 @@ export function createLayers(earth, { api, say }) {
           orientation: { heading: viewer.camera.heading, pitch: -Math.PI / 2, roll: 0 }, duration: 1.1 });
         return;
       }
-      const pad = Math.max(0.02, (target.east - target.west) * 0.4, (target.north - target.south) * 0.4);
-      const rect = Cesium.Rectangle.fromDegrees(Math.max(-180, target.west - pad), Math.max(-89, target.south - pad), Math.min(180, target.east + pad), Math.min(89, target.north + pad));
+      const overDateLine = target.west > target.east;
+      const pad = Math.max(0.02, (target.east - target.west + (overDateLine ? 360 : 0)) * 0.4, (target.north - target.south) * 0.4);
+      const west = overDateLine ? target.west - pad : Math.max(-180, target.west - pad);
+      const east = overDateLine ? target.east + pad : Math.min(180, target.east + pad);
+      const rect = Cesium.Rectangle.fromDegrees(west, Math.max(-89, target.south - pad), east, Math.min(89, target.north + pad));
       viewer.camera.flyTo({ destination: rect, duration: 1.1 });
     },
     overrideRaster(id, handler) { rasterOverrides.set(id, handler); },

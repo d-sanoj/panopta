@@ -491,9 +491,12 @@ export const BUBBLE = {
   fill: 0.47, // the biggest bubble's radius, as a share of its square
   dot: 7, // the most pixels one point may add to a radius (sqrt scale), so lone points stay dots
   min: 2.2, // the smallest radius in pixels
+  close: 0.85, // two bubbles nearer than this share of their radii together become one
+  lean: 0.15, // steps change a little late, so numbers are never drawn too small to read
   loose: 4, // near the ground, a cluster of this many points or fewer shows its icons instead
 };
 const EARTH_CIRCUMFERENCE = 40075016.686;
+const EARTH_RADIUS = EARTH_CIRCUMFERENCE / (2 * Math.PI);
 /** Web Mercator position from 0 to 1, west to east and north to south. */
 export const tileX = (lon) => (lon + 180) / 360;
 export const tileY = (lat) => {
@@ -548,7 +551,7 @@ export function bubbleTree(rows, average = false) {
     for (let i = 0; i < k; i++) { const p = order[i]; spare[tally[(digits[p] >>> shift) & mask]++] = p; }
     [order, spare] = [spare, order];
   }
-  return { xs, ys, vs, index, gx, gy, order, length: k, average, levels: [], refs: [] };
+  return { xs, ys, vs, index, gx, gy, order, length: k, average, levels: [], refs: [], joined: [] };
 }
 
 /**
@@ -608,6 +611,128 @@ export function bubbleLevel(tree, level, cover = null) {
   return result;
 }
 
+/** Metres on the ground for one design pixel of a bubble at `level`: the same everywhere on the globe. */
+export const bubbleMeters = (level) => squareMeters(level, 0) / BUBBLE.target;
+
+/**
+ * A step with every pair of bubbles that would touch joined into one, so their numbers have room. The
+ * squares alone cannot promise that: points can sit on both sides of an edge, and squares narrow
+ * towards the poles. Distances are measured on the globe, never on the screen, so turning the globe
+ * changes nothing. `radiusOf(cell)` is a bubble's radius in design pixels. A joined cell keeps the
+ * square of its biggest member, lists its runs of points in `parts`, and stands in the map for each
+ * square it took in. Its box may pass 0 or 1 where it crosses the date line.
+ */
+export function bubbleJoin(lv, radiusOf) {
+  const reach = (bubbleMeters(lv.level) * BUBBLE.close) / EARTH_RADIUS; // per pixel, on a globe of radius 1
+  const seat = (item) => {
+    const lat = latOfTileY(item.cell.y) * RAD, lon = item.cell.x * 2 * Math.PI, c = Math.cos(lat);
+    item.p = [c * Math.cos(lon), c * Math.sin(lon), Math.sin(lat)];
+    item.r = radiusOf(item.cell) * reach;
+  };
+  let items = lv.cells.map((cell) => {
+    const item = { cell: { ...cell, parts: [[cell.start, cell.end]] }, keys: [cell.ix * lv.size + cell.iy] };
+    seat(item);
+    return item;
+  });
+  const hash = (a, b, c) => (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) | 0;
+  // A bubble that takes another in moves and grows, and may then touch a third: a few passes settle it.
+  for (let pass = 0; pass < 8; pass++) {
+    const wide = 2 * items.reduce((most, item) => Math.max(most, item.r), 1e-9);
+    const boxes = new Map(), kept = [];
+    let joined = false;
+    for (const item of items) {
+      const [a, b, c] = item.p.map((v) => Math.floor(v / wide));
+      let host = null, nearest = Infinity;
+      for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (let k = c - 1; k <= c + 1; k++) {
+        for (const other of boxes.get(hash(i, j, k)) ?? []) {
+          const d = Math.hypot(other.p[0] - item.p[0], other.p[1] - item.p[1], other.p[2] - item.p[2]);
+          if (d < other.r + item.r && d < nearest) { host = other; nearest = d; }
+        }
+      }
+      if (host) { absorb(host, item); seat(host); joined = true; continue; }
+      kept.push(item);
+      const key = hash(a, b, c);
+      if (boxes.has(key)) boxes.get(key).push(item); else boxes.set(key, [item]);
+    }
+    items = kept.sort((a, b) => b.cell.weight - a.cell.weight);
+    if (!joined) break;
+  }
+  const map = new Map();
+  for (const { cell, keys } of items) for (const key of keys) map.set(key, cell);
+  return { ...lv, cells: items.map((item) => item.cell), map };
+}
+
+function absorb(host, item) {
+  const to = host.cell, from = item.cell, n = to.n + from.n;
+  const turn = from.x - to.x > 0.5 ? -1 : from.x - to.x < -0.5 ? 1 : 0; // the short way round, over the date line
+  const x = (to.x * to.n + (from.x + turn) * from.n) / n;
+  to.y = (to.y * to.n + from.y * from.n) / n;
+  const wrap = x < 0 ? 1 : x >= 1 ? -1 : 0;
+  to.x = x + wrap;
+  to.x0 = Math.min(to.x0, from.x0 + turn) + wrap; to.x1 = Math.max(to.x1, from.x1 + turn) + wrap;
+  to.y0 = Math.min(to.y0, from.y0); to.y1 = Math.max(to.y1, from.y1);
+  to.n = n; to.m += from.m; to.sum += from.sum; to.weight += from.weight;
+  to.mean = to.m ? to.sum / to.m : null;
+  to.low = Math.min(to.low, from.low); to.high = Math.max(to.high, from.high);
+  to.parts.push(...from.parts);
+  host.keys.push(...item.keys);
+}
+
+/**
+ * Seats for the bubbles of several layers, which know nothing of each other and often want the same
+ * place. `items` are { lon, lat, r } with r in metres. The biggest stay where they are; a smaller one
+ * moves beside the bubble it would cover, or, where there is no room, becomes a dot of radius `dot` on that
+ * bubble's rim (`tight`). Measured on the globe, so the camera plays no part.
+ */
+export function bubbleSeats(items, dot) {
+  const seats = new Array(items.length), boxes = new Map();
+  const order = items.map((_, i) => i).sort((a, b) => items[b].r - items[a].r);
+  const wide = Math.max(1e-9, (2 * BUBBLE.close * (items[order[0]]?.r ?? 0)) / EARTH_RADIUS);
+  const hash = (a, b, c) => (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) | 0;
+  const unit = (v) => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
+  // The seated bubble that one at `p` would cover most, or null.
+  const clash = (p, r) => {
+    const [a, b, c] = p.map((v) => Math.floor(v / wide));
+    let worst = null, most = 1e-12;
+    for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (let k = c - 1; k <= c + 1; k++) {
+      for (const other of boxes.get(hash(i, j, k)) ?? []) {
+        const over = BUBBLE.close * (r + other.r) - Math.hypot(other.p[0] - p[0], other.p[1] - p[1], other.p[2] - p[2]);
+        if (over > most) { most = over; worst = other; }
+      }
+    }
+    return worst;
+  };
+  for (const i of order) {
+    const { lon, lat } = items[i], r = items[i].r / EARTH_RADIUS;
+    const la = lat * RAD, lo = lon * RAD;
+    let p = [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)], size = r, tight = false;
+    const host = clash(p, r);
+    if (host) {
+      const h = host.p;
+      const east = unit(Math.hypot(h[0], h[1]) < 1e-9 ? [1, 0, 0] : [-h[1], h[0], 0]);
+      const north = [h[1] * east[2] - h[2] * east[1], h[2] * east[0] - h[0] * east[2], h[0] * east[1] - h[1] * east[0]];
+      const de = p[0] * east[0] + p[1] * east[1] + p[2] * east[2], dn = p[0] * north[0] + p[1] * north[1] + p[2] * north[2];
+      const toward = Math.hypot(de, dn) < host.r * 0.05 ? Math.PI / 4 : Math.atan2(dn, de);
+      const beside = (angle, reach) => unit(h.map((v, n) => v + reach * (Math.cos(angle) * east[n] + Math.sin(angle) * north[n])));
+      const reach = BUBBLE.close * (r + host.r) * 1.02;
+      let seat = null;
+      for (let turn = 0; !seat && turn <= 6; turn++) for (const way of turn && turn < 6 ? [turn, -turn] : [turn]) {
+        const at = beside(toward + (way * Math.PI) / 6, reach);
+        if (!clash(at, r)) { seat = at; break; }
+      }
+      tight = !seat;
+      p = seat ?? beside(toward, host.r * 0.95);
+      if (tight) size = Math.min(r, dot / EARTH_RADIUS);
+    }
+    seats[i] = { lon: host ? Math.atan2(p[1], p[0]) / RAD : lon, lat: host ? Math.asin(Math.max(-1, Math.min(1, p[2]))) / RAD : lat, moved: !!host, tight };
+    if (tight) continue; // a dot may share a rim with others
+    const key = hash(...p.map((v) => Math.floor(v / wide)));
+    const one = { p, r: size };
+    if (boxes.has(key)) boxes.get(key).push(one); else boxes.set(key, [one]);
+  }
+  return seats;
+}
+
 /** The cell at a coarser step that holds `cell` (from step `level`). */
 export function bubbleParent(cell, level, coarse) {
   const shift = level - coarse.level;
@@ -617,7 +742,7 @@ export function bubbleParent(cell, level, coarse) {
 /** The points of a cell as cells of their own, for a cluster small enough to show its icons. */
 export function bubblePoints(tree, cell) {
   const points = [];
-  for (let i = cell.start; i < cell.end; i++) {
+  for (const [start, end] of cell.parts ?? [[cell.start, cell.end]]) for (let i = start; i < end; i++) {
     const p = tree.order[i], x = tree.xs[p], y = tree.ys[p];
     points.push({ ix: cell.ix, iy: cell.iy, start: i, end: i + 1, n: 1, x, y, x0: x, x1: x, y0: y, y1: y, first: tree.index[p], weight: 1 });
   }
@@ -645,12 +770,13 @@ export function mainKind(tally, count) {
 }
 
 /**
- * The step whose squares come out about BUBBLE.target pixels across, given the ground metres per
- * pixel at latitude `lat`. It changes only once the view is well past the next step, so a camera
- * resting between two steps does not flicker.
+ * The step whose squares come out about BUBBLE.target pixels across at the equator, given the ground
+ * metres per pixel. Only the zoom counts, never the latitude: turning the globe towards a pole must not
+ * regroup the bubbles. It changes only once the view is well past the next step, so a camera resting
+ * between two steps does not flicker.
  */
-export function bubbleStep(metersPerPixel, lat = 0, current = 0) {
-  const exact = Math.log2((EARTH_CIRCUMFERENCE * Math.max(0.05, Math.cos(lat * RAD))) / (BUBBLE.target * Math.max(1e-3, metersPerPixel)));
+export function bubbleStep(metersPerPixel, current = 0) {
+  const exact = Math.log2(EARTH_CIRCUMFERENCE / (BUBBLE.target * Math.max(1e-3, metersPerPixel))) - BUBBLE.lean;
   if (!Number.isFinite(exact)) return current || 1;
   let level = current || Math.round(exact);
   if (Math.abs(exact - level) > 0.62) level = Math.round(exact);

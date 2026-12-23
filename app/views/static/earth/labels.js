@@ -280,6 +280,7 @@ export function createLabels(earth) {
     const order = candidates.filter((c) => c.seen).sort((a, b) => b.score - a.score);
     for (const c of candidates) if (!c.seen && c.on) { c.node.classList.remove("is-on"); c.on = false; }
     const boxes = [];
+    const numbers = earth.bubbleNumbers ?? []; // counts on cluster bubbles; a name across one makes both unreadable
     placedBoxes = boxes;
     const namedStreets = new Set();
     const namedFeatures = new Map();
@@ -323,6 +324,7 @@ export function createLabels(earth) {
           const repeat = nearbyNames?.some(([x, y]) => c.kind === "water" || (cx - x) ** 2 + (cy - y) ** 2 < 110 ** 2);
           const box = [cx - halfWidth - pad, cy - halfHeight - pad, cx + halfWidth + pad, cy + halfHeight + pad];
           if (!repeat && fitsStreet && box[0] > LEFT_EDGE && box[1] > 44 && box[2] < width && box[3] < height - 24 && fitsGlobe(box)
+              && !numbers.some((b) => box[0] + pad < b[2] && box[2] - pad > b[0] && box[1] + pad < b[3] && box[3] - pad > b[1])
               && !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) {
             boxes.push(box);
             if (nearbyNames) nearbyNames.push([cx, cy]);

@@ -68,7 +68,7 @@ export function createFeatureLabels(earth, layers, selection, places) {
       const b = panel.getBoundingClientRect();
       if (b.width) boxes.push([b.left, b.top, b.right, b.bottom]);
     }
-    const names = places.boxes;
+    const names = [...places.boxes, ...(earth.bubbleNumbers ?? [])]; // place names and the counts on bubbles
     const seen = new Set();
     function add(icon, selected) {
       if (!icon?.show || !icon.id?.feature || !icon.scale || icon.color.alpha < 0.2) return;

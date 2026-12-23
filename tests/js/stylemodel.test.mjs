@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AGGREGATE, BUBBLE, PLANS, STYLE_NAMES, detailWeight, bubbleLevel, bubbleParent, bubblePoints, bubbleRadius, bubbleStep, bubbleTone, bubbleTree, cellSize, clusterGrid, countLabel, findValueKey, heatImage, heatBounds, hexResolution, hexCorners, hexbin,
+  AGGREGATE, BUBBLE, PLANS, STYLE_NAMES, detailWeight, bubbleJoin, bubbleLevel, bubbleMeters, bubbleParent, bubblePoints, bubbleRadius, bubbleSeats, bubbleStep, bubbleTone, bubbleTree, cellSize, clusterGrid, countLabel, findValueKey, heatImage, heatBounds, hexResolution, hexCorners, hexbin,
   countRadius, latOfTileY, latOfY, mainKind, mercY, normalize, squareMeters, tileX, tileY, planFor, rampAt, rampStops, stylesFor, timeOf, valueKey, valueOf,
 } from "../../app/views/static/earth/stylemodel.js";
 
@@ -278,11 +278,55 @@ test("the bubble step follows the zoom and holds steady near a boundary", () => 
   assert.equal(bubbleStep(at(6)), 6);
   assert.equal(bubbleStep(at(13)), 13);
   // Halfway to the next step it stays put; well past it, it moves.
-  assert.equal(bubbleStep(at(6.55), 0, 6), 6);
-  assert.equal(bubbleStep(at(6.55), 0, 7), 7);
-  assert.equal(bubbleStep(at(6.7), 0, 6), 7);
+  assert.equal(bubbleStep(at(6.55), 6), 6);
+  assert.equal(bubbleStep(at(6.55), 7), 7);
+  assert.equal(bubbleStep(at(6.85), 6), 7);
   assert.equal(bubbleStep(at(40)), BUBBLE.maxLevel);
   assert.equal(bubbleStep(1e9), 1);
+});
+
+test("joined bubbles never touch, anywhere on the globe, and lose no point", () => {
+  let seed = 11;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  // Everywhere, with a crowd in the far north and one on both sides of the date line.
+  const rows = Array.from({ length: 6000 }, (_, i) => i % 3 === 0 ? [rnd() * 360 - 180, rnd() * 160 - 80]
+    : i % 3 === 1 ? [10 + rnd() * 30, 60 + rnd() * 20] : [((178 + rnd() * 4 + 180) % 360) - 180, -20 + rnd() * 6]);
+  const tree = bubbleTree(rows);
+  const seat = (cell) => {
+    const lat = latOfTileY(cell.y) * Math.PI / 180, lon = cell.x * 2 * Math.PI;
+    return [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)].map((v) => v * 6378137);
+  };
+  for (const level of [3, 4, 6, 9]) {
+    const raw = bubbleLevel(tree, level);
+    const radius = (cell) => bubbleRadius(cell.weight, raw.ref, countRadius(countLabel(cell.n)));
+    const { cells, map } = bubbleJoin(raw, radius);
+    assert.equal(cells.reduce((sum, cell) => sum + cell.n, 0), rows.length);
+    assert.equal(cells.reduce((sum, cell) => sum + bubblePoints(tree, cell).length, 0), rows.length);
+    assert.ok(cells.length < raw.cells.length && raw.cells.reduce((sum, cell) => sum + cell.n, 0) === rows.length, "the step itself is untouched");
+    assert.equal(map.size, raw.map.size, "every square still finds its bubble");
+    for (const cell of cells) assert.ok(cell.x >= 0 && cell.x < 1);
+    const places = cells.map(seat);
+    for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) {
+      const gap = Math.hypot(places[i][0] - places[j][0], places[i][1] - places[j][1], places[i][2] - places[j][2]) / bubbleMeters(level);
+      assert.ok(gap >= BUBBLE.close * (radius(cells[i]) + radius(cells[j])) - 1e-6, `level ${level}: ${gap}`);
+    }
+  }
+});
+
+test("bubbles of two layers in one place step aside instead of stacking", () => {
+  const near = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos(50 * Math.PI / 180), a.lat - b.lat) * 111195;
+  const [big, small, far] = bubbleSeats([{ lon: 10, lat: 50, r: 5e4 }, { lon: 10.01, lat: 50, r: 3e4 }, { lon: 40, lat: 0, r: 3e4 }], 1e4);
+  assert.deepEqual([big.lon, big.lat, big.moved], [10, 50, false], "the biggest stays");
+  assert.deepEqual([far.lon, far.lat, far.moved], [40, 0, false]);
+  assert.ok(small.moved && !small.tight);
+  assert.ok(Math.abs(near(big, small) - BUBBLE.close * 8e4) < 4e3, near(big, small));
+  // Ringed in on every side, it becomes a dot on the rim, clear of the number in the middle.
+  const ring = Array.from({ length: 6 }, (_, i) => ({ lon: 10 + (0.85 * 1e5 / 111195 * Math.cos(i * Math.PI / 3)) / Math.cos(50 * Math.PI / 180),
+    lat: 50 + 0.85 * 1e5 / 111195 * Math.sin(i * Math.PI / 3), r: 5e4 }));
+  const crowded = bubbleSeats([{ lon: 10, lat: 50, r: 5.1e4 }, ...ring, { lon: 10, lat: 50, r: 3e4 }], 1e4);
+  assert.ok(crowded.at(-1).tight);
+  assert.ok(near({ lon: 10, lat: 50 }, crowded.at(-1)) > 4e4);
+  assert.deepEqual(bubbleSeats([], 1), []);
 });
 
 test("a small cluster opens into its own points", () => {
