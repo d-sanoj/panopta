@@ -18,7 +18,6 @@ NEW_DATA = ["sigmets", "g-airmets", "gliders", "fireballs", "meteors", "satnogs"
 NEW_TILES = ["coral-bleaching", "africa-water", "africa-crops", "roman-empire", "earth-night-lights", "night-radiance", "volcanic-so2",
              "satellite-floods", "surface-water-satellite", "sea-ice", "sea-temperature", "settlement-extent", "forest-cover-loss"]
 OPT_IN = {"pilot-reports": "AWC_PIREPS_ENABLED", "ionosphere": "GLOTEC_ENABLED", "smoke-plumes": "HMS_SMOKE_ENABLED"}
-SKIPPED = ["home-seismometers"]  # the rest were built as personal-use layers (tests/test_noncommercial_sources.py)
 CATEGORIES = {"Flights & space", "Oceans & nature", "Hazards", "Weather", "Cameras", "Street-level imagery", "Transport",
               "Infrastructure", "News", "Society", "Live radio & streams", "Maps & imagery"}
 
@@ -54,10 +53,6 @@ def test_opt_in_sources_are_reference_entries_until_switched_on(layer_id):
     assert OPT_IN[layer_id] in layer.access and OPT_IN[layer_id] in layer.description
 
 
-@pytest.mark.parametrize("layer_id", SKIPPED)
-def test_skipped_sources_say_why(layer_id):
-    layer = LAYERS[layer_id]
-    assert layer.mode == "reference" and layer.access.startswith("Not built:") and len(layer.description) > 40
 
 
 def test_switching_a_source_on_registers_its_loader():

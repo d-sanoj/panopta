@@ -33,7 +33,7 @@ export const LAYER_GLYPHS = {
   "global-tide-gauges": "tide", "global-volcanoes": "volcano-dormant", "glofas-floods": "flood", "glofas-floods-later": "flood",
   "glofas-points": "gauge-forecast", "gnss-interference": "radio-block", "goes-lightning": "bolt", "google-news": "pin-news",
   "gps-traces": "trace", "gravitational-waves": "trace", "hawaii-coastal-currents": "drifter", "historical-tsunamis": "tsunami-origin",
-  "home-seismometers": "seismo", "hong-kong-cameras": "camera", "houston-cameras": "camera", "hydrothermal-vents": "bubble",
+  "hong-kong-cameras": "camera", "houston-cameras": "camera", "hydrothermal-vents": "bubble",
   "icebergs": "iceberg", "iceland-cameras": "camera", "india-earthquake-reports": "broadcast", "india-live-darshan": "broadcast",
   "installations": "shield", "internet-censorship": "radio-block", "internet-outages": "outage", "ionosphere": "globe",
   "ireland-warnings": "alert", "iss": "satellite", "japan-quakes": "quake", "jtwc": "cyclone-alert",

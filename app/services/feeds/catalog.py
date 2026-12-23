@@ -865,10 +865,6 @@ add("neutron-monitors", "Neutron monitors (cosmic rays)", "Flights & space", "Wo
     "particles arrive, blue during a drop after a solar storm. NMDB data are free for non-commercial use; shown for personal use.",
     [("NMDB, the Neutron Monitor Database (non-commercial use)", "https://www.nmdb.eu/")],
     loader=noncommercial.neutron_monitors, refresh=1800, access=NONCOMMERCIAL, color="#ff8787")
-# Raspberry Shake's terms forbid passing its data on through another back end, so it stays a reference row.
-ref("home-seismometers", "Home seismometers (Raspberry Shake)", "Hazards", "Worldwide", "Not built: licence forbids",
-    "Raspberry Shake's terms do not allow its data to be integrated into another back end and passed on.",
-    "https://raspberryshake.org/")
 add("magnetic-observatories", "Magnetic observatories", "Flights & space", "Worldwide",
     "About 140 INTERMAGNET observatories worldwide. Open one for the last day of its horizontal magnetic field, which swings during "
     "geomagnetic storms. INTERMAGNET data are CC BY-NC 4.0; shown for personal use.",

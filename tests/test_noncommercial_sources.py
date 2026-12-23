@@ -33,8 +33,9 @@ def test_noncommercial_layers_say_so():
         assert "personal" in (layer.access + layer.description).lower()
 
 
-def test_raspberry_shake_stays_a_reference_row():
-    assert LAYERS["home-seismometers"].mode == "reference" and "home-seismometers" not in DATA_LOADERS
+def test_raspberry_shake_is_not_in_the_catalog():
+    # Its terms forbid passing its data on through another back end (DATA_SOURCES.md, "Checked and not built").
+    assert "home-seismometers" not in LAYERS and "home-seismometers" not in DATA_LOADERS
 
 
 # --- BirdWeather ---------------------------------------------------------------------------------------------------------
