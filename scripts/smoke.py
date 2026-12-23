@@ -2922,8 +2922,11 @@ def class_rings(base, page, ctx):
     page.wait_for_function("() => window.earth?.space", timeout=60000)
     shown = page.evaluate("() => window.earth.space.showClassRings('sat-gnss')")
     assert shown["shown"] == data["shown"], shown
-    lines = page.evaluate("() => window.earth.earth.scene.primitives._primitives.filter((p) => p instanceof window.earth.Cesium.PolylineCollection).reduce((n, p) => n + p.length, 0)")
-    assert lines >= shown["shown"] * 2, lines  # each ring plus at least one chevron
+    count = "(type) => window.earth.earth.scene.primitives._primitives.filter((p) => p instanceof window.earth.Cesium[type]).reduce((n, p) => n + p.length, 0)"
+    lines = page.evaluate(f"() => ({count})('PolylineCollection')")
+    marks = page.evaluate(f"() => ({count})('BillboardCollection')")
+    assert lines >= shown["shown"], lines  # each ring
+    assert marks >= shown["shown"], marks  # and at least one screen-sized direction arrow on each
     page.evaluate("() => window.earth.space.clearClassRings()")
     assert page.evaluate("() => window.earth.space.classRings") is None
     return f"GNSS {data['shown']} rings; Starlink thinned to {big['shown']} of {big['total']}"
@@ -3861,9 +3864,12 @@ def reference_markers_and_standard_map(base, page, ctx):
             const { Cesium, earth } = window.earth;
             const points = line.polyline.positions.getValue(earth.viewer.clock.currentTime);
             const routeColor = line.polyline.material.color.getValue(earth.viewer.clock.currentTime);
-            return routeColor.equals(Cesium.Color.fromCssColorString("#f4c14b")) &&
+            // Through the aircraft, from the departure airport on the ground, and at cruise height between.
+            const plane = window.earth.ring.billboard.position;
+            return routeColor.equals(Cesium.Color.fromCssColorString("#f4c14b").withAlpha(0.92)) &&
+                   line.polyline.width.getValue(earth.viewer.clock.currentTime) === 2 &&
                    Cesium.Cartographic.fromCartesian(points[0]).height < 1 &&
-                   Cesium.Cartesian3.distance(points[1], window.earth.ring.billboard.position) < 50;
+                   points.length > 3 && points.some((point) => Cesium.Cartesian3.distance(point, plane) < 50);
         }""")
         page.evaluate("""() => new Promise(resolve => {
             const scene = window.earth.earth.scene;
@@ -4004,7 +4010,8 @@ def visualization_detail(base, page, ctx):
         const timer = setTimeout(() => { off(); reject(Error("No aircraft frames")); }, 5000);
         const off = earth.scene.postRender.addEventListener(() => {
           try {
-            gap = Math.max(gap,C.Cartesian3.distance(line.polyline.positions.getValue()[1],ring.billboard.position));
+            const nearest = Math.min(...line.polyline.positions.getValue().map((p) => C.Cartesian3.distance(p, ring.billboard.position)));
+            gap = Math.max(gap, nearest);
             if (++frames < 6) return earth.scene.requestRender();
             resolve();
           } catch (error) { reject(error); }

@@ -141,6 +141,25 @@ export function arrow(color, size = 18) {
   });
 }
 
+/** A slim arrowhead pointing up, for the direction of travel along an orbit; it keeps one small size on
+ * screen at every zoom, where an arrow drawn into the scene grew huge up close. */
+export function travelMark(color, size = 10) {
+  return remember(`travel|${color}|${size}`, () => {
+    const [node, g] = canvas(size);
+    g.translate(size / 2, size / 2);
+    g.scale(size / 10, size / 10);
+    g.beginPath();
+    g.moveTo(0, -4.6);
+    g.lineTo(3.4, 4.2);
+    g.lineTo(0, 2.2);
+    g.lineTo(-3.4, 4.2);
+    g.closePath();
+    g.fillStyle = color;
+    g.fill();
+    return node;
+  });
+}
+
 /** A camera pin: rounded square with a lens, red ring when it streams live video. */
 export function camera(color, live = false, size = 22) {
   return remember(`camera|${color}|${live}|${size}`, () => {

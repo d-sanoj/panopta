@@ -2,15 +2,47 @@
 // agree with the great circle it replaced, cross the date line cleanly, and leave long moves to the sphere.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fixIsBehind, flownLegs, travel } from "../../app/views/static/earth/air.js";
+import { fixIsBehind, flownLegs, routeLine, travel } from "../../app/views/static/earth/air.js";
 import { featureDetails, flightArrival } from "../../app/views/static/earth/feature-details.js";
 
-test("recorded flight legs are ordered, split at gaps and reject future fixes", () => {
+test("recorded flight legs are ordered, join OpenSky's sparse cruise fixes and reject future fixes", () => {
   const points = [[80, -179.99, 0, 1010], [40, 179.99, 0, 1000],
     [400, -179.4, 0, 1200], [450, -179.38, 0, 1200], [600, -179.2, 0, 1200]];
-  assert.deepEqual(flownLegs(points, 500).map((leg) => leg.map((row) => row[0])), [[40, 80], [400, 450]]);
+  // OpenSky keeps a fix at least every 15 minutes in a straight cruise: a 5-minute gap is one line.
+  assert.deepEqual(flownLegs(points, 500).map((leg) => leg.map((row) => row[0])), [[40, 80, 400, 450]]);
   assert.ok(fixIsBehind(points[1], [-179.98, 0], 90));
   assert.equal(fixIsBehind(points[0], [179.98, 0], 90), false);
+});
+
+test("recorded flight legs break only at a coverage gap or an impossible jump, and fill missing heights", () => {
+  // 14 minutes of straight cruise at about 230 m/s between fixes, then 40 minutes out of coverage.
+  const cruise = [[0, 10, 50, 11000], [840, 12.8, 50, 11000], [1680, 15.6, 50, 11000], [4080, 23.6, 50, 11000], [4140, 23.8, 50, 11000]];
+  assert.deepEqual(flownLegs(cruise, 5000).map((leg) => leg.map((row) => row[0])), [[0, 840, 1680], [4080, 4140]]);
+  // 500 km in two minutes is no aircraft.
+  const jump = [[0, 0, 0, 9000], [60, 0.1, 0, 9000], [180, 4.6, 0, 9000], [240, 4.7, 0, 9000]];
+  assert.deepEqual(flownLegs(jump, 500).map((leg) => leg.map((row) => row[0])), [[0, 60], [180, 240]]);
+  // A fix without a height keeps its place on the line at the last height reported.
+  const legs = flownLegs([[0, 0, 0, null], [60, 0.1, 0, 3000], [120, 0.2, 0, null], [180, 0.3, 0, 3300]], 500);
+  assert.deepEqual(legs.map((leg) => leg.map((row) => row[3])), [[3000, 3000, 3000, 3300]]);
+});
+
+test("the estimated route holds the aircraft's height and comes down only near the airports", () => {
+  const unit = (lon, lat) => [Math.cos(lat * Math.PI / 180) * Math.cos(lon * Math.PI / 180),
+    Math.cos(lat * Math.PI / 180) * Math.sin(lon * Math.PI / 180), Math.sin(lat * Math.PI / 180)];
+  // About 2,200 km out of the departure airport and 3,300 km to go, at 11 km.
+  const line = routeLine(unit(0, 0), [20, 0, 11000], unit(50, 0), 11000);
+  const rows = [];
+  for (let i = 0; i < line.length; i += 3) rows.push(line.slice(i, i + 3));
+  assert.deepEqual(rows[0].map((v) => Math.round(v)), [0, 0, 0]);
+  assert.deepEqual(rows.at(-1).map((v) => Math.round(v)), [50, 0, 0]);
+  assert.ok(rows.some(([lon, , h]) => Math.abs(lon - 20) < 1e-6 && Math.abs(h - 11000) < 1e-6), "passes through the aircraft");
+  // Away from the airports (more than 220 km, about 2° here) it never sinks below the aircraft's height.
+  for (const [lon, , h] of rows) if (lon > 2 && lon < 48) assert.ok(h > 10999, `${lon}° at ${h} m`);
+  // Lon steps stay short, so each piece follows the sphere closely.
+  for (let i = 1; i < rows.length; i++) assert.ok(Math.abs(rows[i][0] - rows[i - 1][0]) < 0.6);
+  // Across the date line the longitudes wrap instead of sweeping round the world.
+  const wrapped = routeLine(unit(170, 10), [-178, 12, 9000], unit(-160, 15), 9000);
+  for (let i = 0; i < wrapped.length; i += 3) assert.ok(wrapped[i] >= 169.9 || wrapped[i] <= -159.9);
 });
 
 test("flight summary exposes arrival and separates live tracking from registration", () => {

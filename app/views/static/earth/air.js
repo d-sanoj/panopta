@@ -35,21 +35,30 @@ export function travel(lon, lat, bearing, meters) {
 const unit = (lon, lat) => [Math.cos(lat * RAD) * Math.cos(lon * RAD), Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD)];
 const angle = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
 const lonLatOf = (v) => [Math.atan2(v[1], v[0]) / RAD, Math.atan2(v[2], Math.hypot(v[0], v[1])) / RAD];
-// Preserve actual fixes and real turns. Missing reports and implausible jumps break the line.
+// OpenSky's track keeps a waypoint at every turn of more than 2.5° or climb of 100 m, and at least one every
+// 15 minutes in flight, so a straight cruise leaves minutes between fixes. Those gaps are joined: between
+// two fixes the aircraft flew straight. Only a longer silence (it left receiver coverage) or a jump faster
+// than any airliner breaks the line. Splitting at four minutes cut most cruising tracks into pieces.
+export const TRACK_GAP_S = 18 * 60;
+// Preserve actual fixes and real turns. A missing altitude takes the last one reported, so the fix still
+// joins the line instead of opening a gap there.
 export function flownLegs(rows, now) {
   const ordered = rows.filter((row) => Array.isArray(row) && row.length >= 4 &&
-    row.slice(0, 4).every(Number.isFinite) && row[0] <= now &&
+    row.slice(0, 3).every(Number.isFinite) && row[0] <= now &&
     Math.abs(row[1]) <= 180 && Math.abs(row[2]) <= 90)
     .sort((a, b) => a[0] - b[0]).slice(-1500);
+  let height = ordered.find((row) => Number.isFinite(row[3]))?.[3] ?? 0;
   const legs = [];
   let leg = [];
-  for (const row of ordered) {
+  for (let row of ordered) {
+    if (Number.isFinite(row[3])) height = row[3];
+    else (row = row.slice())[3] = height;
     const last = leg.at(-1);
     if (last) {
       const elapsed = row[0] - last[0];
       if (elapsed < 1) continue;
       const distance = distanceKm({ lon: last[1], lat: last[2] }, { lon: row[1], lat: row[2] });
-      if (elapsed > 240 || distance > elapsed * 0.43 + 0.3) {
+      if (elapsed > TRACK_GAP_S || distance > elapsed * 0.43 + 0.3) {
         if (leg.length > 1) legs.push(leg);
         leg = [];
       } else if (distance < 0.015 && Math.abs(last[3] - row[3]) < 10) {
@@ -62,6 +71,36 @@ export function flownLegs(rows, now) {
   }
   if (leg.length) legs.push(leg);
   return legs.slice(-12);
+}
+
+// The estimated route as [lon, lat, height, ...]: the great circle from the departure airport through the
+// aircraft to the destination. It holds the aircraft's height and comes down only near the airports, over
+// the first and last CLIMB_KM like a real climb and descent. Two legs sloping straight from sea level stayed
+// so low for hundreds of kilometres that hills and plateaus hid stretches of them, breaking the line.
+const CLIMB_KM = 220;
+export function routeLine(from, here, to, height) {
+  const out = [];
+  const ease = (x) => Math.sin(Math.min(1, Math.max(0, x)) * Math.PI / 2);
+  const leg = (a, b, airportFirst, first) => {
+    const w = angle(a, b);
+    const km = (w * R) / 1000;
+    const steps = w < 1e-7 ? 1 : Math.max(2, Math.min(60, Math.ceil(km / 60)));
+    const climb = Math.max(1e-3, Math.min(CLIMB_KM, km));
+    for (let i = first ? 0 : 1; i <= steps; i++) {
+      const f = i / steps;
+      let v = b;
+      if (w >= 1e-7 && i < steps) {
+        const sa = Math.sin((1 - f) * w) / Math.sin(w), sb = Math.sin(f * w) / Math.sin(w);
+        v = [a[0] * sa + b[0] * sb, a[1] * sa + b[1] * sb, a[2] * sa + b[2] * sb];
+      } else if (i === 0) v = a;
+      const fromAirport = (airportFirst ? f : 1 - f) * km;
+      out.push(...lonLatOf(v), height * ease(fromAirport / climb));
+    }
+  };
+  const u = unit(here[0], here[1]);
+  leg(from, u, true, true);
+  leg(u, to, false, false);
+  return out;
 }
 
 export function fixIsBehind(fix, here, heading) {
@@ -220,12 +259,9 @@ export function createAir(earth, layers, { api, say }) {
       name, show: !replaying && !follow,
       polyline: {
         positions: livePositions ?? Cesium.Cartesian3.fromDegreesArrayHeights(coordinates),
-        width: 3,
-        material: new Cesium.PolylineOutlineMaterialProperty({
-          color: Cesium.Color.fromCssColorString(ACCENT),
-          outlineColor: Cesium.Color.fromCssColorString("#301d09"),
-          outlineWidth: 1,
-        }),
+        // A slim solid line: three pixels with a dark outline read heavier than the aircraft it follows.
+        width: 2,
+        material: Cesium.Color.fromCssColorString(ACCENT).withAlpha(0.92),
       },
     }));
     scene.requestRender();
@@ -279,15 +315,18 @@ export function createAir(earth, layers, { api, say }) {
     // The airports describe an estimate, not a track. Join two geodesic
     // legs at the actual moving symbol, including its displayed altitude.
     const p = feature.properties;
+    const key = keyOf(feature);
+    const planeNow = () => {
+      const item = byLayer.get(layerId)?.planes.get(key);
+      return item ? positionAt(item.plane, document.timeline.currentTime ?? performance.now()) : null;
+    };
     if (planeFrom(feature).route) {
-      const key = keyOf(feature);
-      const from = Cesium.Cartesian3.fromDegrees(p._from_lon, p._from_lat);
-      const to = Cesium.Cartesian3.fromDegrees(p._to_lon, p._to_lat);
+      const from = unit(p._from_lon, p._from_lat);
+      const to = unit(p._to_lon, p._to_lat);
       const positions = new Cesium.CallbackProperty(() => {
-        const item = byLayer.get(layerId)?.planes.get(key);
-        if (!item) return [];
-        const [lon, lat, alt] = positionAt(item.plane, document.timeline.currentTime ?? performance.now());
-        return [from, Cesium.Cartesian3.fromDegrees(lon, lat, alt * exaggeration), to];
+        const here = planeNow();
+        if (!here) return [];
+        return Cesium.Cartesian3.fromDegreesArrayHeights(routeLine(from, here, to, here[2] * exaggeration));
       }, false);
       addSelectedPath("Estimated flight route", null, positions);
       return;
@@ -300,10 +339,25 @@ export function createAir(earth, layers, { api, say }) {
     try {
       const data = await getJSON(`${api}/aircraft/${hex}/track`, { signal: request.signal });
       if (selectedTrackRequest !== request) return;
-      for (const leg of flownLegs(data.path ?? [], Date.now() / 1000)) {
-        if (leg.length < 2) continue;
-        addSelectedPath("Reported flight track", leg.flatMap((row) => [row[1], row[2], row[3]]));
-      }
+      const now = Date.now() / 1000;
+      const legs = flownLegs(data.path ?? [], now);
+      legs.forEach((leg, index) => {
+        const coordinates = leg.flatMap((row) => [row[1], row[2], row[3] * exaggeration]);
+        const fix = leg.at(-1);
+        // The newest fix can be up to 15 minutes old: carry the last leg on to the moving aircraft, so the
+        // line meets it instead of stopping short. A fix the aircraft is not yet past is left as it is.
+        if (index === legs.length - 1 && now - fix[0] <= TRACK_GAP_S) {
+          const base = Cesium.Cartesian3.fromDegreesArrayHeights(coordinates);
+          const positions = new Cesium.CallbackProperty(() => {
+            const here = planeNow();
+            if (!here || !fixIsBehind(fix, here, byLayer.get(layerId)?.planes.get(key)?.plane.track)) return base;
+            return [...base, Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration)];
+          }, false);
+          if (base.length > 1 || planeNow()) addSelectedPath("Reported flight track", null, positions);
+        } else if (leg.length > 1) {
+          addSelectedPath("Reported flight track", coordinates);
+        }
+      });
     } catch { /* The icon still shows when the track feed is unavailable. */ }
   }
 

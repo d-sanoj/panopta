@@ -289,13 +289,14 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       // (A ground track lifted to one height never closes: the Earth turns ~24° under a low orbit.)
       if (Array.isArray(data.ring) && data.ring.length > 2) {
         ringLines = scene.primitives.add(new Cesium.PolylineCollection());
+        ringMarks = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
         const ringPositions = Cesium.Cartesian3.fromDegreesArrayHeights(data.ring.flat());
         ringLines.add({
           positions: ringPositions,
           width: 2.5,
           material: Cesium.Material.fromType("PolylineGlow", { color, glowPower: 0.25 }),
         });
-        addChevrons(ringLines, ringPositions, 8, color, 1.6);
+        addChevrons(ringMarks, ringPositions, 8, regimeColor(km), 0.85, 10);
         ringEpoch = Number(data.ring_epoch) * 1000;
         turnRing();
       }
@@ -342,44 +343,40 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   }
   let lastSwath = null;
 
-  // Direction of travel on a ring: small, slim chevrons pointing the way the satellite goes (the samples
-  // run forward in time). Sized to the ring (0.8% of its circumference) so they read at any orbit height
-  // without crowding it, and a little softer than the ring itself.
-  function addChevrons(collection, positions, count, color, width = 1.4) {
+  // Direction of travel on a ring: small arrowheads pointing the way the satellite goes (the samples run
+  // forward in time; checked against SGP4 for prograde, polar and sun-synchronous orbits). They are screen
+  // sized billboards turned along the ring, so they stay small and crisp from a whole-sky view down to a
+  // close orbit, where arrows drawn into the scene at a share of the ring grew to hundreds of kilometres.
+  function addChevrons(marks, positions, count, css, alpha = 0.85, size = 10) {
     const n = positions.length;
     if (n < 8) return;
-    let length = 0;
-    for (let i = 1; i < n; i++) length += Cesium.Cartesian3.distance(positions[i - 1], positions[i]);
-    const size = length * 0.008;
-    const forward = new Cesium.Cartesian3(), up = new Cesium.Cartesian3(), side = new Cesium.Cartesian3();
+    const image = icons.travelMark(css, size);
+    const color = Cesium.Color.WHITE.withAlpha(alpha);
     for (let k = 0; k < count; k++) {
       const i = Math.max(1, Math.min(n - 2, Math.round(((k + 0.5) / count) * (n - 1))));
-      const p = positions[i];
-      Cesium.Cartesian3.normalize(Cesium.Cartesian3.subtract(positions[i + 1], positions[i - 1], forward), forward);
-      Cesium.Cartesian3.normalize(p, up);
-      Cesium.Cartesian3.normalize(Cesium.Cartesian3.cross(forward, up, side), side);
-      const tip = Cesium.Cartesian3.add(p, Cesium.Cartesian3.multiplyByScalar(forward, size * 0.5, new Cesium.Cartesian3()), new Cesium.Cartesian3());
-      const back = Cesium.Cartesian3.subtract(p, Cesium.Cartesian3.multiplyByScalar(forward, size * 0.5, new Cesium.Cartesian3()), new Cesium.Cartesian3());
-      const arm = Cesium.Cartesian3.multiplyByScalar(side, size * 0.42, new Cesium.Cartesian3());
-      collection.add({
-        positions: [Cesium.Cartesian3.add(back, arm, new Cesium.Cartesian3()), tip, Cesium.Cartesian3.subtract(back, arm, new Cesium.Cartesian3())],
-        width, material: Cesium.Material.fromType("Color", { color: color.withAlpha(Math.min(color.alpha, 0.8)) }),
-      });
+      const forward = Cesium.Cartesian3.subtract(positions[i + 1], positions[i - 1], new Cesium.Cartesian3());
+      if (Cesium.Cartesian3.magnitude(forward) === 0) continue;
+      Cesium.Cartesian3.normalize(forward, forward);
+      // The arrowhead's tip is its top; an aligned axis turns the top along the ring as seen from the camera.
+      marks.add({ position: positions[i], image, width: size, height: size, alignedAxis: forward, color });
     }
   }
 
   // The Earth turns under the ring: an inertially fixed point moves west in Earth-fixed coordinates.
   const EARTH_RATE = 7.2921159e-5; // rad/s
   let ringLines = null;
+  let ringMarks = null;
   let ringEpoch = 0;
   function turnRing() {
     if (classRings) {
       const angle = -EARTH_RATE * ((clockNow() - classRings.epoch) / 1000);
       classRings.lines.modelMatrix = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.fromRotationZ(angle));
+      classRings.marks.modelMatrix = Cesium.Matrix4.clone(classRings.lines.modelMatrix);
     }
     if (!ringLines) return;
     const angle = -EARTH_RATE * ((clockNow() - ringEpoch) / 1000);
     ringLines.modelMatrix = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.fromRotationZ(angle));
+    if (ringMarks) ringMarks.modelMatrix = Cesium.Matrix4.clone(ringLines.modelMatrix);
   }
 
   // Every orbit of a class at once (all GPS, all weather satellites...): the shape of the constellation,
@@ -394,14 +391,16 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     const data = await getJSON(`${api}/satellites/rings?layer=${encodeURIComponent(layerId)}${at}`, { signal: request.controller.signal });
     if (classRequest !== request) return null;
     const lines = scene.primitives.add(new Cesium.PolylineCollection());
+    const marks = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
     const many = data.rings.length > 80;
     for (const ring of data.rings) {
-      const color = Cesium.Color.fromCssColorString(regimeColor(ring.alt_km));
+      const css = regimeColor(ring.alt_km);
+      const color = Cesium.Color.fromCssColorString(css);
       const positions = Cesium.Cartesian3.fromDegreesArrayHeights(ring.points);
       lines.add({ positions, width: 1, material: Cesium.Material.fromType("Color", { color: color.withAlpha(many ? 0.28 : 0.5) }) });
-      addChevrons(lines, positions, many ? 1 : 3, color.withAlpha(many ? 0.45 : 0.7), 1);
+      addChevrons(marks, positions, many ? 1 : 3, css, many ? 0.5 : 0.75, 8);
     }
-    classRings = { layerId, lines, epoch: Number(data.epoch) * 1000, total: data.total, shown: data.rings.length };
+    classRings = { layerId, lines, marks, epoch: Number(data.epoch) * 1000, total: data.total, shown: data.rings.length };
     turnRing();
     scene.requestRender();
     return { total: data.total, shown: data.rings.length };
@@ -409,7 +408,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   function clearClassRings() {
     classRequest?.controller.abort();
     classRequest = null;
-    if (classRings) scene.primitives.remove(classRings.lines);
+    if (classRings) { scene.primitives.remove(classRings.lines); scene.primitives.remove(classRings.marks); }
     classRings = null;
     scene.requestRender();
   }
@@ -488,7 +487,9 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   function clearOrbit() {
     hideSatelliteModel();
     if (ringLines) scene.primitives.remove(ringLines);
+    if (ringMarks) scene.primitives.remove(ringMarks);
     ringLines = null;
+    ringMarks = null;
     lastSwath = null;
     orbitRequest?.abort();
     orbitRequest = null;
