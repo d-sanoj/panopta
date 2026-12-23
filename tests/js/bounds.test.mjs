@@ -17,7 +17,7 @@ test("points on both sides of the date line make a small box across it", () => {
   assert.deepEqual(padded([-170, -10, 170, 10], 0.15).filter((_, i) => i % 2 === 0), [-180, 180]);
 });
 
-// The laptop screen the India and Japan request was made on: sidebar, assistant, results, the bars above and below.
+// The laptop screen the India and Japan request was made on: sidebar, connection panel, results, the bars above and below.
 const SCREEN = { width: 1440, height: 900, focal: 720 / Math.tan(Math.PI / 6),
   panels: [{ left: 10, top: 56, right: 327, bottom: 862 }, { left: 339, top: 56, right: 697, bottom: 471 }, { left: 1056, top: 56, right: 1428, bottom: 427 },
     { left: 0, top: 0, right: 1440, bottom: 50 }, { left: 648, top: 783, right: 1086, bottom: 825 }] };

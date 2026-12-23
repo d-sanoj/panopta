@@ -11,7 +11,6 @@ from app.models.globe import GlobeConfiguration
 from app.services.feeds import more
 from app.services.globe import get_globe_configuration
 from app.services import key_store
-from app.services import model
 from app.services.keys import key_status
 
 router = APIRouter(prefix=API_PREFIX, tags=["Globe"])
@@ -86,9 +85,8 @@ async def save_key(request: Request, name: KeyName, body: KeyValue) -> dict:
         raise HTTPException(422, str(error)) from error
     except OSError as error:
         raise HTTPException(500, "The .env file could not be written.") from error
-    in_use = model.use_key(name, body.value.strip())
     return {"name": name, "configured": bool(body.value.strip()),
-            "message": "Saved to .env and in use now." if in_use else "Saved to .env. Restart the server so every feature picks it up."}
+            "message": "Saved to .env. Restart the server so every feature picks it up."}
 
 
 @router.post("/keys/{name}/test", summary="Check a key with its provider (the pasted value, else the saved one). Local machine only.")

@@ -2,7 +2,7 @@
 
 The person asks their map to share control and reads out a short code. Whoever has the code can exchange it, once and
 within five minutes, for a handle that works for half an hour on that one map. Commands are calls of
-the assistant's own tools, checked against their schemas, never code. Each carries a request ID, so a repeated command is answered from its first run. The map reports what it did,
+the map's tools (map_tools.py), checked against their schemas, never code. Each carries a request ID, so a repeated command is answered from its first run. The map reports what it did,
 and that report, not the sending, is the answer. Codes and handles travel in request bodies, so no log has them.
 """
 
@@ -31,6 +31,7 @@ class Session:
     answers: OrderedDict = field(default_factory=OrderedDict)  # request ID -> (what was asked, its future)
     handle: str | None = None
     until: float = 0
+    waiting: bool = False  # the page is asking for its next command now
 
 
 class Live:
@@ -70,6 +71,7 @@ class Live:
             self.guesses.append(now)
             raise CapabilityError("expired", "That code is not valid. Ask the person at the map to share it again for a new one.")
         session.handle, session.until = token_urlsafe(24), now + HANDLE_SECONDS
+        self._wake(session)
         return {"connection": session.handle, "seconds": HANDLE_SECONDS}
 
     def _held(self, handle):
@@ -81,7 +83,14 @@ class Live:
     def release(self, handle):
         session = self._held(handle)
         session.handle = None
+        self._wake(session)
         return {"disconnected": True}
+
+    @staticmethod
+    def _wake(session):
+        """End the page's wait, so it hears at once that an app came or went."""
+        if session.waiting and session.queue.empty():
+            session.queue.put_nowait(None)
 
     async def run(self, handle, request_id, command):
         """Send one command and wait for what the map says it did."""
@@ -109,12 +118,13 @@ class Live:
     async def next(self, key):
         """The page's next command, or nothing after a while."""
         session = self._session(key)
+        session.waiting = True
         try:
             return await asyncio.wait_for(session.queue.get(), WAIT_SECONDS)
         except TimeoutError:
             return None
         finally:
-            session.seen = monotonic()
+            session.waiting, session.seen = False, monotonic()
 
     def report(self, key, request_id, result):
         session = self._session(key)
@@ -123,6 +133,11 @@ class Live:
             raise CapabilityError("unknown", "No command has that request_id.")
         if not answer.done():
             answer.set_result(result)
+
+    def connected(self, key):
+        """Whether an app holds a handle for this map now, so the page can say so."""
+        session = self.sessions.get(key)
+        return bool(session and session.handle and session.until > monotonic())
 
     def _session(self, key):
         session = self.sessions.get(key)

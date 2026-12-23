@@ -1,21 +1,18 @@
-// The assistant's tools (services/agent.py describes them to the model), carried out on this page. Ask, live voice and a
-// connected app all come through `call`. Each tool does one plain thing and says what really happened, with counts and
-// ids the model can go on with. One that cannot do something says why and what would work; nothing here guesses what
-// was meant or changes what was asked.
+// The tools a connected AI app has on this map (services/map_tools.py describes them to it), carried out on this page.
+// Each tool does one plain thing and says what really happened, with counts and ids the app can go on with. One that
+// cannot do something says why and what would work; nothing here guesses what was meant or changes what was asked.
 //
-// Finding never draws and drawing never moves the camera. The rows of a result stay here in full; the model gets the
+// Finding never draws and drawing never moves the camera. The rows of a result stay here in full; the app gets the
 // count, the first few and an id, so a question about 16,000 satellites costs no more than one about two earthquakes.
 
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
-import { clip } from "./code-runner.js";
-import { chart } from "./figure.js";
 import { rowKey } from "./globe-results.js";
 import { BY_ID, CONTROLS } from "./control-catalog.js";
 
 const KEEP_RESULTS = 30, ROWS_SAID = 10, FIELDS_SAID = 14;
 const QUIET_FIELDS = new Set(["url", "image", "image_url", "stream", "stream_url", "icon", "observation_id", "source_layer", "in_areas", "areas"]);
 
-/** An error the model can act on. */
+/** An error the app can act on. */
 export class ToolError extends Error {}
 
 // Actions that answer something and also fly there. Asked for the weather in Delhi, nobody asked to go to Delhi.
@@ -145,7 +142,7 @@ export function rank(query, entries, most = 12, { spread = false } = {}) {
 
 const tidy = (value) => (typeof value === "number" ? (Number.isInteger(value) ? value : Number(value.toFixed(Math.abs(value) < 1 ? 4 : 3))) : typeof value === "string" && value.length > 90 ? `${value.slice(0, 89)}…` : value);
 
-/** One row as the model reads it: its number, name, place and plain values. Links and inner ids stay behind. */
+/** One row as the app reads it: its number, name, place and plain values. Links and inner ids stay behind. */
 export function brief(item, number, fields = null) {
   const row = { n: number, title: tidy(item.title) };
   const keys = fields ?? Object.keys(item).filter((key) => !QUIET_FIELDS.has(key) && key !== "title" && key !== "lat" && key !== "lon").slice(0, FIELDS_SAID);
@@ -154,11 +151,58 @@ export function brief(item, number, fields = null) {
   return row;
 }
 
+/** Any value cut down to what a message can carry, saying what was left out. */
+export function clip(value, most = 6000) {
+  const text = JSON.stringify(value ?? null);
+  if (text.length <= most) return value ?? null;
+  if (Array.isArray(value)) {
+    const kept = [];
+    let used = 2;
+    for (const one of value) { const size = JSON.stringify(one ?? null).length + 1; if (used + size > most - 80) break; used += size; kept.push(one); }
+    if (kept.length) return { first: kept, left_out: value.length - kept.length };
+  }
+  // A tool's answer keeps its form: its longest lists lose entries from the end, never the counts and ids around them.
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const kept = Object.fromEntries(Object.entries(value).map(([key, one]) => [key, Array.isArray(one) ? [...one] : one])), cut = {};
+    const size = (key) => JSON.stringify(kept[key]).length;
+    while (JSON.stringify(kept).length > most - 120) {
+      const key = Object.keys(kept).filter((one) => Array.isArray(kept[one]) && kept[one].length > 1).sort((a, b) => size(b) - size(a))[0];
+      if (!key) break;
+      const gone = Math.ceil(kept[key].length / 8);
+      kept[key].splice(-gone);
+      cut[key] = (cut[key] ?? 0) + gone;
+    }
+    if (Object.keys(cut).length) kept.left_out_here = cut;
+    if (JSON.stringify(kept).length <= most) return kept;
+  }
+  return { shortened: `${text.slice(0, most - 100)}…`, characters: text.length };
+}
+
+/** What one call is doing, in a few plain words, for the list of steps. */
+export function stepText(name, args = {}, titleOf = () => null) {
+  const called = (id, row) => titleOf(id, row) ?? `${id}${row ? ` number ${row}` : ""}`;
+  const places = (list) => [list].flat().filter(Boolean).map((area) => area?.place ?? (area?.result && called(area.result, area.item)) ?? (area?.view ? "the view" : area?.pointer ? "the pointer" : area?.polygon || area?.lat != null ? "an area" : typeof area === "string" ? area : "")).filter(Boolean).slice(0, 3).join(", ");
+  const said = {
+    look_at_map: () => "Look at the map",
+    find_capability: () => `Look for “${args.about ?? ""}”`,
+    describe_layer: () => `Read what ${args.layer} holds`,
+    query_data: () => `Search ${args.name ? `${args.layer} for ${args.name}` : args.layer}${places(args.areas) ? ` in ${places(args.areas)}` : ""}${args.rank?.by ? `, ${args.rank.order === "asc" ? "lowest" : "highest"} ${String(args.rank.by).replaceAll("_", " ")} first` : ""}`,
+    read_rows: () => `Read more of ${called(args.result)}`,
+    show_results: () => `Show ${[args.results].flat().map((id) => called(id)).join(" and ")} on the globe`,
+    draw: () => `Draw ${args.title ?? ""}`,
+    move_camera: () => `Go to ${args.place ?? (args.result ? called(args.result, args.item) : args.motion?.replaceAll("_", " ") ?? `${args.lat}, ${args.lon}`)}`,
+    follow: () => (args.stop ? "Stop following" : `Follow ${called(args.result, args.item ?? 1)}`),
+    set_layer: () => `${args.on === false ? "Turn off" : args.on ? "Turn on" : "Change"} ${args.layer}`,
+    use_capability: () => `Use ${String(args.name ?? "").replaceAll("_", " ")}`,
+    remove: () => `Remove ${titleOf(args.what) ?? String(args.what ?? "").replaceAll("_", " ")}`,
+  }[name];
+  return (said ? said() : name).replace(/\s+/g, " ").trim().slice(0, 110);
+}
+
 /** `globe` is globe-results.js; `canvas`, `dispatcher`, `workspace` and `layers` are the app's. */
-export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher, workspace, earth, results: panel, context, pointer, showFigure, runner = null, onEvidence = () => {} }) {
+export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, workspace, earth, results: panel, context, pointer }) {
   const kept = new Map(); // result id → set
-  const pictures = new Map();
-  let serial = 0, drawn = 0, shots = 0;
+  let serial = 0, drawn = 0;
 
   const name = (id) => layers.state(id)?.layer.name ?? id;
 
@@ -301,7 +345,6 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
     if (!called && !body.limit) body.map_selection = true;
     const found = await getJSON(`${api}/capabilities/query_layer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
     signal?.throwIfAborted();
-    onEvidence(found);
     // Where the person happens to look is not a place anything was measured from.
     if (!filled?.some((area) => area.radius_km) && rank?.by !== "distance_km") for (const feature of found.features ?? []) delete feature.distance_km;
     const set = globe.keep(found, layer, called ? String(called) : describe(found, layer, { limit: most, sort: rank?.by, hours: rest.last_hours }));
@@ -340,7 +383,7 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
         : `Not changed by this search. show_results with ${id} shows exactly these.` } : {}),
     };
   }
-  // A comparison is always about a number, also when the model wrote it as text.
+  // A comparison is always about a number, also when the app wrote it as text.
   const numeric = (rule) => {
     const one = (value) => ([">", ">=", "<", "<=", "between"].includes(rule.op) && typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : value);
     return { ...rule, value: Array.isArray(rule.value) ? rule.value.map(one) : one(rule.value) };
@@ -352,7 +395,7 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
 
   /** A layer by the name that means only it. "satellites" means every satellite, so the layer with that id, which holds
    *  the brightest, goes by another one. */
-  let wholes = {}, told = [];
+  let wholes = {};
   const callName = (id, whole = {}) => (whole[id] ? Object.keys(whole).find((key) => whole[key] === id) ?? id : id);
 
   /** Well-known places called this. A place is in no layer list, so "Apple Park" would otherwise look like nothing at all. */
@@ -408,7 +451,7 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
       const others = (await closest(String(about ?? ""), signal, { most: 5, without: kind })).filter((line) => !/^(place|tool) /.test(line)).slice(0, 3);
       if (others.length) out.other_kinds_that_fit = others;
     }
-    if (!Object.values(out).some((list) => list.length)) return { found: "Nothing by those words. Try other ones, or build it with draw or run_code." };
+    if (!Object.values(out).some((list) => list.length)) return { found: "Nothing by those words. Try other ones, or build it with draw." };
     return out;
   }
 
@@ -447,10 +490,6 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
 
   async function settle({ at: where, ...mark }, at, signal) {
     const spec = { ...mark };
-    if (mark.picture) {
-      if (!pictures.has(mark.picture)) throw new ToolError(`There is no picture ${mark.picture}. Make it in run_code with panopta.picture(canvas).`);
-      spec.image = pictures.get(mark.picture);
-    }
     if (mark.type === "image" && mark.bbox) return spec;
     const found = [];
     for (const one of where) found.push(await whereIs(one, at, mark, signal));
@@ -534,24 +573,10 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
       return { on_globe: there.map((set) => ({ result: keep(set), what: set.name, count: set.items.length, ...(set.result.matched > set.items.length ? { of_all_matched: set.result.matched } : {}) })), ...(empty.length ? { empty } : {}), in_view_now: inView(full.flatMap((set) => set.items)), camera: "left where the person has it" };
     },
     draw,
-    async show_figure({ title, chart: values, svg, description }) {
-      if (!values === !svg) throw new ToolError("Give either chart or svg.");
-      if (svg && !description) throw new ToolError("Describe the picture in words too, for people who cannot see it.");
-      const made = values ? chart(values) : { svg, text: description };
-      await showFigure({ title, svg: made.svg, description: description ?? made.text });
-      return { shown: title };
-    },
-    async run_code({ code }, { signal, inside, said, wants }) {
-      if (inside || !runner) throw new ToolError("Code cannot be run here.");
-      return clip(await runner(code, signal, { said, wants }), 9000);
-    },
-    async move_camera({ place: called, view, result: given, item: row, lat, lon, height_km: high, motion, asked_with: asked, those_words_ask: kind }, { signal, said, wants }) {
-      // The view is the person's. Whether they asked for it to change is read from what they really wrote: by the model
-      // asked about nothing else, or, where there is none to ask, from the words given as theirs.
+    async move_camera({ place: called, view, result: given, item: row, lat, lon, height_km: high, motion, those_words_ask: kind }, { signal }) {
       const meant = given ? null : asResult(called), id = given ?? meant?.result, item = row ?? meant?.item, place = meant ? null : called;
-      const stays = "so the view stays as it is, whatever words this is called with. Put things on the globe, tell the person where they are, and offer to take them there.";
-      if (kind.startsWith("to show") || (wants && !(await wants()))) throw new ToolError(`This request does not ask for the view to move, ${stays}`);
-      if (!wants && said && !said.some((text) => words(asked).length && words(text).join(" ").includes(words(asked).join(" ")))) throw new ToolError(`The person did not say "${asked}", ${stays}`);
+      // The view is the person's: it moves only when their own words ask for that.
+      if (kind.startsWith("to show")) throw new ToolError("This request does not ask for the view to move, so the view stays as it is, whatever words this is called with. Put things on the globe, tell the person where they are, and offer to take them there.");
       // The answer waits for the camera, so what it says is in view really is.
       const arrived = async (answer) => {
         let late;
@@ -635,7 +660,7 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
     return seen ? `${seen} of ${points.length}` : "none: they are on another part of the globe. Say where, and offer to take the person there";
   }
 
-  /** What the model starts from: names, counts and ids, never whole tables. */
+  /** What the app starts from: names, counts and ids, never whole tables. */
   function state() {
     const now = context(), focus = globe.focus, there = globe.shown;
     // Something the person clicked gets an id like any other result, so "follow this" has something to name.
@@ -647,52 +672,23 @@ export function createAgentTools({ api, specs, globe, canvas, layers, dispatcher
       results_newest_first: [...kept].slice(-8).reverse().map(([id, set]) => ({ id, what: set.name, count: set.items.length, ...(there.includes(set) ? { on_globe: true } : {}), first: set.items.slice(0, 3).map((item) => item.title) })),
       ...((latest) => (latest ? { last_change: { was: latest.name, ...(latest.back ? { 'remove "last_change" brings back': latest.back } : {}) } } : {}))(workspace.latest?.()),
       drawings: canvas.list(), selected: clicked, pointer: now.pointer, following: now.following_flight, route: now.route, last_place: now.last_place?.name,
-      voice: now.voice,
     }).filter(([, value]) => value != null && !(Array.isArray(value) && !value.length)));
   }
 
   return {
-    state, closest,
-    /** The names the server gives things, read before the first look at the map. */
-    async ready() { const { whole, tools } = await specs(); wholes = whole ?? {}; told = tools; },
-    /** The call in a text that is nothing but one: "look_at_map", or "remove everything" where the tool needs one text. */
-    written(text) {
-      const [, name, rest] = /^\W*(?:tool\s+)?([a-z_]+)\b[\s:("']*([\w# -]{0,40}?)\W*$/.exec(text) ?? [], about = told.find((one) => one.name === name);
-      if (!about) return null;
-      const [key, more] = about.parameters?.required ?? [], takes = key && !more && about.parameters.properties[key]?.type === "string";
-      return rest ? (takes && rest.split(/\s+/).length < 3 ? { name, arguments: { [key]: rest } } : null) : { name, arguments: {} };
-    },
-    names: () => Object.keys(TOOLS),
+    /** What is on the map now. The names the server gives things are read first, once. */
+    async look() { wholes = (await specs()).whole ?? {}; return state(); },
     /** What an id stands for, in words the person knows. */
     titleOf: (id, row = null) => (row && kept.get(id)?.items[row - 1]?.title) || kept.get(id)?.name || canvas.get(id)?.title || null,
-    /** Run one tool. `schemas` come from the server, so what the model was told and what is accepted are the same. */
-    async call(tool, given, { signal, inside = false, without = [], said = null, wants = null } = {}) {
-      const { tools } = await specs();
+    /** Run one tool. The schemas come from the server, so what the app was told and what is accepted are the same. */
+    async call(tool, given, { signal } = {}) {
+      const { tools, whole } = await specs();
+      wholes = whole ?? {};
       const about = tools.find((one) => one.name === tool);
-      if (!about || !Object.hasOwn(TOOLS, tool) || without.includes(tool)) throw new ToolError(`There is no tool called ${tool}. There are: ${tools.map((one) => one.name).filter((one) => !without.includes(one)).join(", ")}.`);
-      if (given?._unreadable) throw new ToolError("The arguments were not valid JSON. Send them again.");
+      if (!about || !Object.hasOwn(TOOLS, tool)) throw new ToolError(`There is no tool called ${tool}. There are: ${tools.map((one) => one.name).join(", ")}.`);
       signal?.throwIfAborted();
       if (tool === "draw" && Array.isArray(given?.marks)) given = { ...given, marks: given.marks.map(sameMeaning) };
-      return TOOLS[tool](fit(about.parameters, given ?? {}), { signal, inside, said, wants });
+      return TOOLS[tool](fit(about.parameters, given ?? {}), { signal });
     },
-    rows({ result: id, start = 0, count = 5000 }) {
-      return result(id).items.slice(start, start + Math.min(5000, count)).map((item) => {
-        const spot = globe.spot(item);
-        return { ...Object.fromEntries(Object.entries(item).filter(([, value]) => typeof value !== "object")), lon: spot.lon ?? item.lon, lat: spot.lat ?? item.lat };
-      });
-    },
-    picture(bytes) {
-      const png = new Uint8Array(bytes);
-      if (![137, 80, 78, 71].every((value, at) => png[at] === value)) throw new Error("That is not a picture.");
-      let text = "";
-      for (let at = 0; at < png.length; at += 32768) text += String.fromCharCode(...png.subarray(at, at + 32768));
-      const id = `p${++shots}`;
-      pictures.set(id, `data:image/png;base64,${btoa(text)}`);
-      if (pictures.size > 20) pictures.delete(pictures.keys().next().value);
-      return id;
-    },
-    set runner(next) { runner = next; },
-    /** A new conversation: ids start again and the drawings go. */
-    reset() { kept.clear(); pictures.clear(); canvas.clear(); serial = drawn = shots = 0; },
   };
 }

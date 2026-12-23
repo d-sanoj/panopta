@@ -58,7 +58,7 @@ export function edgeOf([west, south, east, north]) {
 /**
  * Where a camera looking straight down, north up, sees these points ([lon, lat]) between the panels:
  * { lon, lat, height }, from the clearing that lets it come closest. Places too far apart for any one clearing
- * (India and Japan beside an open assistant) get the view that keeps the most of them clear of the panels. Null when
+ * (India and Japan beside an open panel) get the view that keeps the most of them clear of the panels. Null when
  * they go round the globe. `focal` is the distance to the picture plane in pixels.
  */
 export function viewOf(points, { width, height, focal, panels = [] }) {

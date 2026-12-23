@@ -424,7 +424,7 @@ export function createSidebar({ layers, smart, ui }) {
   // The icons come in once their shapes have loaded; until then rows show a coloured dot.
   layers.glyphs().then(paintAll);
 
-  // For the assistant: show the list, or one of its tools, and hand back how to undo it.
+  // For a connected app: show the list, or one of its tools, and hand back how to undo it.
   function openList(id = null) {
     const before = { pane: dock.pane, expanded, query };
     query = search.value = "";

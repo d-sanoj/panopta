@@ -31,8 +31,8 @@ function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight,
     slot.billboard.translucencyByDistance = slot.originalFade;
   }
 
-  // Only touch the bounded pool of nearby models. Leave icon colours and
-  // spotlight opacity alone, and never hide an icon before its mesh is ready.
+  // Only touch the bounded pool of nearby models. Leave icon colours
+  // alone, and never hide an icon before its mesh is ready.
   const iconFade = new Cesium.NearFarScalar(range * 0.65, 0, range, 1);
   scene.preRender.addEventListener(() => {
     for (const slot of slots) {

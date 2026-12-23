@@ -31,10 +31,10 @@ def test_no_browser_module_uses_the_removed_code():
             assert name not in text, (module.name, name)
 
 
-def test_the_assistant_has_no_director_or_stories():
-    from app.services.feeds.premium import TOOLS
+def test_no_director_or_stories_action_is_offered():
+    from app.services.map_tools import ACTIONS
 
-    names = [tool[0] for tool in TOOLS]
+    names = [action[0] for action in ACTIONS]
     assert "director" not in names
-    panels = next(tool for tool in TOOLS if tool[0] == "open_panel")[2]["panel"]["enum"]
+    panels = next(action for action in ACTIONS if action[0] == "open_panel")[2]["panel"]["enum"]
     assert "director" not in panels and "stories" not in panels

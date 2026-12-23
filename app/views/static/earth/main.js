@@ -34,7 +34,8 @@ import { openFacingVisitor } from "./startview.js";
 import { createTimeMachine } from "./timemachine.js";
 import { createScenes } from "./scenes.js";
 import { createUI, say } from "./ui.js";
-import { createAssistant } from "./assistant.js";
+import { createConnect } from "./connect.js";
+import { createMapControl } from "./map-control.js";
 import { createResults } from "./results.js";
 import { createViewshed } from "./viewshed.js";
 import { createAnnotations } from "./annotations.js";
@@ -208,7 +209,7 @@ async function boot() {
       // Searches and the selection need their layers' data, so they come back once it has loaded.
       for (const spec of Array.isArray(data.filters) ? data.filters.slice(0, 12) : []) {
         if (typeof spec?.id !== "string") continue;
-        try { await assistant.restoreFilter(spec); } catch (error) { say(`A saved search could not be restored: ${error.message}`); }
+        try { await control.restoreFilter(spec); } catch (error) { say(`A saved search could not be restored: ${error.message}`); }
       }
       if (data.selection) restoreSelection(data.selection).catch(() => say("The selected item in this link is no longer in the data."));
     },
@@ -227,7 +228,11 @@ async function boot() {
       select({ layer, feature, kind, key });
     } });
   const results = createResults(earth, { layers, air, select: (target) => select(target) });
-  const assistant = createAssistant({ earth, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say });
+  // What a connected AI app can do here, and the star button that lets one in.
+  let connect = null;
+  const control = createMapControl({ earth, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say, onDrawing: (change) => connect.listDrawing(change) });
+  connect = createConnect(control, { api, earth });
+  ui.search.onAddress(control.placemarks.mark);
   await Promise.resolve(); // Let the splash expose the layer setup stage before switching to the map.
   bootSequence.stage("view");
   // The opening camera owns the visible-tile budget. Optional data and fleet models load when used.
@@ -601,14 +606,9 @@ async function boot() {
     if (info.current?.layerId === event.detail.id) info.close();
   });
 
-  // More actions for the assistant's code, from parts made after it.
-  assistant.extend({
-    clear_layers: () => { results.close({ restore: false }); for (const st of layers.active()) layers.setLayer(st.layer.id, false); },
-    military_context: () => { issTelemetry.close(); awareness.open(awarenessCentre(selected)); },
-    drone_check: () => droneCheck.checkAt(),
-    radio_tuner: () => radioTuner.open(),
-    sonar: ({ on } = {}) => (sonar.set(on === undefined ? !sonar.on : Boolean(on)) ? "Sonar on: contacts light up as the sweep passes." : "Sonar off."),
-    world_clock: ({ live, shift_minutes }) => {
+  // An action from a part made after the others.
+  control.extend({
+    world_clock: ({ live, shift_minutes = 0 }) => {
       if (live) { clock.goLive(); return t("Back to live time."); }
       clock.shift(shift_minutes * 60000);
       clockUI.open?.();
@@ -618,7 +618,7 @@ async function boot() {
   });
 
   const selection = /^#selection=([a-zA-Z0-9_-]{32})$/.exec(location.hash);
-  if (selection) openingView.then(() => assistant.openSelection(selection[1])).catch((error) => say(error.message));
+  if (selection) openingView.then(() => control.openSelection(selection[1])).catch((error) => say(error.message));
   const restored = await scenes.fromHash();
   const mesh = new URLSearchParams(location.search).get("mesh");
   if (!restored && mesh && config.city_meshes?.some((entry) => entry.id === mesh)) {
@@ -632,10 +632,10 @@ async function boot() {
   weather.useClock(clock);
   const flightHistory = createHistory(earth, clock, { api, air, say });
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
-  assistant.attach({ clock, clockUI });
+  control.attach({ clock, clockUI });
   const shortcuts = createShortcuts({ earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   // Handy from the browser console while developing.
-  window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, assistant, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
+  window.earth = { get ring() { return ring; }, earth, layers, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

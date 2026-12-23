@@ -22,7 +22,7 @@ Tiers 1, 2 and 3 are done (see HANDOFF "Parity"). Tier 3:
 - [x] 19 Keyless command bar
 - [x] 20 Radio tuner
 - [x] 21 CCTV calibration gizmo
-- [x] 23 Realtime voice (key-gated): session cap and idle hang-up
+- [x] 23 Realtime voice (removed December 22 with the built-in assistant)
 - [x] 24 Analyst queries
 - [x] 25 Data Library expansion
 - [x] 26 Scene data packs (own data only; removed December 22 with the Director)
@@ -78,7 +78,7 @@ Follow-ups:
 
 ## 1. Offline landmark search
 
-Famous places must resolve with no web request, so the assistant and the search bar never depend on
+Famous places must resolve with no web request, so connected apps and the search bar never depend on
 Photon or Nominatim being up.
 - [x] Build a bundled gazetteer of notable landmarks, campuses, airports, stadiums, parks, monuments,
       bridges, universities, from Wikidata (CC0) via its SPARQL endpoint or the QLever mirror: label, English
@@ -93,7 +93,7 @@ Photon or Nominatim being up.
   drops settlements by type name (but keeps anything with a landmark type such as "urban park"), and the
   search drops Wikidata copies of a bundled city or airport, so "Paris" frames the city and "DFW" lists once.
   `scripts/build_landmarks.py` retries QLever 429s; rerun it if the pack needs refreshing. The `landmark_search` smoke check
-  also covers the search box and the assistant's fly-to action.
+  also covers the search box and the fly-to action.
 
 ## 2. Keyless 3D buildings where OSM is thin (India, Africa, South America)
 
@@ -122,7 +122,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
       cameras and other layers. Hong Kong passed the integrated browser check.
 - [x] Bound Google tileset memory and preload destinations. Reuse a concurrent Google tileset load.
 - [ ] Owner: create a free Cesium ion account, put the token in `.env` as `CESIUM_ION_TOKEN`.
-- [ ] Then verify Photoreal in "Globe & 3D" at Hyderabad and Apple Park, and that the assistant's
+- [ ] Then verify Photoreal in "Globe & 3D" at Hyderabad and Apple Park, and that the action
       `toggle_photoreal` turns it on. Add bounded retries for failed tiles.
 
 ## 4. Annotations drawn on the globe
@@ -139,7 +139,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 - [x] Top bar Share action uses scene links (`scenes.js` since the Director was removed on December 22).
       Restore camera, layers, city mesh, optics and imagery dates.
 - [x] Extend the scene codec to restore feature selection and layer filters. Searches are saved as specs
-      (`layers.setFilter(id, keep, spec)`) and re-run by `assistant.restoreFilter`; the selection is matched
+      (`layers.setFilter(id, keep, spec)`) and re-run by `control.restoreFilter`; the selection is matched
       by ICAO/NORAD/MMSI/id/title, then by nearest same-titled feature.
 - [x] Stories with ordered scenes, captions, timed playback, local save, JSON import/export and links to
       individual chapters (removed December 22).
@@ -154,17 +154,8 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 
 ## 7. Realtime voice
 
-- [x] Optional OpenAI Realtime WebRTC, short-lived session credentials, captions and local map actions.
-      Browser contract tested with a simulated provider.
-- [x] Gemini Live over a WebSocket with a single-use, one-minute token (`POST /assistant/realtime/gemini`;
-      the key never reaches the browser), 16 kHz PCM capture in an AudioWorklet, 24 kHz playback with
-      barge-in, captions both ways, every assistant tool. Gemini is preferred when both keys are set.
-      Typing during a live session joins that conversation. Verified the protocol and tool calls from Python.
-- [ ] Live microphone test in a real browser (needs a person and a microphone).
-- [x] Pointing ("what's this?", "fly there"): the pointer's ground position and picked feature go into the
-      context.
-- [x] A cost meter: tokens and a list-price estimate per answer, totalled for the browser session
-      (`ASSISTANT_PRICE` overrides). Narration of results was already done by the action notes.
+Removed on December 22 with the rest of the built-in assistant. AI apps connect through MCP
+([how](CONNECT-AN-AI-APP.md)).
 
 ## 8. Cockpit mode
 
@@ -183,10 +174,10 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 ## 10. Languages
 
 - [x] Move every interface string to `app/views/static/earth/i18n/en.json`, add a locale picker, and ship at
-      least es, fr, de, hi, ja, zh-CN, ar (right-to-left). The assistant answers in the interface language.
+      least es, fr, de, hi, ja, zh-CN, ar (right-to-left).
       `scripts/extract_strings.py` rebuilds the catalogue and reports coverage;
       `scripts/translate_strings.py` fills gaps with Gemini and caches them in `i18n/<locale>.json`.
-      All 14 locales were complete on December 22 (1,378 strings each).
+      All 14 locales were complete on December 22 (1,257 strings each).
 
 ## 11. Rendering robustness
 
@@ -196,8 +187,8 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 
 ## 12. Tests
 
-- [ ] Browser checks that fail on this branch and also failed before the assistant work (December 2026), not looked into yet:
-      `concise_feature_and_flight_details`, `analyst_queries`, `street_view`,
+- [ ] Browser checks that fail on this branch and also failed before December 18, 2026, not looked into yet:
+      `concise_feature_and_flight_details`, `street_view`,
       `local_map_first_frame`, `zoom_floor`, `landmarks_positron_globe`. `flight_replay` needs worldwide positions at most
       six minutes apart, so it fails when the day's free OpenSky requests are nearly used up. `drone_airspace` needs the
       FAA's grid service.
@@ -233,10 +224,10 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 
 ## Done (for reference)
 
-- [x] Assistant place lookups with model coordinate hints; Photon + Nominatim in parallel; JSON errors only.
+- [x] Photon + Nominatim in parallel; JSON errors only.
 - [x] Sun, Moon and planets at true positions (Astronomy Engine).
 - [x] Selection ring stays on its icon; 2D/3D toggle; camera coverage outlines in 2D and 3D.
-- [x] Scoped assistant searches with a results box; recent satellite imagery (Sentinel-2, HLS, VIIRS).
+- [x] Scoped searches with a results box; recent satellite imagery (Sentinel-2, HLS, VIIRS).
 
 ## Done: sharp ground and light buildings (2026-12-09)
 
@@ -254,7 +245,7 @@ OSM has few buildings in many Indian cities, so the keyless 3D city looks flat t
 
 - Draw bundled Natural Earth imagery for the first globe frame while satellite tiles and terrain load.
   Bound fly-to look-ahead to the destination and let visible tiles refine after the camera stops.
-- Draw Ask's pin labels as browser text. Remove one with its close button or all with Clear all pins.
+- Draw pin labels as browser text. Remove one with its close button or all with Clear all pins.
 
 - Street mode draws a bundled Natural Earth outline while visible street tiles load. Both street styles use
   OpenFreeMap vectors without point symbols and keep the same detail threshold through camera movement.

@@ -161,10 +161,10 @@ def test_the_route_answers_or_explains(app_with):
     webcam = {"webcamName": "Kilauea summit", "vName": "Kilauea", "latitude": 19.4, "longitude": -155.3, "lastImageTimestamp": time(),
               "currentMediumImageUrl": "https://volcview.wr.usgs.gov/x.jpg"}
     client = app_with(("GET", r"nominatim", answer([])), ("GET", r"volcview", answer({"webcams": [webcam]})))
-    found = client.post("/api/v1/assistant/find", json={"what": "volcano-cameras", "name": "kilauea summit"}).json()
+    found = client.post("/api/v1/live/find", json={"what": "volcano-cameras", "name": "kilauea summit"}).json()
     assert found["count"] == 1 and found["layers"][0]["features"][0]["properties"]["title"].startswith("Kilauea")
-    unknown = client.post("/api/v1/assistant/find", json={"what": "unicorns"}).json()
+    unknown = client.post("/api/v1/live/find", json={"what": "unicorns"}).json()
     assert unknown == {"status": "unknown_kind", "count": 0, "note": "I have no data called “unicorns”."}
-    down = client.post("/api/v1/assistant/find", json={"what": "earthquakes"})
+    down = client.post("/api/v1/live/find", json={"what": "earthquakes"})
     assert down.status_code == 502 and "did not answer" in down.json()["detail"]
-    assert client.post("/api/v1/assistant/find", json={"what": "flights", "radius_km": -4}).status_code == 422
+    assert client.post("/api/v1/live/find", json={"what": "flights", "radius_km": -4}).status_code == 422

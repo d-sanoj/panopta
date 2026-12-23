@@ -7,7 +7,6 @@ keys stay on the server, and the browser only ever sees this server's own URLs.
     GFW_API_TOKEN                 Global Fishing Watch apparent fishing effort tiles
     PLANET_API_KEY                Planet monthly basemaps for the imagery time machine
     SENTINEL_HUB_CLIENT_ID/SECRET Copernicus Data Space Sentinel Hub: Sentinel-2 band combinations and Sentinel-1 radar
-    OPENAI_API_KEY / GEMINI_API_KEY  the globe assistant (text or voice commands)
 """
 
 import csv
@@ -16,7 +15,6 @@ import io
 import json
 import math
 import os
-import re
 from datetime import UTC, datetime, timedelta
 from app.core.clock import monotonic
 
@@ -35,13 +33,6 @@ GFW_TOKEN = env("GFW_API_TOKEN")
 PLANET_KEY = env("PLANET_API_KEY")
 SH_ID = env("SENTINEL_HUB_CLIENT_ID")
 SH_SECRET = env("SENTINEL_HUB_CLIENT_SECRET")
-OPENAI_KEY = env("OPENAI_API_KEY")
-OPENAI_MODEL = env("OPENAI_MODEL") or "gpt-5-mini"
-GEMINI_KEY = env("GEMINI_API_KEY")
-# The cheapest Gemini model a new account may use, and as quick as the newest (2.5 costs less, but Google closed it to new
-# accounts). When nobody chose a model and this one is closed too, the newest Flash-Lite takes its place (model.py).
-GEMINI_CHEAPEST, GEMINI_NEXT = "gemini-3.1-flash-lite", "gemini-flash-lite-latest"
-GEMINI_MODEL = env("GEMINI_MODEL") or GEMINI_CHEAPEST
 
 
 # --- NASA FIRMS (VIIRS) ------------------------------------------------------------------------
@@ -255,186 +246,3 @@ async def sentinelhub_tile(client, mode, date, z, x, y):
                                       headers={"Authorization": f"Bearer {token}", "Accept": "image/png"}, timeout=60)
     response.raise_for_status()
     return response.content
-
-
-# --- Assistant (OpenAI or Gemini) ----------------------------------------------------------------
-
-# Many places share a name ("Apple Park", "Springfield"), and the geocoders' first match is often the wrong
-# one; the model knows roughly where well-known places are, so every place argument comes with its own
-# coordinates, which the browser uses to pick the right match (or to go there when no geocoder answers).
-HINT_LAT = {"type": "number", "description": "Approximate latitude of that place from your own knowledge (decimal degrees)."}
-HINT_LON = {"type": "number", "description": "Approximate longitude of that place from your own knowledge (decimal degrees)."}
-
-TOOLS = [
-    ("read_map_state", "Read the current camera and view, selected feature, route, enabled layers, and their data status.", {}, []),
-    ("find_map_layers", "Search available layers by name, ID, category or description, including disabled layers. Returns coverage, sources and status.",
-     {"query": {"type": "string"}}, ["query"]),
-    ("read_layer_snapshot", "Read a bounded sample of a data layer, even when disabled. No camera or layer changes. "
-     "Use to inspect what a feed reports or what fields it offers. Match narrows by label or property text. The count covers the provider snapshot, "
-     "not all events in the world.",
-     {"layer": {"type": "string"}, "place": {"type": "string", "description": "For a local feed, sample around this place."},
-      "lat": HINT_LAT, "lon": HINT_LON, "match": {"type": "string"}, "limit": {"type": "integer"}}, ["layer"]),
-    ("resolve_map_place", "Look up a named place, landmark or address using the map's place search. Returns its coordinates without moving the camera.",
-     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON}, ["place"]),
-    ("weather_here", "Get current modeled weather at a place and show the point on the globe. Omit place for the last resolved place or map center. "
-     "Use whenever the user asks about current temperature, rain, wind or weather at a place. This does not provide future forecasts.",
-     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON,
-      "show": {"type": "boolean", "description": "Defaults to true. Set false for comparisons or when asked to leave the view alone."}}, []),
-    ("satellite_pass", "Predict the next satellite pass over a place. Defaults to the ISS. Specify a NORAD ID or a satellite name "
-     "(ISS, Hubble and Tiangong work directly; other names are resolved from enabled layers). Can restrict to potentially visible passes. "
-     "Shows the observer location unless show=false. Predictions do not account for cloud cover.",
-     {"satellite": {"type": "string"}, "norad": {"type": "integer"}, "place": {"type": "string"},
-      "lat": HINT_LAT, "lon": HINT_LON, "visible": {"type": "boolean"}, "show": {"type": "boolean"}}, []),
-    ("clear_layers", "Turn all currently enabled layers off.", {}, []),
-    ("world_clock", "Return the globe to live time or shift the globe clock by a signed number of minutes.",
-     {"live": {"type": "boolean"}, "shift_minutes": {"type": "number"}}, []),
-    ("mark_place", "Mark a named place (city, landmark, country, address) on the globe with a pin and its name, "
-     "and go there. Use only for a bare place name or an explicit where-is, find-on-map or pin request.",
-     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON}, ["place"]),
-    ("clear_marks", "Remove the places marked on the globe.", {}, []),
-    ("population_near", "How many people live within a few kilometres of a place (WorldPop 100 m grid, 2020) and the "
-     "land cover there (ESA WorldCover). Leave place empty for the map center.",
-     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON,
-      "radius_km": {"type": "number", "description": "Radius in km, 0.1 to 100 (default 5)."}}, []),
-    ("fly_to_place", "Fly the camera to a named place (city, landmark, country, address) and mark it. Only when the user "
-     "asks to go, fly, take them, zoom or travel there; \"fly there\" after a mark uses place \"there\".",
-     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON,
-      "view": {"type": "string", "enum": ["overview", "city", "street"],
-               "description": "overview: a country or region; city: a city or a large site such as an airport or campus; street: one building."}},
-     ["place"]),
-    ("fly_to_coordinates", "Fly to a latitude/longitude.",
-     {"lat": {"type": "number"}, "lon": {"type": "number"}, "altitude_m": {"type": "number"}}, ["lat", "lon"]),
-    ("camera", "Move the camera: zoom in or out, see the whole Earth, zoom far out to see every satellite at once, "
-     "turn north up, look straight down, tilt to a 3D view, orbit the centre, or stop moving.",
-     {"action": {"type": "string", "enum": ["zoom_in", "zoom_out", "whole_earth", "all_satellites", "north_up", "top_down", "tilt_3d", "orbit", "stop"]}}, ["action"]),
-    ("set_layers", "Turn data layers on or off by id (ids are listed in the instructions).",
-     {"on": {"type": "array", "items": {"type": "string"}}, "off": {"type": "array", "items": {"type": "string"}}}, []),
-    ("navigate", "Show a route between two places with turn-by-turn steps (driving, cycling, walking, or a flight arc for long trips). "
-     "Always pass 'from' when the user names a start; leave it empty only to start at the current view.",
-     {"from": {"type": "string"}, "to": {"type": "string"}, "from_lat": HINT_LAT, "from_lon": HINT_LON, "to_lat": HINT_LAT, "to_lon": HINT_LON,
-      "mode": {"type": "string", "enum": ["car", "bike", "foot", "flight"]},
-      "drive": {"type": "boolean", "description": "Also fly the camera along the route."}}, ["to"]),
-    ("share_map_control", "Let another AI app on this computer (for example one connected through MCP) control this map for half an hour, with a code "
-     "to read out; or stop that.", {"on": {"type": "boolean"}}, ["on"]),
-    ("show_on_map", "Find exactly what the user asks to see and show ONLY that: the camera goes there, everything else is hidden, "
-     "and one flight is followed. Use for any request to see particular things: \"flights from the USA to India\" (what flights, "
-     "from USA, to India), \"earthquakes above 5 in Chile\" (what earthquakes, region Chile, minimum 5), \"only the Air India ones\" "
-     "(refine true, airline Air India). Fill only what the user said. If it reports several matches for a name, ask which one; if none, say so.",
-     {"what": {"type": "string", "description": "cameras, flights, or a layer id or name such as earthquakes. Omit with refine."},
-      "name": {"type": "string", "description": "The one thing named: a flight number or call sign, a camera."},
-      "region": {"type": "string", "description": "Inside this country, state or city."},
-      "near": {"type": "string", "description": "Around this place."}, "radius_km": {"type": "number"},
-      "lat": HINT_LAT, "lon": HINT_LON,
-      "from": {"type": "string", "description": "Flights: origin country, city or airport code."},
-      "to": {"type": "string", "description": "Flights: destination country, city or airport code."},
-      "airline": {"type": "string"}, "match": {"type": "string", "description": "Words it must contain: a language, subject or type."},
-      "minimum": {"type": "number", "description": "Smallest magnitude, size or power."},
-      "refine": {"type": "boolean", "description": "True when the user narrows the results already shown (just, only, of those, which of these)."}}, []),
-    ("follow_flight", "Follow one aircraft by call sign, flight number, registration or ICAO hex in its 3D flight view; only "
-     "that aircraft and its route stay on the globe.",
-     {"call_sign": {"type": "string"}, "view": {"type": "string", "enum": ["chase", "cockpit"]}}, ["call_sign"]),
-    ("clear_results", "Close the results list and show every feature again.", {}, []),
-    ("spotlight", "Light up the features that match on the layers already on the globe and dim the rest, without hiding "
-     "anything (\"highlight Delta flights\", \"spotlight tankers\", \"highlight earthquakes above magnitude 5\"). Use show_on_map "
-     "instead when the user wants only the matches or a list.",
-     {"match": {"type": "string", "description": "Words or an airline name the feature must match."},
-      "layer": {"type": "string", "description": "Optional layer id to limit the spotlight to."},
-      "field": {"type": "string", "description": "Optional numeric property to compare, e.g. 'magnitude' or 'speed'."},
-      "op": {"type": "string", "enum": [">", ">=", "<", "<=", "="]}, "value": {"type": "number"}}, []),
-    ("clear_spotlight", "Remove the spotlight so every feature shows normally again.", {}, []),
-    ("show_sky_body", "Show the Sun, the Moon or a planet where it really is right now (true positions from an ephemeris) and "
-     "fly the camera to look at it; also answers where it is, how far, how bright, and in which constellation.",
-     {"body": {"type": "string", "enum": ["moon", "sun", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]}}, ["body"]),
-    ("flight_view", "Change or leave the current flight view.", {"mode": {"type": "string", "enum": ["chase", "cockpit", "free", "leave"]}}, ["mode"]),
-    ("follow_satellite", "Find a satellite by name (e.g. ISS, Hubble, a Starlink number), show its orbit and ride along.",
-     {"name": {"type": "string"}}, ["name"]),
-    ("select_feature", "Find something already loaded on the globe by name or words in its title (an earthquake, a camera, a ship, "
-     "a news story, a fire) and open it. Supply layer to load and search that layer.", {"query": {"type": "string"}, "layer": {"type": "string"}}, ["query"]),
-    ("show_nearest_camera", "Open the live camera closest to the centre of the view (or to a place) and project its picture into 3D.",
-     {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON}, []),
-    ("set_basemap", "Change the base imagery.", {"id": {"type": "string", "enum": ["esri", "sentinel", "osm", "dark", "bluemarble"]}}, ["id"]),
-    ("set_optics", "Change the optical mode: off (normal), nvg (night vision), flir (thermal), crt (old monitor), mono (black and white).", {"mode": {"type": "string", "enum": ["off", "nvg", "flir", "crt", "mono"]}}, ["mode"]),
-    ("set_lighting", "Sunlight and time of day: turn day/night shading on or off, shade night close to the ground, shift the sun by hours.",
-     {"sunlight": {"type": "boolean"}, "night_close": {"type": "boolean"}, "hour_offset": {"type": "number"}}, []),
-    ("weather_motion", "Animate the weather: animated wind streaks over the globe (wind on/off), and loop the last three hours "
-     "of radar, lightning or infrared satellite (loop play/pause; turns radar on if no timed weather layer is on).",
-     {"wind": {"type": "boolean"}, "loop": {"type": "string", "enum": ["play", "pause", "live"]}}, []),
-    ("traffic_simulation", "Simulate traffic: vehicles driving every road around the view (city zoom), with live TomTom speeds when "
-     "configured. Optionally set how much faster than real time it runs.",
-     {"on": {"type": "boolean"}, "speed": {"type": "integer", "description": "Times real time: 1, 5, 15 or 60."}}, ["on"]),
-    ("set_buildings", "Turn the 3D buildings on or off.", {"on": {"type": "boolean"}}, ["on"]),
-    ("toggle_photoreal", "Turn photorealistic 3D city tiles on or off.", {"on": {"type": "boolean"}}, ["on"]),
-    ("compare_imagery", "Show a before/after swipe of dated satellite imagery for two years.",
-     {"before_year": {"type": "integer"}, "after_year": {"type": "integer"}}, ["before_year", "after_year"]),
-    ("recent_imagery", "Show the most recent satellite image of a place (or the current view): searches the last 30 days of "
-     "Sentinel-2 (10 m), NASA HLS Sentinel-2/Landsat (30 m) and VIIRS (250 m), drapes the newest clear one and lists every pass "
-     "in the Imagery panel. Use for 'latest satellite image of X', 'what does X look like now', 'recent imagery here'.",
-     {"place": {"type": "string", "description": "Place name; omit for the current view."}, "lat": HINT_LAT, "lon": HINT_LON,
-      "max_cloud": {"type": "number", "description": "Highest cloud cover in percent, e.g. 10."},
-      "detail": {"type": "string", "enum": ["10", "30", "250"], "description": "Only this resolution in metres."}}, []),
-    ("open_panel", "Open a side panel (or close it with 'none'), or the layer list at a category ('moving' to 'maps').",
-     {"panel": {"type": "string", "enum": ["layers", "moving", "hazards", "weather", "space", "nature", "cameras", "transport", "power",
-                                          "news", "maps", "active", "context", "navigate", "globe", "imagery", "library", "workflows",
-                                          "keys", "none"]}}, ["panel"]),
-    ("clear", "Clear the route, the selection and any flight or route camera.", {}, []),
-    ("stop_listening", "End the voice conversation (the map state's voice says whether one is on) when the person says they are done.", {}, []),
-]
-
-
-# ASSISTANT_PROVIDER picks which model answers first ("gemini" or "openai"); the other, if its key is
-# set, is the fallback. Unset: OpenAI first, as before.
-PREFERRED_PROVIDER = (env("ASSISTANT_PROVIDER") or "").lower()
-
-
-def _providers():
-    keyed = [name for name, key in (("openai", OPENAI_KEY), ("gemini", GEMINI_KEY)) if key]
-    return sorted(keyed, key=lambda name: name != PREFERRED_PROVIDER)
-
-
-def cloud_models():
-    return {name: OPENAI_MODEL if name == "openai" else GEMINI_MODEL for name in _providers()}
-
-
-def assistant_provider():
-    providers = _providers()
-    return providers[0] if providers else None
-
-
-# Interface languages (earth/i18n.js) and the language the assistant should then answer in.
-LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "hi": "Hindi", "ja": "Japanese",
-             "zh-CN": "Simplified Chinese", "ar": "Arabic"}
-
-
-# Approximate list prices in US dollars per million tokens (input, output), for the cost meter only.
-# Override with ASSISTANT_PRICE="input,output" when a model's price differs.
-PRICES = {"gemini-3.5-flash-lite": (0.30, 2.50), "gemini-3.1-flash-lite": (0.25, 1.50), "gemini-flash-lite": (0.10, 0.40), "gemini-flash": (0.30, 2.50), "gemini-pro": (1.25, 10.0),
-          "gpt-5-mini": (0.25, 2.0), "gpt-5-nano": (0.05, 0.40), "gpt-5": (1.25, 10.0), "gpt-4o-mini": (0.15, 0.60)}
-
-
-def _price(model):
-    override = env("ASSISTANT_PRICE")
-    if override:
-        try:
-            first, second = (float(part) for part in override.split(","))
-            return first, second
-        except ValueError:
-            pass
-    name = model.lower()
-    if name.startswith("gemini") and not any(prefix in name for prefix in PRICES):
-        name = re.sub(r"-\d+(?:\.\d+)*(?=-)", "", name)  # versioned names: gemini-2.5-flash-lite is a flash-lite
-    for prefix, price in sorted(PRICES.items(), key=lambda item: -len(item[0])):
-        if prefix in name:
-            return price
-    return None
-
-
-def _usage(provider, model, prompt, completion):
-    prompt, completion = int(prompt or 0), int(completion or 0)
-    price = _price(model)
-    cost = round((prompt * price[0] + completion * price[1]) / 1e6, 6) if price else None
-    return {"input_tokens": prompt, "output_tokens": completion, "cost_usd": cost}
-
-
-# The local model stays loaded five minutes after the last call; reloading it and reading the assistant's
-# instructions again costs several seconds on an M-series Mac.
-LOCAL_KEEP_ALIVE = "5m"

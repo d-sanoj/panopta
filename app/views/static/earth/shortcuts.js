@@ -1,7 +1,7 @@
 // Every single-key shortcut in one place, and the "?" panel that lists them.
 //
 // Keys go to the page only when no text field has focus and no Cmd, Ctrl or Alt is held (those chords
-// belong to the browser; Ctrl/Cmd+K is the assistant's own). Shift is not a chord, except Shift+N.
+// belong to the browser; Ctrl/Cmd+K goes to the search box). Shift is not a chord, except Shift+N.
 // The key set follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md): number keys for visual
 // styles, H, D, O, V, F, C, P and N/Shift+N; Panopta adds its own (T, G, W, I, `, ?).
 
@@ -15,9 +15,7 @@ const STYLE_KEYS = { 1: "off", 2: "flir", 3: "nvg", 4: "crt", 5: "mono" };
 export const SHORTCUTS = [
   ["General", [
     ["?", "Show or hide this list"],
-    ["/", "Search places, flights, layers or coordinates"],
-    ["Ctrl K  ·  ⌘ K", "Ask the globe"],
-    ["Hold Space", "Talk to the globe (when the browser can listen)"],
+    ["/  ·  Ctrl K  ·  ⌘ K", "Search places, flights, layers or coordinates"],
     ["Esc", "Close a panel; stop following, riding or touring"],
   ]],
   ["Camera", [

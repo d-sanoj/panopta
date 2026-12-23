@@ -1,5 +1,5 @@
 // One quiet sign that something is loading: the Panopta mark in the corner curls while any reason is open, and
-// stands still otherwise. A reason is a short key ("assistant", "layers", "awareness"); each part of the page opens
+// stands still otherwise. A reason is a short key ("connected app", "layers", "awareness"); each part of the page opens
 // and closes its own. Quick answers (a cached layer, an instant reply) never show it, and a run of loads one after
 // another shows as one, so the mark does not flicker.
 

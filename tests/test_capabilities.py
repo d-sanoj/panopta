@@ -4,6 +4,7 @@ an open map that only its owner can give."""
 import asyncio
 from datetime import UTC, datetime
 
+import httpx
 from pydantic import BaseModel
 import pytest
 
@@ -153,7 +154,7 @@ def test_every_catalog_layer_is_classified(app_client):
     assert len(rows) > 300 and all(row["operations"] or row["reason"] for row in rows)
     listed = app_client.get("/api/v1/capabilities", params={"surface": "mcp"}).json()["capabilities"]
     assert {"query_layer", "map.draw", "run_workflow"} <= {row["name"] for row in listed}
-    assert not any(row["name"].startswith(("action.", "map.run_code")) for row in listed)
+    assert not any(row["name"].startswith("map.run_code") for row in listed)
 
 
 def test_the_route_gives_the_code_and_the_reason(app_client):
@@ -162,7 +163,7 @@ def test_the_route_gives_the_code_and_the_reason(app_client):
     assert app_client.post("/api/v1/capabilities/eval", json={}).status_code == 404
 
 
-# --- Steps from a voice model or another app, and control of a shared map --------------------------------
+# --- Control of a shared map by a connected app ----------------------------------------------------------
 
 HOST = "http://localhost:4173"
 
@@ -180,7 +181,7 @@ def page(app_client, monkeypatch):
     return post
 
 
-async def test_a_connected_app_gets_the_tools_and_uses_them_on_that_map(page):
+async def test_a_connected_app_gets_the_tools_and_uses_them_on_that_map(page, app_client):
     from app.controllers import capabilities as routes
     board = routes.LIVE
     opened = board.open()
@@ -189,10 +190,12 @@ async def test_a_connected_app_gets_the_tools_and_uses_them_on_that_map(page):
     assert {"query_data", "draw", "show_results", "use_capability"} <= set(tools) and not {"run_code", "show_figure"} & set(tools)
     assert "marks" in tools["draw"]["properties"] and "Working with the map" in joined["how_to_work"] and "run_code" not in joined["how_to_work"]
     calls = [{"tool": "query_data", "arguments": {"layer": "flights"}}]
-    sent = asyncio.ensure_future(asyncio.to_thread(page, "/live/run", {"connection": joined["connection"], "request_id": "request-9", "calls": calls}))
-    assert (await board.next(opened["session"]))["calls"] == calls
-    board.report(opened["session"], "request-9", {"ok": True})
-    assert (await sent).json() == {"ok": True}
+    # The test client answers in a loop of its own, where nothing here could wake it. This one shares the board's.
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_client.app), base_url=HOST, headers={"origin": HOST}) as other:
+        sent = asyncio.ensure_future(other.post("/api/v1/live/run", json={"connection": joined["connection"], "request_id": "request-9", "calls": calls}))
+        assert (await board.next(opened["session"]))["calls"] == calls
+        board.report(opened["session"], "request-9", {"ok": True})
+        assert (await sent).json() == {"ok": True}
 
 
 @pytest.mark.parametrize("call", [{"tool": "run_code", "arguments": {"code": "1"}}, {"tool": "show_figure"}, {"tool": "eval"}, {"tool": "draw", "ai": True}])
@@ -227,6 +230,20 @@ async def test_a_code_works_once_and_a_command_runs_once():
     assert (await board.run(held, "request-1", command))["ok"] and board.sessions[opened["session"]].queue.empty()
     with pytest.raises(cap.CapabilityError, match="something else"):
         await board.run(held, "request-1", {"calls": []})
+
+
+async def test_the_page_hears_when_an_app_connects_and_when_it_leaves():
+    """The panel says "connected" at once, not at the app's first command."""
+    board = live.Live()
+    opened = board.open()
+    waiting = asyncio.ensure_future(board.next(opened["session"]))
+    await asyncio.sleep(0)
+    held = board.claim(opened["code"])["connection"]
+    assert await asyncio.wait_for(waiting, 2) is None and board.connected(opened["session"])
+    waiting = asyncio.ensure_future(board.next(opened["session"]))
+    await asyncio.sleep(0)
+    board.release(held)
+    assert await asyncio.wait_for(waiting, 2) is None and not board.connected(opened["session"])
 
 
 async def test_a_map_that_stops_sharing_or_goes_quiet_is_not_reported_as_done(monkeypatch):

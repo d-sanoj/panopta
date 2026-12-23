@@ -1,14 +1,41 @@
-// The Operator, one of the assistant's agents: it uses one control by its catalog name, the way a person
-// would, and nothing else. It presses buttons, sets switches, picks from lists and fills in fields, then
-// says what the control shows afterwards (the Checker decides whether that is what was asked).
+// The Operator uses one control by its catalog name for a connected app, the way a person would, and nothing
+// else. It presses buttons, sets switches, picks from lists and fills in fields, then says what the control
+// shows afterwards.
 //
 // A control that is not on screen is first revealed: the Operator opens the panel or the timeline it
 // lives in, and remembers where it found it for next time. It refuses controls the catalog leaves to
-// the person (files on their computer, secrets), and asks first for those marked confirm (they delete
-// or cost money).
+// the person (files on their computer, secrets), and those marked confirm (they delete or cost money).
 
 import { BY_ID } from "./control-catalog.js";
-import { isShown, stateOf } from "./agent-state.js";
+
+/** Whether an element is drawn: in the document, not inside [hidden] or a closed <details>, with a box. */
+export function isShown(node) {
+  if (!node?.isConnected || node.closest?.("[hidden]")) return false;
+  const details = node.parentElement?.closest?.("details:not([open])");
+  if (details && !node.closest("summary")) return false;
+  return node.getClientRects?.().length > 0;
+}
+
+/** One element's state: a value for fields and lists, on or off for switches, and its label. */
+export function stateOf(node) {
+  const tag = node.tagName;
+  const label = (node.getAttribute("aria-label") || node.title || node.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60);
+  const state = { label };
+  if (tag === "INPUT" && (node.type === "checkbox" || node.type === "radio")) state.on = node.checked;
+  else if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") {
+    state.value = node.type === "password" ? (node.value ? "(set)" : "") : node.value;
+    if (tag === "SELECT") state.text = node.selectedOptions?.[0]?.textContent?.trim() ?? "";
+  } else {
+    const pressed = node.getAttribute("aria-pressed") ?? node.getAttribute("aria-checked");
+    if (pressed === "true" || pressed === "false") state.on = pressed === "true";
+    else if (node.classList?.contains("is-on")) state.on = true;
+    const expanded = node.getAttribute("aria-expanded");
+    if (expanded === "true" || expanded === "false") state.open = expanded === "true";
+    if (tag === "DETAILS") state.open = node.open;
+  }
+  if (node.disabled) state.disabled = true;
+  return state;
+}
 
 // Two frames, so a panel that was just opened has painted; a hidden page draws no frames, so a short timer
 // stands in for them.
@@ -92,7 +119,7 @@ export function createOperator({ openers = () => [] } = {}) {
   }
 
   /**
-   * Use one control. step: { control, value?, where?, when?, confirmed? }.
+   * Use one control. step: { control, value?, where?, when? }.
    *  value      what to set: on/off for a switch, an option, a number or text.
    *  where      which of several elements with this name (a layer's name, a button's label).
    *  when       press only if the element's label contains this ("Pause" means it is playing now).
@@ -101,9 +128,9 @@ export function createOperator({ openers = () => [] } = {}) {
   async function operate(step) {
     const entry = BY_ID.get(step.control);
     if (!entry) throw new Error(`There is no control called “${step.control}”.`);
-    if (entry.self) throw new Error("That is the assistant's own control.");
+    if (entry.self) throw new Error("That control belongs to the connection itself.");
     if (entry.user) throw new Error(`That one is yours to do: ${entry.user}.`);
-    if (entry.confirm && !step.confirmed) return { ok: false, needsConfirm: true, note: `${entry.does}: say yes to go ahead.` };
+    if (entry.confirm) return { ok: false, needsConfirm: true, note: `${entry.does}: only the person at the map can do this. Ask them to press it.` };
 
     let nodes = shown(step.control);
     let revealed = null;

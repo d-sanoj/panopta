@@ -37,7 +37,7 @@ function dot(color, size) {
 
 export function createSky(earth, { api, say }) {
   const { viewer, scene } = earth;
-  let on = false;       // off until the person (or the assistant) asks for it; nothing is fetched before then
+  let on = false;       // off until the person (or a connected app) asks for it; nothing is fetched before then
   let data = null;      // the last /sky answer
   let stepTime = null;  // its JulianDate
   let loading = null;

@@ -1,7 +1,7 @@
 """Find exactly what a request names in Panopta's own data: "flights from the USA to India", "cameras in Texas",
 "earthquakes near Tokyo above 5".
 
-The assistant's code fills in a small search plan. Nothing it writes is run: the plan
+A connected app's show_on_map fills in a small search plan. Nothing in it is run: the plan
 is data, checked here and carried out by this module. Matches are kept on a scratchpad for a while, so a follow-up
 ("only the Air India ones") narrows the same list instead of starting again.
 """

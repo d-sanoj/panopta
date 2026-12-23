@@ -443,7 +443,7 @@ export function createGeoImport(earth, { say = () => {}, ships = null } = {}) {
     add(event.dataTransfer.files);
   });
 
-  // A file picker that is not tied to any panel, for the I shortcut and the assistant.
+  // A file picker that is not tied to any panel, for the I shortcut and a connected app.
   const picker = Object.assign(control("import.file", document.createElement("input")), { type: "file", accept: ACCEPT, multiple: true, hidden: true });
   picker.addEventListener("change", () => { const chosen = [...picker.files]; picker.value = ""; if (chosen.length) add(chosen); });
   document.body.append(picker);

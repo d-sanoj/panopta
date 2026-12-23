@@ -96,8 +96,8 @@ jobs:
       # The full suite runs nightly (nightly-smoke.yml).
       CORE_CHECKS: >-
         page_loads places_api landmark_search sky_api share_current_view shortcuts world_clock languages
-        interface_language keys_panel command_bar geo_import ais_replay boot_sequence
-        annotation_shapes google_3d_tiles_budget device_budget realtime_voice_contract assistant_workspace
+        interface_language keys_panel search_finds_places star_button geo_import ais_replay boot_sequence
+        annotation_shapes google_3d_tiles_budget device_budget what_an_app_adds_comes_off_again
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2

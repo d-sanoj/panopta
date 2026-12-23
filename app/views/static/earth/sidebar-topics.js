@@ -2,7 +2,7 @@
 // thing (aircraft from several feeds; every camera network), so the list stays readable however many
 // sources there are. Nothing here touches the page.
 
-// Each row: [name, icon, the short name the assistant opens it by (open_panel in premium.py)].
+// Each row: [name, icon, the short name a connected app opens it by (open_panel in map_tools.py)].
 export const CATEGORIES = [["Moving now", "plane", "moving"], ["Hazards", "alert", "hazards"], ["Weather and air", "weather", "weather"], ["Space and sky", "moon", "space"], ["Oceans and nature", "paw", "nature"], ["Cameras and photos", "camera", "cameras"], ["Travel and transport", "car", "transport"], ["Power and networks", "bolt", "power"], ["News and people", "news", "news"], ["Maps and imagery", "globe", "maps"]];
 
 // Each row: [id, name, icon, category index, layer ids]. A long topic gives its layers as [heading, ids]

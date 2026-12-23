@@ -8,7 +8,6 @@ import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { BANDS, buildGrid, featureSignature, hasArchiveDate, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
 import { getJSON } from "./net.js";
-import { DIM_ALPHA, MATCH_COLOR, MATCH_SCALE, matcherFor } from "./spotlight.js";
 import { featureKind, glyphFor } from "./glyphmap.js";
 import { assignColors, kindColor } from "./palette.js";
 import { AGGREGATE, FAR_LIFT, LIFT_BELOW, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueOf } from "./stylemodel.js";
@@ -238,11 +237,6 @@ export function createLayers(earth, { api, say }) {
     return { style, plan, key, best: options[0] ?? "icon" };
   }
 
-  // --- Spotlight -------------------------------------------------------------------------------
-  // One spotlight at a time: matching icons turn green and grow a little, the rest fade, nothing hides.
-  let spotlight = null; // { spec, match, layerIds: Set | null }
-  const spotGreen = Cesium.Color.fromCssColorString(MATCH_COLOR);
-
   function collectionsOf(st) {
     const own = st.billboards ? [st.billboards] : [];
     const extra = st.renderer?.billboards?.(st);
@@ -250,8 +244,8 @@ export function createLayers(earth, { api, say }) {
   }
 
   // --- Colours of groups -------------------------------------------------------------------------
-  // What the assistant was asked to colour ("the ones in India green"). A group keeps its colour while its things move
-  // and refresh. A spotlight goes over it: its matches grow and keep their group's colour, the rest fade.
+  // What a connected app was asked to colour ("the ones in India green"). A group keeps its colour while its things move
+  // and refresh.
   let tints = [], keyOf = () => null; // [{ layers, color, keys: Set, paint }]
 
   function setTints(next, key = keyOf) {
@@ -259,7 +253,7 @@ export function createLayers(earth, { api, say }) {
     tints = next.map((tint) => ({ ...tint, paint: Cesium.Color.fromCssColorString(tint.color) })).filter((tint) => tint.paint);
     keyOf = key;
     for (const st of states.values()) {
-      if (st.selected && [...before, ...tints].some((tint) => tint.layers.includes(st.layer.id))) { paintTints(st); paintSpotlight(st); }
+      if (st.selected && [...before, ...tints].some((tint) => tint.layers.includes(st.layer.id))) paintTints(st);
     }
     scene.requestRender();
   }
@@ -280,12 +274,11 @@ export function createLayers(earth, { api, say }) {
           billboard._tint = tint?.color ?? null;
           continue;
         }
-        const own = billboard._tintBase ?? Cesium.Color.clone(billboard._spotBase?.color ?? billboard.color);
+        const own = billboard._tintBase ?? Cesium.Color.clone(billboard.color);
         const color = tint ? tint.paint.withAlpha(own.alpha) : own;
         billboard._tintBase = tint ? own : null;
         billboard._tint = tint?.color ?? null;
-        if (billboard._spotBase) billboard._spotBase.color = Cesium.Color.clone(color);
-        else billboard.color = color;
+        billboard.color = color;
       }
     }
   }
@@ -312,74 +305,15 @@ export function createLayers(earth, { api, say }) {
     return icons.length ? [...icons, ...features.filter((feature) => feature.geometry?.type !== "Point")] : features;
   }
 
-  function paintSpotlight(st) {
-    const applies = spotlight && (!spotlight.layerIds || spotlight.layerIds.has(st.layer.id));
-    let matched = 0;
-    for (const collection of collectionsOf(st)) {
-      for (let i = 0; i < collection.length; i++) {
-        const billboard = collection.get(i);
-        const feature = billboard.id?.feature;
-        if (!feature) continue;
-        if (!billboard._spotBase) {
-          if (!applies) continue;
-          billboard._spotBase = { color: Cesium.Color.clone(billboard.color), scale: billboard.scale };
-        }
-        const base = billboard._spotBase;
-        if (!applies) {
-          billboard.color = base.color;
-          billboard.scale = base.scale;
-          billboard._spotBase = null;
-        } else if (spotlight.match(feature)) {
-          billboard.color = billboard._tint ? base.color : spotGreen;
-          billboard.scale = base.scale * MATCH_SCALE;
-          matched += 1;
-        } else {
-          billboard.color = base.color.withAlpha(DIM_ALPHA);
-          billboard.scale = base.scale;
-        }
-      }
-    }
-    if (st.labels) st.labels.show = earth.placeNames && !applies;
-    st.spotlit = applies ? matched : null;
-  }
-
   document.addEventListener("earth:labels", () => {
     for (const st of states.values()) {
-      if (st.labels) st.labels.show = earth.placeNames && st.spotlit == null;
+      if (st.labels) st.labels.show = earth.placeNames;
     }
   });
-
-  function setSpotlight(spec) {
-    const match = spec ? matcherFor(spec) : null;
-    // Reject an empty selection before changing colors or suppressing labels.
-    if (match && ![...states.values()].some((st) => {
-      if (!st.selected || (spec.layers?.length && !spec.layers.includes(st.layer.id))) return false;
-      for (const collection of collectionsOf(st)) {
-        for (let i = 0; i < collection.length; i++) {
-          const feature = collection.get(i).id?.feature;
-          if (feature && match(feature)) return true;
-        }
-      }
-      return false;
-    })) return 0;
-    spotlight = match ? { spec, match, layerIds: spec.layers?.length ? new Set(spec.layers) : null } : null;
-    for (const st of states.values()) if (st.selected) paintSpotlight(st);
-    notify();
-    document.dispatchEvent(new CustomEvent("earth:spotlight", { detail: spotlight ? { ...spotlight.spec, count: spotlightCount() } : null }));
-    scene.requestRender();
-    return spotlight ? spotlightCount() : null;
-  }
-
-  function spotlightCount() {
-    let count = 0;
-    for (const st of states.values()) if (st.selected && st.spotlit) count += st.spotlit;
-    return count;
-  }
 
   function drawFeatures(st, features) {
     draw(st, features);
     if (tints.length) paintTints(st);
-    if (spotlight || st.spotlit != null) paintSpotlight(st);
   }
 
   function draw(st, features) {
@@ -811,8 +745,6 @@ export function createLayers(earth, { api, say }) {
       st.shown = null;
       st.status = "off";
       document.dispatchEvent(new CustomEvent("earth:layeroff", { detail: { id, batch: batching } }));
-      // A spotlight on layers that are all off would go on naming things nobody can see.
-      if (spotlight?.layerIds && ![...spotlight.layerIds].some((other) => states.get(other)?.selected)) setSpotlight(null);
       if (!batching) scene.requestRender();
     }
     notify();
@@ -1051,11 +983,8 @@ export function createLayers(earth, { api, say }) {
       if (st.selected) showRaster(st);
       notify();
     },
-    // Light up matching features and dim the rest (spec: { match, field, op, value, layers }); null clears.
-    setSpotlight,
-    // Colours of the groups the assistant was asked to paint, and what is really drawn, by identity.
+    // Colours of the groups a connected app was asked to paint, and what is really drawn, by identity.
     setTints, tintOf, held,
-    get spotlight() { return spotlight ? { ...spotlight.spec, count: spotlightCount() } : null; },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     timedLayers: () => [...states.values()].filter((st) => st.selected && isTimed(st.layer)).map((st) => st.layer),
     get archiveDay() { return archiveDay; },

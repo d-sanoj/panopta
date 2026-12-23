@@ -545,27 +545,10 @@ export function createUI(app) {
   updateStatus();
   // The status-bar clock is drawn by clock.js (it shows the world time when that is not now).
 
-  // --- Spotlight pill --------------------------------------------------------------------------
-  // While a spotlight is on, a pill under the search bar says what is lit and clears it.
-  const spot = el("div", { class: "spotlight-pill", role: "status", hidden: true });
-  document.body.append(spot);
-  let spotShown = "";
-  function paintSpot() {
-    const current = layers.spotlight;
-    const text = current ? `Spotlight · ${current.label || current.match || "matches"} · ${current.count.toLocaleString()}` : "";
-    if (text === spotShown) return;
-    spotShown = text;
-    spot.hidden = !current;
-    spot.replaceChildren(...(current ? [el("span", {}, text),
-      el("button", { "data-control": "spotlight.clear", type: "button", class: "icon-button", "aria-label": "Clear spotlight", onclick: () => layers.setSpotlight(null) }, "×")] : []));
-  }
-  document.addEventListener("earth:spotlight", paintSpot);
-
   let paintTimer;
   imports?.onChange(() => { if (open === "active") paint(); });
   smart?.onChange(() => { if (open === "active" && (!drawer.contains(document.activeElement) || document.activeElement.type === "checkbox")) paint(); });
   layers.onChange(() => {
-    paintSpot();
     if (open && !["imagery", "globe", "keys", "navigate"].includes(open)) {
       clearTimeout(paintTimer);
       // Repaint the open drawer, but never while the user is typing in it.

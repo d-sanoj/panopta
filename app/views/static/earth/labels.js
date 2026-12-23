@@ -80,7 +80,7 @@ export function createLabels(earth) {
   const screen = new Cesium.Cartesian2(), roadStart = new Cesium.Cartesian2(), roadEnd = new Cesium.Cartesian2(), probe = new Cesium.Cartesian2(), lastView = new Cesium.Matrix4();
   const layer = document.createElement("div");
   layer.className = "globe-labels";
-  layer.setAttribute("aria-hidden", "true"); // names are decoration here; search and the assistant read places
+  layer.setAttribute("aria-hidden", "true"); // names are decoration here; search and a connected app read places
   document.body.append(layer);
   document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("./labels.css", import.meta.url).href }));
 

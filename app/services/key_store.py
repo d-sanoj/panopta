@@ -59,10 +59,6 @@ def _value(name, supplied):
 def _probe(name, value):
     if name == "CESIUM_ION_TOKEN":
         return "GET", "https://api.cesium.com/v1/assets/1/endpoint", {"Authorization": f"Bearer {value}"}, None
-    if name == "GEMINI_API_KEY":
-        return "GET", "https://generativelanguage.googleapis.com/v1beta/models", {"x-goog-api-key": value}, {"pageSize": 1}
-    if name in ("OPENAI_API_KEY", "OPENAI_REALTIME_API_KEY"):
-        return "GET", "https://api.openai.com/v1/models", {"Authorization": f"Bearer {value}"}, None
     if name in ("GOOGLE_MAPS_API_KEY", "GOOGLE_MAPS_BROWSER_KEY"):
         return "GET", "https://tile.googleapis.com/v1/3dtiles/root.json", {"X-Goog-Api-Key": value, "Referer": "http://localhost:4173/"}, None
     if name == "YOUTUBE_API_KEY":

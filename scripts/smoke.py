@@ -4,8 +4,7 @@
 
 Runs headless Chromium with GPU flags, drives the globe through `window.earth`, prints one line per check
 and exits non-zero if any fails. Screenshots go to scripts/out/. Add a check for every feature you build.
-Most assistant checks give the page a fixed plan, so they need no model. `agent_understands_misspellings` asks the local
-model itself and is skipped when that is not ready. No check sends anything to a cloud model.
+The checks of what a connected AI app can do make its tool calls themselves, so no AI is needed or contacted.
 """
 
 import argparse
@@ -373,16 +372,16 @@ def landmark_search(base, page, ctx):
     assert status == 422 and "short plus code" in data["detail"], (status, data)
 
     page.goto(base)
-    page.wait_for_function("() => window.earth?.assistant", timeout=90000)
+    page.wait_for_function("() => window.earth?.control", timeout=90000)
     page.locator("#search-input").fill("Apple Park")
-    # A fast click, before the places arrive, must not land on Ask.
+    # A fast click, before the places arrive, must not land on a note.
     page.locator("#search-results button").filter(has_text="Apple Park").first.click(timeout=10000)
     page.wait_for_function("""() => { const c = window.earth.earth.center();
       return Math.abs(c.lat - 37.3348) < .06 && Math.abs(c.lon + 122.009) < .06; }""", timeout=20000)
-    page.evaluate("""() => window.earth.assistant.actions.fly_to_place({place: 'Charminar', view: 'street'})""")
+    page.evaluate("""() => window.earth.control.actions.fly_to_place({place: 'Charminar', view: 'street'})""")
     page.wait_for_function("""() => { const c = window.earth.earth.center();
       return Math.abs(c.lat - 17.3616) < .02 && Math.abs(c.lon - 78.4747) < .02; }""", timeout=15000)
-    return "16 place and grid lookups, proximity ranking, search and assistant navigation"
+    return "16 place and grid lookups, proximity ranking, search and flying to a place"
 
 
 @check
@@ -395,15 +394,15 @@ def sky_api(base, page, ctx):
 @check
 def page_loads(base, page, ctx):
     page.goto(base + "/")
-    page.wait_for_function("() => window.earth?.assistant && window.earth?.sky", timeout=90000)
+    page.wait_for_function("() => window.earth?.control && window.earth?.sky", timeout=90000)
     page.wait_for_timeout(6000)  # the intro flight
     page.screenshot(path=str(OUT / "home.jpg"), type="jpeg", quality=60)
     # The Sun, Moon and planets start off and fetch nothing; asking for one loads them and turns them on.
     assert page.evaluate("() => !window.earth.sky.on && !window.earth.sky.data && !window.earth.earth.scene.moon.show")
-    said = page.evaluate("() => window.earth.assistant.actions.show_sky_body({ body: 'mars' })")
+    said = page.evaluate("() => window.earth.control.actions.show_sky_body({ body: 'mars' })")
     assert said.startswith("Mars is ") and page.evaluate("() => window.earth.sky.on && window.earth.earth.scene.moon.show"), said
     page.evaluate("() => { window.earth.info.close(); window.earth.sky.set(false); }")
-    return "globe and assistant ready; planets off until asked for"
+    return "globe and map controls ready; planets off until asked for"
 
 
 @check
@@ -411,7 +410,7 @@ def day_night_shading_is_off_until_asked_for(base, page, ctx):
     state = "() => { const { earth } = window.earth; return [earth.lighting, earth.nightClose, earth.globe.enableLighting, earth.globe.dynamicAtmosphereLighting]; }"
     page.goto(base + "/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
-    page.wait_for_function("() => window.earth?.assistant")
+    page.wait_for_function("() => window.earth?.control")
     # Street maps are never shaded; the satellite view from orbit is where day and night show.
     page.evaluate("() => window.earth.ui.setBasemap('esri', false)")
     page.wait_for_function("() => !window.earth.earth.streetView && window.earth.earth.globe.tilesLoaded", timeout=45000)
@@ -419,19 +418,19 @@ def day_night_shading_is_off_until_asked_for(base, page, ctx):
     page.screenshot(path=str(OUT / "shading-off.jpg"), type="jpeg", quality=80)
     # Each way of asking for night turns the shading on, since none of them shows without it.
     for asked in ("{ sunlight: true }", "{ night_close: true }", "{ hour_offset: 6 }"):
-        page.evaluate(f"() => window.earth.assistant.actions.set_lighting({asked})")
+        page.evaluate(f"() => window.earth.control.actions.set_lighting({asked})")
         assert page.evaluate(state)[2:] == [True, True], asked
         if asked == "{ hour_offset: 6 }":
             page.wait_for_timeout(800)
             page.screenshot(path=str(OUT / "shading-on.jpg"), type="jpeg", quality=80)
-        page.evaluate("() => window.earth.assistant.actions.set_lighting({ sunlight: false, night_close: false })")
+        page.evaluate("() => window.earth.control.actions.set_lighting({ sunlight: false, night_close: false })")
         assert page.evaluate(state) == [False, False, False, False], asked
-    page.evaluate("() => window.earth.assistant.actions.set_lighting({ sunlight: false, hour_offset: 0 })")
+    page.evaluate("() => window.earth.control.actions.set_lighting({ sunlight: false, hour_offset: 0 })")
     # The switch is remembered for the next visit.
     page.evaluate("() => localStorage.setItem('panopta.earth.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('panopta.earth.prefs') ?? '{}'), lighting: true }))")
     try:
         page.reload(wait_until="domcontentloaded")
-        page.wait_for_function("() => window.earth?.assistant")
+        page.wait_for_function("() => window.earth?.control")
         assert page.evaluate("() => window.earth.earth.lighting")
     finally:
         page.evaluate("() => { const p = JSON.parse(localStorage.getItem('panopta.earth.prefs') ?? '{}'); delete p.lighting; localStorage.setItem('panopta.earth.prefs', JSON.stringify(p)); window.earth.earth.setLighting(false); window.earth.ui.setBasemap('osm', false); }")
@@ -449,69 +448,20 @@ def moon_matches_cesium(base, page, ctx):
     return f"Moon within {angle:.3f}° of Cesium's model"
 
 
-def ready_ai(page):
-    """Whether the AI chosen in the page can answer now. The local model gets time to load; without one, Ask is basic search."""
-    try:
-        page.wait_for_function("() => /^Ready/.test(document.querySelector('.ask-provider span')?.textContent ?? '')", timeout=60000)
-        return True
-    except Exception:  # noqa: BLE001 - no local model on this machine
-        return False
-
-
-def ask(page, text, wait=6000):
-    page.evaluate("(q) => window.earth.assistant.ask(q)", text)
-    page.wait_for_function("() => !document.querySelector('.is-busy')", timeout=60000)
-    page.wait_for_timeout(wait)
-    return page.evaluate("() => document.querySelector('.ask-reply')?.textContent ?? ''")
-
-
-def script_ai(page, replies, bodies=None):
-    """Answer as the AI would, from a script: {request: [(tool, arguments), ..., "the answer"]}. Each call is one turn, and
-    the page carries it out with the assistant's real tools. "$1" stands for the id of the first result or drawing made in
-    the same request. Without an answer, what the last tool said is the answer. Returns the route pattern, to unroute."""
-    pattern = "**/api/v1/assistant/turn"
-
-    def answer(route):
-        body = route.request.post_data_json
-        messages = body["messages"]
-        if len(messages) == 1 and "Did they ask for their view of the globe to move" in messages[0]["text"]:
-            # The scripts move the view only where the request in them asks for it.
-            return route.fulfill(json={"text": "Yes.", "thought": "", "calls": [], "opaque": None, "provider": "Scripted test", "usage": {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0}})
-        asked = max(at for at, one in enumerate(messages) if one["role"] == "user" and "[The map now" in one["text"])
-        text = messages[asked]["text"]
-        request = text.split("[What the person says now]\n")[1] if "[What the person says now]\n" in text else text.split("\n\n[The map now")[0]
-        if bodies is not None:
-            bodies.append({**body, "request": request})
-        told = [one["result"] for one in messages[asked:] if one["role"] == "tool"]
-        script = replies.get(request, ["Not in the script."])
-        reply = {"text": "", "thought": "", "calls": [], "opaque": None, "provider": "Scripted test", "usage": {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0}}
-        if messages[-1]["role"] == "user" and messages[-1]["text"].startswith("[A check"):
-            reply["text"] = "DONE"
-        elif len(told) < len(script) and not isinstance(script[len(told)], str):
-            tool, arguments = script[len(told)]
-            made = [one.get("result") or one.get("drawing") for one in told if one.get("result") or one.get("drawing")]
-            filled = re.sub(r"\$(\d)", lambda found: made[int(found[1]) - 1], json.dumps(arguments))
-            reply["calls"] = [{"id": f"c{len(told)}", "given_id": False, "name": tool, "arguments": json.loads(filled)}]
-        elif script and isinstance(script[-1], str):
-            reply["text"] = script[-1]
-        else:
-            reply["text"] = str(told[-1].get("failed") or told[-1].get("done") or told[-1].get("note") or "Done.")
-        route.fulfill(json=reply)
-    page.route(pattern, answer)
-    return pattern
-
-
-def tell(page, *calls, scripted={}):  # noqa: B006 - one growing script for the page's life, on purpose
-    """Have a scripted AI make these tool calls through Ask. Returns what each one came back with; one that could not do
-    its work has "failed"."""
-    text = f"request {len(scripted) + 1}"
-    scripted[text] = [*calls, "That is done."]
-    pattern = script_ai(page, scripted)
-    try:
-        page.evaluate("(text) => window.earth.assistant.ask(text)", text)
-        return page.evaluate("() => window.earth.assistant.lastRun.rounds.flatMap((round) => round.calls.map((call) => call.result))")
-    finally:
-        page.unroute(pattern)
+def tell(page, *calls):
+    """Carry out these tool calls the way the page does for a connected app. Returns what each one came back with; one
+    that could not do its work has "failed". "$1" stands for the id of the first result or drawing made here."""
+    return page.evaluate("""async (calls) => {
+      const { connect } = window.earth, out = [], made = [];
+      for (const [tool, given] of calls) {
+        const args = JSON.parse(JSON.stringify(given).replace(/\\$(\\d)/g, (_, at) => made[at - 1]));
+        const { calls: [done] } = await connect.carryOut({ calls: [{ tool, arguments: args }] });
+        const result = done.ok ? done.result : { failed: done.error };
+        if (result.result ?? result.drawing) made.push(result.result ?? result.drawing);
+        out.push(result);
+      }
+      return out;
+    }""", [list(call) for call in calls])
 
 
 STILL = """() => { const c = window.earth.earth.viewer.camera.positionWC, now = [c.x, c.y, c.z].map(Math.round).join(), t = performance.now();
@@ -521,53 +471,6 @@ STILL = """() => { const c = window.earth.earth.viewer.camera.positionWC, now = 
 def still(page):
     """Wait until the camera has stopped."""
     page.wait_for_function(STILL, timeout=20000, polling=100)
-
-
-PROVIDERS = "**/api/v1/assistant/providers*"
-CLOUD_TEST = {"local": {"state": "disabled"}, "cloud": {"openai": "test"}, "preferred_cloud": "openai", "cloud_state": {"openai": {"state": "ready"}}}
-NO_AI = {"local": {"state": "disabled"}, "cloud": {}, "preferred_cloud": None, "cloud_state": {}}
-
-
-def assistant_place(text, lat, lon, km, flies):
-    # "Show me X" marks X and leaves the camera where it is; "take me to X" flies there (and marks it too).
-    def run(base, page, ctx):
-        if not ctx["assistant"]:
-            return "SKIP (no assistant key)"
-        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
-        page.locator("#splash").wait_for(state="detached", timeout=40000)
-        if not ready_ai(page):
-            return "SKIP (the local AI is not ready)"
-        said = ask(page, text)
-        pin = page.evaluate("""() => { const { canvas, placemarks } = window.earth.assistant, drawn = canvas.list().at(-1);
-          const mark = drawn ? canvas.get(drawn.id).markers[0] : placemarks.last();
-          if (mark) return [mark.lat, mark.lon];
-          // Shown as the thing itself, as DFW in the airports layer, is as good as a mark. Then it is the only one there.
-          const { layers } = window.earth, there = layers.active().flatMap((st) => layers.held(st.layer.id));
-          return there.length === 1 ? there[0].geometry.coordinates.slice(0, 2).reverse() : null; }""")
-        assert pin and near(pin, lat, lon, km), (said, pin)
-        if flies:
-            where = center(page)
-            assert near(where, lat, lon, km), (said, where)
-        return f"{said[:70]!r}"
-    run.__name__ = "assistant: " + text
-    return run
-
-
-for prompt, lat, lon, flies in [("show the apple park", 37.3349, -122.009, False), ("show me DFW", 32.8998, -97.0403, False),
-                                ("show me the Taj Mahal", 27.1751, 78.0421, False),
-                                ("take me to Springfield, Illinois", 39.7817, -89.6501, True)]:
-    CHECKS.append(assistant_place(prompt, lat, lon, 25, flies))
-
-
-@check
-def assistant_unknown_place(base, page, ctx):
-    if not ctx["assistant"]:
-        return "SKIP (no assistant key)"
-    if not ready_ai(page):
-        return "SKIP (the local AI is not ready)"
-    said = ask(page, "fly to asdkjhqwe zzz", 2500)
-    assert said and "pattern" not in said.lower(), said
-    return f"{said[:70]!r}"
 
 
 @check
@@ -1031,9 +934,9 @@ def place_names_and_marks(base, page, ctx):
         assert labels.get_attribute("aria-pressed") == "true"
         card.get_by_role("button", name="Close").click()
         page.screenshot(path=str(OUT / "place-names.jpg"), type="jpeg", quality=85)
-        reply = page.evaluate("() => window.earth.assistant.actions.mark_place({ place: 'Taj Mahal' })")
-        assert reply.startswith("Marked Taj Mahal (Tomb, IN)"), reply
-        assert page.evaluate("() => window.earth.assistant.placemarks.count") == 1
+        reply = page.evaluate("() => window.earth.control.actions.fly_to_place({ place: 'Taj Mahal' })")
+        assert "Taj Mahal (Tomb, IN)" in reply["note"], reply
+        assert page.evaluate("() => window.earth.control.placemarks.count") == 1
         page.wait_for_timeout(4500)
         spot = page.evaluate("""() => { const c = window.earth.earth.viewer.camera.positionCartographic, C = window.earth.Cesium;
           return [C.Math.toDegrees(c.latitude), C.Math.toDegrees(c.longitude), c.height]; }""")
@@ -1041,15 +944,15 @@ def place_names_and_marks(base, page, ctx):
         page.wait_for_timeout(1500)
         page.screenshot(path=str(OUT / "place-mark.jpg"), type="jpeg", quality=80)
         page.get_by_role("button", name="Remove pin for Taj Mahal").click()
-        assert page.evaluate("() => window.earth.assistant.placemarks.count") == 0
+        assert page.evaluate("() => window.earth.control.placemarks.count") == 0
         page.evaluate("""() => {
-          const pins = window.earth.assistant.placemarks;
+          const pins = window.earth.control.placemarks;
           pins.mark({ name: 'Taj Mahal', lat: 27.175, lon: 78.042 });
           pins.mark({ name: 'Statue of Liberty', lat: 40.689, lon: -74.044 });
         }""")
-        page.locator("#ask-button").click()
+        page.locator("#connect-button").click()
         page.get_by_role("button", name="Clear all pins").click()
-        assert page.evaluate("() => window.earth.assistant.placemarks.count") == 0
+        assert page.evaluate("() => window.earth.control.placemarks.count") == 0
     finally:
         page.unroute(places)
     return "toolbar toggles globe and planet labels, Mars details have no camera action, and place pins remain usable"
@@ -1252,64 +1155,6 @@ def cockpit_instruments(base, page, ctx):
     finally:
         page.unroute(path)
     return "cockpit readouts appear, switching mode and exiting clean up the visor"
-
-
-@check
-def realtime_voice_contract(base, page, ctx):
-    voice_context = page.context.browser.new_context()
-    voice = voice_context.new_page()
-    voice.add_init_script("""(() => {
-      window.__panoptaVoiceIdleMs = 3000;
-      window.voiceEvents = [];
-      const track = { stop: () => { window.micStopped = true; } };
-      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => ({
-        getTracks: () => [track], getAudioTracks: () => [track],
-      }) });
-      window.RTCPeerConnection = class extends EventTarget {
-        createDataChannel() {
-          const channel = new EventTarget();
-          channel.readyState = 'open';
-          channel.send = text => window.voiceEvents.push(JSON.parse(text));
-          channel.close = () => { channel.readyState = 'closed'; };
-          this.channel = window.testChannel = channel;
-          return channel;
-        }
-        addTrack() {}
-        async createOffer() { return { type: 'offer', sdp: 'test-offer' }; }
-        async setLocalDescription() {}
-        async setRemoteDescription() { this.channel.dispatchEvent(new Event('open')); }
-        close() {}
-      };
-    })()""")
-    voice.route("**/api/v1/assistant/realtime", lambda route: route.fulfill(
-        json={"secret": "test-session-token", "grant": "test-grant"} if route.request.method == "POST" else {"available": True}))
-    voice.route("https://api.openai.com/v1/realtime/calls", lambda route: route.fulfill(
-        body="test-answer", headers={"access-control-allow-origin": "*", "content-type": "application/sdp",
-                                     "access-control-allow-methods": "POST, OPTIONS",
-                                     "access-control-allow-headers": "authorization, content-type"}))
-    try:
-        voice.goto(base + "/?c=22.2828,114.1575,12,0,0")
-        voice.locator("#splash").wait_for(state="detached", timeout=20000)
-        voice.locator("#ask-button").click()
-        voice.get_by_role("button", name="Start realtime voice").click()
-        voice.get_by_text("Realtime voice connected.", exact=False).wait_for()
-        voice.evaluate("""() => window.testChannel.dispatchEvent(new MessageEvent('message', {data: JSON.stringify({
-          type: 'response.done', response: {status: 'completed',
-            output: [{type: 'function_call', call_id: 'test-call', name: 'look_at_map', arguments: '{}'}]}
-        })}))""")
-        voice.wait_for_function("""() => window.voiceEvents.some(event =>
-          event.item?.call_id === 'test-call' && JSON.parse(event.item.output).camera?.over)""")
-        voice.get_by_role("button", name="Stop realtime voice").click()
-        assert voice.evaluate("() => window.micStopped && window.testChannel.readyState === 'closed'")
-        # Silence hangs up a paid session (the limit is shortened to 3 s for this test).
-        voice.evaluate("() => { window.micStopped = false; }")
-        voice.get_by_role("button", name="Start realtime voice").click()
-        voice.get_by_text("Realtime voice connected.", exact=False).wait_for()
-        voice.get_by_text("seconds of silence", exact=False).wait_for(timeout=10000)
-        assert voice.evaluate("() => window.micStopped")
-    finally:
-        voice_context.close()
-    return "mocked SDP negotiation, live map context tool result, teardown, and hang-up after silence"
 
 
 @check
@@ -1857,28 +1702,6 @@ def geo_import(base, page, ctx):
     assert result["list"] == ["gpx:2", "kml:1", "geojson:1"], result
     assert not result["remote"] and result["left"] == 0 and "not GeoJSON" in result["toast"], result
     return "GPX, KML and GeoJSON drawn, remote KML link ignored, bad JSON refused, files removed"
-
-
-@check
-def spotlight(base, page, ctx):
-    page.goto(f"{base}/?c=40.6,-73.8,8,0,0&layers=flights", wait_until="domcontentloaded")
-    page.wait_for_function("window.earth?.layers.features('flights').length > 100", timeout=60000)
-    parsed = page.evaluate("""async () => {
-      const s = await import('/static/earth/spotlight.js');
-      const delta = s.matcherFor({ match: 'delta flights' });
-      return { clear: s.parseSpotlight('clear spotlight'), quake: s.parseSpotlight('highlight earthquakes magnitude > 5'),
-               dal: delta({ properties: { title: 'DAL123' } }), ual: delta({ properties: { title: 'UAL9' } }) };
-    }""")
-    assert parsed["clear"] == {"clear": True} and parsed["quake"]["field"] == "magnitude" and parsed["quake"]["op"] == ">", parsed
-    assert parsed["dal"] and not parsed["ual"], parsed
-    page.evaluate("window.earth.assistant.actions.spotlight({ match: 'delta flights' })")
-    page.wait_for_function("window.earth.layers.spotlight?.count > 0", timeout=10000)
-    page.locator(".spotlight-pill").wait_for()
-    page.screenshot(path=str(OUT / "spotlight.jpg"), type="jpeg", quality=80)
-    count = page.evaluate("window.earth.layers.spotlight.count")
-    page.locator(".spotlight-pill button").click()
-    assert page.evaluate("window.earth.layers.spotlight") is None and page.locator(".spotlight-pill").is_hidden()
-    return f"{count} Delta flights lit by the spotlight action; the pill clears it"
 
 
 @check
@@ -2563,7 +2386,7 @@ def cyber_sonar(base, page, ctx):
     }""")
     assert maths["period"] == 5200 and abs(maths["quarter"] - 90) < 0.01, maths
     assert maths["fresh"] > 0.95 and maths["later"] < maths["fresh"] and maths["outside"] == 0, maths
-    page.evaluate("window.earth.assistant.actions.sonar({ on: true })")
+    page.evaluate("window.earth.sonar.set(true)")
     page.wait_for_timeout(1500)
     first = page.evaluate("document.querySelector('.sonar-overlay').dataset.angle")
     page.wait_for_timeout(1300)
@@ -3240,6 +3063,42 @@ def traffic_sits_on_the_ground_and_flows(base, page, ctx):
 
 
 @check
+def buildings_appear_in_their_place(base, page, ctx):
+    """After a flight to New York the city stood on the rough terrain of the flight, then dropped up to 130 m."""
+    page.goto(f"{base}/?buildings=1", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.evaluate("""() => {
+      const { earth, buildings, Cesium } = window.earth, seen = window.__placed = new Map(), { camera } = earth.viewer;
+      earth.scene.postRender.addEventListener(() => {
+        for (const [key, { primitive }] of buildings.tiles) {
+          if (!primitive?.show) { seen.delete(key); continue; }
+          const now = Array.from({ length: 30 }, (_, i) => primitive.standing(Math.floor(i * primitive.grounds.length / 30)));
+          const row = seen.get(key);
+          // Pixels moved on screen since they appeared: ten metres far below a diving camera are nothing to see.
+          const pixels = earth.scene.canvas.clientHeight / (2 * Math.tan(camera.frustum.fovy / 2)) /
+            Math.max(100, Cesium.Cartesian3.distance(camera.positionWC, primitive.boundingSphere.center));
+          const step = row?.version === primitive.version ? Math.max(...now.map((height, i) => Math.abs(height - row.last[i]))) * pixels : 0;
+          seen.set(key, { version: primitive.version, last: now, moved: (row?.moved ?? 0) + step });
+        }
+      });
+    }""")
+    result = {}
+    # The second visit finds the buildings of the first still in memory.
+    for visit in ("first", "again"):
+        page.evaluate("() => { window.__placed.clear(); window.earth.earth.flyTo({ lon: -73.9857, lat: 40.7484, range: 2200, pitch: -28, duration: 3 }); }")
+        page.wait_for_timeout(3500)
+        page.wait_for_function("""() => { const near = [...window.earth.buildings.tiles.values()].filter((tile) => Math.abs(tile.x - 4824) < 3 && Math.abs(tile.y - 6157) < 2);
+          return near.length > 6 && near.every((tile) => tile.status === "ok" && tile.primitive.show) && window.earth.earth.globe.tilesLoaded; }""", timeout=20000)
+        page.wait_for_timeout(700)
+        result[visit] = page.evaluate("() => ({ tiles: window.__placed.size, moved: Math.max(...[...window.__placed.values()].map((row) => row.moved)) })")
+        page.screenshot(path=str(OUT / f"buildings-in-place-{visit}.jpg"), type="jpeg", quality=80)
+        assert result[visit]["moved"] < 8, result  # it was more than 60
+        page.evaluate("() => { const { earth, Cesium } = window.earth; earth.viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(-73.98, 40.7, 4e6), duration: 1 }); }")
+        page.wait_for_timeout(2500)
+    return "; ".join(f"{visit} visit: {r['tiles']} tiles, moved {r['moved']:.1f} px at most" for visit, r in result.items())
+
+
+@check
 def buildings_fill_the_view(base, page, ctx):
     # After a flight the whole view has buildings, out to the far tiles, even when the terrain under the camera
     # is still coarse on landing (its height once read 11 km off, and no building was ever asked for).
@@ -3620,18 +3479,18 @@ def device_budget(base, page, ctx):
 @check
 def interface_language(base, page, ctx):
     page.goto(base + "/")
-    page.wait_for_function("() => window.earth?.assistant", timeout=90000)
+    page.wait_for_function("() => window.earth?.control", timeout=90000)
     page.locator('.workspace-dock [data-tab="tools"]').click()  # the language list is in the Tools menu
     page.select_option("select.locale-picker", "es")
     page.wait_for_function("() => document.documentElement.lang === 'es'", timeout=10000)
     page.wait_for_timeout(800)
-    label = page.locator("#ask-button").inner_text()
+    label = page.locator("#connect-button").get_attribute("aria-label")
     page.screenshot(path=str(OUT / "spanish.jpg"), type="jpeg", quality=60)
     page.select_option("select.locale-picker", "ar")
     page.wait_for_function("() => document.documentElement.dir === 'rtl'", timeout=10000)
     page.select_option("select.locale-picker", "en")
     page.wait_for_function("() => document.documentElement.lang === 'en' && document.documentElement.dir !== 'rtl'", timeout=10000)
-    assert label.strip() and label.strip() != "Ask", label
+    assert label.strip() and label.strip() != "Connect an AI app", label
     return f"Spanish ({label.strip()!r}), Arabic right-to-left, and back to English"
 
 
@@ -3665,8 +3524,8 @@ def annotation_shapes(base, page, ctx):
 @check
 def share_link_restores_search(base, page, ctx):
     page.goto(base + "/")
-    page.wait_for_function("() => window.earth?.assistant", timeout=90000)
-    page.evaluate("() => window.earth.assistant.actions.find_features({layer: 'earthquakes', minimum: 4})")
+    page.wait_for_function("() => window.earth?.control", timeout=90000)
+    page.evaluate("() => window.earth.control.restoreFilter({id: 'earthquakes', minimum: 4})")
     page.wait_for_function("() => window.earth.layers.state('earthquakes').filterSpec?.minimum === 4", timeout=30000)
     title = page.evaluate("""() => { const E = window.earth, st = E.layers.state('earthquakes');
       const f = st.features.filter(st.filter)[0]; E.select({ layer: st.layer, feature: f, kind: 'feature' }); return f.properties.title; }""")
@@ -4041,7 +3900,6 @@ def glass_address_search(base, page, ctx):
 
     places = "**/api/v1/places?*"
     page.route(places, geocode)
-    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     try:
         page.goto(base + "/", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
@@ -4056,16 +3914,14 @@ def glass_address_search(base, page, ctx):
         box.press("Enter")
         page.locator(".search-note").filter(has_text="No matching house").wait_for(timeout=5000)
         box.fill("1600 Pennsylvania Ave NW, Washington DC 20500")
-        page.locator("#ask-button").click()
+        box.press("Enter")
         page.locator(".place-mark-label").filter(has_text="1600 Pennsylvania").wait_for(timeout=10000)
         page.wait_for_function("Math.abs(window.earth.earth.center().lat - 38.8976) < .001", timeout=12000)
         assert len(calls) == 3 and all("suggest" not in params for params in calls)
-        assert page.locator("#ask").is_hidden()
         assert "Pennsylvania" not in page.evaluate("localStorage.getItem('panopta.recentPlaces') || ''")
         page.screenshot(path=str(OUT / "glass-address.png"))
     finally:
         page.unroute(places)
-        page.unroute(PROVIDERS)
     return "Address lookup waits for submission, confirms incomplete locations and pins a verified building"
 
 
@@ -4077,11 +3933,11 @@ def glass_workspace(base, page, ctx):
     page.screenshot(path=str(OUT / "glass.png"))
     page.locator('[data-tab="globe"]').click()
     assert page.locator("#drawer").is_visible() and not page.locator(".side-a").is_visible()
-    page.locator("#ask-button").click()
-    assert page.locator("#ask").is_visible() and page.locator("#drawer").is_visible()
+    page.locator("#connect-button").click()
+    assert page.locator("#connect").is_visible() and page.locator("#drawer").is_visible()
     page.locator('[data-tab="layers"]').click()
-    assert page.locator(".side-a").is_visible() and page.locator("#ask").is_visible()
-    page.locator(".ask-close").click()
+    assert page.locator(".side-a").is_visible() and page.locator("#connect").is_visible()
+    page.locator(".connect-close").click()
     page.locator(".workspace-focus").click()
     assert not page.locator(".workspace-dock").is_visible()
     page.locator(".workspace-focus").click()
@@ -4604,92 +4460,56 @@ def sidebar_layer_info(base, page, ctx):
 
 
 @check
-def assistant_grounded_workflow(base, page, ctx):
-    """With a scripted AI, an action runs through the dispatcher and its answer goes back to the model. Weather, a walking
-    route and an ISS pass, the sources shown with them, a camera that stays, and the provider the person picks."""
-    bodies = []
+def a_connected_apps_actions_leave_the_view(base, page, ctx):
+    """Weather, a walking route and an ISS pass, each asked for as one listed action: right answers, and a camera that stays."""
     expected = [78.4867, 17.3850]
     weather = {"type": "FeatureCollection", "fetched_at": "2026-12-17T12:00:00Z", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": expected}, "properties":
          {"title": "Current modeled weather", "subtitle": "2026-12-17T12:00 UTC", "Temperature 2M (°C)": 23}}]}
-    patterns = ["**/api/v1/layers/weather/features*", "**/api/v1/places?*", "**/api/v1/routes/foot?*", "**/api/v1/satellites/25544/passes?*",
-                PROVIDERS, "**/api/v1/assistant/local", "**/api/v1/assistant/local/warm"]
 
     def geocode(route):
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)["q"][0].lower()
         point = {"hyderabad": expected, "charminar": [78.4747, 17.3616]}.get(query, expected)
         route.fulfill(json=[{"type": "Feature", "geometry": {"type": "Point", "coordinates": point}, "properties": {"title": query.title(), "Kind": "city"}}])
 
-    local = {"state": "ready", "model": "qwen3:4b-instruct"}
-    page.route(patterns[4], lambda route: route.fulfill(json={"local": local, "cloud": {"gemini": "test", "openai": "test"}, "preferred_cloud": "gemini",
-                                                              "cloud_state": {"gemini": {"state": "ready"}}}))
-    page.route(patterns[5], lambda route: route.fulfill(json=local))
-    page.route(patterns[6], lambda route: route.fulfill(json={"warm": True, "ms": 1}))
-    page.route(patterns[0], lambda route: route.fulfill(json=weather))
-    page.route(patterns[1], geocode)
-    page.route(patterns[3], lambda route: route.fulfill(json={
-        "name": "ISS", "passes": [{"visible": True, "peak": "2026-12-18T04:20:00Z", "peak_elevation": 54, "peak_direction": "NE"}]}))
-    page.route(patterns[2], lambda route: route.fulfill(json={
-        "geometry": {"type": "LineString", "coordinates": [expected, [78.4747, 17.3616]]},
-        "distance_km": 4, "duration_min": 48, "steps": [], "source": "OpenStreetMap test route"}))
-    code = script_ai(page, {
-        "whats the wether in hyderbad": [("use_capability", {"name": "weather_here", "arguments": {"place": "Hyderabad"}})],
-        "walking directions from hyderabad to charminar": [("use_capability", {"name": "navigate", "arguments": {"from": "Hyderabad", "to": "Charminar", "mode": "foot"}})],
-        "when is the next visible iss pass over hyderabad": [("use_capability", {"name": "satellite_pass", "arguments": {"place": "Hyderabad", "visible": True}})],
-        "which provider is answering": ["Gemini is answering."],
-    }, bodies)
+    answers = {"**/api/v1/layers/weather/features*": lambda route: route.fulfill(json=weather), "**/api/v1/places?*": geocode,
+               "**/api/v1/routes/foot?*": lambda route: route.fulfill(json={
+                   "geometry": {"type": "LineString", "coordinates": [expected, [78.4747, 17.3616]]},
+                   "distance_km": 4, "duration_min": 48, "steps": [], "source": "OpenStreetMap test route"}),
+               "**/api/v1/satellites/25544/passes?*": lambda route: route.fulfill(json={
+                   "name": "ISS", "passes": [{"visible": True, "peak": "2026-12-18T04:20:00Z", "peak_elevation": 54, "peak_direction": "NE"}]})}
+    for pattern, answer in answers.items():
+        page.route(pattern, answer)
     try:
         page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
-        page.locator("#ask-button").click()
-        ask = page.get_by_role("textbox", name="Ask the globe")
-        reply = page.locator(".ask-reply")
+        page.locator("#connect-button").click()
         still(page)
         here = "() => { const at = window.earth.earth.center(); return [+at.lat.toFixed(2), +at.lon.toFixed(2)]; }"
         was = page.evaluate(here)
-        ask.fill("whats the wether in hyderbad")
-        ask.press("Enter")
-        reply.get_by_text("23", exact=False).first.wait_for()
-        assert bodies[0]["provider"] == "local", bodies[0]
-        assert "layers_on" in bodies[0]["messages"][-1]["text"] or "camera" in bodies[0]["messages"][-1]["text"], "the AI is told what is on the map"
-        assert page.locator(".ask-evidence a", has_text="Open-Meteo").count() == 1
-        page.locator(".ask-code summary").click()
-        assert "Use weather here" in page.locator(".ask-steps").inner_text() and "weather_here" in page.locator(".ask-code pre").inner_text()
-        page.screenshot(path=str(OUT / "assistant-grounded-weather.jpg"), type="jpeg", quality=85)
-        ask.fill("walking directions from hyderabad to charminar")
-        ask.press("Enter")
-        reply.get_by_text("Route 4 km, about 48 minutes.", exact=True).wait_for()
+        use = lambda name, **arguments: ("use_capability", {"name": name, "arguments": arguments})  # noqa: E731
+        air, route, iss = (json.dumps(one, ensure_ascii=False) for one in tell(page, use("weather_here", place="Hyderabad"), use("navigate", **{"from": "Hyderabad", "to": "Charminar", "mode": "foot"}),
+                                                          use("satellite_pass", place="Hyderabad", visible=True)))
+        assert "23" in air and "Route 4 km, about 48 minutes." in route and "54° above the horizon" in iss, (air, route, iss)
         assert page.evaluate("window.earth.nav.routeSummary.mode") == "foot"
-        ask.fill("when is the next visible iss pass over hyderabad")
-        ask.press("Enter")
-        reply.get_by_text("54° above the horizon", exact=False).wait_for()
+        assert "Use weather here" in page.locator(".connect-steps").inner_text()
         page.wait_for_timeout(1500)
         assert page.evaluate(here) == was, ("nobody asked for the view to move", was, page.evaluate(here))
-        picker = page.get_by_role("combobox", name="Assistant model provider")
-        assert picker.input_value() == "local"
-        picker.select_option("gemini")
-        page.get_by_text("test", exact=True).first.wait_for()
-        ask.fill("which provider is answering")
-        ask.press("Enter")
-        reply.get_by_text("Gemini is answering.", exact=True).wait_for()
-        assert bodies[-1]["provider"] == "gemini" and len({body["request"] for body in bodies}) == 4, [body["request"] for body in bodies]
-        picker.select_option("local")
-        page.evaluate("localStorage.removeItem('panopta.assistant.provider')")
+        page.screenshot(path=str(OUT / "connected-actions.jpg"), type="jpeg", quality=85)
     finally:
-        for pattern in [*patterns, code]:
+        for pattern in answers:
             page.unroute(pattern)
-    return "weather, a walking route and an ISS pass each ran as one listed action without moving the view; the sources and the picked provider are right"
+    return "weather, a walking route and an ISS pass each ran as one listed action without moving the view"
 
 
 @check
-def assistant_workspace(base, page, ctx):
-    """What the assistant adds to the map can be taken back one at a time or all together, the person's own things stay, and a
+def what_an_app_adds_comes_off_again(base, page, ctx):
+    """What a connected app adds to the map can be taken back one at a time or all together, the person's own things stay, and a
     saved result opens from its link with every row."""
     from fixed_globe import STATE, FixedGlobe
     key = "x" * 32
     link = "**/api/v1/selections/" + key
     rows = [{"title": f"FLT{i}", "icao_address": f"{i:06x}", "lat": 20, "lon": 77 + i / 100} for i in range(130)]
-    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     page.route(link, lambda route: route.fulfill(json={
         "layer": "flights", "options": {"region": "India"}, "region": "India", "items": rows,
         "matched": len(rows), "fields": {"title": "title", "icao_address": "ICAO address"}}))
@@ -4700,7 +4520,7 @@ def assistant_workspace(base, page, ctx):
             page.evaluate("() => localStorage.removeItem('panopta.earth.look')")
             page.reload(wait_until="domcontentloaded")
             page.locator("#splash").wait_for(state="detached", timeout=40000)
-            page.evaluate("() => { window.earth.assistant.open(); window.earth.layers.setLayer('airports', true); }")
+            page.evaluate("() => { window.earth.connect.open(); window.earth.layers.setLayer('airports', true); }")
             page.wait_for_function("() => window.earth.layers.state('airports').features?.length === 4", timeout=20000)
             told = tell(page, ("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}], "rank": {"by": "magnitude", "top": 2}}), ("show_results", {"results": ["$1"]}),
                         ("draw", {"title": "Strongest", "marks": [{"type": "marker", "at": ["$1#1"], "color": "orange", "meaning": "The strongest", "label": "M{magnitude}"}]}),
@@ -4710,6 +4530,8 @@ def assistant_workspace(base, page, ctx):
             tell(page, ("remove", {"what": "last_change"}))
             assert page.evaluate(STATE)["marks"] == ["Strongest"], "only the last change goes"
             tell(page, ("remove", {"what": "drawings"}), ("remove", {"what": "results"}))
+            # The person's own layer was set aside for the results, and is read again when they go.
+            page.wait_for_function("() => window.earth.layers.state('airports').features?.length === 4", timeout=10000)
             state = page.evaluate(STATE)
             assert not state["marks"] and "earthquakes" not in state["on"] and len(state["on"]["airports"]) == 4, state
             page.evaluate("() => window.earth.layers.setLayer('airports', false)")
@@ -4718,9 +4540,8 @@ def assistant_workspace(base, page, ctx):
         assert page.evaluate("window.earth.layers.features('flights').length") == 130
         page.wait_for_function("Math.abs(window.earth.earth.center().lon - 77.65) < 2 && Math.abs(window.earth.earth.center().lat - 20) < 1", timeout=15000)
         page.locator("#splash").wait_for(state="detached")
-        page.screenshot(path=str(OUT / "assistant-selection.jpg"), type="jpeg", quality=80)
+        page.screenshot(path=str(OUT / "saved-selection.jpg"), type="jpeg", quality=80)
     finally:
-        page.unroute(PROVIDERS)
         page.unroute(link)
     return "drawings came off one at a time and together, the person's layer stayed, and a link opened 130 rows"
 
@@ -4734,56 +4555,50 @@ def two_countries_are_one_answer(base, page, ctx):
     colors = """() => { const { layers } = window.earth, out = {}; for (const row of layers.features('flights')) {
       const tint = layers.tintOf('flights', `icao_address:${row.properties['ICAO address'].toLowerCase()}`) ?? 'none';
       (out[tint] ??= []).push(row.properties.title); } for (const list of Object.values(out)) list.sort(); return out; }"""
-    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
-    try:
-        with FixedGlobe(page) as fixed:
-            page.goto(f"{base}/?buildings=0&c=40,-100,6,0,0", wait_until="domcontentloaded")
-            page.locator("#splash").wait_for(state="detached", timeout=40000)
-            page.evaluate("() => window.earth.assistant.open()")
-            page.evaluate(WATCH)
-            both = {"layer": "flights", "areas": [{"place": "India"}, {"place": "Japan"}]}
-            found, shown = tell(page, ("query_data", both), ("show_results", {"results": ["$1"]}))
-            state = page.evaluate(STATE)
-            assert sorted(state["on"]["flights"]) == sorted(india + japan) and state["peak"] == {"flights": len(india + japan)}, (shown, state["peak"])
-            assert {area["name"]: area["matched"] for area in found["areas"]} == {"India": len(india), "Japan": len(japan)} and not state["marks"], found
-            assert page.evaluate("() => window.earth.layers.held('flights').length") == len(india + japan), "what the renderer holds"
-            page.wait_for_timeout(600)
-            page.screenshot(path=str(OUT / "two-countries.jpg"), type="jpeg", quality=85)
-            one = lambda place, **more: ("query_data", {"layer": "flights", "areas": [{"place": place}], **more})
-            in_india, in_japan, *_ = tell(page, one("India"), one("Japan"), ("show_results", {"results": ["$1"], "color": "green"}), ("show_results", {"results": ["$2"], "color": "blue", "keep_others": True}))
-            painted = page.evaluate(colors)
-            assert painted == {"green": india, "blue": japan}, painted
-            page.wait_for_timeout(600)
-            page.screenshot(path=str(OUT / "two-countries-colours.jpg"), type="jpeg", quality=85)
-            tell(page, ("remove", {"what": in_japan["result"]}))
-            assert sorted(page.evaluate(STATE)["on"]["flights"]) == india
-            tell(page, ("remove", {"what": "last_change"}))
-            assert sorted(page.evaluate(STATE)["on"]["flights"]) == sorted(india + japan) and page.evaluate(colors) == painted
-            # A search inside an earlier result, shown in its place.
-            high = sorted(one["properties"]["title"] for one in ROWS["flights"] if one["properties"]["title"] in india and one["properties"]["Barometric altitude (ft)"] > 30000)
-            tell(page, ("query_data", {"layer": "flights", "inside_result": in_india["result"], "filters": [{"field": "barometric_altitude_ft", "op": ">", "value": 30000}]}), ("show_results", {"results": ["$1"]}))
-            assert sorted(page.evaluate(STATE)["on"]["flights"]) == high
-            # An empty country is a zero beside the other one's number, and a source that is down is neither.
-            found, = tell(page, ("query_data", {"layer": "flights", "areas": [{"place": "India"}, {"place": "Iceland"}]}))
-            assert {area["name"]: area["matched"] for area in found["areas"]} == {"India": len(india), "Iceland": 0}, found
-            fixed.down.add("flights")
-            found, = tell(page, ("query_data", both))
-            assert "did not answer" in found["failed"], found
-            tell(page, ("remove", {"what": "everything"}))
-            assert not page.evaluate(STATE)["on"]
-    finally:
-        page.unroute(PROVIDERS)
+    with FixedGlobe(page) as fixed:
+        page.goto(f"{base}/?buildings=0&c=40,-100,6,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        page.evaluate("() => window.earth.connect.open()")
+        page.evaluate(WATCH)
+        both = {"layer": "flights", "areas": [{"place": "India"}, {"place": "Japan"}]}
+        found, shown = tell(page, ("query_data", both), ("show_results", {"results": ["$1"]}))
+        state = page.evaluate(STATE)
+        assert sorted(state["on"]["flights"]) == sorted(india + japan) and state["peak"] == {"flights": len(india + japan)}, (shown, state["peak"])
+        assert {area["name"]: area["matched"] for area in found["areas"]} == {"India": len(india), "Japan": len(japan)} and not state["marks"], found
+        assert page.evaluate("() => window.earth.layers.held('flights').length") == len(india + japan), "what the renderer holds"
+        page.wait_for_timeout(600)
+        page.screenshot(path=str(OUT / "two-countries.jpg"), type="jpeg", quality=85)
+        one = lambda place, **more: ("query_data", {"layer": "flights", "areas": [{"place": place}], **more})
+        in_india, in_japan, *_ = tell(page, one("India"), one("Japan"), ("show_results", {"results": ["$1"], "color": "green"}), ("show_results", {"results": ["$2"], "color": "blue", "keep_others": True}))
+        painted = page.evaluate(colors)
+        assert painted == {"green": india, "blue": japan}, painted
+        page.wait_for_timeout(600)
+        page.screenshot(path=str(OUT / "two-countries-colours.jpg"), type="jpeg", quality=85)
+        tell(page, ("remove", {"what": in_japan["result"]}))
+        assert sorted(page.evaluate(STATE)["on"]["flights"]) == india
+        tell(page, ("remove", {"what": "last_change"}))
+        assert sorted(page.evaluate(STATE)["on"]["flights"]) == sorted(india + japan) and page.evaluate(colors) == painted
+        # A search inside an earlier result, shown in its place.
+        high = sorted(one["properties"]["title"] for one in ROWS["flights"] if one["properties"]["title"] in india and one["properties"]["Barometric altitude (ft)"] > 30000)
+        tell(page, ("query_data", {"layer": "flights", "inside_result": in_india["result"], "filters": [{"field": "barometric_altitude_ft", "op": ">", "value": 30000}]}), ("show_results", {"results": ["$1"]}))
+        assert sorted(page.evaluate(STATE)["on"]["flights"]) == high
+        # An empty country is a zero beside the other one's number, and a source that is down is neither.
+        found, = tell(page, ("query_data", {"layer": "flights", "areas": [{"place": "India"}, {"place": "Iceland"}]}))
+        assert {area["name"]: area["matched"] for area in found["areas"]} == {"India": len(india), "Iceland": 0}, found
+        fixed.down.add("flights")
+        found, = tell(page, ("query_data", both))
+        assert "did not answer" in found["failed"], found
+        tell(page, ("remove", {"what": "everything"}))
+        assert not page.evaluate(STATE)["on"]
     return f"India {len(india)} and Japan {len(japan)} drawn together once; colours, remove, undo, a search inside a result, an empty country and a failed source are right"
 
 
 @check
-def without_ai_only_places_and_switches(base, page, ctx):
-    """No AI is ready: Search and Ask find a place or work one layer's switch. Everything else is refused in words, changes
-    nothing and reaches no AI, action or geocoder; and words typed now are not kept for an AI that comes later."""
+def search_finds_places_and_works_one_switch(base, page, ctx):
+    """The search box finds a place or works one layer's switch. Everything else is refused in words, changes nothing and
+    reaches no action or geocoder."""
     sent = []
     note = lambda request: sent.append(request.url.split("/api/v1")[1]) if "/api/v1/" in request.url else None
-    ai = {"now": NO_AI}
-    page.route(PROVIDERS, lambda route: route.fulfill(json=ai["now"]))
     shown = """() => ({ on: window.earth.layers.active().map((st) => st.layer.id).sort(), at: Object.values(window.earth.earth.center()).map((v) => +v.toFixed(3)),
       results: window.earth.results.current?.items.length ?? 0, following: window.earth.air.following?.key ?? null })"""
     beyond = ["show flights in India and Japan only", "turn on earthquakes and fly to Tokyo", "turn on all hazards", "what is the fastest plane", "zoom in", "undo", "follow UAL1",
@@ -4793,68 +4608,79 @@ def without_ai_only_places_and_switches(base, page, ctx):
         page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
         page.evaluate("localStorage.removeItem('panopta.recentPlaces')")
-        page.locator("#ask-button").click()
-        panel, reply = page.get_by_role("region", name="Assistant"), page.locator("[data-basic] .ask-note")
-        panel.get_by_text("Basic search · Places and layer switches only").first.wait_for()
-        box = page.locator("#search-input")
-        assert panel.locator(".ask-examples button").count() == 0, "examples only an AI can read"
-        page.screenshot(path=str(OUT / "basic-start.jpg"), type="jpeg", quality=85)
-
-        def say(text):
-            page.evaluate("() => document.querySelector('[data-basic]')?.remove()")
-            box.fill(text)
-            box.press("Enter")
-            reply.wait_for(timeout=15000)
-            return reply.inner_text()
+        box, options = page.get_by_role("combobox", name="Search places, flights, layers or coordinates"), page.get_by_role("option")
         before = page.evaluate(shown)
         sent.clear()
         for text in beyond:
-            assert say(text).startswith("This needs an AI assistant."), (text, reply.inner_text())
+            box.fill(text)
+            box.press("Enter")
+            page.locator(".search-note").filter(has_text="connect an AI app with the star button").wait_for(timeout=15000)
             assert box.input_value() == text, "the words stay in the box"
         assert page.evaluate(shown) == before, "something a refused request named was done"
-        assert all(path.startswith(("/basic/search", "/assistant/providers")) for path in sent), sent
-        page.screenshot(path=str(OUT / "basic-refused.jpg"), type="jpeg", quality=85)
-        assert say("turn on Earthquakes") == "Earthquakes worldwide (USGS) switched on.", reply.inner_text()
-        assert say("turn on Earthquakes") == "Earthquakes worldwide (USGS) was already switched on."
-        page.wait_for_function("() => window.earth.layers.state('earthquakes').selected")
-        assert say("turn off earthquakes") == "Earthquakes worldwide (USGS) switched off."
-        assert say("Trinidad and Tobago").startswith("Going to Trinidad and Tobago")
+        assert all(path.startswith("/basic/search") for path in sent), sent
+        page.screenshot(path=str(OUT / "search-refused.jpg"), type="jpeg", quality=85)
+        for text, state in (("turn on Earthquakes", True), ("turn off earthquakes", False)):
+            box.fill(text)
+            box.press("Enter")
+            page.wait_for_function("(on) => window.earth.layers.state('earthquakes').selected === on", arg=state)
+        box.fill("Trinidad and Tobago")
+        box.press("Enter")
         page.wait_for_function("Math.abs(window.earth.earth.center().lat - 10.5) < 2 && Math.abs(window.earth.earth.center().lon + 61.3) < 2", timeout=15000)
         # Two cities of one name are offered, not guessed between.
         still(page)
         was = page.evaluate(shown)["at"]
-        assert say("Hyderabad") == "Choose one of these." and page.evaluate(shown)["at"] == was
-        assert panel.locator("[data-basic] .ask-examples button").count() >= 2
-        page.screenshot(path=str(OUT / "basic-choice.jpg"), type="jpeg", quality=85)
-        assert panel.locator(".ask-said").count() == 0, "a basic search is not a conversation"
+        box.fill("Hyderabad")
+        box.press("Enter")
+        page.locator(".search-note").filter(has_text="Choose one of these.").wait_for(timeout=15000)
+        assert options.count() >= 2 and page.evaluate(shown)["at"] == was
+        page.screenshot(path=str(OUT / "search-choice.jpg"), type="jpeg", quality=85)
+        # Lately visited places are offered when the box is empty, and the list lies over everything below it.
+        box.fill("")
+        page.locator(".search-heading", has_text="Recent").wait_for()
+        assert "Trinidad and Tobago" in options.first.inner_text()
+        assert page.evaluate("""() => { const r = document.querySelector('#search-results button').getBoundingClientRect();
+          return Boolean(document.elementFromPoint(r.left + 30, r.top + 15).closest('#search-results')); }""")
         page.keyboard.press("Escape")
-        # The search box is the same thing: no aircraft, saved view or "Ask" row, and Enter does not guess.
-        search, options = page.get_by_role("combobox", name="Search places, flights, layers or coordinates"), page.get_by_role("option")
-        search.fill("earthquakes")
-        options.filter(has_text="Turn on").first.wait_for()
-        assert page.locator("#search-results .is-ask").count() == 0
-        page.screenshot(path=str(OUT / "basic-search.jpg"), type="jpeg", quality=85)
-        sent.clear()
-        search.fill("UAL1 and everything near it")
-        search.press("Enter")
-        page.locator("#search-results").get_by_text("This needs an AI assistant.", exact=False).wait_for()
-        assert all(path.startswith(("/basic/search", "/assistant/providers")) for path in sent), sent
-        search.fill("India")
-        search.press("Enter")
-        page.wait_for_function("Math.abs(window.earth.earth.center().lat - 21.8) < 3 && Math.abs(window.earth.earth.center().lon - 82.7) < 3", timeout=15000)
-        # An AI that becomes ready does not run what was typed before it.
-        page.locator("#ask-button").click()
-        say("show flights in India and Japan only")
-        sent.clear()
-        ai["now"] = CLOUD_TEST
-        page.wait_for_timeout(1600)
-        page.evaluate("() => document.querySelector('#search-input, [role=combobox]')?.dispatchEvent(new Event('focus'))")
-        page.wait_for_timeout(1500)
-        assert not any("/assistant/turn" in path for path in sent), sent
+        page.keyboard.press("Control+k")
+        assert page.evaluate("document.activeElement.id") == "search-input"
     finally:
         page.remove_listener("request", note)
-        page.unroute(PROVIDERS)
-    return f"{len(beyond)} requests refused with nothing changed and nothing sent on; a switch, a place and a choice between two cities work"
+    return f"{len(beyond)} requests refused with nothing changed and nothing sent on; a switch, a place, a choice between two cities and recent places work"
+
+
+@check
+def the_star_button_shows_the_connect_prompt(base, page, ctx):
+    """One click shows one prompt to copy into another AI app. What is on the clipboard has to connect to this map, and
+    the panel then says so, survives being hidden, and ends the connection."""
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+    page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    star, panel, copy = page.locator("#connect-button"), page.locator("#connect"), page.locator('[data-control="connect.copy"]')
+    star.click()
+    copy.click()
+    page.wait_for_function("() => document.querySelector('[data-control=\"connect.copy\"]').textContent === 'Copied'")
+    prompt = page.evaluate("() => navigator.clipboard.readText()")
+    page.screenshot(path=str(OUT / "connect-prompt.jpg"), type="jpeg", quality=85)
+    assert panel.locator("input, textarea, select").count() == 0, "there is nothing to type here"
+    code = re.search(r"code ([A-Z0-9]{4}-[A-Z0-9]{4})", prompt)
+    assert code and "connect_globe" in prompt and "control_globe" in prompt, "The prompt is incomplete"
+    # Hiding and showing the panel keeps the prompt that may already be on the clipboard.
+    page.keyboard.press("Escape")
+    assert panel.is_hidden()
+    star.click()
+    assert page.evaluate("() => window.earth.connect.prompt") == prompt
+    status, held = api(base, "/api/v1/live/connect", {"code": code[1]})
+    assert status == 200 and held["connection"], status
+    panel.get_by_text("An AI app is connected and can control this map.").wait_for(timeout=5000)
+    assert copy.is_hidden() and page.evaluate("() => document.querySelector('#connect-button').classList.contains('is-connected')")
+    page.screenshot(path=str(OUT / "connect-connected.jpg"), type="jpeg", quality=85)
+    panel.get_by_role("button", name="Stop the connected AI app").click()
+    panel.get_by_text("The AI app can no longer control this map.").wait_for()
+    page.wait_for_timeout(300)
+    assert api(base, "/api/v1/live/disconnect", {"connection": held["connection"]})[0] == 410
+    panel.get_by_role("button", name="Get a new prompt").click()
+    page.wait_for_function("(old) => window.earth.connect.state === 'ready' && window.earth.connect.prompt !== old", arg=prompt)
+    return f"a prompt of {len(prompt)} characters, whose code connected; hiding, stopping and a new prompt work"
 
 
 @check
@@ -4876,10 +4702,9 @@ def a_connected_app_controls_one_map(base, page, ctx):
     with FixedGlobe(page) as fixed:
         page.goto(f"{base}/", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
-        page.wait_for_function("() => window.earth?.assistant")
-        page.evaluate("() => window.earth.assistant.open()")
-        told = page.evaluate("() => window.earth.assistant.actions.share_map_control({ on: true })")
-        code = told.split("other app: ")[1].split(".")[0]
+        page.locator("#connect-button").click()
+        page.wait_for_function("() => window.earth.connect.state === 'ready'")
+        code = re.search(r"code ([A-Z0-9-]{9})", page.evaluate("() => window.earth.connect.prompt"))[1]
         status, held = post("/live/connect", {"code": code})
         assert status == 200, held
         assert post("/live/connect", {"code": code})[0] == 410, "A code worked twice"
@@ -4908,7 +4733,7 @@ def a_connected_app_controls_one_map(base, page, ctx):
         assert five["matched"] == len(expected), (five["matched"], len(expected), fixed.seen[-1])
         _, state = do(("show_results", {"results": [five["result"]]}))
         assert state["on"]["flights"] == [one["properties"]["title"] for one in expected[:5]] and state["peak"] == {"flights": 5} and state["camera"] == start, state
-        # Marks from another app are the assistant's own, numbered in the order found.
+        # Marks are numbered in the order found.
         _, state = do(("draw", {"title": "Fastest", "marks": [{"type": "marker", "at": [five["result"]], "color": "gold", "number": True, "label": "{title} {ground_speed_kt} kt", "meaning": "Fastest near Dallas"}]}))
         assert state["marked"] == state["on"]["flights"], state["marked"]
         page.screenshot(path=str(OUT / "connected-five-fastest.jpg"), type="jpeg", quality=80)
@@ -4954,17 +4779,16 @@ def a_connected_app_controls_one_map(base, page, ctx):
         # Clearing takes back everything the other app added, and stopping ends its access.
         _, state = do(("remove", {"what": "everything"}))
         assert not state["on"] and not state["marks"], state
-        page.evaluate("() => window.earth.assistant.actions.share_map_control({ on: false })")
+        page.locator('[data-control="connect.stop"]').click()
         status, gone = post("/live/run", {"connection": held["connection"], "request_id": "smoke-after-stop", "calls": [{"tool": "look_at_map", "arguments": {}}]})
         assert status == 410, gone
     return f"{count[0]} commands, {len(ROWS['flights'])} aircraft known, never more drawn than asked for"
 
 
 @check
-def a_full_layer_and_interruptions_survive_the_assistant(base, page, ctx):
-    """The aircraft layer the person switched on comes back as it was, and a newer request stops an older one."""
+def a_full_layer_comes_back_and_interruptions_are_told(base, page, ctx):
+    """The aircraft layer the person switched on comes back as it was, and a flight the person takes over says so."""
     from fixed_globe import STATE, WATCH, FixedGlobe, ROWS
-    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
     with FixedGlobe(page) as fixed:
         page.goto(f"{base}/", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
@@ -4988,98 +4812,67 @@ def a_full_layer_and_interruptions_survive_the_assistant(base, page, ctx):
         distinct = len({one["properties"]["ICAO address"] for one in ROWS["flights"]})
         assert told["matched"] == distinct, told
         # A flight the person takes over is reported as interrupted, not as arrived.
-        script = script_ai(page, {"fly to the strongest": [("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}], "rank": {"by": "magnitude", "top": 1}}),
-                                  ("move_camera", {"result": "$1", "asked_with": "fly to", "those_words_ask": "to go, fly, zoom, turn or look somewhere"})]})
-        stopped = page.evaluate("""async () => {
-          const { assistant, earth } = window.earth, flying = assistant.ask("fly to the strongest");
-          while (!assistant.lastRun?.rounds[1]?.calls.some((call) => call.status === "running")) await new Promise((resolve) => setTimeout(resolve, 20));
-          await new Promise((resolve) => setTimeout(resolve, 600));
+        strongest, = tell(page, ("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}], "rank": {"by": "magnitude", "top": 1}}))
+        stopped = page.evaluate("""async (result) => {
+          const { connect, earth } = window.earth;
+          const flying = connect.carryOut({ calls: [{ tool: "move_camera", arguments: { result, asked_with: "fly to", those_words_ask: "to go, fly, zoom, turn or look somewhere" } }] });
+          await new Promise((resolve) => setTimeout(resolve, 900));
           earth.viewer.camera.cancelFlight();
-          await flying;
-          return assistant.lastRun.answer;
-        }""")
-        page.unroute(script)
+          return JSON.stringify(await flying);
+        }""", strongest["result"])
         assert "interrupted" in stopped, stopped
         assert fixed.seen
-    page.unroute(PROVIDERS)
     return f"{everyone:,} aircraft came back after five; an interrupted flight says so"
 
 
 @check
-def the_assistants_code_is_sealed_off(base, page, ctx):
-    """Code the model writes computes, draws its own markers and reaches the map through the listed tools. It cannot reach
-    the page, the network or storage; an endless loop is stopped; and a wrong or unlisted request is refused in words."""
-    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
-    try:
-        page.goto(f"{base}/?buildings=0&c=35.6762,139.6503,5,0,0", wait_until="domcontentloaded")
-        page.locator("#splash").wait_for(state="detached", timeout=30000)
-        page.wait_for_function("() => window.earth.assistant && window.earth.clock")
-        policy = page.evaluate("async () => (await fetch('/api/v1/assistant/sandbox.js')).headers.get('content-security-policy')")
-        assert "default-src 'none'" in policy, policy
-        run = lambda code: tell(page, ("run_code", {"purpose": "a test", "code": code}))[0]
-        reach = run("""const seen = {};
-          for (const name of ["document", "window", "fetch", "XMLHttpRequest", "WebSocket", "importScripts", "indexedDB", "caches", "navigator", "location", "Worker"]) seen[name] = typeof globalThis[name];
-          try { await import("data:text/javascript,export default 1"); seen.import = "ran"; } catch { seen.import = "undefined"; }
-          return seen;""")["value"]
-        assert set(reach.values()) == {"undefined"}, reach
-        # A marker no built-in shape gives: painted by code, put on the map through draw.
-        run("""const canvas = panopta.canvas(160, 160), ink = canvas.getContext("2d");
-          for (let turn = 0; turn < 12; turn++) { ink.fillStyle = turn % 2 ? "#d55e00" : "#f0e442"; ink.beginPath(); ink.moveTo(80, 80); ink.arc(80, 80, 76, turn * Math.PI / 6, (turn + 1) * Math.PI / 6); ink.fill(); }
-          const picture = await panopta.picture(canvas);
-          const marks = Array.from({ length: 10 }, (_, at) => ({ type: "marker", at: [`${35.68 + Math.sin(at / 10 * 2 * Math.PI) * 1.5}, ${139.69 + Math.cos(at / 10 * 2 * Math.PI) * 1.8}`], picture, size: 44, color: "orange", meaning: `Wheel ${at + 1}` }));
-          return await panopta.draw({ title: "A ring of wheels", marks });""")
-        state = page.evaluate("() => { const c = window.earth.assistant.canvas, one = c.get(c.list()[0].id); return [one.markers.length, c.inView(one)]; }")
-        assert state == [10, 10], (state, page.evaluate("() => window.earth.assistant.canvas.get('d1').markers.map((mark) => [mark.visible, mark.onScreen])"))
-        page.wait_for_timeout(1200)
-        page.screenshot(path=str(OUT / "assistant-coded-markers.jpg"), type="jpeg", quality=85)
-        assert "endless loop" in run("for (;;) {}")["failed"]
-        refused = tell(page, ("use_capability", {"name": "make_coffee"}), ("use_capability", {"name": "constructor"}), ("use_capability", {"name": "set_optics", "arguments": {"mode": "thermal"}}),
-                       ("use_capability", {"name": "set_optics", "arguments": {"mode": "flir", "script": "alert(1)"}}), ("use_capability", {"name": "keys.value", "value": "x"}),
-                       ("draw", {"title": "x", "marks": [{"type": "marker", "at": ["Tokyo"], "color": "red", "meaning": "x", "svg": "<svg><script>alert(1)"}]}))
-        coffee, inherited, choice, argument, key, svg = (one.get("failed") or str(one) for one in refused)
-        assert "make_coffee" in coffee and "constructor" in inherited and "flir" in choice and "script" in argument and "yours to do" in key and "svg" in svg, refused
-        assert page.evaluate("() => window.earth.optics.mode") == "off"
-        tell(page, ("use_capability", {"name": "set_optics", "arguments": {"mode": "flir"}}), ("use_capability", {"name": "globe.seafloor", "value": True}))
-        assert page.evaluate("() => [window.earth.optics.mode, document.querySelector('[data-control=\"globe.seafloor\"]').checked]") == ["flir", True]
-        tell(page, ("use_capability", {"name": "set_optics", "arguments": {"mode": "off"}}), ("use_capability", {"name": "globe.seafloor", "value": False}))
-    finally:
-        page.unroute(PROVIDERS)
-    return "code has no page, network or storage, drew its own markers, and a loop was stopped; unlisted and wrong requests are refused"
+def wrong_requests_are_refused_in_words(base, page, ctx):
+    """A connected app sends data, never code: an unlisted tool, action or argument, a secret and an unsafe drawing are each
+    refused with a reason, and a listed action and a named control work."""
+    page.goto(f"{base}/?buildings=0&c=35.6762,139.6503,5,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.wait_for_function("() => window.earth.connect && window.earth.clock")
+    refused = tell(page, ("run_code", {"code": "1"}), ("use_capability", {"name": "make_coffee"}), ("use_capability", {"name": "constructor"}), ("use_capability", {"name": "set_optics", "arguments": {"mode": "thermal"}}),
+                   ("use_capability", {"name": "set_optics", "arguments": {"mode": "flir", "script": "alert(1)"}}), ("use_capability", {"name": "keys.value", "value": "x"}),
+                   ("use_capability", {"name": "connect.stop"}), ("draw", {"title": "x", "marks": [{"type": "marker", "at": ["Tokyo"], "color": "red", "meaning": "x", "svg": "<svg><script>alert(1)"}]}))
+    code, coffee, inherited, choice, argument, key, own, svg = (one.get("failed") or str(one) for one in refused)
+    assert "run_code" in code and "make_coffee" in coffee and "constructor" in inherited and "flir" in choice and "script" in argument and "yours to do" in key and "connection itself" in own and "svg" in svg, refused
+    assert page.evaluate("() => window.earth.optics.mode") == "off"
+    tell(page, ("use_capability", {"name": "set_optics", "arguments": {"mode": "flir"}}), ("use_capability", {"name": "globe.seafloor", "value": True}))
+    assert page.evaluate("() => [window.earth.optics.mode, document.querySelector('[data-control=\"globe.seafloor\"]').checked]") == ["flir", True]
+    tell(page, ("use_capability", {"name": "set_optics", "arguments": {"mode": "off"}}), ("use_capability", {"name": "globe.seafloor", "value": False}))
+    return "unlisted and wrong requests are refused with a reason; a listed action and a named control work"
 
 
 @check
 def the_strongest_two_are_marked(base, page, ctx):
     """"Mark the top two earthquakes": both, numbered and labelled, the view unmoved, and a list the keyboard can use."""
     from fixed_globe import STATE, FixedGlobe
-    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
-    try:
-        with FixedGlobe(page):
-            page.goto(f"{base}/?buildings=0&c=45,150,3,0,0", wait_until="domcontentloaded")
-            page.locator("#splash").wait_for(state="detached", timeout=40000)
-            page.evaluate("() => window.earth.assistant.open()")
-            still(page)
-            was = page.evaluate(STATE)["camera"]
-            found, drawn = tell(page, ("query_data", {"layer": "earthquakes", "rank": {"by": "magnitude", "top": 2}}),
-                                ("draw", {"title": "Two strongest earthquakes", "marks": [{"type": "marker", "at": ["$1"], "color": "#d55e00", "shape": "star", "number": True, "pulse": True, "label": "M{magnitude} {title}", "meaning": "Strongest earthquakes this week"}]}))
-            page.wait_for_timeout(2500)
-            state = page.evaluate(STATE)
-            assert state["marked"] == ["Kamchatka, Russia", "East of Hokkaido, Japan"] and state["camera"] == was and drawn["in_view_now"] == "2 of 2", (state, drawn)
-            size = page.evaluate("() => { const c = window.earth.assistant.canvas, one = c.get(c.list()[0].id); return one.markers.map((mark) => [mark.size, mark.billboard.show, mark.label.show]); }")
-            assert all(pixels >= 28 and shown and words for pixels, shown, words in size), size
-            page.screenshot(path=str(OUT / "assistant-top-two.jpg"), type="jpeg", quality=88)
-            entries = page.locator(".ask-drawing .ask-link")
-            assert entries.all_inner_texts() == ["1. M7.2 Kamchatka, Russia", "2. M7.1 East of Hokkaido, Japan", "Remove from the map"], entries.all_inner_texts()
-            assert "Strongest earthquakes this week, 2" in page.locator("#ask .sr-only[aria-live]").inner_text()
-            refused, = tell(page, ("move_camera", {"result": found["result"], "item": 1, "asked_with": "mark", "those_words_ask": "to show, mark, draw, find or compare things"}))
-            assert "does not ask" in refused["failed"] or "did not say" in refused["failed"], refused
-            assert page.evaluate(STATE)["camera"] == was
-            entries.nth(1).focus()
-            page.keyboard.press("Enter")
-            page.wait_for_function("() => Math.abs(window.earth.earth.center().lat - 42) < 1", timeout=15000)
-            entries.last.click()
-            assert page.evaluate(STATE)["marks"] == [] and page.locator(".ask-drawing").count() == 0
-    finally:
-        page.unroute(PROVIDERS)
+    with FixedGlobe(page):
+        page.goto(f"{base}/?buildings=0&c=45,150,3,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        page.evaluate("() => window.earth.connect.open()")
+        still(page)
+        was = page.evaluate(STATE)["camera"]
+        found, drawn = tell(page, ("query_data", {"layer": "earthquakes", "rank": {"by": "magnitude", "top": 2}}),
+                            ("draw", {"title": "Two strongest earthquakes", "marks": [{"type": "marker", "at": ["$1"], "color": "#d55e00", "shape": "star", "number": True, "pulse": True, "label": "M{magnitude} {title}", "meaning": "Strongest earthquakes this week"}]}))
+        page.wait_for_timeout(2500)
+        state = page.evaluate(STATE)
+        assert state["marked"] == ["Kamchatka, Russia", "East of Hokkaido, Japan"] and state["camera"] == was and drawn["in_view_now"] == "2 of 2", (state, drawn)
+        size = page.evaluate("() => { const c = window.earth.control.canvas, one = c.get(c.list()[0].id); return one.markers.map((mark) => [mark.size, mark.billboard.show, mark.label.show]); }")
+        assert all(pixels >= 28 and shown and words for pixels, shown, words in size), size
+        page.screenshot(path=str(OUT / "marked-top-two.jpg"), type="jpeg", quality=88)
+        entries = page.locator(".connect-drawing .connect-link")
+        assert entries.all_inner_texts() == ["1. M7.2 Kamchatka, Russia", "2. M7.1 East of Hokkaido, Japan", "Remove from the map"], entries.all_inner_texts()
+        assert "Strongest earthquakes this week, 2" in page.locator("#connect .sr-only[aria-live]").inner_text()
+        refused, = tell(page, ("move_camera", {"result": found["result"], "item": 1, "asked_with": "mark", "those_words_ask": "to show, mark, draw, find or compare things"}))
+        assert "does not ask" in refused["failed"], refused
+        assert page.evaluate(STATE)["camera"] == was
+        entries.nth(1).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => Math.abs(window.earth.earth.center().lat - 42) < 1", timeout=15000)
+        entries.last.click()
+        assert page.evaluate(STATE)["marks"] == [] and page.locator(".connect-drawing").count() == 0
     return "both marked with a number, a label and a star of 28 pixels or more; the view moved only for the person's own key press"
 
 
@@ -5087,59 +4880,27 @@ def the_strongest_two_are_marked(base, page, ctx):
 def satellites_mean_every_satellite(base, page, ctx):
     """"Satellites over the USA" reads every satellite list, not only the one that used to be called Satellites."""
     from fixed_globe import STATE
-    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
-    try:
-        page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
-        page.locator("#splash").wait_for(state="detached", timeout=40000)
-        page.evaluate("() => window.earth.assistant.open()")
-        still(page)
-        was = page.evaluate(STATE)["camera"]
-        found, shown = tell(page, ("query_data", {"layer": "all-satellites", "areas": [{"place": "United States"}], "group_by": "source_layer"}), ("show_results", {"results": ["$1"]}))
-        assert not found.get("failed"), found
-        state = page.evaluate(STATE)
-        drawn = {layer: len(rows) for layer, rows in state["on"].items()}
-        assert found["examined"] > 10000 and found["matched"] > 100 and len(drawn) >= 4 and sum(drawn.values()) == found["matched"], (found["examined"], found["matched"], drawn)
-        assert state["camera"] == was
-        page.wait_for_timeout(1500)
-        page.screenshot(path=str(OUT / "assistant-satellites-usa.jpg"), type="jpeg", quality=85)
-        groups = page.evaluate("() => { const { catalog } = window.earth.layers, sats = catalog.filter((layer) => layer.category === 'Satellites'); return [sats.map((layer) => layer.name), [...new Set(catalog.map((layer) => layer.category))]]; }")
-        assert not {name.lower() for name in groups[0]} & {name.lower() for name in groups[1]}, groups
-    finally:
-        page.unroute(PROVIDERS)
+    page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.evaluate("() => window.earth.connect.open()")
+    still(page)
+    was = page.evaluate(STATE)["camera"]
+    found, shown = tell(page, ("query_data", {"layer": "all-satellites", "areas": [{"place": "United States"}], "group_by": "source_layer"}), ("show_results", {"results": ["$1"]}))
+    assert not found.get("failed"), found
+    state = page.evaluate(STATE)
+    drawn = {layer: len(rows) for layer, rows in state["on"].items()}
+    assert found["examined"] > 10000 and found["matched"] > 100 and len(drawn) >= 4 and sum(drawn.values()) == found["matched"], (found["examined"], found["matched"], drawn)
+    assert state["camera"] == was
+    page.wait_for_timeout(1500)
+    page.screenshot(path=str(OUT / "satellites-usa.jpg"), type="jpeg", quality=85)
+    groups = page.evaluate("() => { const { catalog } = window.earth.layers, sats = catalog.filter((layer) => layer.category === 'Satellites'); return [sats.map((layer) => layer.name), [...new Set(catalog.map((layer) => layer.category))]]; }")
+    assert not {name.lower() for name in groups[0]} & {name.lower() for name in groups[1]}, groups
     return f"{found['matched']} of {found['examined']:,} satellites over the USA, from {len(drawn)} lists; no layer shares its heading's name"
 
 
 @check
-def agent_understands_misspellings(base, page, ctx):
-    """The real local AI, no script: misspelled requests become steps that change the right things."""
-    state = page.request.post(f"{base}/api/v1/assistant/local").json().get("state")
-    if state != "ready":
-        return f"SKIP (local AI is {state})"
-    page.goto(f"{base}/?c=48.8566,2.3522,11,0,0", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=30000)
-    page.wait_for_function("() => window.earth.assistant && window.earth.clock")
-    result = page.evaluate("""async () => {
-      const { assistant, clock, earth } = window.earth;
-      assistant.open();
-      const on = (id) => document.querySelector(`[data-control="${id}"]`)?.checked;
-      const runs = [];
-      for (const said of ['turn on the see flor and show fps countr', 'hide the labls', 'play time 60 times fastr']) {
-        await assistant.ask(said);
-        runs.push({ said, answer: assistant.lastRun.answer, ms: assistant.lastRun.timings.total });
-      }
-      const after = { sea: on('globe.seafloor'), fps: on('globe.frame-rate'), labels: earth.placeNames, rate: clock.rate };
-      for (const [control, value] of [["globe.seafloor", false], ["globe.frame-rate", false], ["view.labels", true]]) await assistant.operate({ control, value });
-      clock.setRate?.(1);
-      return { runs, after };
-    }""")
-    page.screenshot(path=str(OUT / "agent-misspellings.jpg"), type="jpeg", quality=80)
-    assert result["after"] == {"sea": True, "fps": True, "labels": False, "rate": 60}, (result["after"], result)
-    return "; ".join(f"“{run['said']}” {run['ms'] / 1000:.1f} s" for run in result["runs"])
-
-
-@check
 def every_visit_starts_with_nothing_on(base, page, ctx):
-    """What an earlier visit switched on stays off until asked for, and a highlight goes with the layer it was on."""
+    """What an earlier visit switched on stays off until asked for."""
     from fixed_globe import FixedGlobe
     on = "() => window.earth.layers.active().map((st) => st.layer.id)"
     try:
@@ -5152,24 +4913,15 @@ def every_visit_starts_with_nothing_on(base, page, ctx):
             assert page.evaluate(on) == [] and not page.evaluate("() => window.earth.smart.enabled || document.body.classList.contains('sonar-on')")
             assert page.locator("aside.side-a input:checked").count() == 0
             page.screenshot(path=str(OUT / "starts-empty.jpg"), type="jpeg", quality=80)
-            page.evaluate("() => window.earth.assistant.open()")
-            page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
-            tell(page, ("query_data", {"layer": "flights", "areas": [{"place": "India"}, {"place": "Japan"}]}), ("show_results", {"results": ["$1"]}))
-            page.evaluate("() => window.earth.assistant.actions.spotlight({ match: 'FLT', layer: 'flights' })")
-            pill = page.locator('[data-control="spotlight.clear"]')
-            assert page.evaluate("() => window.earth.layers.spotlight?.count") == 42 and pill.is_visible()
-            page.evaluate("() => window.earth.layers.setLayer('flights', false)")
-            assert page.evaluate("() => window.earth.layers.spotlight") is None and not pill.is_visible()
     finally:
-        page.unroute(PROVIDERS)
         page.evaluate("() => { localStorage.removeItem('panopta:smart-layers'); localStorage.removeItem('panopta.sonar'); }")
-    return "Smart layers and the radar sweep of an earlier visit stay off, no switch is on, and a highlight leaves with its layer"
+    return "Smart layers and the radar sweep of an earlier visit stay off, and no switch is on"
 
 
 @check
-def assistant_exact_requests(base, page, ctx):
+def show_on_map_shows_only_what_was_asked(base, page, ctx):
     """"Show me X" shows only X: the search is answered here, so the check does not depend on what is live."""
-    find, relay, providers, quakes = "**/api/v1/assistant/find", "**/api/v1/media/hls?*", PROVIDERS, "**/api/v1/layers/earthquakes/features*"
+    find, relay, quakes = "**/api/v1/live/find", "**/api/v1/media/hls?*", "**/api/v1/layers/earthquakes/features*"
     plans, playback = [], []
     source = "https://cams.example/harbour.m3u8"
 
@@ -5205,139 +4957,45 @@ def assistant_exact_requests(base, page, ctx):
 
     page.route(find, search)
     page.route(relay, hls)
-    page.route(providers, lambda route: route.fulfill(json=CLOUD_TEST))
-    show = lambda **args: [("use_capability", {"name": "show_on_map", "arguments": args, "go_there": True})]
-    code = script_ai(page, {"show me cameras in maryland": show(what="cameras", region="maryland"),
-                            "show me harbor view": show(what="cameras", name="harbor view"), "show me bridge 98": show(what="cameras", name="bridge 98"),
-                            "show me flights from usa to india": show(what="flights", **{"from": "usa", "to": "india"}),
-                            "only the air india ones": show(match="air india", refine=True)})
     page.route(quakes, lambda route: route.fulfill(json={"features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [79.0, 18.0]},
                                                                       "properties": {"title": "Test quake", "Magnitude": 5}}], "fetched_at": "2026-12-17T00:00:00Z"}))
     state = """() => Object.fromEntries(window.earth.layers.active().map((st) => [st.layer.id, (st.filter ? st.features.filter(st.filter) : st.features ?? []).map((f) => f.properties.title).sort()]))"""
     try:
         page.goto(base + "/?buildings=0&layers=earthquakes", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
-        page.locator("#ask-button").click()
-        reply, card = page.locator(".ask-reply"), page.locator(".info-panel")
+        card = page.locator(".info-panel")
 
-        def say(line, expected):
-            # The first question is typed in the bar; the open conversation then has its own box.
-            ask = page.locator("#ask-input" if page.locator("#ask-input").is_visible() else "#search-input")
-            ask.fill(line)
-            ask.press("Enter")
-            if page.locator("#ask-input").is_hidden():
-                page.locator(".ask-history").click()
-            reply.get_by_text(expected).first.wait_for(timeout=20000)
+        def show(expected, **args):
+            done, = tell(page, ("use_capability", {"name": "show_on_map", "arguments": args, "go_there": True}))
+            assert expected in json.dumps(done, ensure_ascii=False), done
 
-        say("show me cameras in maryland", "Found 3: Cameras in Maryland.")
+        show("Found 3: Cameras in Maryland.", what="cameras", region="maryland")
         assert plans[-1] == {"what": "cameras", "region": "maryland"}
         assert page.evaluate(state) == {"maryland-cameras": ["Bridge 6", "Harbour View", "Tunnel"]}, "only the cameras asked for are on the globe"
         page.wait_for_function("Math.abs(window.earth.earth.center().lon + 76.85) < 1.5", timeout=15000)
         with page.expect_request(relay):
-            say("show me harbor view", "Opening Harbour View, live from United States.")
+            show("Opening Harbour View, live from United States.", what="cameras", name="harbor view")
         card.get_by_role("heading", name="Harbour View", exact=True).wait_for()
         assert set(playback) == {source} and page.evaluate(state) == {"maryland-cameras": ["Harbour View"]}
         page.wait_for_function("Math.abs(window.earth.earth.center().lon + 76.5) < 0.2", timeout=15000)
         page.screenshot(path=str(OUT / "exact-camera.jpg"), type="jpeg", quality=85)
-        say("show me bridge 98", "no camera called")
+        show("no camera called", what="cameras", name="bridge 98")
         assert page.evaluate(state) == {"earthquakes": ["Test quake"]}, "with nothing found, the earlier layers are back"
-        say("show me flights from usa to india", "Found 3: Flights from usa to india.")
+        show("Found 3: Flights from usa to india.", what="flights", **{"from": "usa", "to": "india"})
         assert plans[-1] == {"what": "flights", "from": "usa", "to": "india"}
         assert page.evaluate(state) == {"flights": ["AIC102", "AIC126", "UAL48"]}
         page.wait_for_timeout(3500)
         page.screenshot(path=str(OUT / "exact-flights.jpg"), type="jpeg", quality=85)
-        say("only the air india ones", "Found 2: Flights by Air India.")
+        show("Found 2: Flights by Air India.", match="air india", refine=True)
         assert plans[-1] == {"match": "air india", "within": "Flights from usa to india"}
         assert page.evaluate(state) == {"flights": ["AIC102", "AIC126"]}
         page.get_by_role("button", name="Close results and show everything").click()
         page.wait_for_function("window.earth.layers.state('earthquakes').status === 'ok'", timeout=10000)
         assert page.evaluate(state) == {"earthquakes": ["Test quake"]}
     finally:
-        for pattern in [find, relay, providers, quakes, code]:
+        for pattern in [find, relay, quakes]:
             page.unroute(pattern)
     return "a place's cameras, one camera, flights between two countries and a follow-up each show only their matches; closing brings the earlier layers back"
-
-
-@check
-def search_and_assistant_panel(base, page, ctx):
-    # One search box finds places, layers and flights, remembers places, and hands requests to the assistant,
-    # which keeps the whole conversation beside the sidebar.
-    places = "**/api/v1/places?*"
-    def answer(route, request):
-        time.sleep(0.4)
-        route.fulfill(json={"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.107, 42.942]},
-            "properties": {"title": "Crater Lake", "subtitle": "Volcanogenic lake · US", "Zoom": 12}}]})
-    page.route(places, answer)
-    page.route(PROVIDERS, lambda route: route.fulfill(json=CLOUD_TEST))
-    code = script_ai(page, {"how deep is that lake?": ["It is 594 m deep."],
-                            "earthquakes near crater lake": [("set_layer", {"layer": "earthquakes", "on": True})]})
-    try:
-        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
-        page.locator("#splash").wait_for(state="detached", timeout=30000)
-        page.evaluate("localStorage.removeItem('panopta.recentPlaces')")
-        box, rows = page.get_by_role("combobox", name="Search places, flights, layers or coordinates"), page.get_by_role("option")
-        # Enter straight after typing waits for the place instead of asking or flying to whatever is on top.
-        box.fill("crater lake")
-        box.press("Enter")
-        page.wait_for_function("window.earth.earth.center().lat > 42", timeout=15000)
-        assert page.locator("#ask").is_hidden()
-        box.fill("")
-        box.click()
-        assert "Crater Lake" in rows.first.inner_text()
-        page.wait_for_timeout(200)
-        # The list lies over the sidebar, not under it.
-        assert page.evaluate("""() => { const r = document.querySelector('#search-results button').getBoundingClientRect();
-          return Boolean(document.elementFromPoint(r.left + 30, r.top + 15).closest('#search-results')); }""")
-        page.screenshot(path=str(OUT / "search-open.jpg"), type="jpeg", quality=85)
-        box.fill("earthquakes")
-        box.press("ArrowDown")
-        box.press("ArrowUp")
-        assert rows.first.get_attribute("aria-selected") == "true"
-        # Nothing reads the words: a result that is not named by them ("Crater Lake" for a misspelt landmark)
-        # leaves the first row to the assistant, which reads anything.
-        box.fill("efiel twr")
-        page.wait_for_function("document.querySelector('#search-results .is-ask')")
-        assert rows.first.locator(".search-hint").inner_text() == "Ask" and "Crater Lake" in rows.nth(1).inner_text()
-        box.fill("how deep is that lake?")
-        page.wait_for_function("document.querySelector('#search-results .is-ask')")
-        assert rows.first.locator(".search-hint").inner_text() == "Ask"
-        box.press("Enter")
-        panel = page.get_by_role("region", name="Assistant")
-        panel.locator(".ask-reply").get_by_text("It is 594 m deep.").wait_for()
-        # The answer stands in the bar; a click on it clears the bar for the next question.
-        panel.locator(".ask-thread").click()
-        assert page.evaluate("document.body.classList.contains('ask-typing')")
-        ask_box = page.locator("#search-input")
-        ask_box.fill("earthquakes near crater lake")
-        ask_box.press("Enter")
-        page.wait_for_function("window.earth.layers.state('earthquakes').selected")
-        assert page.locator("#ask-input").is_hidden()
-        assert panel.locator(".ask-past").first.is_hidden()
-        row = """() => [...document.querySelectorAll('#ask .ask-head h2, #ask .ask-head > button:not([hidden])')]
-          .map((node) => { const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })"""
-        compact_row = page.evaluate(row)
-        panel.locator(".ask-history").click()
-        assert panel.locator(".ask-said").all_inner_texts() == ["how deep is that lake?", "earthquakes near crater lake"]
-        assert panel.locator(".ask-past").all_inner_texts() == ["It is 594 m deep."]
-        # The details open under the same row: the mark and the buttons stay where they were, and a follow-up can be typed.
-        assert page.evaluate(row) == compact_row, (compact_row, page.evaluate(row))
-        assert page.locator("#ask-input").is_visible()
-        panel.locator(".ask-history").click()
-        page.screenshot(path=str(OUT / "assistant-panel.jpg"), type="jpeg", quality=85)
-        # A new conversation can also start from the details.
-        panel.locator(".ask-history").click()
-        panel.get_by_role("button", name="New conversation").click()
-        assert panel.locator(".ask-said").count() == 0 and panel.locator(".ask-examples button").first.is_visible()
-        page.keyboard.press("Escape")
-        assert page.locator("#ask").is_hidden()
-        page.evaluate("window.earth.layers.setLayer('earthquakes', false)")
-        # Ending a voice conversation is the AI's call too: an action, not a list of phrases.
-        assert page.evaluate("window.earth.assistant.actions.stop_listening()") == "Nothing was listening."
-    finally:
-        page.unroute(places)
-        page.unroute(code)
-        page.unroute(PROVIDERS)
-    return "search waits for places, puts the assistant first unless a row is named by the words, and lies over the sidebar; requests open a conversation under the same bar"
 
 
 @check
@@ -5734,8 +5392,7 @@ def main():
     options = parser.parse_args()
     results = []
     OUT.mkdir(exist_ok=True)
-    status, info = api(options.base, "/api/v1/assistant")
-    ctx = {"assistant": status == 200 and bool((info or {}).get("available", (info or {}).get("provider")))}
+    ctx = {}
     failures = 0
     stretch_timeouts(TIMEOUT_SCALE)
     with sync_playwright() as p:
@@ -5766,7 +5423,7 @@ def main():
                 page.close()
                 page = fresh()
                 page.goto(options.base, wait_until="domcontentloaded")
-                page.wait_for_function("() => window.earth?.assistant && window.earth.layers.states.length > 0", timeout=60000)
+                page.wait_for_function("() => window.earth?.control && window.earth.layers.states.length > 0", timeout=60000)
         if errors:
             failures += 1
             print(f"FAIL  page errors: {errors[:3]}")

@@ -1,11 +1,11 @@
-"""Search without an AI (app/services/basic.py): places and one layer's switch, and nothing else."""
+"""The search box (app/services/basic.py): places and one layer's switch, and nothing else."""
 
 import ast
 import inspect
 
 import pytest
 
-from app.services import basic, model
+from app.services import basic
 from app.services.feeds.geo import point
 from app.services.feeds.http import FeedError
 
@@ -32,7 +32,7 @@ async def look(text, rows=(), down=None):
 async def test_a_request_does_nothing_and_goes_to_no_place_service(text):
     found, asked = await look(text)
     assert not asked and found["switch"] is None and found["exact"] is None and found["places"] == []
-    assert found["notice"] == model.NOTICE or found["layers"]
+    assert found["notice"] == basic.NOTICE or found["layers"]
 
 
 @pytest.mark.parametrize(("text", "layer", "on"), [("turn on Earthquakes", "earthquakes", True), ("Turn off Aircraft", "flights", False), ("turn flights on", "flights", True),
@@ -76,16 +76,11 @@ async def test_no_match_is_not_a_failed_lookup_and_an_unlike_result_is_dropped()
     assert len(near["places"]) == 1 and near["exact"] is None  # a guess is offered, never travelled to
 
 
-def test_it_cannot_reach_the_assistant_or_its_tools():
+def test_it_cannot_reach_the_map_tools():
     imported = {name.name for node in ast.walk(ast.parse(inspect.getsource(basic))) if isinstance(node, ast.ImportFrom | ast.Import) for name in node.names}
-    assert imported <= {"re", "lru_cache", "lookup", "places", "LAYERS", "NOTICE", "SequenceMatcher"}
+    assert imported <= {"re", "lru_cache", "lookup", "places", "LAYERS", "SequenceMatcher"}
 
 
-def test_the_route_needs_no_model_and_the_ask_routes_refuse_without_one(app_with, monkeypatch):
-    client = app_with()
-    started = []
-    monkeypatch.setattr(client.app.state.local_assistant, "start", lambda **_: started.append(1))
-    answer = client.get("/api/v1/basic/search", params={"q": "turn on Earthquakes"}).json()
-    assert answer["switch"] == {"layer": "earthquakes", "on": True} and answer["status"] == basic.STATUS and not started
-    refused = client.post("/api/v1/assistant/turn", json={"messages": [{"role": "user", "text": "turn on earthquakes"}]})
-    assert refused.status_code in (404, 503) and model.NOTICE in refused.json()["detail"]
+def test_the_route_answers_with_a_switch_and_the_status(app_with):
+    answer = app_with().get("/api/v1/basic/search", params={"q": "turn on Earthquakes"}).json()
+    assert answer["switch"] == {"layer": "earthquakes", "on": True} and answer["status"] == basic.STATUS

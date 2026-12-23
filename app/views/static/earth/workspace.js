@@ -1,4 +1,4 @@
-// What the assistant has added to the map: graphics of its own, and one list of changes for undo. Searches and their
+// What a connected app has added to the map: graphics of its own, and one list of changes for undo. Searches and their
 // results belong to globe-results.js; opening a shared selection shows the rows the server kept and reads no feed.
 import { Cesium } from "./scene.js";
 
@@ -45,7 +45,7 @@ export function createWorkspace({ earth }, showMatches) {
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND };
     }
     signal.throwIfAborted();
-    source.name = "Assistant · " + name;
+    source.name = "Connected app · " + name;
     await viewer.dataSources.add(source);
     const remove = () => viewer.dataSources.remove(source, true);
     if (signal.aborted || !viewer.dataSources.contains(source)) {
@@ -90,13 +90,5 @@ export function createWorkspace({ earth }, showMatches) {
     if (at >= 0) edits.splice(at, 1);
   }
 
-  // Remove everything drawn here. The camera and the layers switched on as asked stay as they are.
-  function clearAll() {
-    const mine = edits.filter((edit) => !["camera", "layer"].includes(edit.what));
-    edits.length = 0;
-    for (const edit of mine.reverse()) edit.remove({ still: true });
-    return mine.length;
-  }
-
-  return { state, openSnapshot, draw, journal, undoLast, latest, forget, clearAll };
+  return { state, openSnapshot, draw, journal, undoLast, latest, forget };
 }

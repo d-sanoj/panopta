@@ -2,16 +2,16 @@
 
 import asyncio
 import json
+from ipaddress import ip_address
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.controllers.layers import _info, _results, read_layer, search_places
-from app.controllers.premium import local_browser
 from app.core.config import API_PREFIX
 from app.models.workspace import ClosedModel
-from app.services import agent, basic, capabilities, library
+from app.services import basic, capabilities, finder, library, lookup, map_tools
 from app.services.capabilities import CODES, REGISTRY, CapabilityError
 from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
@@ -25,7 +25,7 @@ def refuse(error):
     return HTTPException(CODES.get(error.code, 422), str(error), headers={"X-Error-Code": error.code})
 
 
-@router.get("/basic/search", summary="What search can do without an AI: places by name, and one layer's switch")
+@router.get("/basic/search", summary="What the search box finds: places by name, and one layer's switch")
 async def basic_search(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)], submitted: bool = False) -> dict:
     async def find(text):
         try:
@@ -42,7 +42,7 @@ async def basic_search(request: Request, q: Annotated[str, Query(min_length=2, m
 
 
 @router.get("/capabilities", summary="Everything Panopta can be asked to do, with its inputs, and what it cannot do and why")
-async def list_capabilities(surface: Literal["chat", "voice", "mcp", "app"] | None = None) -> dict:
+async def list_capabilities(surface: Literal["mcp", "app"] | None = None) -> dict:
     return {"capabilities": REGISTRY.listed(surface), "measured": REGISTRY.metrics}
 
 
@@ -100,11 +100,11 @@ class Connection(ClosedModel):
     connection: Annotated[str, Field(max_length=64)]
 
 
-APP_TOOLS = tuple(one["name"] for one in agent.schemas(without=agent.OWN))
+APP_TOOLS = tuple(one["name"] for one in map_tools.schemas())
 
 
 class Call(ClosedModel):
-    """One use of the assistant's own tools. The map holds the arguments to the tool's schema, and says what is wrong."""
+    """One use of the map's tools. The map holds the arguments to the tool's schema, and says what is wrong."""
     tool: Literal[APP_TOOLS]
     arguments: dict[str, Any] = Field(default_factory=dict)
 
@@ -112,6 +112,13 @@ class Call(ClosedModel):
 class Command(Connection):
     request_id: Annotated[str, Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
     calls: Annotated[list[Call], Field(max_length=8)] = Field(default_factory=list)  # none: only report the state
+
+
+def local_browser(request):
+    try:
+        return request.url.hostname in {"127.0.0.1", "localhost", "::1"} and ip_address(request.client.host).is_loopback
+    except (ValueError, AttributeError):
+        return False
 
 
 def _same_computer(request):
@@ -135,11 +142,12 @@ async def open_live(request: Request) -> dict:
         raise refuse(error) from error
 
 
-@router.post("/live/next", summary="Wait for the next command for this map")
+@router.post("/live/next", summary="Wait for the next command for this map, and hear whether an app has connected")
 async def next_live(request: Request, body: SessionKey) -> dict:
     _page(request)
     try:
-        return {"command": await LIVE.next(body.session)}
+        command = await LIVE.next(body.session)
+        return {"command": command, "connected": LIVE.connected(body.session)}
     except CapabilityError as error:
         raise refuse(error) from error
 
@@ -167,7 +175,7 @@ async def connect_live(request: Request, body: Code) -> dict:
     _same_computer(request)
     try:
         # Everything a model needs to work the map well comes with the connection, so nothing has to be looked up first.
-        return {**LIVE.claim(body.code), "how_to_work": agent.GUIDE, "tools": agent.schemas(without=agent.OWN)}
+        return {**LIVE.claim(body.code), "how_to_work": map_tools.GUIDE, "tools": map_tools.schemas()}
     except CapabilityError as error:
         raise refuse(error) from error
 
@@ -181,7 +189,7 @@ async def disconnect_live(request: Request, body: Connection) -> dict:
         raise refuse(error) from error
 
 
-@router.post("/live/run", summary="Use the assistant's tools on a connected map, and wait for what they did")
+@router.post("/live/run", summary="Use the map's tools on a connected map, and wait for what they did")
 async def run_live(request: Request, body: Command) -> dict:
     _same_computer(request)
     try:
@@ -191,3 +199,47 @@ async def run_live(request: Request, body: Command) -> dict:
         return await LIVE.run(body.connection, body.request_id, command)
     except CapabilityError as error:
         raise refuse(error) from error
+
+
+@router.get("/live/tools", summary="The map's tools, the named actions they can use and which layers make up a whole subject")
+async def live_tools() -> dict:
+    return {"tools": map_tools.schemas(), "actions": map_tools.actions(), "datasets": {name: list(parts) for name, parts in lookup.DATASETS.items()}, "whole": lookup.WHOLE}
+
+
+class FindPlan(BaseModel):
+    """What to look for, as show_on_map filled it in. Data only: nothing in it is run."""
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    what: str | None = Field(default=None, max_length=80)
+    name: str | None = Field(default=None, max_length=160)
+    match: str | None = Field(default=None, max_length=100)
+    region: str | None = Field(default=None, max_length=100)
+    region_box: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    near: str | None = Field(default=None, max_length=100)
+    near_lat: float | None = Field(default=None, ge=-90, le=90)
+    near_lon: float | None = Field(default=None, ge=-180, le=180)
+    radius_km: float | None = Field(default=None, gt=0, le=5000)
+    origin: str | None = Field(default=None, alias="from", max_length=100)
+    to: str | None = Field(default=None, max_length=100)
+    airline: str | None = Field(default=None, max_length=60)
+    minimum: float | None = None
+    within: str | None = Field(default=None, max_length=40)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+
+
+@router.post("/live/find", summary="Find exactly what a request names in the map's data, and keep the matches for follow-ups")
+async def find_live(request: Request, plan: FindPlan) -> dict:
+    async def read(layer_id, lat, lon):
+        try:
+            return await read_layer(request, layer_id, lat, lon)
+        except HTTPException as error:
+            raise FeedError(str(error.detail)) from error
+
+    wanted = {key: value.strip() if isinstance(value, str) else value for key, value in plan.model_dump(by_alias=True).items()}
+    try:
+        return await finder.find(request.app.state.feed_client, {key: value for key, value in wanted.items() if value not in (None, "")}, read)
+    except finder.NotFound as error:
+        return {"status": error.status, "count": 0, "note": str(error)}
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error

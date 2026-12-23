@@ -1,5 +1,5 @@
-// Places the assistant names, marked on the globe: a pin standing on the ground with the place's name
-// beside it, visible through terrain and buildings. Asking about a place marks it where it is without moving
+// Places a connected app names and addresses found by the search, marked on the globe: a pin standing on the
+// ground with the place's name beside it, visible through terrain and buildings. Asking about a place marks it where it is without moving
 // the camera; flying to a place marks it too. "Fly there" afterwards goes to the latest mark.
 import { Cesium } from "./scene.js";
 import { control } from "./controls.js";

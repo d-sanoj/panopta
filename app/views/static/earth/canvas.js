@@ -1,4 +1,4 @@
-// The assistant's drawing layer: whatever it wants to show on the globe, in one place. Markers of any kind (built in,
+// A connected AI app's drawing layer: whatever it wants to show on the globe, in one place. Markers of any kind (built in,
 // its own SVG, or a picture its code made), words, lines, arrows, borders, circles, columns and pictures on the ground.
 //
 // Marks must be readable by everyone on every base map, so that is done here and never left to whoever draws:
@@ -495,7 +495,7 @@ export function createCanvas(earth, { live = () => null, moves = () => false, on
    */
   async function draw(title, specs, { signal, id = null } = {}) {
     const drawing = { id: id ?? `d${++serial}`, title: String(title || "Drawing").slice(0, 120), markers: [], pulses: [], moving: false, groups: [],
-      billboards: new Cesium.BillboardCollection({ scene }), labels: new Cesium.LabelCollection({ scene }), source: new Cesium.CustomDataSource("Assistant drawing") };
+      billboards: new Cesium.BillboardCollection({ scene }), labels: new Cesium.LabelCollection({ scene }), source: new Cesium.CustomDataSource("Connected app drawing") };
     try {
       for (const [index, spec] of specs.entries()) {
         signal?.throwIfAborted();

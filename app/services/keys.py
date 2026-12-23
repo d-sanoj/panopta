@@ -9,12 +9,8 @@ from dataclasses import asdict, dataclass
 # Cost tiers, cheapest first.
 FREE_KEY = "Free key"
 FREE_PERSONAL = "Free for personal use"
-# The Gemini API has a free tier with rate limits; past it, use is billed.
-METERED_FREE_TIER = "Metered (free tier with rate limits)"
 # Google Maps Platform replaced its $200 monthly credit with free monthly usage caps per SKU (March 2025).
 METERED = "Metered (free monthly usage cap)"
-# OpenAI's API has no free tier: usage is paid from prepaid credits.
-PAID_PER_USE = "Paid per use (prepaid credits)"
 PAID = "Paid"
 
 
@@ -56,9 +52,6 @@ KEYS: tuple[Key, ...] = (
         "https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings", "3D and imagery"),
     Key("MAPILLARY_CLIENT_TOKEN", "Mapillary", FREE_KEY, "Street-level photos near the camera.",
         "https://www.mapillary.com/dashboard/developers", "3D and imagery"),
-    Key("OPENAI_REALTIME_API_KEY", "OpenAI Realtime", PAID_PER_USE,
-        "Optional local realtime voice and map tools. The long-lived key stays on the server.",
-        "https://platform.openai.com/api-keys", "Assistant"),
     # Air, sea and space
     Key("OPENSKY_CLIENT_ID", "OpenSky Network", FREE_KEY,
         "Worldwide aircraft refreshed every 90 s instead of every 20 min. Pair with OPENSKY_CLIENT_SECRET.",
@@ -101,15 +94,11 @@ KEYS: tuple[Key, ...] = (
         "https://511on.ca/developers/doc", "Traffic and cameras"),
     Key("TARKTEE_API_KEY", "Tark Tee DATEX II", "Registration required", "Estonian road-weather camera snapshots.",
         "https://tarktee.transpordiamet.ee/assets/datex/DATEX_II_Estonian_profile_Tark_Tee.pdf", "Traffic and cameras"),
-    # News and AI
+    # News
     Key("LIVEUAMAP_API_KEY", "Liveuamap", PAID, "Conflict events mapped by Liveuamap in the last day. Reads at most every 5 minutes and LIVEUAMAP_DAILY_READS a day (default 300).",
-        "https://liveuamap.com/promo/api", "News and AI"),
+        "https://liveuamap.com/promo/api", "News"),
     Key("WORLDNEWSAPI_KEY", "World News API", FREE_KEY, "Local news headlines placed on the map by country and city.",
-        "https://worldnewsapi.com/", "News and AI"),
-    Key("OPENAI_API_KEY", "OpenAI", PAID_PER_USE, "The globe assistant: type or speak (\"show fires in California\", \"follow UAL123\") and it flies, toggles layers and compares imagery. Model: OPENAI_MODEL, default gpt-5-mini.",
-        "https://platform.openai.com/api-keys", "News and AI"),
-    Key("GEMINI_API_KEY", "Google Gemini", METERED_FREE_TIER, "The same assistant through Gemini (also the fallback when OpenAI refuses). Model: GEMINI_MODEL, default gemini-3.1-flash-lite (the cheapest open to new accounts).",
-        "https://aistudio.google.com/apikey", "News and AI"),
+        "https://worldnewsapi.com/", "News"),
     # Sensors and places
     Key("WORLDPOP_API_KEY", "WorldPop", FREE_KEY, "Higher rate limits for population counts around a place (they work without a key at a lower limit).",
         "https://api.worldpop.org/", "Sensors and places"),

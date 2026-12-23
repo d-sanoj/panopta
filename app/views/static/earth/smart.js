@@ -277,7 +277,7 @@ export function createSmartLayers(earth, layers, { api, protectedIds = () => new
 
   viewer.camera.moveEnd.addEventListener(schedule);
 
-  // Anything that changes a managed layer outside Smart layers (the drawer, the assistant, a link) makes
+  // Anything that changes a managed layer outside Smart layers (the drawer, a connected app, a link) makes
   // that choice the person's: lock it so Smart layers leaves it alone for the rest of the session.
   layers.onChange(() => {
     if (applying) return;

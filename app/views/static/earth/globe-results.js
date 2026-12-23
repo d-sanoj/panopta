@@ -1,6 +1,6 @@
 // The exact results of searches on the globe: which rows are drawn, where a thing is now, flying to it, following it,
 // and taking any of it back. A set holds the rows of one query in a stable order, so "the second one" stays the second
-// one. What is drawn is checked row by row against what was asked for. The assistant's tools (agent-tools.js) decide
+// one. What is drawn is checked row by row against what was asked for. The map's tools (map-tools.js) decide
 // what to do; nothing here reads a request.
 
 import { Cesium } from "./scene.js";
@@ -12,7 +12,7 @@ const EARTH_KM = 6371;
 const IDS = { icao_address: "ICAO address", norad_id: "NORAD ID", mmsi: "MMSI", observation_id: "_observation_id" };
 const AIR = new Set(["flights", "military-flights", "emergency-squawks"]);
 
-/** A field's name as code writes it: "Depth (km)" → depth_km. The assistant's code reads items by these names. */
+/** A field's name as code writes it: "Depth (km)" → depth_km. A connected app reads items by these names. */
 export function codeName(key) {
   return String(key).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") || String(key);
 }
@@ -59,7 +59,7 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
   let focus = null;       // { item, set } the person picked last
   let shown = null;       // what this module last put in the results panel
   let seen = null;        // the feature card that was already there: a different one was picked by the person
-  let before = new Map(); // layer → its opacity and visibility before the assistant first changed it
+  let before = new Map(); // layer → its opacity and visibility before a connected app first changed it
 
   const view = () => {
     const { camera } = viewer;
@@ -73,7 +73,7 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     return set;
   }
 
-  // Results and cards can change outside the assistant: a closed panel, a search from the box, a clicked plane.
+  // Results and cards can change by hand: a closed panel, a search from the box, a clicked plane.
   function sync() {
     const now = results.current;
     if (shown && now?.pins !== shown.pins) {
@@ -166,15 +166,11 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     for (const set of list) set.shown = true;
     const mine = shown = { pins: panel.pins, sets: list };
     paint();
-    // A highlight whose thing just left the globe would go on naming something that is not there.
-    const lit = layers.spotlight, gone = lit?.exact && !list.some((set) => set.items.some((item) => { const key = exactKey(item); return key?.key === lit.exact.key && (lit.exact.values ?? [lit.exact.value]).includes(key.value); }));
-    if (gone) layers.setSpotlight(null);
     workspace.journal({ name: name ?? `showing ${list.map((set) => set.name).join(" and ")}`, what: "results", back: named(was), remove() {
       if (shown === mine) {
         if (!was.shown && results.current?.pins === mine.pins) results.close();
         recall(was);
       } else if (results.current?.pins !== mine.pins) return false; // closed by hand since: nothing to take back
-      if (gone && !layers.spotlight) layers.setSpotlight(lit);
     } });
     return mine;
   }

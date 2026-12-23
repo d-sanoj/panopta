@@ -1,6 +1,6 @@
 # Panopta
 
-A live 3D globe served by FastAPI and drawn with CesiumJS: aircraft, ships, satellites, weather, hazards, cameras, news and live media from public feeds, on real terrain and satellite imagery, with an assistant that drives it by voice or text. Everything works without a key; optional keys add more (see the **API keys** panel).
+A live 3D globe served by FastAPI and drawn with CesiumJS: aircraft, ships, satellites, weather, hazards, cameras, news and live media from public feeds, on real terrain and satellite imagery, and any AI app you connect can work it. Everything works without a key; optional keys add more (see the **API keys** panel).
 
 ## Run locally
 
@@ -13,17 +13,11 @@ uv run fastapi dev --port 4173
 
 Open [the globe](http://127.0.0.1:4173) or [the interactive API docs](http://127.0.0.1:4173/docs).
 
-### Local assistant
+### Connect an AI app
 
-Open Panopta normally. The first local browser launch starts Ollama in the background and downloads
-the default 2.5 GB Qwen3 model once. The Assistant shows setup status while the globe and keyless
-commands are usable. On macOS, Panopta can fetch a pinned portable runtime into its user cache if
-Ollama is missing. On Linux and Windows it starts an installed Ollama runtime or reuses one already
-running. The model loads when a question needs it and unloads after a short idle period.
-
-If Gemini or OpenAI keys are configured, the Assistant's provider menu also offers those models.
-Local questions stay with Ollama, and live map feeds still use the network. Set `PANOPTA_LOCAL_AI=0`
-to disable local setup or `PANOPTA_LOCAL_MODEL` to choose another local model (`qwen3:8b` is the tested alternative).
+Press the yellow star button at the end of the search bar, copy the prompt it shows and paste it into an AI app that has
+Panopta's [MCP server](#mcp-server), such as Claude Code. It can then search every layer, draw on the map and work its
+switches for half an hour. Panopta has no assistant of its own and contacts no AI service. [How it works](docs/CONNECT-AN-AI-APP.md).
 
 ## The globe
 
@@ -33,19 +27,19 @@ The app lives in `app/views/static/earth/` and uses the backend's API for every 
 - **3D buildings everywhere.** Under **Globe & 3D**, the keyless building layer renders Overture and OpenStreetMap footprints, building parts, heights, courtyards and roofs where mapped. Façades are generated. The Taj Mahal and Statue of Liberty stream from the Landmarks catalog as you approach. Google and Cesium building options are also available with their respective keys.
 - **Aircraft.** Every aircraft worldwide; the nearest 40 become 3D airliners. **Flight view** follows one in chase, cockpit or free camera, with a trail curtain from its OpenSky track and live altitude, ground speed, vertical speed and an altitude chart.
 - **Satellites** at their SGP4 positions, with orbits and a ride-along camera.
-- **Sun, Moon and planets** at their true positions (off by default; switch under Air & space, or ask for one). Computed on the server with [Astronomy Engine](https://github.com/cosinekitty/astronomy) (VSOP87 and a full lunar theory, about an arcminute from JPL Horizons) and turned into Earth-fixed coordinates every frame, so they rise and set with the real sky. The Moon is a sunlit sphere showing its true phase; planets are named dots at their real distance. Click one for distance, light time, brightness and constellation, or ask "where is Mars?" (`GET /api/v1/sky?time=`).
+- **Sun, Moon and planets** at their true positions (off by default; switch under Air & space). Computed on the server with [Astronomy Engine](https://github.com/cosinekitty/astronomy) (VSOP87 and a full lunar theory, about an arcminute from JPL Horizons) and turned into Earth-fixed coordinates every frame, so they rise and set with the real sky. The Moon is a sunlit sphere showing its true phase; planets are named dots at their real distance. Click one for distance, light time, brightness and constellation (`GET /api/v1/sky?time=`).
 - **Weather in motion** (Weather panel). **Animated wind** draws streaks drifting with NOAA GFS 10 m wind worldwide (press **W**); the field loads once and the streaks keep flowing as you turn the globe. Radar, lightning and infrared layers get a **timeline** to loop or scrub the last three hours in 10-minute frames.
 - **Traffic simulation** (Transport panel). Below about 30 km, vehicles drive every road around the view: roads come from OpenStreetMap, set on the terrain in background workers; cars turn at junctions, keep to their lane and to one-way streets, follow the car ahead, and pass through tunnels unseen. Their number and speed follow road class and local rush hours, colored by speed, at 1× to 60×. With `TOMTOM_API_KEY`, each road's speed comes from TomTom's live flow. Vehicle positions are always simulated.
-- **Recent imagery** (⧗, top of the panel; or ask "latest satellite image of Dubai"). Every satellite pass over the view in the last 30 days, newest first, as picture cards with date, satellite, resolution, cloud cover and how much of the view it covers: Sentinel-2 at 10 m ([Element 84 Earth Search](https://earth-search.aws.element84.com/v1), rendered into tiles by this server from each scene's true-colour COG on AWS Open Data with [rio-tiler](https://github.com/cogeotiff/rio-tiler)), NASA HLS Sentinel-2 and Landsat 8/9 at 30 m (found in NASA CMR, drawn from NASA GIBS) and VIIRS at 250 m (daily). It starts on the newest clear image at the finest detail; filter by cloud (≤50/20/10%) and resolution, click a card to drape it, or press A to swipe it against another. All keyless (`GET /api/v1/imagery/latest?bbox=w,s,e,n`).
+- **Recent imagery** (⧗, top of the panel). Every satellite pass over the view in the last 30 days, newest first, as picture cards with date, satellite, resolution, cloud cover and how much of the view it covers: Sentinel-2 at 10 m ([Element 84 Earth Search](https://earth-search.aws.element84.com/v1), rendered into tiles by this server from each scene's true-colour COG on AWS Open Data with [rio-tiler](https://github.com/cogeotiff/rio-tiler)), NASA HLS Sentinel-2 and Landsat 8/9 at 30 m (found in NASA CMR, drawn from NASA GIBS) and VIIRS at 250 m (daily). It starts on the newest clear image at the finest detail; filter by cloud (≤50/20/10%) and resolution, click a card to drape it, or press A to swipe it against another. All keyless (`GET /api/v1/imagery/latest?bbox=w,s,e,n`).
 - **Imagery time machine** (⧗). Esri Wayback (every release since 2014), yearly Sentinel-2 mosaics, NASA HLS (30 m) and VIIRS daily imagery. A before/after swipe divider compares any two of them. Planet monthly basemaps and Sentinel Hub band combinations and radar appear when their keys are set.
 - **Directions** (➤). Driving, cycling and walking routes with turn-by-turn steps, or a flight arc for long trips, and a camera that can fly the route.
-- **Assistant** (✦ Ask, Ctrl+K). Type or say what you want to see or know: "show satellites over the USA", "mark the top two earthquakes", "flights over India and Pakistan in different colors", "which country has the most wildfires?", "put a volcano symbol on the five tallest volcanoes", "loop the radar". The local model, Gemini or OpenAI works on it with tools: it searches every layer, shows exactly what matched, and draws any mark, line, area, symbol or chart, also with code of its own that runs in a sealed worker. Your view moves only when you ask for it. [How it works](docs/ASSISTANT-WORKSPACE.md).
+- **Connected AI app** (✦). Ask in your own AI app: "show satellites over the USA", "mark the top two earthquakes", "flights over India and Pakistan in different colors", "put a volcano symbol on the five tallest volcanoes", "loop the radar". It searches every layer, shows exactly what matched, and draws any mark, line, area or symbol. Your view moves only when you ask for it. [How it works](docs/CONNECT-AN-AI-APP.md).
 - **Optics.** Night vision, thermal, CRT and black-and-white post-processing.
 - **API keys panel** (⚿). Lists every optional key, whether it is set, its tier (free, metered or paid), what it unlocks and where to get it (`GET /api/v1/keys`; values never leave the server).
 
 **Links.** The globe opens with no layers on; `?layers=flights,gdacs` turns layers on; `?c=lat,lon,zoom,bearing,pitch` opens on a place (web-map zoom; pitch 0 looks straight down), for example [Tokyo](http://127.0.0.1:4173/?c=35.68,139.76,12,0,50); `?city=new-york` opens a preset city (`boston`, `paris`, `toronto`, `hong-kong`, `london`, `mumbai`, `singapore`, `tokyo`); `?wind=1` starts the wind. The Share button's scene links carry everything else (camera, layers, imagery dates, searches and the selection).
 
-Keys: `/` search · Ctrl+K ask · hold Space to talk · `W` animated wind · `Esc` close.
+Keys: `/` or Ctrl+K search · `W` animated wind · `Esc` close.
 
 ## Structure
 
@@ -75,7 +69,7 @@ It speaks stdio; `--http 4174` serves the same tools at `http://127.0.0.1:4174/m
 - **Any layer:** `query_layer` (filter, rank, count, follow up), `describe_layer`, `run_workflow` (compare places,
   what is near events, an area brief), `select_region`, `select_radius`, `select_areas`, `read_selection`, `list_capabilities`.
 - **An open map:** `connect_globe`, `control_globe`, `globe_state`, `disconnect_globe`. The person at the map presses
-  "Connect another AI app" in Ask and gives you the code ([how it works](docs/ASSISTANT-WORKSPACE.md#connecting-another-ai-app-mcp)).
+  the yellow star button and gives you the prompt it shows ([how it works](docs/CONNECT-AN-AI-APP.md)).
 
 - **Air and space:** `aircraft_in_area` (with `military` and `group_by`), `find_aircraft`, `get_aircraft_track`,
   `get_aircraft_info`, `flight_route`, `get_flight_briefing`, `next_satellite_pass`, `satellite_passes`,
@@ -166,7 +160,7 @@ Copy `.env.example` to `.env` to set optional keys, then start the server with `
 
 **Local building data.** Set `OVERTURE_PMTILES_PATH` to a downloaded Overture-compatible z14 vector archive to render buildings from disk. The archive needs a `building` layer and may include `building_part`. Areas outside the archive have no procedural footprints. The landmark models are bundled. Other globe layers use their configured sources.
 
-**Interactive Street View and realtime voice.** Set `GOOGLE_STREET_VIEW_EMBED_KEY` for the Cameras drawer's panorama. Use a Google Cloud browser key restricted to your application's HTTP referrers and the Maps Embed API. Set `OPENAI_REALTIME_API_KEY` to enable live voice in a loopback browser session. The server keeps the long-lived OpenAI key and supplies short-lived session credentials.
+**Interactive Street View.** Set `GOOGLE_STREET_VIEW_EMBED_KEY` for the Cameras drawer's panorama. Use a Google Cloud browser key restricted to your application's HTTP referrers and the Maps Embed API.
 
 **More live cameras.** Wisconsin, Georgia, Louisiana and Ontario publish live camera video through their 511 sites, which need a free developer key. Register on each site's developer page (for example [511wi.gov/developers/doc](https://511wi.gov/developers/doc)), put the key in `.env` as `WI511_API_KEY`, `GA511_API_KEY`, `LA511_API_KEY` or `ON511_API_KEY`, and restart. Until then each one is listed under **More sources** with the key it needs.
 

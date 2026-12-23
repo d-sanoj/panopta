@@ -1,9 +1,8 @@
-// Search and Ask without an AI: find a place by name, and switch one named layer on or off. The server reads the text
+// What the search box can do: find a place by name, and switch one named layer on or off. The server reads the text
 // (services/basic.py) and answers with places, layers or a notice; this file can only offer those two things. It is
-// given four functions and nothing else, so no text can reach a plan, a filter, the assistant's actions or a script.
+// given four functions and nothing else, so no text can reach a tool, a filter or a script.
 
-export const STATUS = "Basic search · Places and layer switches only";
-export const NOTICE = "This needs an AI assistant. Enable a provider in Ask or use a connected external AI client.";
+export const STATUS = "Places, flights and layer switches";
 
 /** What a layer is really doing, in a few words: the switch and its data are two different things. */
 export function layerState(st) {

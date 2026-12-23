@@ -1,0 +1,154 @@
+# Connecting an AI app
+
+Panopta has no assistant of its own. An AI app you already use (Claude Code, for example) works the map through MCP,
+with every tool, action and setting the map has. This page says how to connect one, what it can do and how it is built.
+
+## Connect one
+
+1. Run Panopta, and register its MCP server with your app once. For Claude Code:
+
+   ```sh
+   claude mcp add panopta -- uv run --directory /path/to/panopta python -m app.mcp_server
+   ```
+
+2. On the map, press the yellow star button at the end of the search bar. It shows a prompt with a code in it, which works
+   once, within five minutes. Press **Copy prompt**.
+3. Paste it into the app. It calls `connect_globe`, which tells it how to work and lists the tools, and then `control_globe`
+   with up to eight tool calls at a time.
+4. The panel says that an app is connected, and lists what it does and what it draws. Closing the panel does not end the
+   connection. **Stop the connected AI app**, closing the tab, or half an hour does.
+
+The server speaks stdio, or HTTP for this computer only:
+
+```sh
+uv run python -m app.mcp_server               # a client starts it and talks over stdin and stdout
+uv run python -m app.mcp_server --http 4174   # http://127.0.0.1:4174/mcp, this computer only
+```
+
+Both forms offer the same 59 tools. The HTTP form listens on loopback and refuses other host names and web pages. Unknown
+arguments are refused, and a failure carries its reason.
+
+## Three things an app can do
+
+1. **Ask about data.** `query_layer` is the main tool; `areas` takes several places at once. Its `result_id` goes into
+   `within` for a follow-up. An empty answer means "none" only when `coverage.complete` is true.
+2. **Make a link.** `select_region`, `select_radius`, `select_areas` and `show_in_panopta` return a link. Nothing is
+   displayed until someone opens it.
+3. **Work a map that is open**, after its owner gave it the prompt above.
+
+A shared map accepts the listed tools only. The permission is the handle that came from the code. Nothing an app says about
+itself counts, and a command sent twice runs once.
+
+| | Search box | MCP, no map shared | MCP, map shared |
+|---|---|---|---|
+| Find a place, switch a layer | yes | find only | yes |
+| Search, count, rank, group, compare | no | yes | yes |
+| Several areas, "and / or / not" | no | yes | yes |
+| Draw, color, follow, undo | no | no: a link instead | yes, with a receipt |
+| The app's own buttons and settings | by hand | no | yes ([list](CONTROLS.md)) |
+| Files, API keys, and what deletes or costs money | by hand | no | no |
+| Pins on every open globe | no | yes, with the token if one is set | yes, with the token if one is set |
+| Run code, open any address, press any element | no | no | no |
+
+`GET /api/v1/capabilities?surface=mcp|app` lists everything with its inputs, effect, permission and how the result is
+verified, and, for what is not possible, why. `GET /api/v1/capabilities/layers` says the same for every layer.
+
+## How it is built
+
+```mermaid
+flowchart TB
+  C[AI app] --> S["MCP server: app/mcp_server.py"]
+  S -->|questions about data| Q["Registry: app/services/capabilities.py"]
+  S -->|tool calls for a map you shared| P["Paired tab: live.py, live.js, connect.js"] --> D["The tools: map-tools.js"]
+  D --> Q
+  Q --> W["One search: workspace.py, scopes.py"]
+  D --> V["Globe: globe-results.js, canvas.js"]
+  D --> O["Actions and controls: dispatch.js, control-operator.js"]
+  T["Search box"] --> L["basic.py: places, one layer on or off"]
+```
+
+`map_tools.py` holds the tools' names, arguments and instructions; `connect_globe` and the page (`GET /live/tools`) read the
+same list, so what an app was told and what is accepted are the same.
+
+| Tool | What it does |
+|---|---|
+| `look_at_map`, `find_capability`, `describe_layer` | What is on the map; everything Panopta has, by meaning; a layer's fields and ranges |
+| `query_data`, `read_rows` | Search, count, filter, rank and group (also by country). Never changes the map |
+| `show_results` | Exactly the rows found, as their own icons, with a color if asked. The exact ids drawn are compared with the ids found |
+| `draw` | Markers, words, lines, arrows, borders, circles, columns, pictures and the app's own SVG symbols (`canvas.js`) |
+| `move_camera`, `follow` | The view, only when the person asked |
+| `set_layer`, `use_capability`, `remove` | Whole layers, every named action and control, and taking things back |
+
+The page keeps the results (r1, r2, …) and the drawings (d1, …) until it closes. A result holds all its rows there, and the
+app sees the count and the first ten.
+
+### The camera belongs to the person
+
+Finding, showing and marking never move the view. `move_camera` has to name the person's own words that ask for it, and says
+no when those words ask to show or mark something. Actions that would fly somewhere to show their answer, such as weather or a
+satellite pass, stay put unless going there was asked for.
+
+### Marks anyone can read
+
+Every mark has a light and a dark outline, so it stands out on snow, sea and night. A few marks are at least 28 pixels
+across. Kinds differ in shape as well as color, the colors come from a palette made for color-blind readers, and the number on
+a marker is black or white, whichever reads better. Labels sit on dark plates and never cover each other. Each drawing is also
+a list in the connection panel, with its meaning and a button for each named thing, so the keyboard and a screen reader reach all
+of it. Pulsing stops after a few seconds and is off when the system asks for reduced motion.
+
+### Names that do not collide
+
+"Satellites" is a heading in the sidebar. No layer is called that any more: **Brightest satellites** are about 160 objects
+you can see with the naked eye, and **Other working satellites** are the active ones that no other satellite layer lists. A
+request for satellites searches `all-satellites`, which is all nine lists with each satellite counted once.
+
+### Places
+
+- A country, state or other area in `app/data/boundaries.json.gz` is its real outline, with holes and detached parts. "Over Texas" never becomes a circle.
+- "In India and Japan" is a union, "in Texas and within 100 km of Dallas" an overlap, and "except" takes an area away. These nest, and something that lies in two areas is counted once in the total.
+- "Within 150 km of Dallas" is a distance on the Earth's surface. "Within 200 km of Japan" is measured from its border.
+- "Near Tokyo" or "near Florida" without a distance uses 50 km, and the answer says so.
+- A land border ends at the shore. For earthquakes, ships and buoys the answer adds how many lie at sea beside it, without counting them in.
+- The outlines are about a kilometre exact and leave out very small islands, such as most of Lakshadweep.
+
+## The search box
+
+`app/services/basic.py` and `basic.js` are an allowlist. They can find a place by its name and switch one named layer on or
+off; an address, a call sign, coordinates and saved views work too. Anything else gets one notice and no action, and is not sent
+anywhere. The limit is in the code, not only on screen: `createBasic` receives a place finder and a layer switch and nothing
+else, and the server route `GET /basic/search` reads the place index and the layer list only.
+
+## Adding a dataset
+
+1. Write the feed in `app/services/feeds/` with the shared `FeedClient`, and raise `FeedError` when the source fails.
+2. Register the layer in `app/services/feeds/catalog.py` (or in `app/services/library.py`): its ID, name, sources, how often it refreshes, and whether it is read worldwide or around a point.
+3. That is enough. `query_layer`, connected apps, the area tools and the layer switch of basic search all read the catalog. Fields, units and ranges are found from the rows.
+4. Only if needed: an everyday name in `lookup.py`; a field worked out from the others in `computed.py`; a stable ID in `fields.py`. Without a stable ID things are compared by their position and name, which is weaker.
+5. Add a test with recorded rows to `tests/`, and the layer's main fields to `LAYERS` in `map_tools.py` only if people will often ask for it.
+
+## Adding an action
+
+- **A question the server answers:** write a closed Pydantic input and an async function in `capabilities.py` under `@capability(...)`. It is then listed for, and callable from, every surface you name.
+- **Something the map does that no tool can:** add it to `TOOLS` in `map_tools.py` and to `TOOLS` in `map-tools.js`. It must put an undo entry in `workspace.journal` and say what really happened. Check first that `draw` cannot do it already.
+- **A function the page already has:** add it to `ACTIONS` in `map_tools.py` with its arguments and to `ACTIONS` in `map-control.js`. The dispatcher refuses any argument the list does not name.
+- **A button or setting:** give it a name in `control-catalog.js`.
+
+The registry refuses to start with a duplicate name or an input that accepts unknown arguments.
+
+## Limits
+
+- One search holds up to 5,000 drawn rows, 100 listed rows, 12 areas and 10 filters. The total count always covers the whole snapshot.
+- A command has at most 8 tool calls. One drawing has at most 400 marks, and a mark can stand on every row of a result.
+- Kept results and links live in the server's memory for about ten minutes. A restart ends them, and any connection.
+- The tools see what the source sent, which can be partial, late or regional. The answer says so.
+- The country of an aircraft is where it is registered, as OpenSky reports it. A plane only the local receivers see has none, and is counted as not reporting it.
+
+## Checking it
+
+| Command | What it proves |
+|---|---|
+| `uv run pytest -q` | Outlines against a second method, searches, the search box, sharing and MCP, all offline |
+| `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'` | Arguments, the camera rule, marks, results, colors and undo |
+| `scripts/smoke.py --only star_button connected_app two_countries strongest_two satellites_mean wrong_requests search_finds` | The same in a real browser, with fixed data (`scripts/fixed_globe.py`) |
+| `uv run python scripts/mcp_check.py` | A real MCP client over stdio and HTTP, with live data |
+| `uv run python scripts/source_health.py` | Which sources answer right now; writes [SOURCE-HEALTH.md](SOURCE-HEALTH.md) |

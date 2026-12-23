@@ -1,7 +1,7 @@
-// The native dispatcher: the one way a checked plan, a voice session or a connected app reaches the page's own
-// functions. It carries out two kinds of thing, both named in advance: an action from the server's list, with the
-// arguments that list allows, and a control from control-catalog.js. It runs no code, opens no address and reads no
-// property a caller names. Basic search is never given it.
+// The dispatcher: the one way a connected app reaches the page's own functions. It carries out two kinds of thing, both
+// named in advance: an action from the server's list, with the arguments that list allows, and a control from
+// control-catalog.js. It runs no code, opens no address and reads no property a caller names. The search box is never
+// given it.
 
 const KINDS = { string: (v) => typeof v === "string", number: (v) => typeof v === "number" && Number.isFinite(v), integer: (v) => Number.isInteger(v),
   boolean: (v) => typeof v === "boolean", array: Array.isArray, object: (v) => v !== null && typeof v === "object" && !Array.isArray(v) };
@@ -28,27 +28,18 @@ export function checkArguments(name, spec, given = {}) {
 
 /**
  * `actions` are the page's functions, `specs()` the server's list of those that may be asked for and what each takes,
- * `operator` works a named control. One that needs the person's yes waits for their next request.
+ * `operator` works a named control. One that deletes or costs money is left to the person: an app's word is not their yes.
  */
-export function createDispatcher({ actions, specs, operator, onResult = () => {} }) {
-  let held = new Set(), cleared = new Set();
+export function createDispatcher({ actions, specs, operator }) {
   return {
-    /** A new request: a yes given in it covers what the last one had to hold back, and nothing else. */
-    begin() { cleared = held; held = new Set(); },
-    end() { cleared = new Set(); },
-    async act(name, given, said = "") {
+    async act(name, given) {
       const allowed = await specs();
       if (!Object.hasOwn(allowed, name) || !Object.hasOwn(actions, name)) throw new Error(`There is no action called ${name}.`);
-      const value = await actions[name](checkArguments(name, allowed[name], given), said);
-      if (value && typeof value === "object") onResult(value);
-      return value ?? { ok: true };
+      return await actions[name](checkArguments(name, allowed[name], given)) ?? { ok: true };
     },
     async use(id, value) {
-      const result = await operator.operate({ control: String(id ?? ""), value: value ?? undefined, confirmed: cleared.has(id) });
-      if (result.needsConfirm) {
-        held.add(id);
-        return { ok: false, needs: "yes", note: result.note };
-      }
+      const result = await operator.operate({ control: String(id ?? ""), value: value ?? undefined });
+      if (result.needsConfirm) return { ok: false, needs: "yes", note: result.note };
       return { ok: result.ok !== false, ...(result.already ? { changed: false } : {}), note: result.note, now: result.after ?? null };
     },
   };

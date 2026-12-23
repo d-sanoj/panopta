@@ -10,7 +10,7 @@ them as history, not as the current state.
 A browser globe at `/` (CesiumJS, real terrain and imagery) showing live public data: about 400 layers
 (aircraft, ships, satellites, weather, quakes, fires, cameras, news, radio, infrastructure, transit, rail,
 routes and trails; `GET /api/v1/layers` lists them, with data, tile and reference rows told apart by `mode`),
-plus tools: an AI assistant, recent satellite imagery, an imagery time machine with a swipe compare,
+plus tools: MCP control by any AI app, recent satellite imagery, an imagery time machine with a swipe compare,
 directions, traffic simulation, weather animation, camera
 viewsheds and the Sun, Moon and planets at true positions. The owner's goal is parity with the best open
 globes. Panopta keeps its FastAPI and Cesium architecture. The Data Library adapts the upstream catalog
@@ -28,8 +28,7 @@ current parity status.
 - Weather supports global GFS and IFS wind with temperature and surface-pressure fields. Transit has 60
   registered providers and a trail for the selected vehicle.
 - View context, shared annotations, camera-radius and satellite-pass workflows, cockpit, vessel bridge,
-  satellite ride and feature labels are wired into the globe. Realtime voice is optional
-  and loopback-only. `scripts/smoke.py` contains individual checks and writes screenshots to `scripts/out/`. After a failed
+  satellite ride and feature labels are wired into the globe. `scripts/smoke.py` contains individual checks and writes screenshots to `scripts/out/`. After a failed
   check the next one starts on a fresh page. The globe draws only on request: anything that needs frames to finish
   (tiles being unpacked, a moving layer) must hold a pace in `earth.governor` and let it go when done.
 - A city, national or worldwide 3D model that refuses, takes over 30 s or keeps failing tile by tile is replaced by the
@@ -43,10 +42,9 @@ current parity status.
   ships near the camera become models at the sea surface (`fleet.js`).
 - `robust.js`: device budget (tile caches and model counts by memory/cores), retrying imagery and terrain
   requests, and a frame-rate monitor that steps detail down and back up.
-- Eight interface languages with a picker (`i18n.js`, `i18n/*.json`), right-to-left Arabic, and the
-  assistant replies in the interface language.
+- Eight interface languages with a picker (`i18n.js`, `i18n/*.json`), right-to-left Arabic.
 - Keys panel can test and save keys to `.env` from this machine only (`key_store.py`).
-- Gemini Live voice, pointer context, cost meter; shared drawings and an event stream on the annotation
+- Pointer context; shared drawings and an event stream on the annotation
   board; share links restore searches and the selection; cockpit moving map and weather briefing.
 - `uv run pytest` (about 950 tests, network blocked) and new smoke checks for each of the above.
 
@@ -87,7 +85,7 @@ Same rules as Tier 1: one commit per item, author Sanoj D, never pushed, a smoke
 | 16 Drone airspace | c33cd26 | FAA layers and `/drone-airspace/check` ("Can I fly here?", U), DC FRZ and SFRA rules. |
 | 17 Sea marks and pistes | 4493e3c | Verified over Rotterdam and Zermatt; ODbL and CC BY-SA credits. |
 | 18 First-run missions | fda74a5 | Removed December 22: the "Where to start" card no longer shows on a first visit. |
-| 19 Command bar | 6357402 | Removed: `commands.js` read plain commands without a model. Every request now goes to the AI (see The assistant below). |
+| 19 Command bar | 6357402 | Removed: `commands.js` read plain commands without a model. The search box now finds places and switches one layer (`basic.py`). |
 | 20 Radio tuner | d2d189f | `radiotuner.js`: the Live radio stations in view on a dial with tuning static; R, [ and ]. |
 | — | c8b7cbd | Fix: Live radio skips Radio Browser mirrors that answer with an empty list (it was empty for 12 h). |
 | 21 CCTV gizmo | 4d3cd29 | `cctvgizmo.js`: drag rings, arrows and knobs on a camera to set heading, pitch, position, mast, range and FOV. |
@@ -106,8 +104,8 @@ unless the owner adds a key; every key path has a daily or per-hour cap and read
 
 | Item | Commit | What |
 |---|---|---|
-| 24 Analyst queries | d5abcad | Replaced by the assistant's `query_data`. `analyst.js`: "how many X near Y", superlatives, "which of those is …" over loaded features, as the `analyst_query` action the AI's code calls. |
-| 23 Realtime voice | e418c4b | Spending guards on the existing voice mode: `REALTIME_SESSIONS_PER_HOUR` (default 20), hang-up after 90 s of silence. |
+| 24 Analyst queries | d5abcad | Replaced by the `query_data` tool that connected apps use. |
+| 23 Realtime voice | e418c4b | Removed December 22 with the built-in assistant. |
 | 25 Data Library | 7eef2bb, a0756eb | User entries from `MAP_LIBRARY_DIR`, GeoJSONL, GeoParquet (range reads, partition index), terrarium relief (`relief.js`). |
 | 26 Scene data packs | 559c757 | Removed December 22 with the Director panel (drawings, camera tours, packs, scene files). Share links and the orbit key now use `scenes.js`. |
 | 27 Cyber Sonar | 68f28c2 | `sonar.js`: sweep over up to 900 contacts; S or "sonar on"; still under reduced motion. |
@@ -127,7 +125,7 @@ December 22.
 Not verified, and why:
 - Real hardware and paid services: no RTL-SDR dongle is attached (the decoder was checked on reference
   messages and synthesized samples); no Liveuamap or Google keys on this server (both checked against mocked
-  answers, and the Street View consent flow with Google stubbed out); no live microphone voice session.
+  answers, and the Street View consent flow with Google stubbed out).
 - HackRF support is not included in the browser SDR.
 
 ## Open data sources (December 11)
@@ -145,7 +143,7 @@ Every source here is keyless. Each has unit tests (`tests/test_data_sources.py`,
 | AccessAIS replay | `services/ais_replay.py`, `aisreplay.js` | Drop a CSV, Parquet or zip extract on the globe: replay bar, 15-minute wakes. Plus layer `ship-transits` (NOAA counts). |
 | GEBCO | catalog `ocean-floor`, `scene.js setSeafloor` | Colour layer, and "Sea floor in 3D" (Terrarium bathymetry, which is ETOPO1). |
 | GloFAS | catalog `glofas-*`, `flood-hazard-100y` | WMS layers. |
-| WorldPop, WorldCover | `services/rasters.py`, `/population`, `/tiles/worldpop`, `/tiles/worldcover` | WMS proxy (no CORS upstream), counts by radius (assistant tool `population_near`), and land cover rendered from the AWS COGs. |
+| WorldPop, WorldCover | `services/rasters.py`, `/population`, `/tiles/worldpop`, `/tiles/worldcover` | WMS proxy (no CORS upstream), counts by radius (action `population_near`), and land cover rendered from the AWS COGs. |
 
 Limits found, so nobody chases them again:
 - NOAA's daily raw AIS zips all return 404 now (the index pages are stale); replay works from an AccessAIS
@@ -204,11 +202,12 @@ Traps found this round:
 
 ## December 18 to 22 (branch `duetedits_feature`)
 
-- **Assistant rebuilt** around a tool loop on the open map (the same tools for typed requests, voice and MCP);
-  see [Assistant workspace](ASSISTANT-WORKSPACE.md).
+- **The built-in assistant was removed on December 22** (chat, voice, the local and cloud models, their keys and the
+  sandbox for code they wrote). Any AI app connects through MCP instead and has the same tools; the yellow star button
+  shows the prompt. See [Connecting an AI app](CONNECT-AN-AI-APP.md). `tests/test_removed_assistant.py` keeps it out.
 - **Buildings** stand on the drawn ground (`building-ground.js`), heights come from data before guesses
   (`estimateHeights` in `building-mesh.js`), and the destination's buildings are prepared during a flight.
-- **Layout:** desktop only; glass pill rows at the top and bottom edges, one bar for search and the assistant,
+- **Layout:** desktop only; glass pill rows at the top and bottom edges, one search bar with the star button,
   the workspace dock and map controls in one row. New logo (`panopta.svg`, curling `panopta-loading.svg`;
   `busy.js` curls the corner mark while something loads).
 - **Bundled data refresh** (`app/services/refresh/`, status at `GET /api/v1/data/refresh`): cities, airports,
@@ -230,8 +229,7 @@ Traps found this round:
   stations, whale buoys, food insecurity, gravitational waves), plus ISS telemetry, Wikimedia ship photos,
   Overture places and a Re:Earth terrain choice. Data Library entries that wait for an operator opt-in are on
   by default (`MAP_LIBRARY_OPT_IN` narrows them).
-- **Housekeeping:** all 14 interface languages complete; the keys panel names the real cost of each key
-  (OpenAI is paid per use; Gemini has a free tier); Python packages updated (FastAPI 0.168, sse-starlette 4,
+- **Housekeeping:** all 14 interface languages complete; the keys panel names the real cost of each key; Python packages updated (FastAPI 0.168, sse-starlette 4,
   pyarrow 27); the unused Cesium builds (`Cesium.js`, `index.cjs`) and `panopta-monogram.webp` removed.
 
 ## CI/CD (December 11)
@@ -257,7 +255,7 @@ app/controllers/           HTTP routes, all under /api/v1 (pages.py serves the g
   layers.py                layer catalog and features, aircraft, satellites, wind, routes, imagery,
                            sky, places (geocoding), regions (outlines), tiles proxies
   globe.py                 globe config (/globe), keys list, country facts, Esri Wayback releases
-  premium.py               keyed tile proxies and the assistant (POST /assistant)
+  premium.py               keyed tile proxies
   media.py, tiles3d.py     image/HLS proxy (CORS), Google 3D tiles proxy (key stays on the server)
   annotations.py           small shared pin board used by the MCP server
   streetview.py            Street View nearest panorama (free metadata lookup)
@@ -267,8 +265,8 @@ app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR 
                            ephemeris (Astronomy Engine), buildings (OSM roofs), keys (key registry)
 app/data/                  bundled data: cities, airports, camera packs, infrastructure, transit sources
 app/mcp_server.py          MCP server over stdio or local HTTP, 59 tools, all on the shared capabilities
-app/services/agent.py      the assistant: how it works, its tools, one model turn; lookup.py (names), geography.py (outlines)
-app/services/capabilities.py  one registry of abilities for chat, voice, MCP and the app; live.py shares an open map
+app/services/map_tools.py  the tools and actions of an open map, as a connected app is told them; lookup.py (names), geography.py (outlines)
+app/services/capabilities.py  one registry of abilities for MCP and the app; live.py shares an open map
 app/services/tracks.py     vessel trails recorded from the AIS layers (for get_vessel_track)
 app/views/templates/earth.html   the only page
 app/views/static/earth/    the browser app (ES modules, no build step)
@@ -278,62 +276,43 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   air.js        aircraft (billboards, 3D models near the camera, follow cam, route bows)
   space.js      satellites (SGP4 positions from the server, orbits, ride-along)
   planets.js    Sun, Moon, planets from /sky
-  assistant.js  assistant bar: sends text + view context to POST /assistant, runs returned tool calls
-                (ACTIONS table); results.js shows search results in the right-hand box
-  net.js        getJSON (safe JSON fetch) and resolvePlace (geocode with model coordinate hints)
+  map-control.js  what a connected app can do with the open map (ACTIONS table); results.js shows matches in the right-hand box
+  connect.js    the star button: the prompt, the connection's state, its steps and drawings; live.js (the link to the server)
+  searchbox.js  the search box; basic.js (places and one layer's switch)
+  net.js        getJSON (safe JSON fetch) and resolvePlace (geocode)
   nav.js        zoom/tilt controls, 2D/3D toggle, directions
   ui.js         drawers, settings, keys panel, foot-of-map pills (sidebar.js lists the layers, workspace-dock.js is the dock)
   info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
   scenes.js (share links, orbit), optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
   boot.js       boot stages on the splash (timings in window.earth.boot)
-  agent.js      the assistant's loop and memory; agent-tools.js (its tools), globe-results.js (exact rows on the globe),
-                canvas.js (anything it draws), figure.js (charts), code-runner.js + agent-sandbox.js (its own code)
+  map-tools.js  the 12 tools; globe-results.js (exact rows on the globe), canvas.js (anything drawn),
+                dispatch.js and control-operator.js (named actions and controls)
   sonar.js, relief.js, adsb.js + sdr.js + sdr.worker.js (browser SDR)
 ```
 
-### The assistant
+### A connected AI app
 
-**Current flow:** the model works in a loop: it calls tools, the page carries them out on the open map and says what really happened, and the model goes on until it is done. Nothing in the app reads or routes the request. It can draw anything on the globe, with its own symbols and with code that runs in a sealed worker. Ask, voice and MCP use the same tools. Without a ready model, search finds places and switches one layer, and nothing else (`basic.py`, `basic.js`). [Assistant workspace](ASSISTANT-WORKSPACE.md) describes all of it, what it replaced and how to check it. The paragraphs below describe the parts it was built on.
+Panopta has no AI of its own. An app reaches the open map through MCP: `connect_globe` with the code from the star button's
+prompt, then `control_globe`. The page carries out each tool call (`connect.js`, `map-tools.js`) and says what really
+happened. [Connecting an AI app](CONNECT-AN-AI-APP.md) describes the tools, what stays with the person and how to check it.
 
-`app/services/feeds/premium.py` holds the system prompt and shared tool schemas for text and realtime
-voice. Fully parsed commands such as current weather and directions run in the browser without a
-model. Other typed requests send a compact view, selection and layer summary. The browser executes the
-model's map tools and returns their bounded results, including failed actions, for the next step and
-final answer. The assistant can discover the layer catalog and sample snapshots through the existing
-feed cache, including layers that are off. Neither discovery nor sampling changes the map.
+**Exact requests** ("cameras in Texas", "flights from the USA to India") are one action, `show_on_map`. `POST /live/find`
+(`services/finder.py`) runs it on the cached feeds without turning layers on, and keeps the matches for 30 minutes so
+"only the Air India ones" narrows the same list. `map-control.js` pins just the matches (`layers.pin`) and hides the other
+data layers until the results close: one flight is followed, several are listed.
 
-**Exact requests** ("cameras in Texas", "flights from the USA to India", "earthquakes in Chile")
-are one action, `show_on_map`. The plan step fills in a small search; `POST /assistant/find`
-(`services/finder.py`) runs it on the cached feeds without turning layers on, and keeps the matches on a scratchpad for
-30 minutes so "only the Air India ones" narrows the same list. `assistant.js` (`showOnMap`) pins just the matches
-(`layers.pin`), hides the other data layers until the results close, and always flies there: one
-flight is followed, several are listed. The search plan is data: the server runs nothing from it.
+**Control catalog.** Every button, switch, slider, list and field carries `data-control="<id>"`, its name in `app/views/static/earth/control-catalog.js` (tagged with `control(id, node)` from `controls.js`, or a `"data-control"` attribute). Each entry says what the control does and what using it takes. `tests/js/controls.test.mjs` fails when a control has no name or a name has no entry; the smoke check `every_control_is_named` does the same on screen. `node scripts/controls_report.mjs` writes `docs/CONTROLS.md`.
 
-**Control catalog.** Every button, switch, slider, list and field carries `data-control="<id>"`, its name in `app/views/static/earth/control-catalog.js` (tagged with `control(id, node)` from `controls.js`, or a `"data-control"` attribute). Each entry says what the control does, what using it takes, and which assistant actions already do the same. `tests/js/controls.test.mjs` fails when a control has no name, a name has no entry, or an entry names an action that does not exist; the smoke check `every_control_is_named` does the same on screen. `node scripts/controls_report.mjs` writes `docs/CONTROLS.md`, the list of what the assistant cannot operate yet. The assistant operates these controls by name through the Operator (see The page's dispatcher below).
-
-**The page's dispatcher.** Every request goes to the AI when one is ready; nothing decides in front of it (no phrase tables, keyword commands or word matching; the owner's rule). `dispatch.js` is the one way a checked plan, a voice session or a connected app reaches the page: an action from the server's list (`GET /assistant/actions`) with the arguments that list allows, or a control from the catalog through the Operator (`agent-operator.js`), which opens the control's panel, refuses controls the catalog leaves to the person and holds confirm controls until a later request. The search box (`searchbox.js`) puts a result first only when its name is what was typed and otherwise offers the assistant first, and a hands-free conversation ends when the AI calls `stop_listening`, however the person says it. Tests: `tests/js/agents.test.mjs`, `tests/js/plan.test.mjs`, `tests/test_model.py`, smoke `a_plan_can_only_do_listed_things`, `without_ai_only_places_and_switches`, `two_countries_are_one_answer` and `agent_understands_misspellings` (real local model).
-
-(An earlier version let the model write JavaScript for a sandbox. The measurements below are from that version.)
-
-Measured on an Apple M5 (16 GB), 20 misspelled requests scored against the globe and the live data (seven of them questions over layer data): qwen3:4b-instruct got 16 to 18 right with a median of 2.3 s, qwen3:8b 16 to 17 with a median of 4.4 s, so the 4B stays the default (`PANOPTA_LOCAL_MODEL=qwen3:8b` switches; the 8B kept closer to the data it read, the 4B once invented a temperature). The instructions are about 8,300 tokens in a 16k context, read once (6 to 10 s) and reused. What raised the scores was the app, not the model size: plain arguments, controls written as calls, field names code can use (`depth_km`, accepted by `analyst_query` too), argument checks that name the allowed choices, and the layer fields shown after a read. Both still slip on some data questions ("undefined people", deepest confused with strongest).
+**The page's dispatcher.** `dispatch.js` is the one way a connected app reaches the page's own functions: an action from the server's list (`GET /live/tools`) with the arguments that list allows, or a control from the catalog through the Operator (`control-operator.js`), which opens the control's panel and leaves files, keys and anything that deletes or costs money to the person. The search box is never given it. Tests: `tests/js/dispatch.test.mjs`, `tests/js/map-tools.test.mjs`, smoke `wrong_requests_are_refused_in_words`, `search_finds_places_and_works_one_switch` and `two_countries_are_one_answer`.
 
 **Traffic on the ground and at junctions.** Road heights come from AWS elevation tiles (sea level), but Cesium World Terrain and Re:Earth draw ellipsoid heights, tens of metres apart (the geoid: about 27 m in Dallas, 60 to 100 m in India), so cars hovered above the streets. Each road tile now learns its own offset from what its vehicles measure under them (`learnDrop` in `traffic.js`, the median of recent drops, ignoring impossible ones from terrain still coarse), and each vehicle follows the drawn ground within 40 m of it. In `traffic-sim.js` movements that do not cross share a junction (a queue following its leader, opposite approaches going straight or turning to their own kerb, the two carriageways of a divided road), an approach that has waited 6 simulated seconds gets its turn, and a vehicle that cannot move for 90 simulated seconds leaves the road, as dedicated traffic simulators do. Downtown Dallas: half the cars stood still before, about 30% after (smoke `traffic_sits_on_the_ground_and_flows`).
 
-Local browsers default to Ollama. The app starts or reuses the local service, provisions the model in
-the background and keeps Gemini and OpenAI available through the provider menu.
-`ASSISTANT_PROVIDER` picks the preferred configured cloud provider for callers that leave the choice open. After tool execution, the server keeps the same provider and preserves its native
-transcript. Continuation tokens are single-use, expire after three minutes and live in the current
-process. A deployment with multiple workers needs affinity or shared continuation storage. A turn
-allows up to four tool batches and eight calls per batch. The chat shows source links when tool
-results carry provenance.
-
 ### Keys
 
-All optional; see `.env.example` and `app/services/keys.py`. Important ones: `GEMINI_API_KEY` or
-`OPENAI_API_KEY` (assistant), `CESIUM_ION_TOKEN` (free for personal non-commercial use: photoreal Google
+All optional; see `.env.example` and `app/services/keys.py`. Important ones: `CESIUM_ION_TOKEN` (free for personal non-commercial use: photoreal Google
 3D tiles via ion, Cesium World Terrain, OSM Buildings), `GOOGLE_MAPS_API_KEY` (metered photoreal tiles and
 geocoding), `OPENSKY_*`, `TOMTOM_API_KEY`, `FIRMS_MAP_KEY`, `PLANET_API_KEY`, `SENTINEL_HUB_*`.
-The owner's `.env` currently has the Gemini key and `ASSISTANT_PROVIDER=gemini`; photoreal keys are empty,
+The photoreal keys in the owner's `.env` are empty,
 which is why 3D cities outside well-mapped OSM areas look flat.
 
 ## State at handoff
@@ -346,28 +325,20 @@ which is why 3D cities outside well-mapped OSM areas look flat.
   - 3D buildings: the sinking and jumping were fixed on December 20, but its "done when" check (screenshots at
     1,200, 300 and 69 m in Miami Gardens, a downtown, San Francisco and Hyderabad, with and without the Cesium
     key) has no recorded result.
-  - The assistant said there is no traffic simulation (it is the `traffic_simulation` action, not a layer).
-    `find_capability` now lists `other_kinds_that_fit`; whether `look_at_map` reports a running simulation was
-    not rechecked.
-  - The full assistant question sets (`scripts/assistant_eval.py`) have never been completed, and realtime voice
-    has only been tried with a stand-in.
 - Not checked in a browser on December 22: the completed translations, the removal of the unused Cesium builds
   and the package updates (the Python and browser-module unit tests pass; `scripts/smoke.py` was not run).
-  In a sandbox without free network, `tests/test_capabilities.py::test_a_connected_app_gets_the_tools_and_uses_them_on_that_map`
-  hangs both before and after the package update; it passed in the December 22 review's run.
 - Earlier work (December 9 to 11), since committed:
   - `/places`: Photon and OpenStreetMap Nominatim in parallel (first with results wins, 7 s cap each),
     `near=lat,lon` ranking, 404 JSON when nothing matches; `FeedError` messages kept through the cache.
   - `app/main.py`: catch-all exception handler that answers JSON (no bare text 500s).
-  - `net.js` (new): `getJSON` used by every module; `resolvePlace` with model hints.
-  - Assistant tools take coordinate hints; regions are checked against them and fall back to a box;
-    photoreal without a key falls back to OSM buildings; leaked `[did: …]` text stripped from replies.
+  - `net.js` (new): `getJSON` used by every module; `resolvePlace`.
+  - Regions fall back to a box; photoreal without a key falls back to OSM buildings.
   - `AGENTS.md`, `docs/HANDOFF.md`, `docs/TODO.md`, `scripts/smoke.py`.
   - Offline place search indexes 211,976 bundled Wikidata landmark records from
     `app/data/places/landmarks.json.gz`. It matches names and aliases, ranks ambiguous matches using
     proximity and notability, and uses the remote geocoders only when the bundled data has no match.
     Full and short plus codes, MGRS, and WGS84 UTM work locally. The `landmark_search` smoke check
-    covers the API, the search box, and the assistant's fly-to action.
+    covers the API, the search box, and the fly-to action.
   - A country after the name ("Hyderabad, Pakistan", "Hyderabad in Pakistan", "Paris France") keeps only that
     country's matches (`country_scope` in `places.py`, names from `app/data/places/countries.json`, CLDR in the
     interface's languages). Before, an airport's alias won and plain "Hyderabad" meant India. It applies only

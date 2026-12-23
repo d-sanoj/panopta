@@ -1,15 +1,14 @@
 """Finds the one layer a name means, or says which it could be.
 
-The model has already worked out what the person wants and named it; this only matches that name to an id. When
-two things fit equally well it answers with both, so the model (or the person) chooses. It never takes a guess.
+The AI app that asks has already worked out what the person wants and named it; this only matches that name to an id. When
+two things fit equally well it answers with both, so the app (or the person) chooses. It never takes a guess.
 """
 
 from difflib import SequenceMatcher
 from functools import lru_cache
 import re
 
-from app.services import library
-from app.services.feeds import premium
+from app.services import library, map_tools
 from app.services.feeds.catalog import LAYERS
 
 # Names for a whole subject that several sources cover, or that the app's own ids put differently.
@@ -117,7 +116,7 @@ def layer_mode(layer_id):
 
 
 def actions():
-    return {name: (about, properties, required) for name, about, properties, required in premium.TOOLS}
+    return {name: (about, properties, required) for name, about, properties, required in map_tools.ACTIONS if name not in map_tools.BEHIND}
 
 
 def search(what):

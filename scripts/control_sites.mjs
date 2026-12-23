@@ -17,7 +17,7 @@ const AFTER = new RegExp(String.raw`^[^,]*,\s*\{\s*"data-control":\s*(${ID})`);
 // What may stand right before it: control(id, ...) around the call.
 const BEFORE = new RegExp(String.raw`\bcontrol\((${ID}),\s*$`);
 // Ids written out in full anywhere: as a tag, or handed to a helper that tags with it.
-const LITERAL = /(?:"data-control":\s*|data-control=|\bcontrol\(|\b(?:switchRow|chips|toggle|button|field)\()"([a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+)"/g;
+const LITERAL = /(?:"data-control":\s*|data-control=|\bcontrol\(|\b(?:switchRow|chips|toggle|button|field|press)\()"([a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+)"/g;
 
 export function sourceFiles() {
   return [...fs.readdirSync(EARTH).filter((name) => name.endsWith(".js")).sort().map((name) => path.join(EARTH, name)), PAGE];
@@ -53,13 +53,4 @@ export function literalIds(files = sourceFiles()) {
   const ids = new Set();
   for (const file of files) for (const match of fs.readFileSync(file, "utf8").matchAll(LITERAL)) ids.add(match[1]);
   return ids;
-}
-
-/** The names of the assistant's actions: its own (assistant.js) and those main.js adds. */
-export function assistantActions() {
-  const names = new Set();
-  const read = (name) => fs.readFileSync(path.join(EARTH, name), "utf8");
-  const blocks = [/const ACTIONS = \{\n([\s\S]*?)\n {2}\};/.exec(read("assistant.js"))?.[1], /assistant\.extend\(\{\n([\s\S]*?)\n {2}\}\);/.exec(read("main.js"))?.[1]];
-  for (const block of blocks) for (const match of (block ?? "").matchAll(/^ {4}([a-z_]+):/gm)) names.add(match[1]);
-  return names;
 }

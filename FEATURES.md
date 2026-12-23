@@ -38,7 +38,6 @@ Every feature, what it does and its status.
 | Tactical HUD | Clock, camera telemetry and heading tape over the view | ✅ |
 | Detection overlay | Screen-space boxes and IDs on visible contacts, with a density setting | ✅ |
 | Frame-rate meter | On-screen FPS readout | ✅ |
-| AI HUD summary | Five-word AI readout of the current view | 💰 OpenAI key |
 
 ## Tracking and inspection
 
@@ -206,14 +205,14 @@ Every feature, what it does and its status.
 | Agent pins | Shared annotation board: pins from the MCP server or the HTTP API appear on every open globe | ✅ |
 | Docker | Dockerfile and compose file with a cache volume | ✅ |
 
-## AI and voice
+## AI
+
+Panopta has no built-in assistant (removed December 22, 2026). Any AI app connects instead.
 
 | Feature | What it does | Status |
 |---|---|---|
-| Talk to it (voice) | Live OpenAI WebRTC speech, captions and local map actions, with browser integration tested against a simulated provider | 💰 `OPENAI_REALTIME_API_KEY` |
-| Chat | Typed AI chat with the same map actions | 💰 OpenAI key (Gemini free tier not used) |
-| Command bar | Keyless typed commands: "go to Tokyo", "night vision", "turn on flights", "reset" | ✅ |
-| Visual grounding | AI reads signage from a screenshot | 💰 OpenAI key |
+| Connect an AI app | The yellow star button shows a prompt to paste into an AI app that has the MCP server; it can then search, draw and work every setting of the open map | ✅ |
+| Search box | Places, addresses, coordinates, flights by call sign, and one layer's switch ("turn on earthquakes") | ✅ |
 
 ## Not carried over
 
@@ -221,4 +220,4 @@ Every feature, what it does and its status.
 |---|---|
 | Nepal flood scene | Bundled non-commercial dataset for one demo |
 | CCTV calibration gizmo | The projection plane has heading, pitch and range controls. Terrain-aware calibration is pending |
-| Codex/ChatGPT OAuth voice | Tied to the OpenAI voice feature |
+| Chat, voice and AI readouts | Removed with the built-in assistant; a connected AI app does this |

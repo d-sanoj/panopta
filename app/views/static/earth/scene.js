@@ -745,7 +745,7 @@ export async function createScene(container, config) {
       const at = Cesium.SceneTransforms.worldToWindowCoordinates(scene, position);
       if (!at || at.x < 0 || at.y < 0 || at.x > scene.canvas.clientWidth || at.y > scene.canvas.clientHeight) return false;
       const box = scene.canvas.getBoundingClientRect(), top = document.elementFromPoint(at.x + box.left, at.y + box.top);
-      return !top?.closest("#ask, #drawer, .sidebar, .results, .card");
+      return !top?.closest("#connect, #drawer, .sidebar, .results, .card");
     },
     // Rough equivalent of a web-map zoom level from the camera height, for layers that are tuned to zooms.
     zoom() {

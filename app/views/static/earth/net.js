@@ -71,7 +71,7 @@ export function placeSearchUrl(api, text, near, { suggest = false } = {}) {
 
 // Resolve a place name to { name, lat, lon }. Many places share a name ("Apple Park" is a suburb in South
 // Africa and parks in five US states), so when the caller knows roughly where the place is (`hint`, e.g.
-// coordinates the assistant's model knows for a landmark) the match nearest the hint wins, and the hint
+// coordinates a connected app knows for a landmark) the match nearest the hint wins, and the hint
 // itself is used when no match lies within `within` km or the geocoders are down. Without a hint the
 // geocoders' best match is taken.
 export async function resolvePlace(api, name, hint = null, { within = 40 } = {}) {

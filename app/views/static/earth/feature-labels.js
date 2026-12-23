@@ -64,7 +64,7 @@ export function createFeatureLabels(earth, layers, selection, places) {
     horizon.cameraPosition = camera.positionWC;
     const limit = labelLimit(width, height, camera.positionCartographic.height);
     const boxes = [];
-    for (const panel of document.querySelectorAll(".topbar,#camera-readout,.workspace-dock,.side-a,.statusbar,.nav-controls,#drawer,#ask,#panels > :not([hidden]),.side-a-menu")) {
+    for (const panel of document.querySelectorAll(".topbar,#camera-readout,.workspace-dock,.side-a,.statusbar,.nav-controls,#drawer,#connect,#panels > :not([hidden]),.side-a-menu")) {
       const b = panel.getBoundingClientRect();
       if (b.width) boxes.push([b.left, b.top, b.right, b.bottom]);
     }

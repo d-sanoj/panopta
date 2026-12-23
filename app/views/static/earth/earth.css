@@ -46,7 +46,6 @@
   --radius: 12px;
   --top: 56px;
   --drawer: 348px;
-  --ask: 360px;
   --status: 28px;
   --font: "Avenir Next", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
@@ -112,7 +111,7 @@ a:hover, a:focus-visible { color: var(--accent); }
 .place-mark-remove:hover, .place-mark-remove:focus-visible { background: var(--surface-hover); }
 
 /* --- Top bar --------------------------------------------------------------------------------- */
-/* Above the sidebar and the assistant, so the search results open over them. */
+/* Above the sidebar and the connection panel, so the search results open over them. */
 .topbar { position: fixed; top: 0; left: 0; right: 0; height: var(--top); z-index: 27; display: flex; align-items: center; gap: 14px; padding: 0 14px;
   background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 85%, transparent), color-mix(in srgb, var(--bg) 0%, transparent)); pointer-events: none; }
 .topbar > * { pointer-events: auto; }
@@ -133,12 +132,11 @@ a:hover, a:focus-visible { color: var(--accent); }
 .search-results button:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .search-results button.is-active { background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .search-icon { flex: none; display: grid; color: var(--muted); }
-.is-active .search-icon, .is-ask .search-icon { color: var(--accent); }
+.is-active .search-icon { color: var(--accent); }
 .search-text { flex: 1; min-width: 0; display: grid; }
 .search-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-text small { color: var(--muted); font-size: 12px; }
 .search-hint { flex: none; color: var(--muted); font-size: 12px; }
-.is-ask .search-hint { color: var(--accent); }
 .search-heading { padding: 8px 10px 4px; color: var(--muted); font-size: 12px; }
 .search-note { padding: 8px 10px; color: var(--muted); font-size: 13px; }
 .quick { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1; mask-image: linear-gradient(to right, var(--shadow) 85%, transparent); }
@@ -267,12 +265,8 @@ body.is-touring .drawer, body.is-touring .topbar, body.is-touring .panels { opac
   background: var(--glass-strong); border: 1px solid var(--line); border-radius: 8px; color: var(--accent);
   font: 11px var(--mono); white-space: nowrap; }
 .tactical-overlay[hidden] { display: none; }
-.spotlight-pill { position: fixed; top: calc(var(--top) + 56px); left: 50%; translate: -50% 0; z-index: 12; display: flex; align-items: center; gap: 8px;
-  padding: 4px 6px 4px 12px; background: var(--glass-strong); border: 1px solid color-mix(in srgb, var(--good) 50%, transparent); border-radius: 16px; color: var(--good); font: 12px var(--mono); }
-.spotlight-pill[hidden] { display: none; }
 .import-box { margin-bottom: 10px; }
 body.is-dropping #viewer { outline: 2px dashed var(--accent); outline-offset: -8px; }
-.spotlight-pill .icon-button { width: 22px; height: 22px; }
 .street-view-media iframe { min-height: 260px; }
 .viewport-context h3 { margin: 12px 0 4px; font-size: 13px; }
 .viewport-context ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
@@ -388,64 +382,39 @@ body.is-following .info-panel { display: none; }
 .toast.is-out { opacity: 0; }
 .flight-hud-route small { margin-left: 10px; }
 
-/* Assistant */
-.ask-button { flex: none; height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); cursor: pointer; font-weight: 600; }
-.ask-button:hover, .ask-button:focus-visible, .ask-button[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); outline: none; }
-/* The conversation sits beside the sidebar (and the drawer, when one is open), clear of the map's own bars below. */
-.ask { position: fixed; top: var(--top); left: 20px; z-index: 25; width: var(--ask); max-height: calc(100vh - var(--top) - var(--status) - 130px);
-  display: flex; flex-direction: column; border-radius: 16px; background: var(--glass-strong); border: 1px solid var(--line);
-  box-shadow: 0 20px 50px color-mix(in srgb, var(--shadow) 45%, transparent); backdrop-filter: blur(16px); animation: rise 0.18s ease; }
-body.has-drawer .ask { left: calc(var(--drawer) + 30px); }
-body.is-clean .ask { display: none; }
-.ask-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 4px 16px; }
-.ask-head h2 { flex: 1; margin: 0; font-size: 14.5px; font-weight: 650; }
-.ask-head h2 span { color: var(--accent); }
-.ask-thread { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 4px 16px 12px; }
-.ask-thread p { margin: 0; overflow-wrap: anywhere; }
-.ask-said { align-self: flex-end; max-width: 85%; padding: 7px 12px; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.ask-reply, .ask-past { max-width: 95%; line-height: 1.5; white-space: pre-line; }
-.ask-evidence { color: var(--muted); font-size: 12px; max-width: 95%; }
-.ask-evidence summary { cursor: pointer; width: fit-content; }
-.ask-evidence ul { margin: 5px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
-/* The assistant's steps as they run: one line each, marked pending, running, done or failed. */
-.ask-steps { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 12px; max-width: 95%; }
-.ask-steps li { padding: 1px 0; }
-.ask-steps li[data-status="running"] { color: var(--text, inherit); }
-.ask-steps li[data-status="failed"] { color: #ff8a80; }
-.ask-code summary { cursor: pointer; }
-.ask-code pre { margin: 4px 0 0; padding: 8px; max-height: 220px; overflow: auto; border-radius: 6px; background: rgba(255, 255, 255, 0.05);
-  color: var(--text); font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
-.ask-evidence a { color: var(--text); }
-.ask-evidence li ul { margin-top: 2px; list-style: none; padding-left: 4px; }
-.ask-drawing img { vertical-align: -4px; }
-.ask-link { padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.ask-link:hover { color: var(--accent); }
-.ask-figure { margin: 0; max-width: 95%; }
-.ask-figure img { display: block; width: 100%; border-radius: 10px; background: #fff; }
-.ask-figure figcaption { margin-top: 4px; color: var(--muted); font-size: 12px; }
-.ask-reply:empty { display: none; }
-.ask.is-busy .ask-reply { color: var(--muted); animation: pulse 0.8s infinite alternate; }
-.ask-start { display: grid; gap: 10px; color: var(--muted); }
-.ask-examples { display: flex; flex-wrap: wrap; gap: 6px; }
-.ask-examples button { padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 15px; background: none; color: var(--text); cursor: pointer; font-size: 13px; text-align: left; }
-.ask-examples button:hover, .ask-examples button:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); outline: none; }
-.ask-provider { display: flex; flex: 1 0 100%; min-width: 0; align-items: center; gap: 8px; padding-bottom: 4px; font-size: 12px; }
-.ask-provider[hidden] { display: none; }
-.ask-provider select { flex: 0 0 auto; width: auto; height: 28px; margin: 0; padding-inline: 8px; }
-.ask-provider span { color: var(--muted); overflow-wrap: anywhere; }
-.ask-note { font-size: 12.5px; }
-.ask form { display: flex; align-items: center; gap: 2px; margin: 0 10px; padding: 0 4px 0 14px; height: 44px; border: 1px solid var(--line-strong); border-radius: 22px; background: color-mix(in srgb, var(--shadow) 25%, transparent); }
-.ask form:focus-within { border-color: var(--accent); }
-.ask input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; }
-.ask input::placeholder { color: var(--muted); opacity: 1; }
-.ask-mic, .ask-send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
-.ask-mic:hover, .ask-mic:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); outline: none; }
-.ask-send { background: var(--accent); color: var(--accent-ink); }
-.ask-send:hover, .ask-send:focus-visible { background: var(--accent-hover); outline: none; }
-.ask form:has(input:placeholder-shown) .ask-send { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); }
-.ask-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 7px 16px 11px; }
-.ask-foot p { margin: 0; color: var(--muted); font-size: 11.5px; }
-.ask-foot .button { margin: 0; height: 26px; padding: 0 10px; font-size: 12px; }
+/* Connect an AI app: the star button beside the search, and the card with the prompt to copy. The card hangs under the
+   search box and is as wide; while an app is connected it also lists what the app does and draws. */
+.connect-button { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  background: linear-gradient(145deg, #ffe6a1, #ffb847); color: #241c11; font-size: 15px; cursor: pointer; }
+.connect-button:hover { filter: brightness(1.08); }
+.connect-button.is-connected { box-shadow: 0 0 0 2px var(--glass-strong), 0 0 0 4px var(--good); }
+.connect { position: fixed; top: 62px; left: 70px; right: var(--top-end); z-index: 28; display: flex; flex-direction: column;
+  max-height: min(60dvh, calc(100dvh - 140px)); animation: rise 0.18s ease; }
+.connect[hidden], body.is-clean .connect { display: none; }
+.connect-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 18px; }
+.connect-head h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 650; }
+.connect-head h2 span { color: var(--accent); }
+.connect-body { display: grid; gap: 10px; min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; padding: 4px 18px 16px; font-size: 13px; line-height: 1.5; }
+.connect-body > :empty { display: none; }
+.connect-note { margin: 0; color: var(--muted); }
+.connect-prompt { margin: 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(255, 255, 255, 0.05);
+  font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; direction: ltr; text-align: left; }
+.connect-prompt[hidden] { display: none; }
+.connect-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.connect-actions .button { margin: 0; }
+.connect-actions .button[hidden] { display: none; }
+/* The app's steps as they run: one line each, marked waiting, running, done or failed. */
+.connect-steps { max-height: 130px; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: thin; list-style: none; color: var(--muted); font-size: 12px; }
+.connect-steps li[data-status="running"] { color: var(--text); }
+.connect-steps li[data-status="failed"] { color: #ff8a80; }
+.connect-drawings { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
+.connect-drawing summary { width: fit-content; cursor: pointer; }
+.connect-drawing ul { margin: 5px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.connect-drawing li ul { margin-top: 2px; padding-left: 4px; list-style: none; }
+.connect-drawing img { vertical-align: -4px; }
+.connect-link { padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.connect-link:hover { color: var(--accent); }
+
 .label-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); background: color-mix(in srgb, var(--shadow) 25%, transparent); outline: none; }
 .label-input:focus { border-color: var(--accent); }
 .viewshed-controls { margin: 4px 0 10px; padding: 10px 12px 4px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--shadow) 20%, transparent); }
@@ -487,14 +456,6 @@ body.is-clean .ask { display: none; }
 .nav-steps button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .nav-steps small { color: var(--muted); white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
 
-/* Voice */
-.ask-mic.is-on { color: var(--bad); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 45%, transparent); animation: mic-pulse 1.2s ease-in-out infinite; }
-@keyframes mic-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--bad) 10%, transparent); } }
-.voice-orb { position: fixed; left: 50%; bottom: calc(var(--status) + 22px); transform: translateX(-50%); z-index: 40; padding: 10px 18px; border-radius: 999px;
-  background: var(--glass-strong); border: 1px solid var(--line-strong); color: var(--text); font-size: 13.5px; display: flex; gap: 10px; align-items: center; max-width: min(640px, 90vw); }
-.voice-orb::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: mic-pulse 1.2s ease-in-out infinite; flex: none; }
-.voice-orb.is-thinking::before { background: var(--accent); }
-
 /* --- Weather motion and traffic simulation -------------------------------------------------- */
 .motion-box { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px 10px; margin-bottom: 12px; background: color-mix(in srgb, var(--accent) 3%, transparent); }
 .motion-box .drawer-sub { margin-top: 8px; }
@@ -518,7 +479,7 @@ body.has-drawer .weather-timeline { left: calc(50% + var(--drawer) / 2); }
 .weather-play { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); cursor: pointer; font-size: 11px; }
 .weather-time { min-width: 128px; color: var(--text); }
 
-/* Search results (assistant): a scrollable list in the right column; the globe shows only these. */
+/* Search results: a scrollable list in the right column; the globe shows only these. */
 .results-panel { display: flex; flex-direction: column; min-height: 0; max-height: 46%; flex-shrink: 0; background: var(--glass); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(16px); box-shadow: 0 20px 50px color-mix(in srgb, var(--shadow) 45%, transparent); overflow: hidden; animation: rise 0.2s ease; }
 .results-panel[hidden] { display: none; }
 .results-panel:only-child { max-height: 100%; }
@@ -560,7 +521,6 @@ body.has-drawer .weather-timeline { left: calc(50% + var(--drawer) / 2); }
 .nav-map { width: 42px; }
 .nav-labels { width: 48px; }
 
-
 /* On a phone the conversation is a sheet along the bottom. */
 
 /* Narrow top bar: the sidebar has its own switch, and a search in progress takes the whole row. */
@@ -572,7 +532,7 @@ body.has-drawer .weather-timeline { left: calc(50% + var(--drawer) / 2); }
 
 /* Right-to-left languages: the sidebar and drawer stay on the left (they frame the globe), but text and
    controls inside panels read right to left. */
-html[dir="rtl"] .drawer-body, html[dir="rtl"] .ask, html[dir="rtl"] .toasts, html[dir="rtl"] .flight-hud,
+html[dir="rtl"] .drawer-body, html[dir="rtl"] .connect, html[dir="rtl"] .toasts, html[dir="rtl"] .flight-hud,
 html[dir="rtl"] .search-results, html[dir="rtl"] .panels { direction: rtl; text-align: right; }
 html[dir="rtl"] .topbar { direction: rtl; }
 html[dir="rtl"] .statusbar, html[dir="rtl"] #viewer { direction: ltr; }
@@ -613,7 +573,7 @@ html[dir="rtl"] .statusbar, html[dir="rtl"] #viewer { direction: ltr; }
 .shortcut-foot { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 /* V: clean view hides every bar and panel; Esc or V brings them back. */
 body.is-clean .topbar, body.is-clean .drawer, body.is-clean .statusbar, body.is-clean .nav-controls,
-body.is-clean #panels, body.is-clean .spotlight-pill { display: none !important; }
+body.is-clean #panels { display: none !important; }
 body.is-north-locked .nav-compass { box-shadow: inset 0 0 0 2px var(--accent); }
 .status-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; opacity: 0.8; }
 .status-link:hover, .status-link:focus-visible { opacity: 1; text-decoration: underline; }

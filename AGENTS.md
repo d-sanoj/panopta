@@ -1,7 +1,7 @@
 # Panopta: instructions for coding agents
 
 Panopta is a live 3D globe (FastAPI + CesiumJS) of aircraft, ships, satellites, weather, hazards, cameras,
-news and imagery, driven by an AI assistant. Repo: `github.com/d-sanoj/panopta` (GitHub showed it as public on
+news and imagery, which an AI app can work through MCP. Repo: `github.com/d-sanoj/panopta` (GitHub showed it as public on
 December 22, 2026). The default branch is `main`; current work happens on `duetedits_feature`.
 Read `docs/HANDOFF.md` for the architecture and current state, and `docs/TODO.md` for the work queue.
 
@@ -9,7 +9,7 @@ Read `docs/HANDOFF.md` for the architecture and current state, and `docs/TODO.md
 
 ```sh
 uv sync --locked
-env -u GEMINI_API_KEY uv run --env-file .env fastapi dev --port 4173   # the owner's usual command; auto-reloads
+uv run --env-file .env fastapi dev --port 4173   # the owner's usual command; auto-reloads
 ```
 
 Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port 4173: if it is

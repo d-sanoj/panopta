@@ -1,7 +1,7 @@
-// Search and Ask without an AI: places and one layer's switch, and no way to anything else.
+// The search box: places and one layer's switch, and no way to anything else.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createBasic, layerState, NOTICE } from "../../app/views/static/earth/basic.js";
+import { createBasic, layerState } from "../../app/views/static/earth/basic.js";
 
 const place = (title, subtitle, lon = 1, lat = 2) => ({ properties: { title, subtitle, Zoom: 5 }, geometry: { type: "Point", coordinates: [lon, lat] } });
 function harness(answer) {
@@ -45,7 +45,7 @@ test("a bare layer name lists the switch without using it", async () => {
 });
 
 test("a request, an empty answer and a failed lookup are three different things, and none of them acts", async () => {
-  for (const [answer, note] of [[{ notice: NOTICE }, NOTICE], [{ places: [], layers: [] }, "No place or layer has that name."],
+  for (const [answer, note] of [[{ notice: "Search finds places." }, "Search finds places."], [{ places: [], layers: [] }, "No place or layer has that name."],
     [{ places: [], layers: [], failed: "The place search failed: timeout" }, "The place search failed: timeout"], [new Error("The server could not be reached."), "The search failed: The server could not be reached."]]) {
     const { basic, did } = harness(answer);
     const found = await basic.search("show flights in India and Japan only", { submitted: true });

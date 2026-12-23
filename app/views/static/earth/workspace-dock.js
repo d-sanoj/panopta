@@ -23,7 +23,7 @@ export function createDock(ui, root, menu, refreshLayers) {
   const drawerPane = () => (drawer.dataset.panel === "context" ? "inspect" : drawer.dataset.panel || "drawer");
   let pane = "layers", inspect = false;
 
-  // The inspector occupies its own slot. Changing tools never rebuilds the layer list or closes Ask.
+  // The inspector occupies its own slot. Changing tools never rebuilds the layer list or closes the connection panel.
   function paint() {
     const enteringLayers = pane === "layers" && body.dataset.pane !== "layers";
     body.dataset.pane = pane;

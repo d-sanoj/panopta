@@ -1,6 +1,6 @@
 """Everything Panopta can do for someone asking, in one list: what it is called, what it takes, who may use it.
 
-Chat, voice, MCP and the app's own routes all reach data through the capabilities here, so a question gets the same
+MCP and the app's own routes both reach data through the capabilities here, so a question gets the same
 answer whichever way it is asked. A capability is called with checked arguments, a time limit and a limit on how far
 calls may nest. Something Panopta cannot do is listed too, with the reason, so nobody has to find out by trying.
 """
@@ -16,13 +16,12 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.models.workspace import ClosedModel, Criteria, DataQuery, Latitude, Longitude, Name
-from app.services import agent, fields, geography, lookup, workspace
-from app.services.feeds import premium
+from app.services import fields, geography, lookup, map_tools, workspace
 from app.services.feeds.http import FeedError
 
 ASSUMED_KM = 50  # "near Tokyo" without a distance; the answer says it was assumed
 MAX_DEPTH, MAX_CALLS = 3, 24  # how deep capabilities may call each other, and how many calls one request may make
-SURFACES = ("chat", "voice", "mcp", "app")
+SURFACES = ("mcp", "app")
 CODES = {"invalid_arguments": 422, "forbidden": 403, "unknown": 404, "unsupported": 422, "expired": 410, "unavailable": 502, "timeout": 504, "busy": 409, "too_much": 422}
 
 
@@ -479,14 +478,11 @@ async def carry_out(flow, inputs, context):
 
 
 # --- What an open map can do -----------------------------------------------------------------------------
-# The assistant's own tools (agent.py), which voice and a connected app use too, and the app's named actions.
+# The map's tools (map_tools.py), for a connected app. Its use_capability reaches the named actions and the controls.
 
-for _tool in agent.schemas():
-    REGISTRY.add(Capability(f"map.{_tool['name']}", _tool["description"], _tool["parameters"], kind="map" if agent.TOOLS[_tool["name"]][2] else "read",
-                            surfaces=("chat",) if _tool["name"] in agent.OWN else ("chat", "voice", "mcp"), service="agent-tools.js", timeout=60))
-for _name, _about, _properties, _required in premium.TOOLS:
-    REGISTRY.add(Capability(f"action.{_name}", _about, {"type": "object", "properties": _properties, "required": _required, "additionalProperties": False},
-                            kind="read" if _name.startswith(("read_", "find_", "resolve_")) else "map", surfaces=("chat", "voice"), service="assistant.js"))
+for _tool in map_tools.schemas():
+    REGISTRY.add(Capability(f"map.{_tool['name']}", _tool["description"], _tool["parameters"], kind="map" if map_tools.TOOLS[_tool["name"]][2] else "read",
+                            surfaces=("mcp",), service="map-tools.js", timeout=60))
 for _name, _about, _why in (
     ("ships_everywhere", "Every ship in the world", "No free source covers every sea. Panopta has the Baltic, Norway and Washington State ferries."),
     ("shaking_boundary_estimate", "An estimated shaking area when none is published", "Panopta draws only the outline the USGS has measured. It can draw a circle of a distance you choose."),

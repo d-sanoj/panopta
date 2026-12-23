@@ -36,7 +36,7 @@
   <link rel="modulepreload" href="{{ url_for('static', path='earth/timemachine.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/scenes.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/ui.js') }}">
-  <link rel="modulepreload" href="{{ url_for('static', path='earth/assistant.js') }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='earth/map-control.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/viewshed.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/nav.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/sky.js') }}">
@@ -62,10 +62,10 @@
     <a class="brand" href="/" aria-label="Panopta home"><img class="brand-mark" src="{{ url_for('static', path='earth/panopta.svg') }}" width="39" height="39" alt=""></a>
     <form id="search" class="search" role="search" autocomplete="off">
       <label for="search-input" class="sr-only">Search places, flights, layers or coordinates</label>
-      <input data-control="search.input" id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="600"
+      <input data-control="search.input" id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="200"
         role="combobox" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
       <kbd class="search-key" aria-hidden="true">/</kbd>
-      <button data-control="assistant.open" id="ask-button" class="ask-button" type="button" aria-label="Ask the globe (Ctrl+K)" aria-expanded="false"><span aria-hidden="true">✦</span> Ask</button>
+      <button data-control="connect.open" id="connect-button" class="connect-button" type="button" aria-label="Connect an AI app" title="Connect an AI app" aria-expanded="false" aria-controls="connect"><span aria-hidden="true">✦</span></button>
       <ul id="search-results" class="search-results" role="listbox" aria-label="Search results" hidden></ul>
     </form>
     <button data-control="app.share" id="share-view" class="button" type="button" aria-label="Share current view">Share</button>
@@ -77,23 +77,12 @@
     <div class="drawer-body"></div>
   </aside>
 
-  <section id="ask" class="ask" aria-label="Assistant" hidden>
-    <header class="ask-head">
-      <h2><span aria-hidden="true">✦</span> Assistant</h2>
-      <button data-control="assistant.new" type="button" class="icon-button ask-new" aria-label="New conversation" title="New conversation" hidden></button>
-      <button data-control="assistant.close" type="button" class="icon-button ask-close" aria-label="Close">×</button>
+  <section id="connect" class="connect" aria-label="Connect an AI app" hidden>
+    <header class="connect-head">
+      <h2><span aria-hidden="true">✦</span> Connect an AI app</h2>
+      <button data-control="connect.close" type="button" class="icon-button connect-close" aria-label="Close">×</button>
     </header>
-    <div class="ask-thread">
-      <div class="ask-start"></div>
-      <p class="ask-reply" aria-live="polite"></p>
-    </div>
-    <form autocomplete="off">
-      <label for="ask-input" class="sr-only">Ask the globe</label>
-      <input data-control="assistant.input" id="ask-input" type="text" maxlength="600" placeholder="Ask, or say what to show">
-      <button data-control="assistant.mic" type="button" class="ask-mic" aria-label="Speak" title="Speak"></button>
-      <button data-control="assistant.send" type="submit" class="ask-send" aria-label="Go"></button>
-    </form>
-    <div class="ask-foot"></div>
+    <div class="connect-body"></div>
   </section>
 
   <div id="panels" class="panels"></div>

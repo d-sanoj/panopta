@@ -1,4 +1,4 @@
-"""A world whose right answers are known, for checking the assistant in a real browser.
+"""A world whose right answers are known, for checking the map's tools in a real browser.
 
 Live feeds change between two runs, so a wrong count can hide behind "it moved". Here the rows are fixed and each one
 carries, outside its own data, what it is for: inside Texas, inside its box but not its border, on an island that
@@ -245,8 +245,8 @@ WATCH = """() => {
   }, 8);
 }"""
 STATE = """() => {
-  const { layers, earth, air, info, assistant } = window.earth, camera = earth.viewer.camera.positionCartographic;
-  const drawings = assistant.canvas.list().map(({ id }) => assistant.canvas.get(id)), markers = drawings.flatMap((drawing) => drawing.markers);
+  const { layers, earth, air, info, control } = window.earth, camera = earth.viewer.camera.positionCartographic;
+  const drawings = control.canvas.list().map(({ id }) => control.canvas.get(id)), markers = drawings.flatMap((drawing) => drawing.markers);
   return { peak: window.peak, on: Object.fromEntries(layers.active().filter((st) => st.layer.mode === "data").map((st) => [st.layer.id, (st.features ?? []).map((row) => row.properties.title)])),
     camera: [camera.longitude * 57.29578, camera.latitude * 57.29578, camera.height / 1000].map((value) => +value.toFixed(3)),
     marks: drawings.map((drawing) => drawing.title), marked: markers.map((mark) => mark.item?.title ?? null), spots: markers.map((mark) => [mark.lon, mark.lat]),
