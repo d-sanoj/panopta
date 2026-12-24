@@ -110,7 +110,9 @@ export function fixIsBehind(fix, here, heading) {
   return east * Math.sin(heading * RAD) + north * Math.cos(heading * RAD) <= 0;
 }
 
-function planeFrom(feature, now = performance.now()) {
+const firstSeen = new WeakMap(); // features that do not say when their position was true (a local receiver's, for one)
+/** An aircraft as reported. `at` is when it was there; from then on it is moved along its course. */
+export function planeFrom(feature, now = performance.now()) {
   const p = feature.properties;
   const [lon, lat] = feature.geometry.coordinates;
   const feet = Number(p["Barometric altitude (ft)"]);
@@ -120,8 +122,10 @@ function planeFrom(feature, now = performance.now()) {
     const w = angle(from, to);
     if (w > 0.002) route = { from, to, w, km: (w * R) / 1000 };
   }
+  if (!Number.isFinite(p._at) && !firstSeen.has(feature)) firstSeen.set(feature, Date.now() / 1000);
+  const at = Number.isFinite(p._at) ? p._at : firstSeen.get(feature);
   return {
-    route,
+    route, at,
     lon, lat,
     u: unit(lon, lat), // where it is on the unit sphere, for the cheap "can the camera see it" test
     alt: Number.isFinite(feet) ? Math.max(0, feet * FEET) : 0,
@@ -129,17 +133,13 @@ function planeFrom(feature, now = performance.now()) {
     speed: (Number(p["Ground speed (kt)"]) || 0) * KNOTS,
     track: Number(p["Track (°)"]),
     vs: Number(p["Vertical rate (ft/min)"]),
-    t0: now,
+    t0: now - Math.max(0, Date.now() / 1000 - at) * 1000,
   };
 }
 
-function reportedFix(plane, properties) {
-  const age = Number(properties["Seconds since position"]);
-  const seconds = Number.isFinite(age) && age > 0 ? age : 0;
-  return [Date.now() / 1000 - seconds, plane.lon, plane.lat, plane.alt, plane.track];
-}
+const reportedFix = (plane) => [plane.at, plane.lon, plane.lat, plane.alt, plane.track];
 
-function positionAt(plane, now) {
+export function positionAt(plane, now) {
   const seconds = Math.min(240, Math.max(0, (now - plane.t0) / 1000));
   let [lon, lat] = [plane.lon, plane.lat];
   if (plane.speed > 0 && Number.isFinite(plane.track)) [lon, lat] = travel(lon, lat, plane.track, plane.speed * seconds);
@@ -158,6 +158,19 @@ export function createAir(earth, layers, { api, say }) {
   const byLayer = new Map(); // layerId → { collection, planes: Map key → { plane, billboard, feature } }
   let exaggeration = 1;
   let follow = null; // flight view state
+  // The newest report of every aircraft, whichever feed or search brought it. Its symbol, a drawing of it, the
+  // selection mark and flight view all move from this one, so they are always at the same place.
+  const heard = new Map(); // key → plane
+  function hear(feature, now = performance.now()) {
+    const key = keyOf(feature), last = heard.get(key), plane = planeFrom(feature, now);
+    if (last && plane.at <= last.at) return last;
+    plane.route ??= last?.route ?? null;
+    if (heard.size > 30000) for (const [old, { at }] of heard) if (plane.at - at > 600) heard.delete(old);
+    heard.set(key, plane);
+    for (const { planes, still } of byLayer.values()) { const item = !still && planes.get(key); if (item) item.plane = plane; }
+    if (follow?.key === key) follow.update(feature, plane);
+    return plane;
+  }
   const governor = earth.governor;
   // --- Renderer for the aircraft layers --------------------------------------------------------
   layers.register({
@@ -171,6 +184,7 @@ export function createAir(earth, layers, { api, say }) {
         byLayer.set(st.layer.id, entry);
         entry.collection.show = !replaying;
       }
+      entry.still = Boolean(st.pinned);
       const now = performance.now();
       const seen = new Set();
       const tint = st.layer.id === "flights" ? "#4fd1e8" : st.layer.color || "#4fd1e8";
@@ -181,9 +195,9 @@ export function createAir(earth, layers, { api, say }) {
         const key = keyOf(feature);
         if (!key || seen.has(key)) continue;
         seen.add(key);
-        const plane = planeFrom(feature, now);
+        const newest = hear(feature, now);
         // A pinned result describes a particular fix. Extrapolation could move it outside the search radius.
-        if (st.pinned) { plane.speed = 0; plane.vs = 0; }
+        const plane = st.pinned ? { ...planeFrom(feature, now), speed: 0, vs: 0 } : newest;
         const typed = learned.get(key);
         if (typed && !feature.properties.Type) Object.assign(feature.properties, typed);
         let item = entry.planes.get(key);
@@ -208,7 +222,6 @@ export function createAir(earth, layers, { api, say }) {
         item.billboard.show = follow?.key !== key || follow.layerId !== st.layer.id;
         item.billboard.id = { layerId: st.layer.id, feature, kind: "aircraft", key };
         place(item, now);
-        if (follow?.key === key) follow.update(feature);
       }
       for (const [key, item] of entry.planes) {
         if (!seen.has(key)) { entry.collection.remove(item.billboard); entry.planes.delete(key); }
@@ -406,7 +419,7 @@ export function createAir(earth, layers, { api, say }) {
   // up close, every frame while following one. The render governor draws at that pace.
   let interval = 250;
   function pace() {
-    if (!byLayer.size) { governor.release("air"); return; }
+    if (!byLayer.size && !follow) { governor.release("air"); return; }
     const height = earth.cameraHeight();
     const fps = follow ? 60 : height > 5e6 ? 3 : height > 1e6 ? 5 : height > 1.5e5 ? 10 : 24;
     interval = 1000 / Math.min(fps, 30);
@@ -834,17 +847,17 @@ export function createAir(earth, layers, { api, say }) {
     const key = keyOf(feature);
     const p = feature.properties;
     follow = {
-      key, hex, layerId, feature, plane: planeFrom(feature), path: null, live: [], recordedTrails: [],
+      key, hex, layerId, feature, plane: hear(feature), path: null, live: [], recordedTrails: [],
       track: null, trackRevision: 0, correction: null, mode, engaged: false,
-      update(next) {
+      update(next, plane) {
         const t = performance.now();
         const before = now3();
         follow.feature = next;
-        follow.plane = planeFrom(next, t);
+        follow.plane = plane;
         const after = positionAt(follow.plane, t);
         const jump = Math.hypot((before[0] - after[0]) * Math.cos(after[1] * RAD), before[1] - after[1]) * 111000;
         follow.correction = jump < 4000 ? { at: t, dlon: before[0] - after[0], dlat: before[1] - after[1], dalt: before[2] - after[2] } : null;
-        follow.live.push(reportedFix(follow.plane, next.properties));
+        follow.live.push(reportedFix(plane));
         if (follow.live.length > 1500) follow.live.shift();
         follow.track = null;
         follow.trackRevision++;
@@ -853,7 +866,7 @@ export function createAir(earth, layers, { api, say }) {
     };
     updateSelectedPathVisibility();
     earth.setFlightImagery(mode !== "free");
-    follow.live.push(reportedFix(follow.plane, p));
+    follow.live.push(reportedFix(follow.plane));
     const position = new Cesium.CallbackPositionProperty(() => {
       const here = now3();
       return here ? Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration) : undefined;
@@ -899,6 +912,8 @@ export function createAir(earth, layers, { api, say }) {
     drawTrail();
     renderHud();
     loadPath(follow);
+    void keepHearing(follow);
+    follow.hearing = setInterval(keepHearing, 20000, follow);
     // Fly in close first, then lock on.
     const here = now3();
     const track = Number.isFinite(follow.plane.track) ? follow.plane.track : 0;
@@ -920,10 +935,24 @@ export function createAir(earth, layers, { api, say }) {
     document.dispatchEvent(new CustomEvent("earth:follow", { detail: { key, layerId } }));
   }
 
+  /** New reports of the followed aircraft while no layer brings them: it was drawn by a connected app, or is a found result. */
+  async function keepHearing(ride) {
+    const entry = byLayer.get(ride.layerId);
+    if (follow !== ride || document.hidden || (entry && !entry.still && entry.planes.has(ride.key))) return;
+    try {
+      const { lon, lat } = ride.plane; // whole degrees, so that the server can answer from what it has
+      const found = await getJSON(`${api}/capabilities/query_layer`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(19000),
+        body: JSON.stringify({ layer: ride.layerId, ids: [ride.hex], raw: true, map_selection: true, lat: Math.round(lat), lon: Math.round(lon) }) });
+      const next = found.features?.[0];
+      if (follow === ride && next?.geometry?.type === "Point") hear(next);
+    } catch { /* it goes on along its course until the next try */ }
+  }
+
   function stopFollow({ quiet = false } = {}) {
     if (!follow) return;
     const { layerId, key } = follow;
     const flying = !follow.engaged;
+    clearInterval(follow.hearing);
     viewer.trackedEntity = undefined;
     scene.screenSpaceCameraController.enableInputs = true;
     viewer.entities.remove(follow.entity);
@@ -1008,7 +1037,10 @@ export function createAir(earth, layers, { api, say }) {
     // The ring follows the drawn icon. Other callers may need a fresh position
     // even for off-screen aircraft skipped by moveAll.
     /** Where an aircraft that is not drawn is now, from its last report: { lon, lat, height } at any later moment. */
-    reckon(feature) { const plane = planeFrom(feature); return () => { const [lon, lat, height] = positionAt(plane, performance.now()); return { lon, lat, height }; }; },
+    reckon(feature) {
+      const key = keyOf(feature), plane = hear(feature);
+      return () => { const [lon, lat, height] = follow?.key === key ? now3() : positionAt(heard.get(key) ?? plane, performance.now()); return { lon, lat, height }; };
+    },
     positionOf(key, drawSelection = false, layerId) {
       if (follow?.key === key) {
         const here = now3();

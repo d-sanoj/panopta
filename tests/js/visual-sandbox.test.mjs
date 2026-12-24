@@ -10,7 +10,8 @@ class OffscreenCanvas {
   getContext() { return { createImageData: (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }), putImageData: (sheet) => { this.sheet = sheet; } }; }
 }
 /** What the code returned, or the error it ended with. `answer` stands in for the page. */
-function run(code, answer = () => null) {
+const run = (code, answer) => runWith({}, code, answer);
+function runWith(lent, code, answer = () => null) {
   return new Promise((resolve, reject) => {
     let listen;
     const self = Object.create({ postMessage(message) {
@@ -21,6 +22,7 @@ function run(code, answer = () => null) {
     self.addEventListener = (type, listener) => { if (type === "message") listen = listener; };
     const scope = vm.createContext({ self, OffscreenCanvas, ImageBitmap: class {}, setTimeout });
     vm.runInContext(source, scope);
+    for (const [name, make] of Object.entries(lent)) scope[name] = make(listen);
     listen({ stopImmediatePropagation() {}, data: { type: "run", code, canvas: {}, view: null } });
   });
 }
@@ -52,4 +54,14 @@ test("the way ahead of a flight follows the round Earth and comes down at the en
   const track = { been: [[0, 50, 10000]], ahead: [[0, 50, 10000], [120, 40, 0]] };
   const ahead = await run("return (await map.track({ lon: 0, lat: 50 })).ahead", (name) => (name === "track" ? track : null));
   assert.ok(ahead.length > 50 && Math.max(...ahead.map(([, lat]) => lat)) > 60 && ahead[10][2] === 10000 && ahead.at(-1)[2] < 1 && ahead.every((spot) => spot.length === 3));
+});
+
+test("the thing the person flies along with has no mark of its own, and gets it back", async () => {
+  // Straight down on 0, 0 from high above, seen by a plain perspective.
+  const view = { matrix: [0, 0, -1, -1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3e7, 3e7], eye: [3e7, 0, 0], width: 100, height: 100, ratio: 1, focal: 50, altitude: 2.3e7 };
+  const rows = () => [{ card: "r1:0", icao_address: "abc123", lon: 1, lat: 1 }, { card: "r1:1", icao_address: "abc124", lon: 2, lat: 2 }];
+  const code = `const rows = await map.rows("r1"), seen = () => rows.map((row) => map.project(row.lon, row.lat, 0).front);
+    screen({ gone: [] }); const before = seen(); screen({ gone: ["r1:0"] }); const during = seen(); screen({ gone: [] }); return [before, during, seen()];`;
+  const answer = await runWith({ screen: (listen) => ({ gone }) => listen({ stopImmediatePropagation() {}, data: { type: "frame", view, gone, time: 0, tiles: 0 } }) }, code, (name) => (name === "rows" ? rows() : null));
+  assert.deepEqual(answer, [[true, true], [false, true], [true, true]]);
 });

@@ -19,7 +19,7 @@ import h3
 import httpx
 
 from app.services import datastore
-from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape
+from app.services.feeds.geo import collect, finite, json_data, point, reported_at, safe_link, shape
 from app.services.feeds.http import FeedError
 
 # Aircraft --------------------------------------------------------------------------------
@@ -49,6 +49,7 @@ def aircraft_point(row, subtitle, **extra):
             "Vertical rate (ft/min)": row.get("baro_rate", row.get("geom_rate")),
             "Squawk": row.get("squawk"),
             "Seconds since position": row.get("seen_pos"),
+            "_at": reported_at(row),
             **extra,
         },
     )

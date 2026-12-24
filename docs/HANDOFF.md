@@ -212,6 +212,9 @@ Traps found this round:
   its JavaScript in a sandbox. It is asked to start one specialist per kind of data (`services/specialists.py`), on a model it picks.
   It can ask for one event or journey in layers (`flight_paths.py`, `quakes.py`, `disasters.py`, `weather_field.py`) and look at a picture of its work
   (`see_globe`). What it draws opens detail cards. **Clean map** (`clear.js`) empties the map, with an undo; clean view moved to the map controls.
+- **One position for each aircraft.** Reports say when they were true (`_at`), and `air.js` keeps the newest of each aircraft (`hear`). Its
+  symbol, a connected app's drawing, the selection mark and flight view all move from that one. What the person flies along with has no
+  second mark: `project` in a drawing's code leaves it out until they leave.
 - **Buildings** stand on the drawn ground (`building-ground.js`), heights come from data before guesses
   (`estimateHeights` in `building-mesh.js`), and the destination's buildings are prepared during a flight.
 - **Layout:** desktop only; glass pill rows at the top and bottom edges, one search bar with the MCP pill,

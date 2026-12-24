@@ -76,7 +76,7 @@ const pictureOf = (bitmap) => {
  * `ask(name, args, signal)` answers "place", "border" and the finding tools. `onChange` hears about every visual that
  * appears or goes.
  */
-export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {}, limits = LIMITS, makeWorker = (address) => new Worker(address, { name: "AI visual" }) }) {
+export function createVisuals(earth, { url, rows, watch, ask, riding = () => "", ridden = () => false, onChange = () => {}, limits = LIMITS, makeWorker = (address) => new Worker(address, { name: "AI visual" }) }) {
   const { viewer, scene } = earth;
   const visuals = new Map();
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -146,11 +146,13 @@ export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {
     if (all.length > limits.sprites) throw new Error(`At most ${limits.sprites.toLocaleString("en-US")} sprites at once.`);
     const pictures = images.map((image) => { if (!image) throw new Error("Every sprite needs an image: an OffscreenCanvas from map.canvas()."); return pictureOf(image); });
     const made = new Cesium.BillboardCollection({ scene }), stamp = Math.random().toString(36).slice(2);
+    made.marks = []; // the sprites that stand for a moving thing, each with its row's card
     for (const one of all) {
       const picture = pictures[one.image], onGround = !Number.isFinite(one.height);
       const sprite = made.add({ position: spotOn(one.lon, one.lat, onGround ? 0 : one.height, "A sprite"), rotation: -Cesium.Math.toRadians(within(one.rotate, -36000, 36000, 0)), scale: within(one.size, 1, 1024, picture.width) / picture.width,
         color: colorOf(one.color), heightReference: onGround ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE, ...(onGround ? { disableDepthTestDistance: 50000 } : {}) });
       sprite.setImage(`${stamp}-${one.image}`, picture);
+      if (one.card) made.marks.push([sprite, one.card]);
     }
     return made;
   }
@@ -184,6 +186,7 @@ export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {
 
   /** Geometry the globe cannot draw would stop its drawing for good. This stops only the visual it came from. */
   const guarded = (inner, broke) => ({
+    marks: inner.marks,
     update(state) { if (!inner) return; try { inner.update(state); } catch (error) { const bad = inner; inner = null; setTimeout(() => { try { bad.destroy(); } catch { /* half made */ } broke(error); }, 0); } },
     isDestroyed: () => false,
     destroy() { inner?.destroy(); inner = null; },
@@ -213,6 +216,23 @@ export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {
   // --- Clicking what a visual shows ----------------------------------------------------------------------
   // A click on anything from the data opens its card, as on Panopta's own layers. The code may say what is where (touch);
   // without that, the rows it read are looked for at their own places.
+
+  // The aircraft or satellite the person flies along with is a 3D model in the middle of the view. A mark for the same one
+  // beside it looks like another, so a visual's own steps aside until they leave it.
+  let along = "";
+  function goneFrom(visual) {
+    const now = `${riding()}|${visual.read.size}`;
+    if (visual.gone?.now !== now) {
+      const cards = new Set();
+      if (riding()) for (const [result, { items }] of visual.read) items.forEach((item, at) => { if (ridden(item)) cards.add(`${result}:${at}`); });
+      visual.gone = { now, cards };
+    }
+    return visual.gone.cards;
+  }
+  function stepAside(visual) {
+    const gone = goneFrom(visual);
+    for (const { marks } of visual.things.values()) for (const [sprite, card] of marks ?? []) { const show = !gone.has(card); if (sprite.show !== show) sprite.show = show; }
+  }
 
   let selected = null, picks = 0;
   const askPick = (visual, x, y) => new Promise((resolve) => {
@@ -247,13 +267,14 @@ export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {
       return { visual, facts: { title: String(facts.title ?? visual.title).slice(0, 120), ...(facts.subtitle ? { subtitle: String(facts.subtitle).slice(0, 200) } : {}), ...Object.fromEntries(details) }, spot: () => spot };
     };
     for (const visual of running) {
-      const found = visual.framing ? await askPick(visual, x, y) : {};
+      const gone = goneFrom(visual), found = visual.framing ? await askPick(visual, x, y) : {};
       const exact = meant(visual, found.exact);
       if (exact) return { exact };
       broad ??= meant(visual, found.broad);
       if (found.chosen || (!found.ink && !visual.things.size)) continue;
       let best = null, ground = null, small = Infinity;
       for (const [result, { items, rows: drawn, live }] of visual.read) for (let at = 0; at < items.length; at++) {
+        if (gone.size && gone.has(`${result}:${at}`)) continue;
         const shape = items[at].feature?.geometry;
         if (!shape || shape.type === "Point") {
           const now = live?.spot(items[at]) ?? drawn[at];
@@ -298,7 +319,7 @@ export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {
     if (!visual.framing || visual.over || document.hidden) return;
     if (visual.drawing) { visual.again = true; return; }
     visual.drawing = true;
-    visual.worker.postMessage({ type: "frame", view: viewNow(), time: (performance.now() - visual.started) / 1000, tiles, measure: measure || visual.part == null });
+    visual.worker.postMessage({ type: "frame", view: viewNow(), gone: [...goneFrom(visual)], time: (performance.now() - visual.started) / 1000, tiles, measure: measure || visual.part == null });
   }
 
   function stop(visual) {
@@ -345,6 +366,7 @@ export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {
       const made = KINDS[args.kind](args), id = name === "add" ? ++visual.serial : args.id;
       if (name === "update") scene.primitives.remove(visual.things.get(id));
       visual.things.set(id, scene.primitives.add(guarded(made, (error) => visual.fail(`The globe could not draw this map.${args.kind}: ${error.message}${args.kind === "lines" ? ". Points on opposite sides of the Earth need others in between." : ""}`))));
+      if (args.kind === "sprites") stepAside(visual);
       visual.kinds[args.kind] = (visual.kinds[args.kind] ?? 0) + (name === "add" ? 1 : 0);
       scene.requestRender();
       return id;
@@ -363,7 +385,11 @@ export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {
     push(visual);
   }
 
-  scene.postRender.addEventListener(() => { for (const visual of visuals.values()) push(visual); });
+  scene.postRender.addEventListener(() => {
+    const now = visuals.size ? riding() : along;
+    if (now !== along) { along = now; for (const visual of visuals.values()) stepAside(visual); scene.requestRender(); }
+    for (const visual of visuals.values()) push(visual);
+  });
   scene.globe.tileLoadProgressEvent.addEventListener((left) => { if (!left) { tiles++; for (const visual of visuals.values()) push(visual); } });
   document.addEventListener("visibilitychange", () => { for (const visual of visuals.values()) push(visual); });
 
@@ -478,7 +504,7 @@ export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {
     const layers = await Promise.all(running().map((visual) => new Promise((resolve) => {
       const late = setTimeout(() => { visual.shown = null; resolve(null); }, 2500);
       visual.shown = (image) => { clearTimeout(late); visual.shown = null; resolve(image); };
-      visual.worker.postMessage({ type: "snapshot", view, time: (performance.now() - visual.started) / 1000, tiles });
+      visual.worker.postMessage({ type: "snapshot", view, gone: [...goneFrom(visual)], time: (performance.now() - visual.started) / 1000, tiles });
     })));
     scene.requestRender();
     scene.render(); // its drawing buffer is empty again after this task, so it is copied at once

@@ -4796,6 +4796,60 @@ return [field.grid.width, town.population];"""
 
 
 @check
+def a_drawn_flight_is_one_with_its_flight_view(base, page, ctx):
+    """A flight a connected app drew, with no layer on: its dot, the selection mark and the aircraft are at one place, the dot and the
+    mark step aside in flight view, and both are back after it. Something inside a cluster gets a mark with a point of its own."""
+    code = """const rows = await map.rows("$1", { live: true });
+map.frame(({ ctx, project, touch }) => { for (const row of rows) { const p = project(row.lon, row.lat, row.height); if (!p.front) continue;
+  ctx.fillStyle = "#f0f"; ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, 7); ctx.fill(); touch(row, { x: p.x, y: p.y, radius: 9 }); } }, { fps: 20 });
+return rows.length;"""
+    dot = """async () => { const { blob } = await window.earth.control.visuals.picture(), image = await createImageBitmap(blob), sheet = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      sheet.drawImage(image, 0, 0); const { data } = sheet.getImageData(0, 0, image.width, image.height); let n = 0, x = 0, y = 0;
+      for (let at = 0; at < data.length; at += 4) if (data[at] > 200 && data[at + 1] < 80 && data[at + 2] > 200) { n++; x += (at / 4) % image.width; y += Math.floor(at / 4 / image.width); }
+      const scale = innerWidth / image.width; return n > 20 ? [x / n * scale, y / n * scale] : null; }"""
+    mark = "() => { const { Cesium: C, earth, ring } = window.earth, p = ring?.billboard.show && C.SceneTransforms.worldToWindowCoordinates(earth.scene, ring.billboard.position); return p ? [p.x, p.y] : null; }"
+    away = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+    page.goto(f"{base}/?buildings=0&c=48,10,4.5,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    found, drawn = tell(page, ("query_data", {"layer": "flights", "rank": {"by": "ground_speed_kt", "top": 1}, "areas": [{"place": "Europe"}]}), ("run_code", {"title": "One flight", "code": code, "legend": []}))
+    assert drawn.get("returned") == 1, (found, drawn)
+    page.evaluate("""(id) => { const { control, air, earth, Cesium: C } = window.earth, now = air.reckon(control.tools.rowsOf(id).items[0].feature)();
+      earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(now.lon, now.lat, 1.5e6) }); }""", found["result"])
+    page.wait_for_timeout(1200)
+    page.mouse.click(*page.evaluate(dot))
+    page.get_by_role("button", name="Flight view").wait_for(timeout=8000)
+    for _ in range(3):
+        page.mouse.wheel(0, -300)
+        page.wait_for_timeout(700)
+        gap = away(page.evaluate(dot), page.evaluate(mark))
+        assert gap < 7, f"the mark is {gap:.0f} px from the dot"
+    page.screenshot(path=str(OUT / "drawn-flight-selected.png"))
+    page.get_by_role("button", name="Flight view").click()
+    page.wait_for_function("() => window.earth.air.following && window.earth.earth.viewer.trackedEntity", timeout=15000)
+    page.wait_for_timeout(800)
+    page.screenshot(path=str(OUT / "drawn-flight-followed.png"))
+    assert page.evaluate(dot) is None and page.evaluate(mark) is None, "the followed flight has a second mark"
+    page.get_by_role("button", name="Leave flight view").click()
+    page.wait_for_timeout(1200)
+    gap = away(page.evaluate(dot), page.evaluate(mark))
+    assert gap < 12, f"after leaving, the mark is {gap:.0f} px from the dot"
+    tell(page, ("remove", {"what": "drawings"}))
+    # Clusters of several kinds, opened from far to near, and one of their points selected.
+    page.evaluate("() => { const { layers, earth, Cesium: C } = window.earth; earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(12, 43, 6e6) }); layers.setLayers(['power-plants'], true); }")
+    page.wait_for_function("() => window.earth.layers.state('power-plants').features?.length", timeout=30000)
+    page.wait_for_timeout(1200)
+    page.evaluate("() => { const st = window.earth.layers.state('power-plants'), feature = st.features.find(({ geometry: { coordinates: [lon, lat] } }) => Math.hypot(lon - 9.2, lat - 45.4) < 0.5); window.earth.select({ kind: 'feature', layer: st.layer, feature }); }")
+    page.wait_for_timeout(500)
+    assert page.evaluate("() => window.earth.ring.alone") is True
+    for height in (1.5e6, 3e5, 4e4):
+        page.evaluate("(height) => { const { earth, Cesium: C } = window.earth; earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(9.2, 45.4, height) }); }", height)
+        page.wait_for_timeout(700)
+    assert page.locator(".cesium-widget-errorPanel").count() == 0 and page.evaluate("() => window.earth.ring.alone") is False
+    page.evaluate("() => window.earth.layers.setLayers(['power-plants'], false)")
+    return "dot, mark and aircraft at one place while zooming; one aircraft in flight view; both marks back after it; clusters open without an error"
+
+
+@check
 def search_finds_places_and_works_one_switch(base, page, ctx):
     """The search box finds a place or works one layer's switch. Everything else is refused in words, changes nothing and
     reaches no action or geocoder."""

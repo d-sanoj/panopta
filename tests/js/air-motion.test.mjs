@@ -2,7 +2,7 @@
 // agree with the great circle it replaced, cross the date line cleanly, and leave long moves to the sphere.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fixIsBehind, flownLegs, routeLine, travel } from "../../app/views/static/earth/air.js";
+import { fixIsBehind, flownLegs, planeFrom, positionAt, routeLine, travel } from "../../app/views/static/earth/air.js";
 import { featureDetails, flightArrival } from "../../app/views/static/earth/feature-details.js";
 
 test("recorded flight legs are ordered, join OpenSky's sparse cruise fixes and reject future fixes", () => {
@@ -84,4 +84,14 @@ test("the flat step crosses the date line and keeps longitude in range", () => {
 test("long moves and polar positions still use the sphere", () => {
   assert.deepEqual(travel(0, 10, 45, 500000), greatCircle(0, 10, 45, 500000));
   assert.deepEqual(travel(10, 82, 90, 20000), greatCircle(10, 82, 90, 20000));
+});
+
+test("an aircraft is moved on from the moment its report was true, however late the report is read", () => {
+  const made = (seconds) => ({ geometry: { coordinates: [10, 0] }, properties: { "Track (°)": 90, "Ground speed (kt)": 480, "Barometric altitude (ft)": 33000, _at: Date.now() / 1000 - seconds } });
+  const now = performance.now(), [fresh] = positionAt(planeFrom(made(0), now), now), [old] = positionAt(planeFrom(made(60), now), now);
+  assert.ok(Math.abs(fresh - 10) < 1e-3);
+  assert.ok(Math.abs((old - 10) * 111.32 - 14.8) < 0.3, `${(old - 10) * 111.32} km in a minute`);
+  // Two readers of one report agree; a report without a time counts from when it was first read.
+  const plain = { geometry: { coordinates: [10, 0] }, properties: { "Track (°)": 90, "Ground speed (kt)": 480 } };
+  assert.equal(planeFrom(plain, now).at, planeFrom(plain, now + 5000).at);
 });

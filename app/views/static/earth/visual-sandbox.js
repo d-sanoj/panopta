@@ -40,8 +40,30 @@ function groundAt(lon, lat) {
   return known?.height ?? 0;
 }
 
+// The rows the code was given, and the spots of the one the person flies along with now: they see that as a model, so its mark
+// is nowhere on the screen meanwhile. `first` is where it was when the code read it.
+const given = new Map();
+let gone = [];
+function leaveOut(cards = []) {
+  gone = cards.flatMap((card) => {
+    const cut = card.lastIndexOf(":"), at = Number(card.slice(cut + 1));
+    return (given.get(card.slice(0, cut)) ?? []).flatMap(({ rows, first }) => [[rows[at]?.lon, rows[at]?.lat], first[at]]).filter((spot) => Number.isFinite(spot?.[0]));
+  });
+}
+/** Which moving thing's row a mark stands for, by its place: a card, or undefined. */
+function cardAt() {
+  const known = new Map();
+  for (const sets of given.values()) for (const { rows, first } of sets) rows.forEach((row, at) => {
+    if (row.icao_address == null && row.norad_id == null) return;
+    known.set(first[at][0], [first[at][1], row.card]);
+    known.set(row.lon, [row.lat, row.card]);
+  });
+  return (lon, lat) => { const found = known.get(lon); return found?.[0] === lat ? found[1] : undefined; };
+}
+
 /** Where a spot is on the screen, in CSS pixels, and whether it is on this side of the Earth and inside the view. */
 function project(lon, lat, height) {
+  if (gone.length && gone.some(([east, north]) => east === lon && north === lat)) return { x: -1e5, y: -1e5, front: false, visible: false, distance: Infinity, pixelsPerMetre: 0 };
   const [x, y, z] = xyz(lon, lat, height ?? groundAt(lon, lat)), { matrix: m, eye, width, height: tall } = view;
   const w = m[3] * x + m[7] * y + m[11] * z + m[15];
   const px = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * width, py = (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * tall;
@@ -314,6 +336,7 @@ const map = Object.freeze({
   async rows(result, { live = false } = {}) {
     const rows = await call("rows", { result, live });
     if (live) tracked.set(result, rows);
+    (given.get(result) ?? given.set(result, []).get(result)).push({ rows, first: rows.map(({ lon, lat }) => [lon, lat]) });
     return rows;
   },
   /** Where a named place is, and the border of one that has it. */
@@ -350,8 +373,8 @@ const map = Object.freeze({
   sprites: thing("sprites", async (spec) => {
     const all = Array.isArray(spec) ? spec : spec.sprites ?? Object.values(spec), images = [...new Set(all.map((one) => one.image))];
     if (images.length > 256) throw new Error("Use at most 256 different images; many sprites can share one.");
-    const pictures = await Promise.all(images.map(bitmap)), index = new Map(images.map((image, at) => [image, at]));
-    return { args: { images: pictures, sprites: all.map(({ lon, lat, height, image, size, rotate, color }) => ({ lon, lat, height, image: index.get(image), size, rotate, color })) }, transfer: pictures.filter(Boolean) };
+    const pictures = await Promise.all(images.map(bitmap)), card = cardAt(), index = new Map(images.map((image, at) => [image, at]));
+    return { args: { images: pictures, sprites: all.map(({ lon, lat, height, image, size, rotate, color }) => ({ card: card(lon, lat), lon, lat, height, image: index.get(image), size, rotate, color })) }, transfer: pictures.filter(Boolean) };
   }),
   ground: thing("ground", async ({ bbox, image, opacity }) => { const picture = await bitmap(image); return { args: { bbox, opacity, image: picture }, transfer: [picture] }; }),
   area: thing("area", async ({ geometry, bbox, color, height, base }) => ({ args: { geometry: geometry?.geometry ?? geometry, bbox, color, height, base }, transfer: [] })),
@@ -390,6 +413,7 @@ function painted() {
 
 function paint(data) {
   view = data.view;
+  leaveOut(data.gone);
   touchable = [];
   if (tiles !== data.tiles) tiles = data.tiles; // finer ground may have arrived, so heights are asked again
   if (painter) {

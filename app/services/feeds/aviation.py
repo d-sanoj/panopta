@@ -13,7 +13,7 @@ import httpx
 from sgp4.api import Satrec, WGS72, jday
 
 from app.services.feeds import orbits, route_table, satcat
-from app.services.feeds.geo import collect, json_data, point
+from app.services.feeds.geo import collect, json_data, point, reported_at
 from app.services import aircraft_types, flight_history
 from app.services.feeds.http import FeedError
 
@@ -190,6 +190,7 @@ def estimated_aircraft(row, now):
             "Track (°)": round(track) if track is not None else None,
             "Vertical rate (ft/min)": round(row[11] * 196.85) if len(row) > 11 and row[11] is not None else None,
             "Position": f"estimated from an OpenSky report {round(age / 60)} min ago",
+            "_at": round(now, 1),
             "_country": str(row[2] or "").strip() or None,  # where its address is registered; the subtitle may name its type instead
         },
     )
@@ -324,6 +325,7 @@ def aircraft(row):
             "Track (°)": row.get("track"),
             "Vertical rate (ft/min)": row.get("baro_rate", row.get("geom_rate")),
             "Seconds since position": row.get("seen_pos"),
+            "_at": reported_at(row),
         },
     )
 

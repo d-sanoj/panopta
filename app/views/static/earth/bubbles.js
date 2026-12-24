@@ -113,7 +113,7 @@ export function createBubbles(earth, { viewRect }) {
     if (!agg.kinds) return agg.rgb;
     if (!cell.rgb) {
       const tally = new Map(), { order, index } = agg.tree;
-      for (const [start, end] of cell.parts) for (let i = start; i < end; i++) {
+      for (const [start, end] of cell.parts ?? [[cell.start, cell.end]]) for (let i = start; i < end; i++) {
         const glyph = kindAt(agg, index[order[i]])?.glyph ?? null;
         tally.set(glyph, (tally.get(glyph) ?? 0) + 1);
       }

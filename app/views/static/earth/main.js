@@ -274,13 +274,22 @@ async function boot() {
   let ring = null; // { collection, billboard, target, icon, from }
   // Zooming through an airborne symbol must use its altitude, not the
   // ground hundreds of kilometres behind it.
-  nav.selectedPoint = () => ring?.billboard.show && ["satellite", "aircraft"].includes(ring.target.kind)
+  nav.selectedPoint = () => ring?.placed && ["satellite", "aircraft"].includes(ring.target.kind)
     ? ring.billboard.position : null;
   function clearRing() {
     if (ring?.target.kind === "satellite") space.markAltitude(null);
     if (ring) scene.primitives.remove(ring.collection);
     ring = null;
+    paceRing();
   }
+  // A layer keeps the map drawing while its aircraft or satellites move. One that only a connected app drew has no such
+  // layer, and its ring would stand still until the map is drawn again for some other reason.
+  function paceRing() {
+    const moves = ring?.target.spot && ["aircraft", "satellite"].includes(ring.target.kind), height = moves ? earth.cameraHeight() : 0;
+    if (moves) earth.governor.hold("selection", height > 5e6 ? 5 : height > 1e6 ? 10 : height > 1.5e5 ? 20 : 30);
+    else earth.governor.release("selection");
+  }
+  viewer.camera.changed.addEventListener(() => { if (ring?.target.spot) paceRing(); });
 
   const ringGround = new Cesium.Cartographic(), ringSpot = new Cesium.Cartesian3();
   function ringPosition() {
@@ -310,8 +319,14 @@ async function boot() {
     if (!ring) return;
     const position = ringPosition();
     if (ring.target.kind === "satellite") space.markAltitude(position);
-    ring.billboard.show = Boolean(position);
+    ring.placed = Boolean(position);
+    // Flying along with it, the person is at it: a mark around the model would only be in the way.
+    ring.billboard.show = ring.placed && !(ring.target.kind === "aircraft" && air.following?.key === ring.target.key)
+      && !(ring.target.kind === "satellite" && space.riding?.norad != null && space.riding.norad === ring.target.feature.properties["NORAD ID"]);
     if (position) ring.billboard.position = position;
+    // Something inside a cluster or a heat map has no symbol to stand around: the mark brings a point of its own.
+    const alone = ring.target.kind === "feature" && !ring.icon && !ring.target.spot;
+    if (alone !== ring.alone) { ring.alone = alone; ring.billboard.image = icons.selection(alone); }
   }
   scene.preRender.addEventListener(placeRing);
   createFeatureLabels(earth, layers, () => ring, earth.labels);
@@ -321,8 +336,9 @@ async function boot() {
     const collection = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
     const id = target.layer?.id && target.feature ? { layerId: target.layer.id, feature: target.feature, kind: target.kind, key: target.key } : undefined;
     ring = { collection, target, icon: null, from: undefined,
-      billboard: collection.add({ image: icons.ring("#ffffff"), width: 44, height: 44, disableDepthTestDistance: TO_HORIZON, id }) };
+      billboard: collection.add({ image: icons.selection(), width: icons.SELECTION, height: icons.SELECTION, disableDepthTestDistance: TO_HORIZON, id }) };
     placeRing();
+    paceRing();
     scene.requestRender();
   }
 
@@ -399,7 +415,12 @@ async function boot() {
     if (kind === "satellite") {
       return [
         { label: "Orbit", primary: true, run: () => space.showOrbit(feature) },
-        { label: "Ride along", run: () => { air.stop(); bridge.stop(); space.ride(feature); } },
+        { label: "Ride along", run: () => {
+          air.stop(); bridge.stop();
+          // One a connected app drew may be in no layer that is on: it is drawn first.
+          if (space.positionOf(feature) || !target.item) space.ride(feature);
+          else control.globe.follow({ items: [target.item] }, AbortSignal.timeout(20000)).catch((error) => say(error.message));
+        } },
         space.classRings?.layerId === layer.id
           ? { label: "Hide class orbits", run: () => space.clearClassRings() }
           : { label: `All ${layer.name ?? "class"} orbits`, run: async () => {
@@ -583,7 +604,7 @@ async function boot() {
     if (!p) return null;
     const layer = layers.catalog.find((entry) => entry.id === item.layer) ?? { id: item.layer, name: found.visual.title, drawn: true };
     const kind = point && p["ICAO address"] && AIR_LAYERS.has(layer.id) ? "aircraft" : point && p["NORAD ID"] != null ? "satellite" : "feature";
-    return { kind, layer, feature, card, key: kind === "aircraft" ? String(p["ICAO address"]) : keyOfFeature(feature), spot: point ? spot : null };
+    return { kind, layer, feature, card, item, key: kind === "aircraft" ? String(p["ICAO address"]) : keyOfFeature(feature), spot: point ? spot : null };
   }
   let clicks = 0;
   const handler = new Cesium.ScreenSpaceEventHandler(scene.canvas);

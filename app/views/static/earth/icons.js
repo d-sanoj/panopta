@@ -233,6 +233,26 @@ export function ring(color = "#ffffff", size = 44) {
   });
 }
 
+/**
+ * What marks the selected object: a ring in the logo's yellow with a dark edge, so it reads on any map. `alone` puts a
+ * point in it, for something that has no symbol of its own on the map now (inside a cluster or a heat map).
+ */
+export function selection(alone = false) {
+  return remember(`selection|${alone}`, () => {
+    const [node, g] = canvas(SELECTION);
+    const middle = SELECTION / 2, round = (radius) => { g.beginPath(); g.arc(middle, middle, radius, 0, Math.PI * 2); };
+    round(middle - 4);
+    g.lineWidth = 5; g.strokeStyle = "rgba(3, 8, 13, 0.55)"; g.stroke();
+    g.lineWidth = 2.4; g.strokeStyle = ACCENT; g.stroke();
+    if (alone) {
+      round(5.5); g.fillStyle = "rgba(3, 8, 13, 0.7)"; g.fill();
+      round(4); g.fillStyle = ACCENT; g.fill();
+    }
+    return node;
+  });
+}
+export const SELECTION = 40; // pixels across
+
 /** A small pin with a letter, for marked places. */
 export function pin(letter, color = ACCENT, size = 30) {
   return remember(`pin|${letter}|${color}|${size}`, () => {

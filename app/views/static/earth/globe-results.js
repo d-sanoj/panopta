@@ -226,6 +226,11 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     return { spot: (item) => (course.has(rowKey(item)) ? course.get(rowKey(item))() : null), stop() { clearInterval(timer); stop.abort(); } };
   }
 
+  /** Which of these the person flies or rides along with now: that one is a 3D model in the middle of the view. */
+  const ridden = (item) => (air.following ? AIR.has(item.layer) && String(item.icao_address ?? "").toLowerCase() === air.following.key.toLowerCase()
+    : space.riding?.norad != null && item.norad_id != null && Number(item.norad_id) === Number(space.riding.norad));
+  const riding = () => (air.following ? `air ${air.following.key}` : space.riding?.norad != null ? `space ${space.riding.norad}` : "");
+
   // --- One thing at a time ---------------------------------------------------------------------
 
   async function flyTo(items, signal, height = 120000) {
@@ -342,7 +347,7 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
   });
 
   return {
-    viewArea, spot, watch, flyTo, follow, stopFollowing, setLayer,
+    viewArea, spot, watch, riding, ridden, flyTo, follow, stopFollowing, setLayer,
     /** What a query returned, as a set that can be shown, pointed at and measured from. Nothing on the globe changes. */
     keep: (result, layer, name, items = itemsOf(result, layer)) => ({ name, layer, result, items, shown: false, groups: groupsOf(result, items, name) }),
     /** Take sets off the globe. Those beside them stay. */

@@ -1,5 +1,6 @@
 import json
 import math
+from time import time
 from urllib.parse import urlsplit
 
 from app.models.layers import Feature
@@ -81,3 +82,10 @@ def ais_ship_type(code):
     if code in special:
         return special[code]
     return {2: "Wing in ground", 4: "High-speed craft", 6: "Passenger", 7: "Cargo", 8: "Tanker", 9: "Other"}.get(code // 10)
+
+
+def reported_at(row):
+    """When an ADS-B row's position was true (Unix time). The browser moves the aircraft on from that moment, so an
+    answer that waited in a cache does not put it back to where it was."""
+    age = row.get("seen_pos")
+    return round(time() - (age if isinstance(age, (int, float)) and age > 0 else 0), 1)
