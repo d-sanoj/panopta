@@ -4887,8 +4887,8 @@ def the_mcp_pill_drops_copy_and_refresh(base, page, ctx):
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     pill, panel, copy = page.locator("#connect-button"), page.locator("#connect"), page.locator('[data-control="connect.copy"]')
     box = "(one) => { const box = document.querySelector(one).getBoundingClientRect(); return [box.left, box.right, box.top, box.bottom]; }"
-    bar = [page.evaluate(box, one) for one in ("#search", ".mcp", ".statusbar")]
-    assert all(6 <= right[0] - left[1] <= 10 for left, right in zip(bar, bar[1:])) and bar[0][2:] == bar[1][2:], f"MCP is not a pill of its own beside the search: {bar}"
+    bar = [page.evaluate(box, one) for one in ("#search", ".mcp", ".clear", ".statusbar")]
+    assert all(6 <= right[0] - left[1] <= 10 for left, right in zip(bar, bar[1:])) and bar[0][2:] == bar[1][2:], f"MCP and Clean map are not pills of their own beside the search: {bar}"
     assert "MCP" in pill.inner_text() and bar[1][1] - bar[1][0] > 1.5 * (bar[1][3] - bar[1][2]), bar[1]
     pill.click()
     page.wait_for_function("() => window.earth.connect.state === 'ready'")
