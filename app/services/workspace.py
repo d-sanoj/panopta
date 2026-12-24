@@ -485,6 +485,7 @@ async def answer(client, layer_id, query, *, read, info, results):
     return _keep(result, snapshot, layer_id, results)
 
 
+PATIENCE = 18  # seconds the slower sources of a subject get
 MOST_SPOTS = 8  # how many places one question may ask a local feed about
 
 
@@ -492,7 +493,6 @@ async def _many_areas(client, layer_id, query, settled, earlier, *, read, info, 
     """One question over several areas: one reading of a worldwide source, or one per area of a local source."""
     sources = lookup.DATASETS.get(layer_id, (layer_id,))
     infos = [info(source) for source in sources]
-    missing, partial = [], ""
 
     async def once(source, spot=(None, None)):
         return await read(source, spot[1], spot[0])
@@ -519,22 +519,25 @@ async def _many_areas(client, layer_id, query, settled, earlier, *, read, info, 
             said += f" Only {len(kept)} of {len(spots)} places were read."
         return _together(good), said
 
-    readings = []
-    for source, one in zip(sources, infos):
-        try:
-            if one and one.local and source != "flights":
-                snapshot, partial = await around(source)
-            else:
-                # The flights feed is worldwide; a position only matters when its worldwide source is down.
-                snapshot = await once(source, (0.0, 0.0) if source == "flights" else (None, None))
-                if source == "flights" and "orldwide positions are unavailable" in (snapshot.note or ""):
-                    snapshot, _ = await around(source)
-                    partial = "Worldwide aircraft positions are unavailable right now, so only aircraft near the centre of each area were checked."
-            readings.append((source, snapshot))
-        except FeedError:
-            if len(sources) == 1:
-                raise
-            missing.append(source)
+    async def reading(source, one):
+        """(the source's snapshot, why it covers only part of the areas)."""
+        if one and one.local and source != "flights":
+            return await around(source)
+        # The flights feed is worldwide; a position only matters when its worldwide source is down.
+        snapshot = await once(source, (0.0, 0.0) if source == "flights" else (None, None))
+        if source == "flights" and "orldwide positions are unavailable" in (snapshot.note or ""):
+            return (await around(source))[0], "Worldwide aircraft positions are unavailable right now, so only aircraft near the centre of each area were checked."
+        return snapshot, ""
+
+    answers = await _in_time([reading(source, one) for source, one in zip(sources, infos)])
+    if len(sources) == 1 and isinstance(answers[0], BaseException):
+        raise answers[0]
+    for one in answers:
+        if isinstance(one, BaseException) and not isinstance(one, FeedError):
+            raise one
+    missing = [source for source, one in zip(sources, answers) if isinstance(one, BaseException)]
+    readings = [(source, one[0]) for source, one in zip(sources, answers) if not isinstance(one, BaseException)]
+    partial = next((one[1] for one in answers if not isinstance(one, BaseException) and one[1]), "")
     snapshot = _merged_parts(layer_id, readings) if len(sources) > 1 else readings[0][1]
     if earlier:
         snapshot = _together([snapshot, *earlier])
@@ -599,9 +602,27 @@ def _keep(result, snapshot, layer_id, results):
     return result
 
 
+async def _in_time(readings):
+    """What each source of one question gave, read at the same time: its answer or its error. Once one has answered, the
+    others get PATIENCE seconds in all. One still silent then counts as not answering now, so it cannot hold back the rest;
+    its reading goes on and is there for the next question."""
+    tasks = [asyncio.ensure_future(one) for one in readings]
+    try:
+        _, waiting = await asyncio.wait(tasks, timeout=PATIENCE if len(tasks) > 1 else None)
+        while waiting and not any(task.done() and not task.exception() for task in tasks):
+            _, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:
+        for task in tasks:
+            task.cancel()
+        raise
+    for task in waiting:
+        task.add_done_callback(lambda one: one.cancelled() or one.exception())  # heard, so it is not logged as lost
+    return [FeedError("This source is slow to answer right now.") if task in waiting else task.exception() or task.result() for task in tasks]
+
+
 async def _merged(layer_id, parts, infos, read, lat, lon):
     """Several sources of one subject as one snapshot, with the same field names. A source that is down is named, not counted as empty."""
-    answers = await asyncio.gather(*(read(part, lat, lon) for part in parts), return_exceptions=True)
+    answers = await _in_time([read(part, lat, lon) for part in parts])
     missing = [part for part, one in zip(parts, answers) if isinstance(one, BaseException)]
     good = [(part, one) for part, one in zip(parts, answers) if not isinstance(one, BaseException)]
     return _merged_parts(layer_id, good), missing

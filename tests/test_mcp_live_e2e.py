@@ -170,7 +170,8 @@ async def test_a_slow_map_answers_the_same_request_later(globe, monkeypatch):
         connection = (await client.call_tool("connect_globe", {"code": page.code})).structured_content["connection"]
         ask = {"connection": connection, "calls": [{"tool": "look_at_map"}], "request_id": "slow-request"}
         waiting = await client.call_tool("control_globe", ask)
-        assert waiting.is_error and "Send the same request_id again" in said(waiting)
+        told = waiting.structured_content
+        assert not waiting.is_error and told["code"] == "still_working" and told["request_id"] == "slow-request" and '"slow-request"' in told["note"]
         await asyncio.sleep(1.0)
         heard = await client.call_tool("control_globe", ask)
         assert not heard.is_error and heard.structured_content["did"] == ["look_at_map"] and len(page.commands) == 1
@@ -178,13 +179,24 @@ async def test_a_slow_map_answers_the_same_request_later(globe, monkeypatch):
 
 async def test_commands_beyond_what_the_map_can_hold_are_refused_readably(globe, monkeypatch):
     monkeypatch.setattr(live, "ANSWER_SECONDS", 0.5)
+    monkeypatch.setattr(live, "MOST_WAITING", 4)
     async with page_and_client(globe, listening=False) as (page, client):  # a map that has just shared, busy elsewhere
         connection = (await client.call_tool("connect_globe", {"code": page.code})).structured_content["connection"]
         answers = await asyncio.gather(*(client.call_tool("control_globe", {"connection": connection, "calls": [{"tool": "look_at_map"}]}) for _ in range(6)))
-        texts = sorted(said(one) for one in answers)
-        assert all(one.is_error for one in answers)
-        assert sum("still working on earlier commands" in text for text in texts) == 2  # four wait in line, the rest are told why
-        assert sum("has not reported back yet" in text for text in texts) == 4
+        refused = [said(one) for one in answers if one.is_error]
+        assert len(refused) == 2 and all("still working on earlier commands" in text for text in refused)  # four wait in line, the rest are told why
+        waiting = [one.structured_content for one in answers if not one.is_error]
+        assert {one["code"] for one in waiting} == {"still_working"} and len({one["request_id"] for one in waiting}) == 4
+
+
+async def test_a_specialist_gets_its_brief(globe):
+    async with page_and_client(globe) as (page, client):
+        team = (await client.call_tool("connect_globe", {"code": page.code})).structured_content["specialists"]
+        for one in team:
+            brief = (await client.call_tool("get_specialist", {"specialist": one["id"]})).structured_content
+            assert brief["specialist"] == one["id"] and brief["tools"] and "mid-sized" in brief["model"]
+        nobody = await client.call_tool("get_specialist", {"specialist": "nobody"})
+        assert nobody.is_error and "hazards" in said(nobody)
 
 
 async def test_requests_the_map_will_not_take(globe):
@@ -194,7 +206,7 @@ async def test_requests_the_map_will_not_take(globe):
                  ({"calls": [{"tool": "look_at_map"}] * 9}, "calls: List should have at most 8 items"),
                  ({"calls": [], "request_id": "short"}, "request_id: String should have at least 8 characters"),
                  ({"calls": [], "request_id": "has spaces in it"}, "request_id: String should match pattern"),
-                 ({"calls": [{"tool": "draw", "arguments": {"marks": ["x" * 1000] * 300}}]}, "too much for one request")]
+                 ({"calls": [{"tool": "run_code", "arguments": {"code": "x" * 300_000}}]}, "too much for one request")]
         for extra, words in cases:
             answer = await client.call_tool("control_globe", {"connection": connection, **extra})
             assert answer.is_error and words in said(answer) and len(said(answer)) < 700, said(answer)

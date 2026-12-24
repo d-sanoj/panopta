@@ -2,7 +2,7 @@
 
 The person asks their map to share control and reads out a short code. Whoever has the code can exchange it, once and
 within five minutes, for a handle that works for half an hour on that one map. Commands are calls of
-the map's tools (map_tools.py), checked against their schemas, never code. Each carries a request ID, so a repeated command is answered from its first run. The map reports what it did,
+the map's tools (map_tools.py), checked against their schemas. Several agents of one app may send them at the same time. Each carries a request ID, so a repeated command is answered from its first run. The map reports what it did,
 and that report, not the sending, is the answer. Codes and handles travel in request bodies, so no log has them.
 """
 
@@ -18,8 +18,8 @@ LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # none that look alike
 CODE_SECONDS, HANDLE_SECONDS = 300, 1800
 WAIT_SECONDS = 25     # one long poll by the page
 GONE_SECONDS = 40     # a page that has not asked for this long is closed or asleep
-ANSWER_SECONDS = 60
-MOST_SESSIONS, MOST_WAITING, MOST_KEPT, MOST_GUESSES = 8, 4, 30, 10
+ANSWER_SECONDS = 45   # less than the minute many clients wait, so they hear that it needs longer and not nothing
+MOST_SESSIONS, MOST_WAITING, MOST_KEPT, MOST_GUESSES, MOST_PICTURES = 8, 24, 80, 10, 6
 
 
 @dataclass
@@ -29,6 +29,7 @@ class Session:
     seen: float
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(MOST_WAITING))
     answers: OrderedDict = field(default_factory=OrderedDict)  # request ID -> (what was asked, its future)
+    pictures: OrderedDict = field(default_factory=OrderedDict)  # id -> JPEG, the last few
     handle: str | None = None
     until: float = 0
     waiting: bool = False  # the page is asking for its next command now
@@ -102,17 +103,20 @@ class Live:
         else:
             if monotonic() - session.seen > GONE_SECONDS:
                 raise CapabilityError("unavailable", "The map is not answering. Its tab may be closed.")
+            if sum(not one.done() for _, one in session.answers.values()) >= MOST_WAITING:
+                raise CapabilityError("busy", "The map is still working on earlier commands. Wait for some of them.")
             answer = asyncio.get_running_loop().create_future()
             try:
                 session.queue.put_nowait({"request_id": request_id, **command})
             except asyncio.QueueFull as error:
-                raise CapabilityError("busy", "The map is still working on earlier commands.") from error
+                raise CapabilityError("busy", "The map is still working on earlier commands. Wait for some of them.") from error
             session.answers[request_id] = (command, answer)
-            while len(session.answers) > MOST_KEPT:
-                session.answers.popitem(last=False)
+            for key in [key for key, (_, one) in session.answers.items() if one.done()][:max(0, len(session.answers) - MOST_KEPT)]:
+                del session.answers[key]
         done, _ = await asyncio.wait({answer}, timeout=ANSWER_SECONDS)
         if not done:
-            raise CapabilityError("timeout", "The map has not reported back yet. Send the same request_id again to hear the result; it will not run twice.")
+            return {"ok": False, "code": "still_working", "request_id": request_id,
+                    "note": f'This needs longer. Nothing failed: send the same calls with request_id "{request_id}" again to hear the result. It will not run twice.'}
         return answer.result()
 
     async def next(self, key):
@@ -133,6 +137,22 @@ class Live:
             raise CapabilityError("unknown", "No command has that request_id.")
         if not answer.done():
             answer.set_result(result)
+
+    def keep_picture(self, key, data):
+        """A picture of the map its connected app asked for. Only the last few are kept, in memory, until the sharing ends."""
+        session = self._session(key)
+        picture = token_urlsafe(9)
+        session.pictures[picture] = data
+        while len(session.pictures) > MOST_PICTURES:
+            session.pictures.popitem(last=False)
+        return {"picture": picture}
+
+    def picture(self, handle, picture):
+        """One of those pictures, for the app that holds this map's connection and no other."""
+        data = self._held(handle).pictures.get(picture)
+        if not data:
+            raise CapabilityError("expired", "That picture is gone. Use take_picture again.")
+        return data
 
     def connected(self, key):
         """Whether an app holds a handle for this map now, so the page can say so."""

@@ -110,7 +110,7 @@ async def test_what_cannot_be_done_says_why(context):
         await ask(context, "ships_everywhere")
     assert caught.value.code == "unsupported"
     with pytest.raises(cap.CapabilityError, match="runs in an open Panopta map"):
-        await ask(context, "map.draw")
+        await ask(context, "map.run_code")
 
 
 async def test_describe_layer_lists_units_and_ranges(context):
@@ -153,8 +153,8 @@ def test_every_catalog_layer_is_classified(app_client):
     rows = app_client.get("/api/v1/capabilities/layers").json()
     assert len(rows) > 300 and all(row["operations"] or row["reason"] for row in rows)
     listed = app_client.get("/api/v1/capabilities", params={"surface": "mcp"}).json()["capabilities"]
-    assert {"query_layer", "map.draw", "run_workflow"} <= {row["name"] for row in listed}
-    assert not any(row["name"].startswith("map.run_code") for row in listed)
+    assert {"query_layer", "map.run_code", "run_workflow"} <= {row["name"] for row in listed}
+    assert not {"map.draw", "map.show_results"} & {row["name"] for row in listed}, "Panopta offers no ready-made marks"
 
 
 def test_the_route_gives_the_code_and_the_reason(app_client):
@@ -187,8 +187,9 @@ async def test_a_connected_app_gets_the_tools_and_uses_them_on_that_map(page, ap
     opened = board.open()
     joined = page("/live/connect", {"code": opened["code"]}).json()
     tools = {tool["name"]: tool["parameters"] for tool in joined["tools"]}
-    assert {"query_data", "draw", "show_results", "use_capability"} <= set(tools) and not {"run_code", "show_figure"} & set(tools)
-    assert "marks" in tools["draw"]["properties"] and "Working with the map" in joined["how_to_work"] and "run_code" not in joined["how_to_work"]
+    assert {"query_data", "run_code", "use_capability"} <= set(tools) and not {"draw", "show_results"} & set(tools)
+    assert "code" in tools["run_code"]["properties"] and "a lead and specialists" in joined["how_to_work"] and "map.rows" in joined["how_to_work"]
+    assert {"hazards", "weather", "visuals", "controls"} <= {one["id"] for one in joined["specialists"]}
     calls = [{"tool": "query_data", "arguments": {"layer": "flights"}}]
     # The test client answers in a loop of its own, where nothing here could wake it. This one shares the board's.
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_client.app), base_url=HOST, headers={"origin": HOST}) as other:
@@ -198,11 +199,16 @@ async def test_a_connected_app_gets_the_tools_and_uses_them_on_that_map(page, ap
         assert (await sent).json() == {"ok": True}
 
 
-@pytest.mark.parametrize("call", [{"tool": "run_code", "arguments": {"code": "1"}}, {"tool": "show_figure"}, {"tool": "eval"}, {"tool": "draw", "ai": True}])
-def test_code_and_unknown_tools_never_reach_a_map(page, call):
+@pytest.mark.parametrize("call", [{"tool": "draw"}, {"tool": "show_results"}, {"tool": "eval"}, {"tool": "run_code", "ai": True}])
+def test_unknown_tools_never_reach_a_map(page, call):
     from app.controllers import capabilities as routes
     held = routes.LIVE.claim(routes.LIVE.open()["code"])["connection"]
     assert page("/live/run", {"connection": held, "request_id": "request-9", "calls": [call]}).status_code == 422
+
+
+def test_code_runs_from_a_file_that_may_reach_nothing(app_client):
+    answer = app_client.get("/api/v1/live/sandbox.js")
+    assert answer.headers["content-security-policy"] == "default-src 'none'; script-src 'unsafe-eval'" and "javascript" in answer.headers["content-type"]
 
 
 def test_only_the_page_can_share_and_only_this_computer_can_connect(page, monkeypatch):

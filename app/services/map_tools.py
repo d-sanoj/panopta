@@ -36,27 +36,9 @@ _RULE = {
 }
 _FILTER = _object({**_RULE, "any": _list(_object(_RULE, ["field", "op"]), description="Instead of field and op: at least one of these holds.")})
 
-_MARK = _object({
-    "type": {**_TEXT, "enum": ["marker", "text", "line", "arrow", "area", "circle", "column", "image"],
-             "description": "marker: a symbol at a spot. line, arrow: along the spots in at, the head at the last. area: the real border of a place, or a shape with the spots as corners. column: a 3D bar. image: a picture laid on the ground over bbox."},
-    "at": _list(_TEXT, description="Where it goes. Each one is a result id, which means every thing in it (\"r1\"); one numbered row (\"r1#2\"); any place name on Earth (\"Texas\"), which is looked up; or, for a spot without a name, \"latitude, longitude\" (\"30.27, -97.74\")."),
-    "color": {**_TEXT, "description": "Any CSS color: the one the person named, or one that suits the meaning."},
-    "meaning": {**_TEXT, "description": "What this mark stands for, for the legend and screen readers."},
-    "label": {**_TEXT, "description": "Words beside it. With a result, {field} is filled in from each row: \"M{magnitude} {title}\"."},
-    "shape": {**_TEXT, "description": "circle, ring, square, diamond, triangle, star, cross, hexagon, pin or target."},
-    "svg": {**_TEXT, "description": "Instead of a shape: your own symbol or picture as a complete <svg> with a viewBox."},
-    "size": {**_NUMBER, "description": "Pixels for a marker or text, 24 to 200."},
-    "size_by": {**_TEXT, "description": "A number field that sets each size."}, "color_by": {**_TEXT, "description": "A field that sets each color."},
-    "height_by": {**_TEXT, "description": "A number field that sets each column's height; leave height_m out and the tallest fits the area."},
-    "number": {**_YES, "description": "Write 1, 2, 3 in the markers."},
-    "arc": {**_YES, "description": "Raise a line or arrow over the globe in a curve."},
-    "radius_km": {**_NUMBER, "description": "For a circle."}, "bbox": _list(_NUMBER, description="west, south, east, north, for an image."),
-    "height_m": _NUMBER, "width": {**_NUMBER, "description": "Of a line, in pixels."}, "opacity": _NUMBER, "dashed": _YES, "filled": _YES, "pulse": _YES,
-}, ["type", "at", "color", "meaning"])
-
 # name -> (what it does, its arguments, whether it changes the map)
 TOOLS = {
-    "look_at_map": ("What is on the map now: the camera, layers that are on, results and drawings with their ids, the selected thing, the pointer and what is followed.",
+    "look_at_map": ("What is on the map now: the camera, layers that are on, results and drawings with their ids (and why one stopped), the selected thing, the pointer and what is followed.",
                     _object({}), False),
     "find_capability": ("Search everything Panopta has, by meaning: about 400 data layers, every button, switch and setting, well-known places, and every action (weather, routes, satellite passes, "
                         "imagery, live cameras, street level, timeline, traffic and more). Returns names with what they take.",
@@ -70,13 +52,33 @@ TOOLS = {
                                              "in_each_area": {**_YES, "description": "Rank each area on its own."}}, ["by"]),
                             "group_by": {**_TEXT, "description": "Count by this field. \"country\" works for everything with a position, so one call says which country has the most."}, "measure": {**_TEXT, "description": "Minimum, maximum, mean and total of this field."},
                             "name": {**_TEXT, "description": "Find one thing by the proper name, call sign or number the person gave."}}, ["layer"]), False),
+    "flight_paths": ("Every way to fly from one country, city, region or airport to another: all published direct flights, the connections with one layover and their hubs, and the aircraft flying them now. "
+                     "Gives three results: paths (one row for each airport pair, with its line), airports and in_the_air. Use it for any question about flights between two places. Does not change the map.",
+                     _object({"from": {**_TEXT, "description": "Such as India, Hyderabad, Texas or DEL."}, "to": _TEXT, "stops": {"type": "integer", "enum": [0, 1], "description": "0 for direct flights only. 1, the default, also gives layovers."},
+                              "airline": {**_TEXT, "description": "Only this airline."}}, ["from", "to"]), False),
+    "earthquake": ("One earthquake and everything it did, of the last hours or as far back as 1900: finds the one that is meant and gives results you can draw as layers: quake, shaking_field (the measured shaking as a grid), "
+                   "shaking_outlines, fault (what broke), towns (how hard each was shaken, with people), felt (what people reported) and aftershocks (with times). Use it for any question about a particular quake or the area it affected. Does not change the map.",
+                   _object({"place": {**_TEXT, "description": "Country, region or city it was in or near."}, "when": {**_TEXT, "description": "A year, month or day, such as 2011-03-11, or two joined by \"to\". You often know the date of a famous one: give it. Without it, the last 30 days are looked at first."},
+                            "minimum_magnitude": _NUMBER, "latest": {**_YES, "description": "The newest one instead of the strongest."},
+                            "result": {**_TEXT, "description": "A result of the layer earthquakes, to take one of its rows."}, "item": {"type": "integer", "description": "That row, 1 if left out."}, "event_id": {**_TEXT, "description": "From others in an earlier answer."}}), False),
+    "disaster": ("One storm, flood, wildfire, eruption or drought and the area it reached, going on now or since about 2004: finds the one that is meant and gives results you can draw as layers. For a storm: event, track (its places with times, stages and "
+                 "what was forecast), winds (how far 60, 90 and 120 km/h reached) and cone. For the others: event and area. For earthquakes use earthquake. Does not change the map.",
+                 _object({"kind": {"type": "string", "enum": ["storm", "flood", "wildfire", "volcano", "drought"]}, "name": {**_TEXT, "description": "Its name, such as Milton or Mayon."}, "place": {**_TEXT, "description": "Country or region it hit."},
+                          "when": {**_TEXT, "description": "A year, month or day, or two joined by \"to\". Give it when you know it."}, "latest": {**_YES, "description": "The newest one instead of the most serious."},
+                          "result": {**_TEXT, "description": "A result of the layer gdacs, to take one of its rows."}, "item": {"type": "integer", "description": "That row, 1 if left out."}, "event_id": {**_TEXT, "description": "From others in an earlier answer."}}), False),
+    "weather_field": ("Wind, temperature and pressure now, as grids over a country, a region, around a city or the whole world, so that weather can be drawn as a field instead of a dot. One result with a row a quantity. Does not change the map.",
+                      _object({"place": {**_TEXT, "description": "Left out: the whole world."}}), False),
     "read_rows": ("More rows or fields of a result.", _object({"result": _TEXT, "first_row": {"type": "integer", "description": "Counted from 1: the third thing is 3."}, "count": {"type": "integer"}, "fields": _list(_TEXT)}, ["result"]), False),
-    "show_results": ("Put results on the globe as their own icons, exactly those things and nothing else of the layer. Enough on its own when they only want to see them. The camera stays where it is.",
-                     _object({"results": _list(_TEXT), "keep_others": {**_YES, "description": "Beside what is already shown, instead of in its place."},
-                              "color": {**_TEXT, "description": "Tint these icons with a CSS color. To tell places or kinds apart, query each one by itself and show each result in its own color."}}, ["results"]), True),
-    "draw": ("Draw anything on the globe, on top of what is there: markers, words, lines, arrows, borders, circles, columns, pictures, or your own SVG symbols. Marks stay readable on any map: outline, "
-             "contrast, distinct shapes and a legend are added. The camera stays where it is. Returns a drawing id.",
-             _object({"title": _TEXT, "marks": _list(_MARK), "replace": {**_TEXT, "description": "A drawing id this takes the place of."}}, ["title", "marks"]), True),
+    "run_code": ("Show something on the map with JavaScript you write yourself. This is the only way answers are drawn: Panopta has no ready-made markers, colors or styles, so you decide every pixel. "
+                 "The code runs in a sandbox with a canvas over the whole map, real 3D geometry on the globe, every row of your results, live positions and the pointer. It has no network, page, keys or files. "
+                 "how_to_work says what it can call and what makes a visual good. Things you pass to touch open their detail card when clicked. The camera stays where it is. Returns a drawing id, what the code returned and logged, and how much it drew, or the error with its line.",
+                 _object({"title": {**_TEXT, "description": "What the person sees, in a few words."},
+                          "code": {**_TEXT, "description": "The body of an async function that is given map and console. It may use await and return a value."},
+                          "legend": _list(_object({"meaning": {**_TEXT, "description": "What this color or shape stands for."}, "color": {**_TEXT, "description": "The CSS color your code uses for it."},
+                                                   "result": {**_TEXT, "description": "The result it shows. Its things are listed for the keyboard and screen readers, when they are few."}}, ["meaning"]),
+                                          description="Listed beside the map and read out to people who cannot see it."),
+                          "replace": {**_TEXT, "description": "A drawing id this takes the place of. It goes only when the new one works."}}, ["title", "code", "legend"]), True),
+    "take_picture": ("A picture of the map as the person sees it now, with your drawings, so that you can judge them. With Panopta's MCP tools use see_globe instead, which shows it to you at once.", _object({}), False),
     "move_camera": ("Take the person somewhere else, when they ask to go, zoom, look closer or see a place: to a place, to things of a result, to a spot, or a motion.",
                     _object({"place": _TEXT, "view": {**_TEXT, "enum": ["overview", "city", "street"], "description": "How close to come to the place."},
                              "result": _TEXT, "item": {"type": "integer"}, "lat": _NUMBER, "lon": _NUMBER, "height_km": _NUMBER,
@@ -98,15 +100,77 @@ vessels: ships and boats with AIS. speed_kt, destination, type
 earthquakes: worldwide, past 7 days, magnitude 2.5 and up. magnitude, depth_km, time
 active-fires, cyclones, global-volcanoes, weather (at a place: areas), nws-alerts, launches, airports, power-plants, submarine-cables"""
 
+# What code sent with run_code can call (visual-sandbox.js).
+CODE = """Writing a visual (run_code)
+The code is the body of an async function with map and console. It keeps running until the drawing is removed. Longitude comes first everywhere; heights and sizes in 3D are meters.
+Data
+- await map.rows("r1") gives every row with all its fields, lon, lat and height; lines and areas also have geometry (GeoJSON), fields have grid. map.rows("r1", {live: true}) keeps lon, lat and height of moving things up to date in the same row objects.
+- await map.border("Texas") gives {name, geometry, bbox, lon, lat}, its middle last. await map.place("Tokyo") gives {name, lon, lat}. await map.heights([[lon, lat], ...]) gives ground heights where the map has loaded them.
+- await map.track(row) gives {been, ahead} of a flight, ship or satellite, each a path of [lon, lat, height].
+- await map.tool("query_data", {...}) runs a finding tool from inside the code.
+Shapes and fields (plain geometry; how it looks is yours)
+- map.path([[lon, lat], ...], {height, step}) is the way over the round Earth between places, raised to height in the middle when you want an arc. map.along(path, 0 to 1) gives {lon, lat, height, heading, km}, to move things along it.
+- A grid is {west, south, east, north, width, height, values}. map.density(points, {radius_km, weight: (row) => number}) makes one from many points; its most is the highest value. map.sample(grid, lon, lat) reads one spot; for wind it gives {value, u, v}, so particles can drift.
+- map.shade(grid, (value, {lon, lat, edge}) => [r, g, b, a]) paints a grid smoothly: await map.ground({...map.shade(...)}). edge runs from 0 at the border of the data to 1, to fade it out. map.relief(grid, {height: (value) => meters, color: (value) => [r, g, b, a]}) makes a landscape of it: await map.mesh(map.relief(...)).
+Canvas over the map, in screen pixels
+- map.frame(({ctx, width, height, time, dt, project, trace, spread, facing, touch, selected, view, calm}) => { ... }, {fps: 30}) is called whenever the map moves, and fps times a second when you animate. The canvas is cleared before each call. Leave fps out for a still picture.
+- project(lon, lat, height) gives {x, y, visible, front, distance, pixelsPerMetre}. Draw only what is front, or things on the far side of the Earth shine through. Without a height it stands on the ground.
+- trace(geometry or path) gives {area, edge}, two Path2D of a border, area or line as it lies on the globe now, cut at the horizon: ctx.fill(area, "evenodd"), ctx.stroke(edge), ctx.clip(area, "evenodd").
+- facing(lon, lat, heading, height) is the angle for ctx.rotate that turns something drawn pointing up into that heading.
+- spread([{x, y, width, height, gap}, ...]) places labels, the most important first: {left, top, away} for each, or null where there is no room. They cover neither each other nor Panopta's panels and place names. When away is true, draw a thin line back to the thing.
+- touch(row, shape) makes what you drew open its detail card when clicked, as if it were on a layer. shape is {x, y, radius}, {left, top, width, height}, or a Path2D, with a width for lines: touch(row, edge, 10). For something that is no row give {title, subtitle, lon, lat, details: {Label: value}}. selected is the card that is open: highlight it where row.card === selected. 3D things have no touch of their own, so call touch in map.frame for them.
+- {webgl: true} gives gl, matrix (column-major, Earth-centered meters to clip space) and eye instead of ctx, for your own shaders. map.xyz(lon, lat, height) gives Earth-centered meters.
+Real 3D on the globe, which turns and is hidden with it. Each is awaited and gives {update(changes), remove()}
+- map.mesh({positions: [lon, lat, height, ...], triangles: [0, 1, 2, ...], colors: [r, g, b, a, ...] for each corner, or color, image and uv, lit: true}) for any shape at all. uv 0, 0 is the lower left of the image. A triangle is flat and the Earth is not: one wider than about 3 degrees cuts into the ground, so split it.
+- map.area({geometry, color, height}) lays an area on the ground, or raises it into a block when it has a height.
+- map.lines([{points: [[lon, lat, height], ...], color, width, glow, arrow}]) A line whose first point has no height lies on the ground. With heights it runs straight from point to point, so give it a map.path.
+- map.sprites([{lon, lat, height, image, size, rotate, color}]) with your own pictures: image = map.canvas(64, 64, (ctx) => { ... }). Make a picture once and share it.
+- map.ground({bbox: [west, south, east, north], image, opacity}) lays a picture on the ground.
+Taking part
+- map.on("click", ({x, y, lon, lat}) => ...) and map.on("move", ...) let the person touch what you made in other ways than a card. map.redraw() asks for a frame. map.view has the size and camera, free (the part no panel covers), panels and names (the place names Panopta writes, with their boxes).
+- console.log and the return value come back to you.
+
+What makes it good
+- Show the thing itself, not a dot where it is. A country is its whole land, lit up while the rest steps back. A flight is its path and where the aircraft is on it. A quake is the ground it shook, a storm its track and its winds, weather a moving field, a fire what burns, a count the land that has it.
+- Build it in layers, each telling one more thing: a field on the ground, the shapes, the lines, the things themselves, a few words on top. Several run_code drawings can lie over one another, each a temporary layer the person can remove alone; use that when parts make sense by themselves.
+- Give it one idea nobody would expect that also explains something: waves leaving an epicenter, aftershocks appearing in the order they came, an eye turning along its track, aircraft gliding down their arcs, wind that drifts at its true relative speed. Motion must mean something. Never use pulsing dots as decoration.
+- Choose few colors with a reason: one ramp for how much, from quiet to strong, or one hue a kind. The strongest color belongs to the answer. Soft gradients and glow for fields, crisp thin lines for edges.
+- Size, opacity and order should follow importance. With hundreds of things, let most be faint and name only the 5 to 15 that matter.
+- Words: short, with a plate or outline behind them, since the map below may be light or dark. Panopta already writes the names of countries and cities; do not write them again, put your number or fact beside them with spread.
+- Everything a person would want to know more about gets touch. Draw what is important last and touch it last: the last touch is on top.
+- Compute once outside map.frame and keep the frame light. When calm is true the person asked for less motion: draw it still.
+- Do not draw a panel with a title and legend: the legend you send is listed beside the map.
+- Look at it. After run_code call see_globe, judge it as a designer would (is the answer clear in two seconds, does anything cover anything, is it beautiful, is it true), and improve it with replace. Once or twice is usually enough.
+
+Subjects that need more than one search
+- Flights between places: flight_paths, never a guess from flights in the air. Draw both countries, direct ways strong, ways with a stop thin and grouped by where they stop, airports with their codes, and the aircraft flying there now. It knows routes, not timetables, so do not promise a connection.
+- One earthquake: earthquake. It finds which one is meant and brings the shaken area, the fault, towns, aftershocks and what people felt.
+- A storm, flood, wildfire, eruption or drought: disaster. What was forecast must look different from what happened.
+- Weather over an area: weather_field, not the single point of the weather layer.
+- Many points (fires, quakes, plants, ships): the pattern first, as map.density, then the largest ones by themselves.
+- Countries or states compared: query_data with group_by, then map.border for each, colored or raised by the number.
+- One moving thing: its live row with map.track, so that the past and the way ahead differ.
+Estimates and models are called that in the legend. Never invent an area: if nothing says how far something reached, say so."""
+
 # What a connected app is told about working on a map.
-GUIDE = f"""Working with the map
-- Finding is separate from showing. query_data finds and counts. show_results puts the things themselves on the globe. draw marks, labels, connects and explains them. Combine them as the request needs: "show" wants the things on the globe; "mark", "highlight" or "point out" wants marks that stand out; a question wants an answer and perhaps no change at all.
-- Think about the whole subject. A sidebar heading such as Satellites holds many layers, and one layer is often only a part of it. The all- ids cover every source at once. When unsure what exists, find_capability tells you.
-- The camera belongs to the person. "Show", "mark", "highlight" and "find" change the map, not their view. Move it when they ask to go, zoom, look at or follow something. When what you made lies outside their view, say where it is and offer to take them; every drawing and result is also listed for them to click.
+GUIDE = f"""How to work: a lead and specialists
+You are the lead. You understand the request, hand out the work, put it together and talk to the person. Specialists, listed under specialists, are sub-agents you start; each handles one kind of data and everything of that kind, new layers included.
+1. Split the request by the kinds of data it needs. Start one sub-agent for each, all at the same time. Tell it: its question, the connection, and to call get_specialist with its id first, which gives it its whole brief.
+2. Choose the model yourself. A fast, mid-sized one is right for every specialist; none needs your largest.
+3. They come back with result ids and facts, not rows. Ids belong to the map, so any of you can use them.
+4. When something should be seen, give the ids and what the picture must make clear to the visuals specialist, or write the code yourself.
+5. Tell the person the answer, and what was drawn and where.
+Do small things yourself, such as one switch or a camera move. If you cannot start sub-agents, take the parts one after another and call get_specialist for each kind of data yourself.
+
+Showing things
+- Finding is separate from showing. A question may need only an answer. When something should be seen, it is always code you or the visuals specialist write with run_code, made for this request. There are no ready-made markers or styles. The same request may look different next time. Aim for something the person has not seen before.
+- Whatever has a place in the answer should be seen as what it is: a question about a country lights up the country, one about flights shows the ways they take, one about an event shows the area it reached.
+- set_layer only switches Panopta's own layers, for a person who asks for a whole layer. It is not a way to show an answer.
+- The camera belongs to the person. "Show", "mark", "highlight" and "find" change the map, not their view. Move it when they ask to go, zoom, look at or follow something. When what you made lies outside their view, say where it is and offer to take them.
 - Leave what they already have on the map alone unless they ask to replace or remove it. "Only" means the rest should go.
-- Choose marks the way a good map maker would: the form, size, color, number and label that make this answer clear at a glance. For a few things, number and label them with the fact that matters. For many, use size or color by value. When no built-in form fits, draw your own SVG symbol.
-- Never rely on color alone. Give each kind its own shape or label, keep words short and high in contrast, and write a meaning for every mark, because it is read out to people who cannot see the map.
-- When the tools lack something, build it from what they have, or say plainly what cannot be done.
+- If something fails, read why, correct it and try again. If it cannot be done, say so plainly.
+
+{CODE}
 
 Being right
 - Numbers, names and positions come from tool results, never from memory. matched is the full count. coverage says whether "none found" can be trusted.
@@ -201,11 +265,11 @@ ACTIONS = [
                                           "keys", "none"]}}, ["panel"]),
 ]
 
-# Carried out by a tool above (move_camera, remove), so an app is not told of them by name.
-BEHIND = {"fly_to_place", "camera", "clear_marks"}
+# Carried out by a tool above (move_camera, remove), or drawn by the app's own code (run_code), so an app is not told of them by name.
+BEHIND = {"fly_to_place", "camera", "clear_marks", "show_on_map"}
 
 # Needs a row of a result, so the page's tools carry it out themselves.
-SHAKING = {"shaking_outline": {"description": "Draw the measured shaking outlines (USGS ShakeMap) around one earthquake of a result.", "offered": True, "required": ["result"],
+SHAKING = {"shaking_outline": {"description": "The measured shaking outlines (USGS ShakeMap) around one earthquake of a result, as a new result whose rows have geometry for your code to draw.", "offered": True, "required": ["result"],
                                "properties": {"result": {"type": "string", "description": "A result id of the layer earthquakes."}, "item": {"type": "integer", "description": "Its row, 1 if left out."}}}}
 
 
@@ -220,3 +284,13 @@ def actions():
 def schemas():
     """The tools as plain name, description and JSON schema."""
     return [{"name": name, "description": about, "parameters": {**arguments, "additionalProperties": False}} for name, (about, arguments, _) in TOOLS.items()]
+
+
+def by_terminal(base, connection):
+    """How an app that has no MCP tools, only a terminal, uses the tools of a map it has connected to."""
+    return ("You are connected. Every tool below is used with one command; change only calls (up to eight, run in order) and give each command its own request_id:\n"
+            f"curl -s -X POST {base}/api/v1/live/run -H 'Content-Type: application/json' "
+            f"""-d '{{"connection":"{connection}","request_id":"request-0001","calls":[{{"tool":"look_at_map","arguments":{{}}}}]}}'\n"""
+            "Code and other long text goes in a JSON file you write to a temporary folder and send with -d @file. The answer says what each call really did, and why one failed. "
+            "still_working means it needs longer: send the same request_id again, nothing runs twice. "
+            f"Where how_to_work says get_specialist, run: curl -s {base}/api/v1/live/specialists/ID. Give each sub-agent these lines too.  Now tell the person you are connected and ask what they would like, unless they already said.")

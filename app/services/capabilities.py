@@ -16,7 +16,8 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.models.workspace import ClosedModel, Criteria, DataQuery, Latitude, Longitude, Name
-from app.services import fields, geography, lookup, map_tools, workspace
+from app.services import disasters, fields, flight_paths, geography, lookup, map_tools, quakes, weather_field, workspace
+from app.services.finder import NotFound
 from app.services.feeds.http import FeedError
 
 ASSUMED_KM = 50  # "near Tokyo" without a distance; the answer says it was assumed
@@ -301,6 +302,110 @@ async def find_layers(context, args):
     return {"matches": lookup.search(args.text)}
 
 
+class FlightPaths(ClosedModel):
+    start: Annotated[Name, Field(alias="from")]
+    end: Annotated[Name, Field(alias="to")]
+    stops: Annotated[int, Field(ge=0, le=1)] = 1
+    airline: Name | None = None
+
+
+@capability("flight_paths", "Every way to fly from one country, city, region or airport to another: the direct flights airlines publish, the connections with one "
+            "layover on one airline with their hubs, the path of each as a line, and which of those aircraft are in the air now.",
+            FlightPaths, service="flight_paths.between", most="40 hubs")
+async def flight_paths_between(context, args):
+    async def flying(lat, lon):
+        return await context.read("flights", max(-85, min(85, lat)), lon, None)
+    try:
+        return await flight_paths.between(context.client, flying, args.start, args.end, args.stops, args.airline)
+    except NotFound as error:
+        raise CapabilityError("unknown", str(error)) from error
+
+
+class Earthquake(ClosedModel):
+    event_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{4,30}$")] | None = None
+    place: Name | None = None
+    lat: Latitude | None = None
+    lon: Longitude | None = None
+    when: Annotated[str, Field(max_length=40)] | None = None
+    minimum_magnitude: Annotated[float, Field(ge=1, le=9.5)] | None = None
+    latest: bool = False
+
+
+@capability("earthquake", "One earthquake, recent or back to 1900, and what it did: the event that is meant, the measured shaking as a grid and as outlines, the fault that broke, "
+            "the towns and people it reached, what people felt and the shocks that followed.", Earthquake, service="quakes.about", timeout=60, most="1,000 aftershocks, 500 towns")
+async def one_earthquake(context, args):
+    others, chosen = [], "The event that was named."
+    key = args.event_id
+    try:
+        if args.when:
+            quakes.period(args.when)  # says what is wrong with it before anything is asked
+        if not key:
+            point = (args.lat, args.lon, args.place or "that spot") if args.lat is not None and args.lon is not None else None
+            if args.place and not point:
+                try:
+                    await geography.region(context.client, args.place)
+                except FeedError:  # no border: around where it is
+                    point = await spot(context, args.place)
+            asked = ("quake-pick", args.place, point, args.when, args.minimum_magnitude, args.latest)
+            key, others, chosen = await context.client.cached(asked, 120, lambda: quakes.which(context.client, None if point else args.place, point, args.when, args.minimum_magnitude, args.latest))
+        found = await context.client.cached(("quake", key), 300, lambda: quakes.about(context.client, key))
+    except NotFound as error:
+        raise CapabilityError("unknown", str(error)) from error
+    except ValueError as error:
+        raise CapabilityError("invalid_arguments", str(error)) from error
+    return {**found, "chosen": chosen, "others": [{"event_id": row["properties"]["_observation_id"], "name": row["properties"]["title"], "magnitude": row["properties"]["Magnitude"], "time": row["properties"]["Event time"]} for row in others]}
+
+
+class Disaster(ClosedModel):
+    event_id: Annotated[str, Field(pattern=r"^(TC|FL|WF|VO|DR|EQ)-\d{1,12}-\d{1,12}$")] | None = None
+    kind: Literal["storm", "flood", "wildfire", "volcano", "drought"] | None = None
+    name: Name | None = None
+    place: Name | None = None
+    when: Annotated[str, Field(max_length=40)] | None = None
+    latest: bool = False
+
+
+@capability("disaster", "One storm, flood, wildfire, eruption or drought, current or since about 2004, and the area it reached: for a storm its track with times, how far its winds reached and the forecast cone.",
+            Disaster, service="disasters.about", timeout=90)
+async def one_disaster(context, args):
+    others, chosen, key = [], "The event that was named.", args.event_id
+    if not key and not args.kind:
+        raise CapabilityError("invalid_arguments", "Say the kind: storm, flood, wildfire, volcano or drought.")
+    try:
+        if args.when:
+            quakes.period(args.when)
+        if not key:
+            meant, others, chosen = await disasters.which(context.client, args.kind, args.name, args.place, args.when, args.latest)
+            key = f"{meant['eventtype']}-{meant['eventid']}-{meant['episodeid']}"
+        found = await context.client.cached(("disaster", key), 600, lambda: disasters.about(context.client, key))
+    except NotFound as error:
+        raise CapabilityError("unknown", str(error)) from error
+    except ValueError as error:
+        raise CapabilityError("invalid_arguments", str(error)) from error
+    return {**found, "chosen": chosen, "others": [{"event_id": row["properties"]["_event_id"], "name": row["properties"]["title"], "alert": row["properties"]["Alert level"], "from": row["properties"]["From (UTC)"]} for row in others]}
+
+
+class WeatherField(ClosedModel):
+    place: Name | None = None
+
+
+@capability("weather_field", "Wind, temperature and pressure as grids for one place or the whole world, to draw as a field. From a forecast model.", WeatherField, service="weather_field.field", timeout=120)
+async def the_weather_field(context, args):
+    bbox, name = None, "the world"
+    if args.place and geography.plain(args.place) not in geography.WORLD:
+        try:
+            region = await geography.region(context.client, args.place)
+            bbox, name = region["bbox"], region["name"]
+        except FeedError:  # no border: the country-sized surroundings of where it is
+            lat, lon, name = await spot(context, args.place)
+            bbox = [lon - 5, max(-90, lat - 4), lon + 5, min(90, lat + 4)]
+        middle_x, middle_y = (bbox[0] + (bbox[2] if bbox[2] >= bbox[0] else bbox[2] + 360)) / 2, (bbox[1] + bbox[3]) / 2
+        half_x, half_y = (bbox[2] - bbox[0]) % 360 / 2, (bbox[3] - bbox[1]) / 2
+        if half_x < 4 and half_y < 3:  # a city is smaller than one square of the model
+            bbox = [middle_x - 4, max(-90, middle_y - 3), middle_x + 4, min(90, middle_y + 3)]
+    return {"place": name, **await weather_field.field(context.client, bbox)}
+
+
 class PlaceName(ClosedModel):
     name: Name
 
@@ -487,6 +592,6 @@ for _name, _about, _why in (
     ("ships_everywhere", "Every ship in the world", "No free source covers every sea. Panopta has the Baltic, Norway and Washington State ferries."),
     ("shaking_boundary_estimate", "An estimated shaking area when none is published", "Panopta draws only the outline the USGS has measured. It can draw a circle of a distance you choose."),
     ("past_aircraft_search", "Where aircraft were at any past time", "Positions are live. Only places you choose to record have a history."),
-    ("run_code_remotely", "Run code or use the app's own controls from another app", "A paired app may only use the map steps listed here."),
+    ("run_code_unasked", "Run code in a map without a connection", "Code runs only in a map whose owner connected the app, in a sandbox without network, page, keys or files."),
 ):
     REGISTRY.add(Capability(_name, _about, reason=_why))

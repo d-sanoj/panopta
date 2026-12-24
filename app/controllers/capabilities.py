@@ -5,13 +5,14 @@ import json
 from ipaddress import ip_address
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.controllers.layers import _info, _results, read_layer, search_places
-from app.core.config import API_PREFIX
+from app.core.config import API_PREFIX, VIEWS_DIR
 from app.models.workspace import ClosedModel
-from app.services import address_text, basic, capabilities, finder, library, lookup, map_tools
+from app.services import address_text, basic, capabilities, finder, library, lookup, map_tools, specialists
 from app.services.capabilities import CODES, REGISTRY, CapabilityError
 from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
@@ -104,6 +105,10 @@ class Connection(ClosedModel):
     connection: Annotated[str, Field(max_length=64)]
 
 
+class Seen(Connection):
+    picture: Annotated[str, Field(max_length=32)]
+
+
 APP_TOOLS = tuple(one["name"] for one in map_tools.schemas())
 
 
@@ -125,14 +130,14 @@ def local_browser(request):
         return False
 
 
-def _same_computer(request):
+def same_computer(request):
     if not local_browser(request) or request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "This works only on the computer Panopta runs on.")
 
 
 def _page(request):
     """Only Panopta's own page may share or answer for a map."""
-    _same_computer(request)
+    same_computer(request)
     if request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}":
         raise HTTPException(403, "Only an open Panopta map can do this.")
 
@@ -168,6 +173,34 @@ async def report_live(request: Request, body: Report) -> dict:
     return {"ok": True}
 
 
+MOST_PICTURE = 4_000_000  # bytes
+
+
+@router.post("/live/picture", summary="Leave a picture of this map for the app connected to it")
+async def keep_live_picture(request: Request, x_live_session: Annotated[str, Header(max_length=64)]) -> dict:
+    _page(request)
+    data = bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > MOST_PICTURE:
+            raise HTTPException(413, "The picture is too large.")
+    if not data.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(422, "Only a JPEG picture can be left here.")
+    try:
+        return LIVE.keep_picture(x_live_session, bytes(data))
+    except CapabilityError as error:
+        raise refuse(error) from error
+
+
+@router.post("/live/see", summary="Fetch a picture of a connected map that take_picture made", response_class=Response)
+async def see_live(request: Request, body: Seen) -> Response:
+    same_computer(request)
+    try:
+        return Response(LIVE.picture(body.connection, body.picture), media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+    except CapabilityError as error:
+        raise refuse(error) from error
+
+
 @router.post("/live/close", summary="Stop sharing control of this map")
 async def close_live(request: Request, body: SessionKey) -> dict:
     _page(request)
@@ -175,18 +208,21 @@ async def close_live(request: Request, body: SessionKey) -> dict:
 
 
 @router.post("/live/connect", summary="Exchange a code from an open map for a connection to it")
-async def connect_live(request: Request, body: Code) -> dict:
-    _same_computer(request)
+async def connect_live(request: Request, body: Code, terminal: bool = False) -> dict:
+    same_computer(request)
     try:
         # Everything a model needs to work the map well comes with the connection, so nothing has to be looked up first.
-        return {**LIVE.claim(body.code), "how_to_work": map_tools.GUIDE, "tools": map_tools.schemas()}
+        held = LIVE.claim(body.code)
+        # An app without Panopta's MCP tools can work the map from a terminal: it is told how, with its connection filled in.
+        by_hand = {"use_the_tools": map_tools.by_terminal(f"{request.url.scheme}://{request.url.netloc}", held["connection"])} if terminal else {}
+        return {**held, **by_hand, "how_to_work": map_tools.GUIDE, "specialists": specialists.team(), "tools": map_tools.schemas()}
     except CapabilityError as error:
         raise refuse(error) from error
 
 
 @router.post("/live/disconnect", summary="Give up a connection to a map")
 async def disconnect_live(request: Request, body: Connection) -> dict:
-    _same_computer(request)
+    same_computer(request)
     try:
         return LIVE.release(body.connection)
     except CapabilityError as error:
@@ -195,14 +231,31 @@ async def disconnect_live(request: Request, body: Connection) -> dict:
 
 @router.post("/live/run", summary="Use the map's tools on a connected map, and wait for what they did")
 async def run_live(request: Request, body: Command) -> dict:
-    _same_computer(request)
+    same_computer(request)
     try:
         command = {"calls": [call.model_dump(mode="json") for call in body.calls]}
         if len(json.dumps(command)) > 200_000:
-            raise CapabilityError("invalid_arguments", "That is too much for one request. Send fewer or smaller marks at a time.")
+            raise CapabilityError("invalid_arguments", "That is too much for one request. Send less at a time.")
         return await LIVE.run(body.connection, body.request_id, command)
     except CapabilityError as error:
         raise refuse(error) from error
+
+
+@router.get("/live/specialists/{name}", summary="The brief of one specialist sub-agent: how it works, its layers and its tools")
+async def live_specialist(name: str) -> dict:
+    if found := specialists.brief(name):
+        return found
+    raise HTTPException(404, f"There is no specialist called {name[:60]}. There are: {', '.join(one['id'] for one in specialists.team())}.")
+
+
+# Code an AI app wrote runs in a worker made from this file. The policy is the worker's own: no request, no import and no
+# worker of its own; only text it was given may become code.
+SANDBOX = {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-eval'", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+
+
+@router.get("/live/sandbox.js", include_in_schema=False)
+async def live_sandbox() -> FileResponse:
+    return FileResponse(VIEWS_DIR / "static" / "earth" / "visual-sandbox.js", media_type="text/javascript", headers=SANDBOX)
 
 
 @router.get("/live/tools", summary="The map's tools, the named actions they can use and which layers make up a whole subject")

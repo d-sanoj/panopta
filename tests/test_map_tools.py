@@ -8,19 +8,19 @@ from app.services import lookup, map_tools
 
 def test_the_tools_name_what_exists(app_client):
     told = app_client.get("/api/v1/live/tools").json()
-    assert [tool["name"] for tool in told["tools"]] == list(map_tools.TOOLS) and len(map_tools.TOOLS) == 12
+    assert [tool["name"] for tool in told["tools"]] == list(map_tools.TOOLS) and len(map_tools.TOOLS) == 16
     layers = lookup.every_layer()
     assert all(part in layers for parts in told["datasets"].values() for part in parts)
     *described, others = map_tools.LAYERS.splitlines()
     named = [line.split(":")[0] for line in described] + [name.split(" ")[0] for name in others.split(", ")]
     assert len(named) > 12 and all(name in layers or name in told["datasets"] for name in named), named
-    assert {"draw", "move_camera"} <= set(map_tools.TOOLS) and all(tool["parameters"]["additionalProperties"] is False for tool in told["tools"])
+    assert {"run_code", "take_picture", "flight_paths", "earthquake", "disaster", "weather_field", "move_camera"} <= set(map_tools.TOOLS) and all(tool["parameters"]["additionalProperties"] is False for tool in told["tools"])
 
 
 def test_every_action_offered_says_what_it_does_and_takes(app_client):
     actions = app_client.get("/api/v1/live/tools").json()["actions"]
     offered = {name for name, spec in actions.items() if spec["offered"]}
-    assert len(offered) == 20 and {"navigate", "weather_here", "satellite_pass", "show_on_map"} <= offered
+    assert len(offered) == 19 and {"navigate", "weather_here", "satellite_pass"} <= offered and "show_on_map" not in offered
     assert all(spec["description"] and set(spec["required"]) <= set(spec["properties"]) for spec in actions.values())
 
 
