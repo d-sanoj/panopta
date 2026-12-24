@@ -200,12 +200,32 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
   const only = (item, set) => ({ ...(set ?? alone(item)), items: [item], name: item.title, groups: [{ name: item.title, keys: new Set([rowKey(item)]), matched: 1, whole: true }] });
   const alone = (item) => ({ name: item.title, layer: item.layer, items: [item], groups: [{ name: item.title, keys: new Set([rowKey(item)]), matched: 1, whole: true }], result: { matched: 1, examined: 1, fields: fieldsOf([item]), coverage: {} } });
 
+  // A drawing asks for thousands of things at once, so what a layer holds is listed once by its number, not searched for each.
+  const listed = new WeakMap();
+  function byKey(features, name) {
+    let known = listed.get(features);
+    if (known?.name !== name || known.size !== features.length) {
+      known = { name, size: features.length, map: new Map() };
+      for (const feature of features) { const value = String(feature.properties[name] ?? "").toLowerCase(); if (!known.map.has(value)) known.map.set(value, feature); }
+      listed.set(features, known);
+    }
+    return known.map;
+  }
+
+  /** Where an aircraft or satellite is at any later moment, from its report. Null for anything else. */
+  const movesAs = (item, feature) => (AIR.has(item.layer) ? air.reckon(feature) : item.norad_id != null ? space.reckon(feature) : null);
+
   // Where a thing is now: aircraft and satellites have moved since they were found.
   function spot(item) {
     const st = layers.state(item.layer), key = exactKey(item);
-    const live = key && st?.selected && (st.features ?? []).find((feature) => String(feature.properties[key.key] ?? "").toLowerCase() === key.value);
+    const live = key && st?.selected && st.features ? byKey(st.features, key.key).get(key.value) : null;
     const at = AIR.has(item.layer) ? air.positionOf(String(item.icao_address)) : live && item.norad_id != null ? space.positionOf(live) : null;
-    if (!at) return { lon: live?.geometry?.coordinates?.[0] ?? item.lon, lat: live?.geometry?.coordinates?.[1] ?? item.lat, height: 0 };
+    if (!at) {
+      // Not drawn now: worked out from its last report, as for a drawing that follows it, so it is never put on the ground.
+      const now = item.feature?.geometry?.type === "Point" && exactKey(item) ? movesAs(item, live || item.feature)?.() : null;
+      if (Number.isFinite(now?.lon) && Number.isFinite(now.lat)) return { ...now, height: now.height || 0 };
+      return { lon: live?.geometry?.coordinates?.[0] ?? item.lon, lat: live?.geometry?.coordinates?.[1] ?? item.lat, height: 0 };
+    }
     const spot = Cesium.Cartographic.fromCartesian(at);
     return { lon: Cesium.Math.toDegrees(spot.longitude), lat: Cesium.Math.toDegrees(spot.latitude), height: spot.height };
   }
@@ -214,7 +234,7 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
    *  on along its course. Who is in it never changes, and one that drops out of the feed keeps going from its last report. */
   function watch(items) {
     const course = new Map(), known = new Map(items.map((item) => [rowKey(item), item])), byLayer = new Map(), stop = new AbortController();
-    const set = (item, feature) => course.set(rowKey(item), AIR.has(item.layer) ? air.reckon(feature) : item.norad_id != null ? space.reckon(feature) : () => ({ lon: feature.geometry.coordinates[0], lat: feature.geometry.coordinates[1], height: 0 }));
+    const set = (item, feature) => course.set(rowKey(item), movesAs(item, feature) ?? (() => ({ lon: feature.geometry.coordinates[0], lat: feature.geometry.coordinates[1], height: 0 })));
     for (const item of items) {
       if (!exactKey(item) || item.feature?.geometry?.type !== "Point" || !(AIR.has(item.layer) || item.norad_id != null || item.mmsi != null)) continue;
       set(item, item.feature);

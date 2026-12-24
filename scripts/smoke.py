@@ -5223,11 +5223,15 @@ def satellites_mean_every_satellite(base, page, ctx):
     drawn = dict(shown["returned"])
     assert found["examined"] > 10000 and found["matched"] > 100 and len(drawn) >= 4 and sum(drawn.values()) == found["matched"], (found["examined"], found["matched"], drawn)
     assert state["camera"] == was
+    # Their layers are off, and still the code gets each at its real height, not on the ground.
+    # One on a long orbit climbs or falls by hundreds of km between its report and now.
+    low = page.evaluate("(id) => window.earth.control.tools.rowsOf(id).rows.filter((row) => !(Math.abs(row.height / 1000 - row.altitude_km) < Math.max(500, row.altitude_km / 10) && row.height > 1e5)).map((row) => [row.title, row.height, row.altitude_km]).slice(0, 5)", found["result"])
+    assert not low, low
     page.wait_for_timeout(1500)
     page.screenshot(path=str(OUT / "satellites-usa.jpg"), type="jpeg", quality=85)
     groups = page.evaluate("() => { const { catalog } = window.earth.layers, sats = catalog.filter((layer) => layer.category === 'Satellites'); return [sats.map((layer) => layer.name), [...new Set(catalog.map((layer) => layer.category))]]; }")
     assert not {name.lower() for name in groups[0]} & {name.lower() for name in groups[1]}, groups
-    return f"{found['matched']} of {found['examined']:,} satellites over the USA, from {len(drawn)} lists; no layer shares its heading's name"
+    return f"{found['matched']} of {found['examined']:,} satellites over the USA, from {len(drawn)} lists, each at its height; no layer shares its heading's name"
 
 
 @check

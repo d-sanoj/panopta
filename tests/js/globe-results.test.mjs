@@ -26,8 +26,9 @@ function globe({ lose = null } = {}) {
   const workspace = { journal: (edit) => edits.push(edit), forget() {} };
   const viewer = { camera: { positionWC: { clone: () => ({}) }, heading: 0, pitch: 0, roll: 0, setView() {} } };
   const made = createGlobeResults({ api: "/api/v1", earth: { viewer, center: () => ({ lat: 1, lon: 2 }) }, layers, results, workspace, showSets,
-    air: { get following() { return following.key ? following : null; }, follow(_, feature) { following.key = feature.properties["ICAO address"]; }, stop() { following.key = null; },
-      reckon: (feature) => () => ({ lon: feature.geometry.coordinates[0], lat: feature.geometry.coordinates[1], height: 900 }) }, space: { riding: null, stopRide() {} }, info: { current: null } });
+    air: { get following() { return following.key ? following : null; }, positionOf: () => null, follow(_, feature) { following.key = feature.properties["ICAO address"]; }, stop() { following.key = null; },
+      reckon: (feature) => () => ({ lon: feature.geometry.coordinates[0], lat: feature.geometry.coordinates[1], height: 900 }) }, space: { riding: null, stopRide() {},
+      reckon: (feature) => () => ({ lon: feature.geometry.coordinates[0], lat: feature.geometry.coordinates[1], height: feature.properties["Altitude (km)"] * 1000 }) }, info: { current: null } });
   const titles = (id) => (state(id).features ?? []).map((feature) => feature.properties.title);
   return { made, state, layers, edits, moves, titles, results, undo: () => edits.pop().remove() };
 }
@@ -70,6 +71,14 @@ test("things that move go on for a drawing of them, and stop when it does", () =
   assert.deepEqual(watched.spot(planes.items[0]), { lon: 5, lat: 0, height: 900 });
   assert.equal(watched.spot({ title: "someone else" }), null);
   watched.stop();
+});
+
+test("an aircraft or satellite whose layer is off stands at its height, and anything else on the ground", () => {
+  const { made } = globe();
+  const high = { type: "Feature", geometry: { type: "Point", coordinates: [-75, 0] }, properties: { title: "GOES 19", "NORAD ID": 60133, "Altitude (km)": 35781 } };
+  const fire = { type: "Feature", geometry: { type: "Point", coordinates: [3, 4] }, properties: { title: "A fire" } };
+  const spots = [["all-satellites", high], ["flights", plane("A", "a1", 5)], ["active-fires", fire]].map(([layer, feature]) => made.spot(made.keep(answer([feature]), layer, "One").items[0]));
+  assert.deepEqual(spots, [{ lon: -75, lat: 0, height: 35781000 }, { lon: 5, lat: 0, height: 900 }, { lon: 3, lat: 4, height: 0 }]);
 });
 
 test("a layer's switch and strength come back with undo", async () => {
