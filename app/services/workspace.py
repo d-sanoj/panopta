@@ -24,7 +24,7 @@ from app.services.fields import field_name  # noqa: F401 - the name other module
 COMPARISONS = {">": operator.gt, "<": operator.lt, ">=": operator.ge, "<=": operator.le}
 NAME_FIELDS = {"title", "callsign", "call_sign", "registration", "icao_address", "norad_id", "mmsi", "imo", "flight", "name", "iata", "icao", "code", "event_id", "_observation_id"}
 SATELLITES = {"iss": "25544", "international space station": "25544", "space station": "25544", "hubble": "20580", "hubble space telescope": "20580", "tiangong": "48274"}
-MAP_ROWS = 5000  # the most rows one map selection draws
+MAP_ROWS = 25_000  # the most rows one map selection draws: about where a drawing of moving things starts to stutter
 
 
 def matches(value, rule):

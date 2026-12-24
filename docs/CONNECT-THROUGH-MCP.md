@@ -193,7 +193,7 @@ The registry refuses to start with a duplicate name or an input that accepts unk
 
 ## Limits
 
-- One search holds up to 5,000 drawn rows, 100 listed rows, 12 areas and 10 filters. The total count always covers the whole snapshot.
+- One search holds up to 25,000 drawn rows, 100 listed rows, 12 areas and 10 filters. The total count always covers the whole snapshot.
 - A command has at most 8 tool calls. The limits of a visual are above.
 - Kept results and links live in the server's memory for about ten minutes. A restart ends them, and any connection.
 - The tools see what the source sent, which can be partial, late or regional. The answer says so.

@@ -5141,10 +5141,10 @@ def a_full_layer_comes_back_and_interruptions_are_told(base, page, ctx):
         tell(page, ("remove", {"what": "last_change"}))
         assert page.evaluate("() => window.earth.layers.opacityOf('flights')") == was and page.evaluate("() => window.earth.layers.state('flights').selected")
         page.evaluate("() => window.earth.layers.setLayer('flights', false)")
-        # More than 5,000 matches: the count is whole even where the list is not.
+        # More than 5,000 matches: all of them are there for a drawing.
         told, = tell(page, ("query_data", {"layer": "flights"}))
         distinct = len({one["properties"]["ICAO address"] for one in ROWS["flights"]})
-        assert told["matched"] == distinct, told
+        assert told["matched"] == told["in_result"] == distinct and "left_out" not in told, told
         # A flight the person takes over is reported as interrupted, not as arrived.
         strongest, = tell(page, ("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}], "rank": {"by": "magnitude", "top": 1}}))
         stopped = page.evaluate("""async (result) => {

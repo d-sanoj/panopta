@@ -4,6 +4,7 @@ import pytest
 
 from app.models.layers import LayerSnapshot
 from app.models.workspace import DataQuery
+from app.services import workspace
 from app.services.feeds.geo import point, shape
 from app.services.workspace import analyze
 from feedkit import answer
@@ -122,8 +123,8 @@ def test_selection_uses_polygon_center_and_freezes_full_map(app_with, monkeypatc
 
 
 def test_map_budget_preserves_total_and_default_page():
-    data = snapshot([point(5, 5, "x")] * 5010)
+    data = snapshot([point(5, 5, "x")] * (workspace.MAP_ROWS + 10))
     scope = {"bbox": [1, 1, 10, 10]}
     assert analyze(data, DataQuery(**scope))["returned"] == 20
-    result = analyze(data, DataQuery(**scope, map_selection=True))
-    assert result["matched"] == 5010 and result["returned"] == 5000
+    result = analyze(data, DataQuery(**scope, map_selection=True, raw=True))
+    assert result["matched"] == workspace.MAP_ROWS + 10 and result["returned"] == workspace.MAP_ROWS == 25_000

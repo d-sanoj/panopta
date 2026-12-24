@@ -371,7 +371,7 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
       fields: Object.keys(found.fields ?? {}).filter((key) => !QUIET_FIELDS.has(key)),
       rows_order: rank ? `${body.order === "asc" ? "lowest" : "highest"} ${rank.by} first` : "none: these are just the first rows, not the largest, fastest or nearest. Use rank, stats or groups for that.",
       rows: set.items.slice(0, ROWS_SAID).map((item, index) => brief(item, index + 1)),
-      ...(found.matched > set.items.length ? { left_out: `${(found.matched - set.items.length).toLocaleString("en-US")} of the ${found.matched.toLocaleString("en-US")} matches are not in this result${most ? `, because top is ${most}` : ""}.` } : {}),
+      ...(found.matched > set.items.length ? { left_out: `${(found.matched - set.items.length).toLocaleString("en-US")} of the ${found.matched.toLocaleString("en-US")} matches are not in this result${most ? `, because top is ${most}` : ", so a drawing of it lacks them. For all of them, search one area at a time, and say so if some are missing"}.` } : {}),
       ...(set.items.length > ROWS_SAID ? { more: `${set.items.length - ROWS_SAID} more rows; read_rows gives them.` } : {}),
     };
   }

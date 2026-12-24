@@ -383,7 +383,13 @@ const map = Object.freeze({
   redraw: () => send({ type: "redraw" }),
   xyz,
   project: (lon, lat, height) => project(lon, lat, height),
-  heights: (points) => call("heights", { points }),
+  // The page looks up 5,000 at a time, so that a long list does not hold up the globe.
+  async heights(points) {
+    if (!Array.isArray(points)) throw new Error("map.heights takes a list of [lon, lat] pairs.");
+    const all = [];
+    for (let from = 0; from < points.length; from += 5000) for (const one of await call("heights", { points: points.slice(from, from + 5000) })) all.push(one);
+    return all;
+  },
   get view() { return view && { width: view.width, height: view.height, lon: view.lon, lat: view.lat, altitude: view.altitude, heading: view.heading, pitch: view.pitch, calm: view.calm, free: view.free, panels: view.panels, names: view.names }; },
 });
 

@@ -65,3 +65,10 @@ test("the thing the person flies along with has no mark of its own, and gets it 
   const answer = await runWith({ screen: (listen) => ({ gone }) => listen({ stopImmediatePropagation() {}, data: { type: "frame", view, gone, time: 0, tiles: 0 } }) }, code, (name) => (name === "rows" ? rows() : null));
   assert.deepEqual(answer, [[true, true], [false, true], [true, true]]);
 });
+
+test("ground heights of a long list are asked for in parts and come back in order", async () => {
+  const asked = [];
+  const answer = await run(`const all = await map.heights(Array.from({ length: 12000 }, (_, at) => [at / 100, 0])); return [all.length, all[0], all[11999]];`,
+    (name, { points }) => { asked.push(points.length); return points.map(([lon]) => Math.round(lon * 100)); });
+  assert.deepEqual([asked, answer], [[5000, 5000, 2000], [12000, 0, 11999]]);
+});

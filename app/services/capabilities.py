@@ -246,7 +246,7 @@ class QueryAnswer(BaseModel):
             "use radius_km for a distance around a point. areas takes several at once, joined (any), overlapped (all) or with parts left out (without), and answers "
             "for each of them and for all together. Filters and ranking run over the whole snapshot before any limit. "
             "matched is the full count; items are the rows returned. Check coverage before calling an empty answer zero.",
-            LayerQuery, service="workspace.answer", version=2, output=QueryAnswer, most="100 rows, or 5,000 for a map selection")
+            LayerQuery, service="workspace.answer", version=2, output=QueryAnswer, most="100 rows, or 25,000 for a map selection")
 async def query_layer(context, query):
     decided = None
     if query.within and not query.layer:

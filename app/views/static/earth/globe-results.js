@@ -167,6 +167,11 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     return mine;
   }
 
+  // One request names at most 5,000 things, so a longer list is asked for in parts.
+  const inParts = (list, most = 5000) => Array.from({ length: Math.ceil(list.length / most) }, (_, part) => list.slice(part * most, (part + 1) * most));
+  const askFor = (layer, ids, signal) => getJSON(`${api}/capabilities/query_layer`, { method: "POST", headers: { "content-type": "application/json" }, signal,
+    body: JSON.stringify({ layer, ids, raw: true, map_selection: true, ...(layer === "flights" ? {} : earth.center()) }) });
+
   // Aircraft keep moving while their results are open. Only the rows found are asked for again: who is in the list
   // never changes, and one that drops out of the feed keeps its last position.
   const reload = (layer, features) => {
@@ -174,9 +179,12 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     if (!AIR.has(layer) || !ids.length || ids.length !== features.length) return null;
     let rows = features;
     return async (signal) => {
-      const next = await getJSON(`${api}/capabilities/query_layer`, { method: "POST", headers: { "content-type": "application/json" }, signal,
-        body: JSON.stringify({ layer, ids, raw: true, map_selection: true, ...(layer === "flights" ? {} : earth.center()) }) });
-      const fresh = new Map(next.features.map((feature) => [feature.properties["ICAO address"], feature]));
+      const fresh = new Map();
+      let next;
+      for (const some of inParts(ids)) {
+        next = await askFor(layer, some, signal);
+        for (const feature of next.features) fresh.set(feature.properties["ICAO address"], feature);
+      }
       rows = rows.map((feature) => fresh.get(feature.properties["ICAO address"]) ?? feature);
       return { features: rows, fetched_at: next.fetched_at, stale: next.stale };
     };
@@ -214,10 +222,9 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     }
     async function refresh() {
       if (document.hidden) return;
-      for (const [layer, rows] of byLayer) for (let from = 0; from < rows.length; from += 5000) {
+      for (const [layer, rows] of byLayer) for (const some of inParts(rows)) {
         try {
-          const next = await getJSON(`${api}/capabilities/query_layer`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
-            body: JSON.stringify({ layer, ids: rows.slice(from, from + 5000).map((item) => String(exactKey(item).value)), raw: true, map_selection: true, ...(layer === "flights" ? {} : earth.center()) }) });
+          const next = await askFor(layer, some.map((item) => String(exactKey(item).value)), AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]));
           for (const row of itemsOf(next, layer)) { const item = known.get(rowKey(row)); if (item && row.feature.geometry?.type === "Point") set(item, row.feature); }
         } catch { if (stop.signal.aborted) return; /* its last course goes on until the next try */ }
       }
