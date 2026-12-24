@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.services import flight_history, refresh
 from app.services.feeds import aviation
-from app.controllers import annotations, capabilities, clouds, globe, health, history, layers, media, pages, premium, streetview, tiles3d
+from app.controllers import annotations, capabilities, clouds, globe, health, history, layers, mcp, media, pages, premium, streetview, tiles3d
 from app.core.config import VIEWS_DIR
 from app.services.feeds.http import FeedClient
 
@@ -37,7 +37,8 @@ async def lifespan(app: FastAPI):
     # Bundled data snapshots that go stale (landmarks, cities, cameras...) are refreshed in a background process.
     refreshing = create_task(refresh.schedule())
     try:
-        yield
+        async with mcp.serving():
+            yield
     finally:
         warming.cancel()
         refreshing.cancel()
@@ -85,3 +86,5 @@ app.include_router(pages.router)
 app.include_router(tiles3d.router)
 app.include_router(clouds.router)
 app.include_router(history.router)
+app.include_router(mcp.router)
+app.add_route("/mcp", mcp.tools, include_in_schema=False)
