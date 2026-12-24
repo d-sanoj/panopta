@@ -129,7 +129,7 @@ body.layout-new {
   --sheen: linear-gradient(135deg, #ffffff2b 0%, #ffffff0a 38%, transparent 55%, #ffffff10 100%);
   --frost: blur(5px) saturate(165%) brightness(.92);
 }
-.layout-new :is(.side-a, .topbar, .workspace-dock, .workspace-focus, .connect-more, .drawer, .statusbar,
+.layout-new :is(.side-a, .topbar, .workspace-dock, .connect-more, .drawer, .statusbar,
   .side-a-menu, .nav-controls, #panels > section, .flight-hud, .clock-bar, .ais-player, .radio-tuner) {
   background: var(--sheen), var(--glass);
   border: 1px solid var(--rim);
@@ -151,9 +151,10 @@ body.layout-new {
 }
 .layout-new .statusbar { left: auto; right: 74px; top: 25px; bottom: auto; height: 40px; gap: 12px; font-size: 11px; }
 .layout-new .credits-box[open] #credits { bottom: auto; top: 50px; width: min(520px, 70vw); }
-.layout-new .workspace-focus { display: grid; place-items: center; position: fixed; top: 12px; right: 20px;
-  width: 42px; height: 42px; cursor: pointer; z-index: 24; }
-.layout-new .workspace-focus[aria-pressed="true"] { opacity: .6; color: var(--accent); }
+/* Clean view leaves only its own button, in the corner. */
+body.layout-new > .workspace-focus { display: grid; place-items: center; position: fixed; top: 12px; right: 20px;
+  width: 42px; height: 42px; cursor: pointer; z-index: 24; border-radius: 50%; opacity: .6; color: var(--accent);
+  background: var(--sheen), var(--glass); border: 1px solid var(--rim); backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost); }
 .layout-new .workspace-dock {
   display: flex; gap: 2px; padding: 6px; position: fixed; z-index: 26;
   left: 50%; translate: -50% 0; bottom: 21px; border-radius: 34px;
@@ -322,8 +323,7 @@ body.layout-new .bottom-row > .nav-controls .nav-tilt-panel { left: auto; right:
 /* The top row: every pill 42 px tall and 8 px from the next, as at the foot. The clock's width changes with what it
    shows, so the page measures the right-hand group and the bar ends 8 px before it (--top-end). */
 body.layout-new { --top-end: 270px; }
-.layout-new #viewer ~ .statusbar { right: 70px; top: 12px; }
-.layout-new .workspace-focus { top: 12px; right: 20px; }
+.layout-new #viewer ~ .statusbar { right: 20px; top: 12px; }
 
 /* Section headers in the layer list: a quiet glass band, opaque enough to hide the rows that scroll under it. */
 .layout-new .side-a-sub {

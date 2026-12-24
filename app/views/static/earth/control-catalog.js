@@ -239,6 +239,7 @@ export const CONTROLS = [
     { id: "connect.open", input: "press", does: "Show the prompt that connects an MCP client to this map", self: true },
     { id: "connect.copy", input: "press", does: "Copy the prompt that connects an MCP client", self: true },
     { id: "connect.read", input: "press", does: "Show the prompt", self: true },
+    { id: "connect.addon", input: "press", does: "Add Panopta to the Claude app", self: true },
     { id: "connect.renew", input: "press", does: "Get a new prompt", self: true },
     { id: "connect.stop", input: "press", does: "Disconnect the MCP client", self: true },
     { id: "connect.drawing", input: "press", does: "Show or hide the list of what the MCP client drew", self: true },
@@ -249,6 +250,8 @@ export const CONTROLS = [
   ...area("app", [
     { id: "app.share", input: "press", does: "Copy a link to this view" },
     { id: "app.language", input: "choose", does: "Change the interface language" },
+    { id: "map.clear", input: "press", does: "Take everything off the map: drawings, results, pins, the route and every layer" },
+    { id: "app.undo-clear", input: "press", does: "Put back what Clean map took off" },
     { id: "app.clean", input: "press", does: "Toggle clean view" },
     { id: "app.credits", input: "press", does: "Show the data credits" },
     { id: "shortcuts.close", input: "press", does: "Close the keyboard shortcuts" },

@@ -13,6 +13,7 @@ import { createSmartLayers } from "./smart.js";
 import { createGeoImport } from "./geoimport.js";
 import { createAisReplay } from "./aisreplay.js";
 import { createShortcuts } from "./shortcuts.js";
+import { createClear } from "./clear.js";
 import { createWorldClock, createClockUI } from "./clock.js";
 import { createHistory } from "./history.js";
 import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
@@ -284,6 +285,9 @@ async function boot() {
   const ringGround = new Cesium.Cartographic(), ringSpot = new Cesium.Cartesian3();
   function ringPosition() {
     const { kind, key, layer, feature } = ring.target;
+    // Something a connected app drew may be in no layer that is on: the drawing knows where it is.
+    const drawnAt = ring.target.spot && (kind === "aircraft" || kind === "satellite") ? ring.target.spot() : null;
+    if (drawnAt) return Number.isFinite(drawnAt.lon) ? Cesium.Cartesian3.fromDegrees(drawnAt.lon, drawnAt.lat, drawnAt.height || 0, undefined, ringSpot) : null;
     if (kind === "aircraft") return air.positionOf(key, true, layer.id);
     if (kind === "satellite") return space.positionOf(feature, true);
     if (kind === "sky") return sky.positionOf(feature.sky);
@@ -294,6 +298,7 @@ async function boot() {
       ring.icon = drawn ? layers.iconOf(layer.id, feature) : null;
     }
     if (ring.icon) return ring.icon._clampedPosition ?? ring.icon.position;
+    if (ring.target.spot) { const now = ring.target.spot(); return now && Number.isFinite(now.lon) ? Cesium.Cartesian3.fromDegrees(now.lon, now.lat, now.height || 0, undefined, ringSpot) : null; }
     // No icon of its own (inside a cluster, or a heat map): the ground at its coordinates.
     if (feature.geometry?.type !== "Point") return null;
     Cesium.Cartographic.fromDegrees(...feature.geometry.coordinates.slice(0, 2), 0, ringGround);
@@ -550,7 +555,8 @@ async function boot() {
     space.stopRide();
     if (target.kind === "satellite") void space.showOrbit(target.feature);
     else space.clearOrbit();
-    if (target.kind === "aircraft") void air.showSelectedPath(target.feature, target.layer.id);
+    control.visuals.select(target.card ?? null);
+    if (target.kind === "aircraft") void air.showSelectedPath(target.feature, target.layer.id, target.spot);
     else air.clearSelectedPath();
     viewshed.clear();
     const isCamera = target.layer.category === "Cameras" && target.feature.geometry?.type === "Point";
@@ -566,10 +572,26 @@ async function boot() {
     if (target.addressPoint) void showBuildingAddress(target);
   }
 
+  /** Something a connected app drew, as the thing it stands for. Its card and actions are the ones it has anywhere else. */
+  function drawnTarget(found) {
+    if (!found) return null;
+    if (found.facts) {
+      const at = found.spot();
+      return { kind: "feature", layer: { name: found.visual.title, category: "Drawing", color: "#f2c14d", drawn: true }, feature: { type: "Feature", geometry: at ? { type: "Point", coordinates: [at.lon, at.lat] } : null, properties: found.facts }, spot: at ? found.spot : null };
+    }
+    const { item, card, spot } = found, { feature } = item, point = feature?.geometry?.type === "Point", p = feature?.properties;
+    if (!p) return null;
+    const layer = layers.catalog.find((entry) => entry.id === item.layer) ?? { id: item.layer, name: found.visual.title, drawn: true };
+    const kind = point && p["ICAO address"] && AIR_LAYERS.has(layer.id) ? "aircraft" : point && p["NORAD ID"] != null ? "satellite" : "feature";
+    return { kind, layer, feature, card, key: kind === "aircraft" ? String(p["ICAO address"]) : keyOfFeature(feature), spot: point ? spot : null };
+  }
+  let clicks = 0;
   const handler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
-  handler.setInputAction((click) => {
+  handler.setInputAction(async (click) => {
+    const mine = ++clicks, drawn = control.visuals.size ? await control.visuals.pick(click.position.x, click.position.y) : {};
+    if (mine !== clicks) return; // clicked again meanwhile
     // A forgiving 15-pixel pick box: aircraft and satellites are small and moving.
-    let target = resolve(scene.pick(click.position, 15, 15), click.position) ?? whereabouts.markAt(click.position);
+    let target = drawnTarget(drawn.exact) ?? resolve(scene.pick(click.position, 15, 15), click.position) ?? whereabouts.markAt(click.position) ?? drawnTarget(drawn.broad);
     if (!target && buildings.active) {
       // The imagery can show a mapped building before its mesh is visible.
       const ray = viewer.camera.getPickRay(click.position);
@@ -599,15 +621,16 @@ async function boot() {
     if (dragging || scene.canvas.classList.contains("street-camera")) return;
     hoverAt = move.endPosition;
     clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(() => {
-      const target = resolve(scene.pick(hoverAt, 11, 11)) ?? whereabouts.markAt(hoverAt);
+    hoverTimer = setTimeout(async () => {
+      const at = hoverAt, target = resolve(scene.pick(at, 11, 11)) ?? whereabouts.markAt(at) ?? (control.visuals.size ? Object.values(await control.visuals.pick(at.x, at.y)).find(Boolean) : null);
+      if (at !== hoverAt) return;
       scene.canvas.style.cursor = target ? "pointer" : "";
     }, 90);
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
   document.addEventListener("earth:deselect", () => {
     addressLookup?.abort();
-    selected = null; clearRing(); space.clearOrbit(); air.clearSelectedPath(); viewshed.clear(); transitTrail.stop(); nav.focus = null;
+    selected = null; control.visuals.select(null); clearRing(); space.clearOrbit(); air.clearSelectedPath(); viewshed.clear(); transitTrail.stop(); nav.focus = null;
   });
   document.addEventListener("earth:layeroff", (event) => {
     if (info.current?.layerId === event.detail.id) info.close();
@@ -641,6 +664,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
   control.attach({ clock, clockUI });
   const shortcuts = createShortcuts({ earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
+  createClear({ control, layers, nav, info, workspace: control.workspace });
   // Handy from the browser console while developing.
   window.earth = { get ring() { return ring; }, earth, layers, whereabouts, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }

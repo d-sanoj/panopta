@@ -80,10 +80,12 @@ export function createPlacemarks(earth) {
     return entry;
   }
 
+  /** Takes every pin away, and gives them so that they can be marked again. */
   function clear() {
-    marks.length = 0;
+    const had = marks.splice(0);
     layer.replaceChildren();
     notify();
+    return had;
   }
 
   scene.postRender.addEventListener(() => {

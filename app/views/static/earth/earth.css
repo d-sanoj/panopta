@@ -93,6 +93,8 @@ a:hover, a:focus-visible { color: var(--accent); }
 .splash-step { color: var(--muted); margin: 0; font-size: 12px; letter-spacing: 0.02em; }
 .splash.is-error .splash-step { color: var(--bad); }
 
+/* What a connected AI app's own code draws (visuals.js): over the globe, under everything the person works with. */
+.visual-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 7; pointer-events: none; }
 .place-mark-layer { position: fixed; inset: 0; z-index: 11; pointer-events: none; overflow: hidden; }
 .place-mark { position: absolute; left: 0; top: 0; color: var(--text); }
 .place-mark-pin { position: absolute; left: -8px; bottom: 2px; width: 16px; height: 16px;
@@ -379,21 +381,23 @@ body.is-following .info-panel { display: none; }
 .toasts { position: fixed; bottom: calc(var(--status) + 14px); left: 50%; transform: translateX(-50%); z-index: 40; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
 .toast { margin: 0; padding: 8px 14px; border-radius: 10px; background: var(--glass-strong); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow) 40%, transparent); font-size: 13px; animation: rise 0.2s ease; transition: opacity 0.4s; max-width: 70vw; }
 .toast.is-out { opacity: 0; }
+.toast-action { margin-left: 10px; padding: 2px 10px; border: 0; border-radius: 12px; background: var(--accent); color: #241c11; font: inherit; font-weight: 650; cursor: pointer; pointer-events: auto; }
 .flight-hud-route small { margin-left: 10px; }
 
 /* Connect through MCP: a yellow pill in a glass one, as the logo is. The glass is liquid: the choices drip out of it like
    a tear, and the yellow stays where it is. While it moves, the glass, the drop and the neck between them are one shape
    (liquid.js) that stands in for the ::before here. */
-.mcp { position: relative; flex: none; isolation: isolate; box-sizing: border-box; display: flex; align-items: center; height: 42px; padding: 0 4px; border-radius: 21px; box-shadow: 0 10px 32px #0004; }
-.mcp::before { content: ""; position: absolute; z-index: -2; inset: 0; border: 1px solid var(--rim); border-top-color: #ffffff70; border-radius: inherit; background: var(--sheen), var(--glass);
+.mcp, .clear { position: relative; flex: none; isolation: isolate; box-sizing: border-box; display: flex; align-items: center; height: 42px; padding: 0 4px; border-radius: 21px; box-shadow: 0 10px 32px #0004; }
+.mcp::before, .clear::before { content: ""; position: absolute; z-index: -2; inset: 0; border: 1px solid var(--rim); border-top-color: #ffffff70; border-radius: inherit; background: var(--sheen), var(--glass);
   box-shadow: inset 0 1px 0 #ffffff45, inset 0 -1px 0 #ffffff12, inset 0 0 18px #ffffff08; backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost); }
 .mcp.is-liquid::before { visibility: hidden; }
 .connect-frost { position: absolute; z-index: -2; top: -12px; left: 50%; width: 640px; height: 150px; margin-left: -320px; pointer-events: none; backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost); }
 .mcp:not(.is-liquid) .connect-frost { display: none; }
-@media (prefers-reduced-transparency: reduce) { .mcp::before { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; } .connect-frost { display: none; } }
+@media (prefers-reduced-transparency: reduce) { .mcp::before, .clear::before { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; } .connect-frost { display: none; } }
 .connect-liquid { position: absolute; z-index: -1; top: -12px; left: 50%; width: 640px; height: 150px; margin-left: -320px; pointer-events: none; } /* as SIZE in liquid.js */
 .connect-button { display: flex; align-items: center; gap: 6px; height: 34px; padding: 1px 13px 0 12px; border: 0; border-radius: 17px;
   background: var(--accent); color: #241c11; font-size: 13px; font-weight: 650; letter-spacing: 0.03em; cursor: pointer; } /* the size of Copy prompt */
+.clear-button { padding: 1px 14px 0; white-space: nowrap; }
 .connect-button:focus-visible { outline: 2px solid #241c11; outline-offset: -4px; }
 .mcp-logo { flex: none; overflow: visible; position: relative; top: -0.6px; } /* as high as the capitals beside it, and level with them */
 .connect-button.is-connected[aria-expanded="false"] { box-shadow: 0 0 0 2px var(--good); transition: box-shadow 0.25s 0.5s; }
@@ -434,6 +438,7 @@ html[dir="rtl"] .connect { left: 0; margin-left: 0; justify-items: end; }
 .connect-more > :empty { display: none; }
 .connect-problem { margin: 0; color: var(--text); }
 .connect-prompt { margin: 0; font: 11px/1.6 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; direction: ltr; text-align: left; }
+.connect-how { margin: 2px 0 0; color: var(--muted); }
 .connect-more .button { justify-self: start; margin: 0; }
 /* The app's steps as they run: one line each, marked waiting, running, done or failed. */
 .connect-steps { max-height: 72px; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: none; list-style: none; color: var(--muted); font-size: 12px; }
@@ -738,4 +743,3 @@ body.is-gizmo-drag, body.is-gizmo-drag canvas { cursor: grabbing !important; }
 .nav-walk .button { flex: 1; padding-inline: 5px; min-height: 34px; touch-action: none; }
 canvas.street-camera { cursor: grab !important; touch-action: none; }
 canvas.street-camera:active { cursor: grabbing !important; }
-.workspace-focus { display: none; }

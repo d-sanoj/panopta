@@ -434,12 +434,20 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
   const labels = el("button", { "data-control": "view.labels", type: "button", class: "nav-button nav-view nav-labels", title: "Show or hide globe labels",
     "aria-label": "Map labels", "aria-pressed": String(earth.placeNames), onclick: () => onLabels(!earth.placeNames) }, "Labels");
   document.addEventListener("earth:labels", () => labels.setAttribute("aria-pressed", String(earth.placeNames)));
+  // The Earth as it fills the view, and small as it looks from beyond the satellites.
+  const circle = (radius) => {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg"), shape = document.createElementNS(icon.namespaceURI, "circle");
+    for (const [key, value] of Object.entries({ viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 1.7, "aria-hidden": "true" })) icon.setAttribute(key, value);
+    for (const [key, value] of Object.entries({ cx: 12, cy: 12, r: radius })) shape.setAttribute(key, value);
+    icon.append(shape);
+    return icon;
+  };
   const controls = el("div", { class: "nav-controls", role: "group", "aria-label": "Map controls" },
     compass, topDown, tilted, tiltButton, map, labels, orbit,
     el("button", { "data-control": "view.zoom-in", type: "button", class: "nav-button", title: "Zoom in", "aria-label": "Zoom in", onclick: zoomIn }, "+"),
     el("button", { "data-control": "view.zoom-out", type: "button", class: "nav-button", title: "Zoom out", "aria-label": "Zoom out", onclick: zoomOut }, "−"),
-    el("button", { "data-control": "view.whole-earth", type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, "◯"),
-    el("button", { "data-control": "view.all-satellites", type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, "✦"), tiltPanel);
+    el("button", { "data-control": "view.whole-earth", type: "button", class: "nav-button", title: "Whole Earth", "aria-label": "Whole Earth", onclick: wholeEarth }, circle(7.5)),
+    el("button", { "data-control": "view.all-satellites", type: "button", class: "nav-button", title: "Out past the satellites: see every orbit at once", "aria-label": "Zoom out to see all satellites", onclick: wholeSky }, circle(3.5)), tiltPanel);
   // Keep the captions and accessible names alongside the compact icons.
   for (const [button, path] of [
     [tiltButton, "M3 18h18L18 6H6z M5 13h14 M12 6v12"],
@@ -492,14 +500,17 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
     return 6371 * Math.acos(Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl)));
   };
 
+  /** Takes the route away. The answer draws it again without moving the camera; null when there was none. */
   function clearRoute() {
+    const had = route;
     stopDrive();
     if (route?.source) viewer.dataSources.remove(route.source, true);
     route = null;
     paintSteps();
+    return had && (() => drawRoute(had.from, had.to, had.data, had.mode, false));
   }
 
-  function drawRoute(from, to, data, mode) {
+  function drawRoute(from, to, data, mode, go = true) {
     clearRoute();
     const source = new Cesium.CustomDataSource("route");
     const coordinates = data.geometry.coordinates;
@@ -526,6 +537,7 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
     }
     viewer.dataSources.add(source);
     route = { source, data, from, to, mode, positions: coordinates };
+    if (!go) { scene.requestRender(); paintSteps(); return; }
     const lons = coordinates.map((c) => c[0]), lats = coordinates.map((c) => c[1]);
     const pad = Math.max(0.004, (Math.max(...lats) - Math.min(...lats)) * 0.15);
     // Leave room on the left for the open panel so both ends of the route stay in sight.

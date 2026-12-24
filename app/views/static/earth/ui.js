@@ -23,9 +23,10 @@ function el(tag, attrs = {}, ...children) {
 
 // --- Toasts ------------------------------------------------------------------------------------
 const toastBox = document.querySelector("#toasts");
-export function say(message, { ttl = 4200 } = {}) {
+export function say(message, { ttl = 4200, action = null } = {}) {
   if (!message) return;
   const node = el("p", { class: "toast", role: "status" }, message);
+  if (action) node.append(el("button", { "data-control": "app.undo-clear", type: "button", class: "toast-action", onclick: () => { node.remove(); action.run(); } }, action.label));
   toastBox.append(node);
   while (toastBox.children.length > 3) toastBox.firstElementChild.remove();
   setTimeout(() => { node.classList.add("is-out"); setTimeout(() => node.remove(), 400); }, ttl);
