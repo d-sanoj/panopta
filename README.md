@@ -15,8 +15,9 @@ Open [the globe](http://127.0.0.1:4173) or [the interactive API docs](http://127
 
 ### Connect through MCP
 
-Press the yellow MCP button beside the search bar, then **Copy prompt**, and paste it into an MCP client that has
-Panopta's [MCP server](#mcp-server), such as Claude Code. It can then search every layer, draw on the map and work its
+Press the yellow MCP button beside the search bar, then **Copy prompt**, and paste it into an AI app on this computer, such
+as Claude Code. Nothing has to be set up: an app without Panopta's tools connects from its terminal. For a chat that has no
+terminal, press the arrow beside **Copy prompt** and add Panopta to the Claude app once. The app can then search every layer, draw on the map and work its
 switches for half an hour. Panopta has no assistant of its own and contacts no AI service. [How it works](docs/CONNECT-THROUGH-MCP.md).
 
 ## The globe
@@ -34,7 +35,7 @@ The app lives in `app/views/static/earth/` and uses the backend's API for every 
 - **Recent imagery** (⧗, top of the panel). Every satellite pass over the view in the last 30 days, newest first, as picture cards with date, satellite, resolution, cloud cover and how much of the view it covers: Sentinel-2 at 10 m ([Element 84 Earth Search](https://earth-search.aws.element84.com/v1), rendered into tiles by this server from each scene's true-colour COG on AWS Open Data with [rio-tiler](https://github.com/cogeotiff/rio-tiler)), NASA HLS Sentinel-2 and Landsat 8/9 at 30 m (found in NASA CMR, drawn from NASA GIBS) and VIIRS at 250 m (daily). It starts on the newest clear image at the finest detail; filter by cloud (≤50/20/10%) and resolution, click a card to drape it, or press A to swipe it against another. All keyless (`GET /api/v1/imagery/latest?bbox=w,s,e,n`).
 - **Imagery time machine** (⧗). Esri Wayback (every release since 2014), yearly Sentinel-2 mosaics, NASA HLS (30 m) and VIIRS daily imagery. A before/after swipe divider compares any two of them. Planet monthly basemaps and Sentinel Hub band combinations and radar appear when their keys are set.
 - **Directions** (➤). Driving, cycling and walking routes with turn-by-turn steps, or a flight arc for long trips, and a camera that can fly the route.
-- **Connected MCP client**. Ask in your own MCP client: "show satellites over the USA", "mark the top two earthquakes", "flights over India and Pakistan in different colors", "put a volcano symbol on the five tallest volcanoes", "loop the radar". It searches every layer, shows exactly what matched, and draws any mark, line, area or symbol. Your view moves only when you ask for it. [How it works](docs/CONNECT-THROUGH-MCP.md).
+- **Connected MCP client**. Ask in your own MCP client: "show satellites over the USA", "mark the top two earthquakes", "all flights from India to Japan, also with a layover", "the 2023 earthquake in Turkey and the area it shook", "hurricane Milton", "loop the radar". It searches every layer and draws the answer with code of its own; click anything in it for its details, and press **Clean map** to take everything away. Your view moves only when you ask for it. [How it works](docs/CONNECT-THROUGH-MCP.md).
 - **Optics.** Night vision, thermal, CRT and black-and-white post-processing.
 - **API keys panel** (⚿). Lists every optional key, whether it is set, its tier (free, metered or paid), what it unlocks and where to get it (`GET /api/v1/keys`; values never leave the server).
 
@@ -58,14 +59,8 @@ The renderer is [CesiumJS](https://cesium.com/platform/cesiumjs/) (Apache-2.0), 
 
 ## MCP server
 
-Agents can use the globe through MCP. With the web app running:
-
-```sh
-uv run python -m app.mcp_server
-```
-
-It speaks stdio; `--http 4174` serves the same tools at `http://127.0.0.1:4174/mcp`, for this computer only. There are
-59 tools. A country or state is searched inside its border, and an answer says when its source does not cover the area:
+Agents can use the globe through MCP. The web app serves it at `http://127.0.0.1:4173/mcp`, for this computer only, so
+nothing else has to run. There are 61 tools. A country or state is searched inside its border, and an answer says when its source does not cover the area:
 
 - **Any layer:** `query_layer` (filter, rank, count, follow up), `describe_layer`, `run_workflow` (compare places,
   what is near events, an area brief), `select_region`, `select_radius`, `select_areas`, `read_selection`, `list_capabilities`.
@@ -85,13 +80,16 @@ It speaks stdio; `--http 4174` serves the same tools at `http://127.0.0.1:4174/m
 - **Globe:** `list_layers`, `get_layer_features`, `add_annotation`, `add_drawing`, `remove_annotation`,
   `clear_annotations`, `show_in_panopta` (a link to a view), `provider_status`.
 
-Pins and drawings it adds appear on every open globe. For Claude Code, register it with:
+Pins and drawings it adds appear on every open globe. For Claude Code, register it once, for every folder:
 
 ```sh
-claude mcp add panopta -- uv run --directory /path/to/panopta python -m app.mcp_server
+claude mcp add --scope user --transport http panopta http://127.0.0.1:4173/mcp
 ```
 
-Set `GLOBE_URL` if the app is not on `http://127.0.0.1:4173`, and `ANNOTATIONS_TOKEN` on both sides to require a token for writing pins.
+The Claude app takes the add-on at `http://127.0.0.1:4173/api/v1/connect/panopta.mcpb`: open the file and press Install. A client
+that starts its own server runs `uv run --directory /path/to/panopta python -m app.mcp_server` (stdio, or `--http 4174`).
+
+For that separate server, set `GLOBE_URL` if the app is not on `http://127.0.0.1:4173`, and `ANNOTATIONS_TOKEN` on both sides to require a token for writing pins.
 
 ## Docker
 

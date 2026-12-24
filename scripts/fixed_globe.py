@@ -246,10 +246,10 @@ WATCH = """() => {
 }"""
 STATE = """() => {
   const { layers, earth, air, info, control } = window.earth, camera = earth.viewer.camera.positionCartographic;
-  const drawings = control.canvas.list().map(({ id }) => control.canvas.get(id)), markers = drawings.flatMap((drawing) => drawing.markers);
+  const drawings = control.visuals.list().map(({ id }) => control.visuals.get(id));
   return { peak: window.peak, on: Object.fromEntries(layers.active().filter((st) => st.layer.mode === "data").map((st) => [st.layer.id, (st.features ?? []).map((row) => row.properties.title)])),
     camera: [camera.longitude * 57.29578, camera.latitude * 57.29578, camera.height / 1000].map((value) => +value.toFixed(3)),
-    marks: drawings.map((drawing) => drawing.title), marked: markers.map((mark) => mark.item?.title ?? null), spots: markers.map((mark) => [mark.lon, mark.lat]),
+    marks: drawings.map((drawing) => drawing.title), marked: drawings.flatMap((drawing) => drawing.groups.flatMap((group) => group.rows.map((row) => row.text))),
     opacity: layers.state("world-radar")?.selected ? layers.opacityOf("world-radar") : null,
     following: air.following?.key ?? null, lit: layers.spotlight?.label ?? null, card: info.current?.feature?.properties?.title ?? null,
     sea: document.querySelector('[data-control="globe.seafloor"]')?.checked ?? null, fps: document.querySelector('[data-control="globe.frame-rate"]')?.checked ?? null,

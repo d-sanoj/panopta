@@ -208,6 +208,10 @@ Traps found this round:
 - **The built-in assistant was removed on December 22** (chat, voice, the local and cloud models, their keys and the
   sandbox for code they wrote). Any MCP client connects instead and has the same tools; the yellow MCP button
   shows the prompt. See [Connecting through MCP](CONNECT-THROUGH-MCP.md). `tests/test_removed_assistant.py` keeps it out.
+- **A connected app writes its own visuals (December 24, the owner's choice).** `draw` and `show_results` are gone; `run_code` runs
+  its JavaScript in a sandbox. It is asked to start one specialist per kind of data (`services/specialists.py`), on a model it picks.
+  It can ask for one event or journey in layers (`flight_paths.py`, `quakes.py`, `disasters.py`, `weather_field.py`) and look at a picture of its work
+  (`see_globe`). What it draws opens detail cards. **Clean map** (`clear.js`) empties the map, with an undo; clean view moved to the map controls.
 - **Buildings** stand on the drawn ground (`building-ground.js`), heights come from data before guesses
   (`estimateHeights` in `building-mesh.js`), and the destination's buildings are prepared during a flight.
 - **Layout:** desktop only; glass pill rows at the top and bottom edges, one search bar with the MCP pill,
@@ -269,7 +273,8 @@ app/services/feeds/        one module per family of upstream feeds; http.py = Fe
 app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
                            ephemeris (Astronomy Engine), buildings (OSM roofs), keys (key registry)
 app/data/                  bundled data: cities, airports, camera packs, infrastructure, transit sources
-app/mcp_server.py          MCP server over stdio or local HTTP, 59 tools, all on the shared capabilities
+app/mcp_server.py          MCP server, 61 tools, all on the shared capabilities; served by the web app at /mcp, or alone over stdio or HTTP
+app/controllers/mcp.py     /mcp and the add-on for the Claude app (services/addon.py, data/addon/); this computer only
 app/services/map_tools.py  the tools and actions of an open map, as a connected app is told them; lookup.py (names), geography.py (outlines)
 app/services/capabilities.py  one registry of abilities for MCP and the app; live.py shares an open map
 app/services/tracks.py     vessel trails recorded from the AIS layers (for get_vessel_track)
@@ -291,7 +296,8 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
   scenes.js (share links, orbit), optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
   boot.js       boot stages on the splash (timings in window.earth.boot)
-  map-tools.js  the 12 tools; globe-results.js (exact rows on the globe), canvas.js (anything drawn),
+  map-tools.js  the 16 tools; globe-results.js (results kept, followed and watched), visuals.js (runs an app's own code),
+                visual-sandbox.js (the worker it runs in), label-places.js (labels that do not overlap),
                 dispatch.js and control-operator.js (named actions and controls)
   sonar.js, relief.js, adsb.js + sdr.js + sdr.worker.js (browser SDR)
 ```

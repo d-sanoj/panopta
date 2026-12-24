@@ -14,9 +14,11 @@ import json
 import time
 import os
 import re
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -462,6 +464,20 @@ def tell(page, *calls):
       }
       return out;
     }""", [list(call) for call in calls])
+
+
+# A visual a connected app might write: a dot for every row, in the color given, that says which rows it had.
+DOTS = """const rows = await map.rows("%s");
+map.frame(({ ctx, project }) => {
+  for (const row of rows) { const at = project(row.lon, row.lat); if (!at.front) continue;
+    ctx.beginPath(); ctx.arc(at.x, at.y, 7, 0, 7); ctx.fillStyle = "%s"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#000"; ctx.stroke(); }
+});
+return rows.map((row) => row.title);"""
+
+
+def dots(result, title, color="orange", **more):
+    """The call that draws a result with DOTS."""
+    return "run_code", {"title": title, "code": DOTS % (result, color), "legend": [{"meaning": title, "color": color, "result": result}], **more}
 
 
 STILL = """() => { const c = window.earth.earth.viewer.camera.positionWC, now = [c.x, c.y, c.z].map(Math.round).join(), t = performance.now();
@@ -4603,18 +4619,15 @@ def what_an_app_adds_comes_off_again(base, page, ctx):
             page.locator("#splash").wait_for(state="detached", timeout=40000)
             page.evaluate("() => { window.earth.connect.open(); window.earth.layers.setLayer('airports', true); }")
             page.wait_for_function("() => window.earth.layers.state('airports').features?.length === 4", timeout=20000)
-            told = tell(page, ("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}], "rank": {"by": "magnitude", "top": 2}}), ("show_results", {"results": ["$1"]}),
-                        ("draw", {"title": "Strongest", "marks": [{"type": "marker", "at": ["$1#1"], "color": "orange", "meaning": "The strongest", "label": "M{magnitude}"}]}),
-                        ("draw", {"title": "50 km around", "marks": [{"type": "circle", "at": ["$1#1"], "radius_km": 50, "color": "orange", "meaning": "50 km around it"}]}))
+            told = tell(page, ("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}], "rank": {"by": "magnitude", "top": 2}}), dots("$1", "Strongest"), dots("$1", "Again", "red"))
             state = page.evaluate(STATE)
-            assert len(state["on"]["earthquakes"]) == 2 and state["marks"] == ["Strongest", "50 km around"], (state["marks"], told)
+            assert len(told[1]["returned"]) == 2 and state["marks"] == ["Strongest", "Again"], (state["marks"], told)
+            assert len(state["on"]["airports"]) == 4 and "earthquakes" not in state["on"], "a drawing left the person's own layers alone"
             tell(page, ("remove", {"what": "last_change"}))
             assert page.evaluate(STATE)["marks"] == ["Strongest"], "only the last change goes"
             tell(page, ("remove", {"what": "drawings"}), ("remove", {"what": "results"}))
-            # The person's own layer was set aside for the results, and is read again when they go.
-            page.wait_for_function("() => window.earth.layers.state('airports').features?.length === 4", timeout=10000)
             state = page.evaluate(STATE)
-            assert not state["marks"] and "earthquakes" not in state["on"] and len(state["on"]["airports"]) == 4, state
+            assert not state["marks"] and len(state["on"]["airports"]) == 4 and page.locator(".visual-canvas").count() == 0, state
             page.evaluate("() => window.earth.layers.setLayer('airports', false)")
         page.goto(f"{base}/?c=31,-99,5,0,0#selection={key}", wait_until="domcontentloaded")
         page.wait_for_function("window.earth?.results.current?.items.length === 130")
@@ -4629,40 +4642,48 @@ def what_an_app_adds_comes_off_again(base, page, ctx):
 
 @check
 def two_countries_are_one_answer(base, page, ctx):
-    """"Flights in India and Japan only", on a world whose aircraft are known: both countries together, nothing else, never
-    one after the other, then each in its own colour, one taken away and put back, and a search inside what was found."""
+    """"Flights in India and Japan", on a world whose aircraft are known: both countries in one drawing the app wrote, each in
+    its own colour, no layer of Panopta's switched on, then one replaced and put back, and a search inside what was found."""
     from fixed_globe import ROWS, STATE, WATCH, FixedGlobe, titles
     india, japan, france = (sorted(titles("flights", name)) for name in ("India", "Japan", "France"))
-    colors = """() => { const { layers } = window.earth, out = {}; for (const row of layers.features('flights')) {
-      const tint = layers.tintOf('flights', `icao_address:${row.properties['ICAO address'].toLowerCase()}`) ?? 'none';
-      (out[tint] ??= []).push(row.properties.title); } for (const list of Object.values(out)) list.sort(); return out; }"""
+    code = """const groups = [[await map.rows("$1"), "#2ecc71"], [await map.rows("$2"), "#3b82f6"]];
+map.frame(({ ctx, project }) => { for (const [rows, color] of groups) for (const row of rows) {
+  const at = project(row.lon, row.lat, row.height); if (!at.front) continue;
+  ctx.fillStyle = color; ctx.strokeStyle = "#000"; ctx.beginPath(); ctx.arc(at.x, at.y, 6, 0, 7); ctx.fill(); ctx.stroke(); } });
+return groups.map(([rows]) => rows.map((row) => row.title).sort());"""
+    # The colours on the canvas, counted where nothing is mixed.
+    painted = """() => { const canvas = document.querySelector(".visual-canvas"), copy = new OffscreenCanvas(canvas.width, canvas.height), ctx = copy.getContext("2d"); ctx.drawImage(canvas, 0, 0);
+      const { data } = ctx.getImageData(0, 0, copy.width, copy.height), seen = { green: 0, blue: 0 };
+      for (let i = 0; i < data.length; i += 4) { if (data[i + 3] < 250) continue; if (data[i] === 46 && data[i + 1] === 204) seen.green++; if (data[i] === 59 && data[i + 1] === 130) seen.blue++; } return seen; }"""
     with FixedGlobe(page) as fixed:
-        page.goto(f"{base}/?buildings=0&c=40,-100,6,0,0", wait_until="domcontentloaded")
+        page.goto(f"{base}/?buildings=0&c=28,105,2,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
         page.evaluate("() => window.earth.connect.open()")
         page.evaluate(WATCH)
         both = {"layer": "flights", "areas": [{"place": "India"}, {"place": "Japan"}]}
-        found, shown = tell(page, ("query_data", both), ("show_results", {"results": ["$1"]}))
+        found, = tell(page, ("query_data", both))
+        assert {area["name"]: area["matched"] for area in found["areas"]} == {"India": len(india), "Japan": len(japan)}, found
+        one = lambda place, **more: ("query_data", {"layer": "flights", "areas": [{"place": place}], **more})
+        legend = [{"meaning": "Over India", "color": "#2ecc71", "result": "$1"}, {"meaning": "Over Japan", "color": "#3b82f6", "result": "$2"}]
+        in_india, in_japan, drawn = tell(page, one("India"), one("Japan"), ("run_code", {"title": "India and Japan", "code": code, "legend": legend}))
         state = page.evaluate(STATE)
-        assert sorted(state["on"]["flights"]) == sorted(india + japan) and state["peak"] == {"flights": len(india + japan)}, (shown, state["peak"])
-        assert {area["name"]: area["matched"] for area in found["areas"]} == {"India": len(india), "Japan": len(japan)} and not state["marks"], found
-        assert page.evaluate("() => window.earth.layers.held('flights').length") == len(india + japan), "what the renderer holds"
+        assert drawn["returned"] == [india, japan] and not state["on"] and not state["peak"], (drawn, state["peak"])
         page.wait_for_timeout(600)
         page.screenshot(path=str(OUT / "two-countries.jpg"), type="jpeg", quality=85)
-        one = lambda place, **more: ("query_data", {"layer": "flights", "areas": [{"place": place}], **more})
-        in_india, in_japan, *_ = tell(page, one("India"), one("Japan"), ("show_results", {"results": ["$1"], "color": "green"}), ("show_results", {"results": ["$2"], "color": "blue", "keep_others": True}))
-        painted = page.evaluate(colors)
-        assert painted == {"green": india, "blue": japan}, painted
-        page.wait_for_timeout(600)
-        page.screenshot(path=str(OUT / "two-countries-colours.jpg"), type="jpeg", quality=85)
-        tell(page, ("remove", {"what": in_japan["result"]}))
-        assert sorted(page.evaluate(STATE)["on"]["flights"]) == india
+        seen = page.evaluate(painted)
+        assert seen["green"] > 500 and seen["blue"] > 100, seen
+        # Another drawing in its place, and the earlier one back.
+        tell(page, dots(in_india["result"], "India alone", "#2ecc71", replace=drawn["drawing"]))
+        page.wait_for_timeout(400)
+        assert page.evaluate(STATE)["marks"] == ["India alone"] and page.evaluate(painted)["blue"] == 0
         tell(page, ("remove", {"what": "last_change"}))
-        assert sorted(page.evaluate(STATE)["on"]["flights"]) == sorted(india + japan) and page.evaluate(colors) == painted
-        # A search inside an earlier result, shown in its place.
+        page.wait_for_function("() => window.earth.control.visuals.list().some((one) => one.title === 'India and Japan')", timeout=10000)
+        page.wait_for_timeout(600)
+        assert page.evaluate(STATE)["marks"] == ["India and Japan"] and page.evaluate(painted)["blue"] == seen["blue"]
+        # A search inside an earlier result.
         high = sorted(one["properties"]["title"] for one in ROWS["flights"] if one["properties"]["title"] in india and one["properties"]["Barometric altitude (ft)"] > 30000)
-        tell(page, ("query_data", {"layer": "flights", "inside_result": in_india["result"], "filters": [{"field": "barometric_altitude_ft", "op": ">", "value": 30000}]}), ("show_results", {"results": ["$1"]}))
-        assert sorted(page.evaluate(STATE)["on"]["flights"]) == high
+        _, drawn = tell(page, ("query_data", {"layer": "flights", "inside_result": in_india["result"], "filters": [{"field": "barometric_altitude_ft", "op": ">", "value": 30000}]}), dots("$1", "High over India"))
+        assert sorted(drawn["returned"]) == high
         # An empty country is a zero beside the other one's number, and a source that is down is neither.
         found, = tell(page, ("query_data", {"layer": "flights", "areas": [{"place": "India"}, {"place": "Iceland"}]}))
         assert {area["name"]: area["matched"] for area in found["areas"]} == {"India": len(india), "Iceland": 0}, found
@@ -4670,8 +4691,108 @@ def two_countries_are_one_answer(base, page, ctx):
         found, = tell(page, ("query_data", both))
         assert "did not answer" in found["failed"], found
         tell(page, ("remove", {"what": "everything"}))
-        assert not page.evaluate(STATE)["on"]
-    return f"India {len(india)} and Japan {len(japan)} drawn together once; colours, remove, undo, a search inside a result, an empty country and a failed source are right"
+        state = page.evaluate(STATE)
+        assert not state["on"] and not state["marks"]
+    return f"India {len(india)} and Japan {len(japan)} in one drawing of the app's own; colours, replace, undo, a search inside a result, an empty country and a failed source are right"
+
+
+@check
+def an_app_draws_with_its_own_code(base, page, ctx):
+    """run_code: shapes in 3D, lines, pictures and an animated canvas from code the app wrote; code that is wrong, never ends or
+    reaches for the page, the network or the controls is stopped in words, and the globe goes on."""
+    from fixed_globe import STATE, FixedGlobe
+    towers = """const rows = await map.rows("$1"), positions = [], triangles = [], colors = [];
+for (const row of rows) { const first = positions.length / 3, top = row.magnitude * 120000;
+  for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { positions.push(row.lon + x, row.lat + y, 0); colors.push(130, 20, 170, 255); }
+  positions.push(row.lon, row.lat, top); colors.push(255, 235, 120, 255);
+  for (let i = 0; i < 4; i++) triangles.push(first + i, first + (i + 1) % 4, first + 4); }
+await map.mesh({ positions, triangles, colors, lit: true });
+await map.lines([{ points: rows.map((row) => [row.lon, row.lat]), color: "cyan", width: 4 }]);
+const image = map.canvas(64, 64, (ctx) => { ctx.fillStyle = "#fff"; ctx.arc(32, 32, 28, 0, 7); ctx.fill(); });
+await map.sprites(rows.map((row) => ({ lon: row.lon, lat: row.lat, height: row.magnitude * 120000, image, size: 18 })));
+map.frame(({ ctx, project, time }) => { for (const row of rows) { const at = project(row.lon, row.lat); if (!at.front) continue;
+  ctx.strokeStyle = "orange"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(at.x, at.y, 20 + (time * 20) % 30, 0, 7); ctx.stroke(); } }, { fps: 20 });
+return rows.length;"""
+    wrong = {"a mistake": ("const a = 1;\nmissing.thing();", "missing"), "a syntax mistake": ("const a = ;", ""), "nothing real": ("await map.mesh({ positions: [0, 0, 0, 1, 1, 0, 2, 2, 0], triangles: [0, 1, 7] })", "corner 7"),
+             "the network": (f"await fetch('{base}/api/v1/config')", "fetch"), "the page": ("document.title", "document"), "a control": ("await map.tool('use_capability', { name: 'connect.stop' })", "Code can use"), "a loop": ("while (true) {}", "")}
+    with FixedGlobe(page):
+        page.goto(f"{base}/?buildings=0&c=42,150,2.2,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        page.evaluate("() => window.earth.connect.open()")
+        still(page)
+        was = page.evaluate(STATE)["camera"]
+        _, drawn = tell(page, ("query_data", {"layer": "earthquakes", "rank": {"by": "magnitude", "top": 4}}), ("run_code", {"title": "Towers", "code": towers, "legend": [{"meaning": "Strongest", "color": "purple", "result": "$1"}]}))
+        assert drawn.get("returned") == 4 and drawn["on_globe"] and drawn["canvas_covered"], drawn
+        page.wait_for_timeout(1500)
+        page.screenshot(path=str(OUT / "own-code.jpg"), type="jpeg", quality=88)
+        things = "() => window.earth.earth.viewer.scene.primitives.length"
+        held = page.evaluate(things)
+        asked = []
+        page.on("request", lambda request: asked.append(request.url) if "/api/v1/config" in request.url else None)
+        for name, (code, words) in wrong.items():
+            got, = tell(page, ("run_code", {"title": name, "code": code, "legend": []}))
+            assert got.get("failed") and words in got["failed"], (name, got)
+        assert not asked, "code reached the network"
+        assert page.evaluate(STATE)["marks"] == ["Towers"] and page.evaluate(STATE)["camera"] == was and page.locator(".visual-canvas").count() == 1
+        assert page.locator(".cesium-widget-errorPanel").count() == 0
+        tell(page, ("remove", {"what": "drawings"}))
+        assert page.evaluate(things) < held and page.locator(".visual-canvas").count() == 0
+    return "towers, a line, pictures and moving rings from the app's own code; seven kinds of wrong code were stopped in words"
+
+
+@check
+def one_event_is_drawn_in_layers_and_opens_cards(base, page, ctx):
+    """earthquake: its shaken ground as a field and a landscape, the fault and a town, all drawn by the app's own code. A click on any
+    of them opens the detail card, the app gets a picture of it, and Clean map takes everything away and can put it back."""
+    side = 21
+    values = [round(max(1, 9 - (((x - 10) ** 2 + (y - 10) ** 2) ** 0.5) * 0.7), 2) for y in range(side) for x in range(side)]
+    point = lambda lon, lat, **about: {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": about}
+    answer = {"event": {"name": "Test quake", "magnitude": 7.8}, "missing": [], "parts": {
+        "quake": [point(37, 37, title="Test quake", Magnitude=7.8)], "towns": [point(38, 38, title="Test town", Shaking="severe", Population=1234)],
+        "shaking_field": [{"type": "Feature", "geometry": None, "properties": {"title": "Field", "_grid": {"west": 34, "south": 34, "east": 40, "north": 40, "width": side, "height": side, "values": values}}}],
+        "fault": [{"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[35.5, 35.5], [36.5, 36.6]]}, "properties": {"title": "Test fault"}}]}}
+    code = """const [quake] = await map.rows("$1"), [field] = await map.rows("$3"), [town] = await map.rows("$2"), [fault] = await map.rows("$4");
+const color = (v, { edge }) => [255, 220 - v * 22, 40, (v > 4 ? 200 : 0) * edge];
+await map.ground(map.shade(field.grid, color));
+await map.mesh(map.relief(field.grid, { height: (v) => 2000 + v * 6000, color: (v, about) => (about.lon > 37 ? color(v, about) : [0, 0, 0, 0]) }));
+map.frame(({ ctx, project, trace, touch, spread, selected }) => {
+  const { edge } = trace(fault); ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.stroke(edge); touch(fault, edge, 12);
+  for (const row of [quake, town]) { const p = project(row.lon, row.lat); ctx.fillStyle = selected === row.card ? "#0f0" : "#fff"; ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, 7); ctx.fill(); touch(row, { x: p.x, y: p.y, radius: 10 });
+    const [spot] = spread([{ x: p.x, y: p.y, width: 80, height: 20, gap: 14 }]); if (spot) { ctx.fillStyle = "#111"; ctx.fillRect(spot.left, spot.top, 80, 20); ctx.fillStyle = "#fff"; ctx.fillText(row.title, spot.left + 6, spot.top + 13); } }
+});
+return [field.grid.width, town.population];"""
+    page.route("**/api/v1/capabilities/earthquake", lambda route: route.fulfill(json=answer))
+    try:
+        page.goto(f"{base}/?buildings=0&c=37,37,1.1,0,0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        found, = tell(page, ("earthquake", {"place": "Turkey", "when": "2023"}))
+        ids = [found["results"][name]["result"] for name in ("quake", "towns", "shaking_field", "fault")]
+        for at, one in enumerate(ids, 1):
+            code = code.replace(f"${at}", one)
+        drawn, = tell(page, ("run_code", {"title": "Shaken ground", "code": code, "legend": [{"meaning": "Severe", "color": "red"}]}))
+        assert drawn.get("returned") == [side, 1234] and drawn["on_globe"] == {"ground": 1, "mesh": 1}, drawn
+        page.evaluate("() => { const { control, layers, earth } = window.earth; control.placemarks.mark({ name: 'A pin', lon: 40, lat: 39 }); layers.setLayers(['airports'], true); earth.viewer.camera.setView({ destination: window.earth.Cesium.Cartesian3.fromDegrees(37, 37, 1.1e6) }); }")
+        page.wait_for_timeout(1800)
+        page.screenshot(path=str(OUT / "event-layers.png"))
+        spot = lambda lon, lat: page.evaluate("([lon, lat]) => { const { Cesium: C, earth } = window.earth, p = C.SceneTransforms.worldToWindowCoordinates(earth.scene, C.Cartesian3.fromDegrees(lon, lat)); return [p.x, p.y]; }", [lon, lat])
+        card = page.locator(".info-panel")
+        for lon, lat, words in ((38, 38, ["Test town", "severe", "1,234"]), (36, 36.05, ["Test fault"]), (37, 37, ["Test quake", "7.8"])):
+            page.mouse.click(*spot(lon, lat))
+            card.filter(has_text=words[0]).wait_for(timeout=5000)
+            assert all(word in card.inner_text() for word in words), card.inner_text()
+        size = page.evaluate("async () => { const { blob, width } = await window.earth.control.visuals.picture(); return [blob.type, blob.size, width]; }")
+        assert size[0] == "image/jpeg" and 5_000 < size[1] < 4_000_000, size
+        left = "() => [window.earth.control.visuals.list().length, window.earth.layers.active().length, window.earth.control.placemarks.count]"
+        assert page.evaluate(left) == [1, 1, 1], page.evaluate(left)
+        page.locator(".clear-button").click()
+        page.wait_for_function(f"() => ({left})().every((count) => count === 0)", timeout=5000)
+        assert not card.is_visible()
+        page.locator(".toast-action").click()
+        page.wait_for_function(f"() => ({left})().every((count) => count === 1)", timeout=10000)
+        page.locator(".clear-button").click()
+    finally:
+        page.unroute("**/api/v1/capabilities/earthquake")
+    return "a field, a landscape, a fault and a town in one drawing; each opens its card; Clean map and its Undo work"
 
 
 @check
@@ -4730,6 +4851,34 @@ def search_finds_places_and_works_one_switch(base, page, ctx):
 
 
 @check
+def the_prompt_works_without_mcp_tools(base, page, ctx):
+    """An AI app that has nothing but a terminal: it runs the command in the copied prompt, follows the answer, and the
+    marks are on the map. Nothing was installed or set up."""
+    def terminal(command):
+        job = subprocess.Popen(["/bin/sh", "-c", command], stdout=subprocess.PIPE, text=True)
+        while job.poll() is None:
+            page.wait_for_timeout(50)  # the page has to go on answering meanwhile
+        return json.loads(job.stdout.read())
+
+    page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.locator("#connect-button").click()
+    page.wait_for_function("() => window.earth.connect.state === 'ready'")
+    held = terminal(page.evaluate("() => window.earth.connect.prompt").splitlines()[-1])
+    command = next(line for line in held["use_the_tools"].splitlines() if line.startswith("curl"))
+    looked = terminal(command)
+    assert looked["ok"] and looked["calls"][0]["result"]["camera"], looked
+    code = "map.frame(({ctx, project}) => { ctx.fillStyle = 'red'; for (const [lon, lat] of [[2.35, 48.86], [12.5, 41.9]]) { const at = project(lon, lat); if (at.front) ctx.fillRect(at.x - 9, at.y - 9, 18, 18); } });"
+    calls = [{"tool": "run_code", "arguments": {"title": "Two cities", "code": code, "legend": [{"meaning": "Capitals", "color": "red"}]}}]
+    drawn = terminal(re.sub(r'"calls":\[.*\]\}', lambda _: f'"calls":{json.dumps(calls)}}}'.replace("'", "'\\''"), command).replace("request-0001", "request-0002"))
+    assert drawn["ok"], drawn
+    page.locator(".connect-drawing").filter(has_text="Two cities").wait_for(timeout=5000)
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(OUT / "connect-terminal.jpg"), type="jpeg", quality=85)
+    return "a terminal connected with the copied prompt, looked at the map and drew on it"
+
+
+@check
 def the_mcp_pill_drops_copy_and_refresh(base, page, ctx):
     """The pill drops two choices, copy and refresh. What is copied has to connect to this map, and the same place then
     says so, survives being hidden, and ends the connection."""
@@ -4754,6 +4903,14 @@ def the_mcp_pill_drops_copy_and_refresh(base, page, ctx):
     read, words = panel.get_by_role("button", name="Show the prompt"), page.locator(".connect-prompt")
     read.click()
     assert words.inner_text() == first and read.get_attribute("aria-expanded") == "true"
+    # Under it, the add-on for the Claude app: a file, and what to do with it.
+    link = panel.get_by_role("link", name="Add Panopta to the Claude app")
+    with page.expect_download() as got:
+        link.click()
+    with zipfile.ZipFile(got.value.path()) as pack:
+        assert got.value.suggested_filename == "panopta.mcpb" and {"manifest.json", "index.js", "panopta.json", "icon.png"} == set(pack.namelist())
+        assert json.loads(pack.read("panopta.json"))["base"].endswith(base.rsplit(":", 1)[1]), "the add-on looks for Panopta at another port"
+    assert panel.get_by_text("press Install").is_visible()
     page.wait_for_timeout(400)
     page.screenshot(path=str(OUT / "connect-prompt-shown.jpg"), type="jpeg", quality=85)
     read.click()
@@ -4844,7 +5001,7 @@ def a_connected_app_controls_one_map(base, page, ctx):
             assert done["ok"] == ok, done
             return [call.get("result") or call["error"] for call in done["calls"]], page.evaluate(STATE)
         names = {tool["name"] for tool in held["tools"]}
-        assert {"query_data", "draw", "move_camera"} <= names and not names & {"run_code", "show_figure"}, names
+        assert {"query_data", "run_code", "move_camera"} <= names and not names & {"draw", "show_results"}, names
         start = page.evaluate(STATE)["camera"]
         find = lambda place, **more: ("query_data", {"layer": "flights", "areas": [{"place": place}], **more})
         # A count leaves the map alone.
@@ -4855,24 +5012,21 @@ def a_connected_app_controls_one_map(base, page, ctx):
         (five,), _ = do(("query_data", {"layer": "flights", "areas": [{"place": "Dallas", "radius_km": 150}], "rank": {"by": "ground_speed_kt", "top": 5}}))
         expected = near_dallas(150)
         assert five["matched"] == len(expected), (five["matched"], len(expected), fixed.seen[-1])
-        _, state = do(("show_results", {"results": [five["result"]]}))
-        assert state["on"]["flights"] == [one["properties"]["title"] for one in expected[:5]] and state["peak"] == {"flights": 5} and state["camera"] == start, state
-        # Marks are numbered in the order found.
-        _, state = do(("draw", {"title": "Fastest", "marks": [{"type": "marker", "at": [five["result"]], "color": "gold", "number": True, "label": "{title} {ground_speed_kt} kt", "meaning": "Fastest near Dallas"}]}))
-        assert state["marked"] == state["on"]["flights"], state["marked"]
+        # Drawn by the app's own code: exactly those, in order, and not one row of a layer switched on for it.
+        (drawn,), state = do(dots(five["result"], "Fastest near Dallas", "gold"))
+        assert drawn["returned"] == [one["properties"]["title"] for one in expected[:5]] == state["marked"], (drawn, state["marked"])
+        assert not state["on"] and not state["peak"] and state["camera"] == start, state
         page.screenshot(path=str(OUT / "connected-five-fastest.jpg"), type="jpeg", quality=80)
         do(("remove", {"what": "drawings"}))
-        # A country is its border, detached islands included, and the earlier place leaves nothing behind.
+        # A country is its border, detached islands included.
         (india,), _ = do(find("India"))
-        _, state = do(("show_results", {"results": [texas["result"], india["result"]]}))
-        assert sorted(state["on"]["flights"]) == sorted(titles("flights", "Texas") + titles("flights", "India")) and state["peak"]["flights"] == inside + 32, state["peak"]
-        _, state = do(("show_results", {"results": [india["result"]]}))
-        assert sorted(state["on"]["flights"]) == sorted(titles("flights", "India")), state["on"]
+        (drawn,), _ = do(dots(india["result"], "Over India"))
+        assert sorted(drawn["returned"]) == sorted(titles("flights", "India")), drawn
         # Two places and a source's own words about what it covers.
         (quakes,), _ = do(("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}], "last_hours": 168}))
         (near,), _ = do(("query_data", {"layer": "airports", "areas": [{"result": quakes["result"], "radius_km": 30}]}))
-        _, state = do(("show_results", {"results": [quakes["result"], near["result"]]}))
-        assert sorted(state["on"]["airports"]) == ["Haneda", "Yao"] and len(state["on"]["earthquakes"]) == 3 and state["peak"]["airports"] == 2 < len(AIRPORTS), state
+        (first, second), _ = do(dots(quakes["result"], "Earthquakes"), dots(near["result"], "Airports", "cyan"))
+        assert sorted(second["returned"]) == ["Haneda", "Yao"] and len(first["returned"]) == 3 and len(AIRPORTS) > 2, (first, second)
         # "The second one", followed and let go.
         (slow,), _ = do(find("France", rank={"by": "ground_speed_kt", "order": "asc", "top": 3}, filters=[{"field": "barometric_altitude_ft", "op": ">", "value": 20000}]))
         assert [row["ground_speed_kt"] for row in slow["rows"]] == [250, 260, 270], slow
@@ -4897,8 +5051,8 @@ def a_connected_app_controls_one_map(base, page, ctx):
         done, _ = do(find("Texas"), request_id="smoke-same-request")
         again, _ = do(find("Texas"), request_id="smoke-same-request")
         assert again == done and len(fixed.seen) == searches + 1, fixed.seen[searches:]
-        # Only the listed tools get through, never code or the app's own controls.
-        for tool in ("run_code", "script"):
+        # Only the listed tools get through.
+        for tool in ("draw", "script"):
             assert post("/live/run", {"connection": held["connection"], "request_id": f"smoke-bad-{tool}", "calls": [{"tool": tool, "arguments": {}}]})[0] == 422, tool
         # Clearing takes back everything the other app added, and stopping ends its access.
         _, state = do(("remove", {"what": "everything"}))
@@ -4920,8 +5074,10 @@ def a_full_layer_comes_back_and_interruptions_are_told(base, page, ctx):
         page.wait_for_function("() => window.earth.layers.state('flights').features?.length > 5000", timeout=30000)
         page.evaluate(WATCH)
         everyone = len(page.evaluate(STATE)["on"]["flights"])
-        tell(page, ("query_data", {"layer": "flights", "areas": [{"place": "Dallas", "radius_km": 150}], "rank": {"by": "ground_speed_kt", "top": 5}}), ("show_results", {"results": ["$1"]}))
-        assert len(page.evaluate(STATE)["on"]["flights"]) == 5
+        tell(page, ("query_data", {"layer": "flights", "areas": [{"place": "Dallas", "radius_km": 150}], "rank": {"by": "ground_speed_kt", "top": 5}}), dots("$1", "Fastest"))
+        assert len(page.evaluate(STATE)["on"]["flights"]) == everyone, "a drawing left the person's layer alone"
+        # Following something the layer does not hold puts that one thing on the globe.
+        tell(page, ("follow", {"result": "r1", "item": 1}), ("follow", {"stop": True}))
         page.evaluate("() => window.earth.results.close()")
         page.wait_for_function("(many) => window.earth.layers.state('flights').features?.length >= many", arg=everyone, timeout=30000)
         # How see-through a layer was comes back exactly.
@@ -4951,16 +5107,16 @@ def a_full_layer_comes_back_and_interruptions_are_told(base, page, ctx):
 
 @check
 def wrong_requests_are_refused_in_words(base, page, ctx):
-    """A connected app sends data, never code: an unlisted tool, action or argument, a secret and an unsafe drawing are each
-    refused with a reason, and a listed action and a named control work."""
+    """An unlisted tool, action or argument, a secret and code without a title or a legend are each refused with a reason, and a
+    listed action and a named control work."""
     page.goto(f"{base}/?buildings=0&c=35.6762,139.6503,5,0,0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     page.wait_for_function("() => window.earth.connect && window.earth.clock")
-    refused = tell(page, ("run_code", {"code": "1"}), ("use_capability", {"name": "make_coffee"}), ("use_capability", {"name": "constructor"}), ("use_capability", {"name": "set_optics", "arguments": {"mode": "thermal"}}),
+    refused = tell(page, ("run_code", {"code": "1"}), ("draw", {"title": "x"}), ("use_capability", {"name": "make_coffee"}), ("use_capability", {"name": "constructor"}), ("use_capability", {"name": "set_optics", "arguments": {"mode": "thermal"}}),
                    ("use_capability", {"name": "set_optics", "arguments": {"mode": "flir", "script": "alert(1)"}}), ("use_capability", {"name": "keys.value", "value": "x"}),
-                   ("use_capability", {"name": "connect.stop"}), ("draw", {"title": "x", "marks": [{"type": "marker", "at": ["Tokyo"], "color": "red", "meaning": "x", "svg": "<svg><script>alert(1)"}]}))
-    code, coffee, inherited, choice, argument, key, own, svg = (one.get("failed") or str(one) for one in refused)
-    assert "run_code" in code and "make_coffee" in coffee and "constructor" in inherited and "flir" in choice and "script" in argument and "yours to do" in key and "connection itself" in own and "svg" in svg, refused
+                   ("use_capability", {"name": "connect.stop"}))
+    code, draw, coffee, inherited, choice, argument, key, own = (one.get("failed") or str(one) for one in refused)
+    assert "title" in code and "no tool called draw" in draw and "make_coffee" in coffee and "constructor" in inherited and "flir" in choice and "script" in argument and "yours to do" in key and "connection itself" in own, refused
     assert page.evaluate("() => window.earth.optics.mode") == "off"
     tell(page, ("use_capability", {"name": "set_optics", "arguments": {"mode": "flir"}}), ("use_capability", {"name": "globe.seafloor", "value": True}))
     assert page.evaluate("() => [window.earth.optics.mode, document.querySelector('[data-control=\"globe.seafloor\"]').checked]") == ["flir", True]
@@ -4970,7 +5126,7 @@ def wrong_requests_are_refused_in_words(base, page, ctx):
 
 @check
 def the_strongest_two_are_marked(base, page, ctx):
-    """"Mark the top two earthquakes": both, numbered and labelled, the view unmoved, and a list the keyboard can use."""
+    """"Mark the top two earthquakes": both, the view unmoved, and a list the keyboard can use."""
     from fixed_globe import STATE, FixedGlobe
     with FixedGlobe(page):
         page.goto(f"{base}/?buildings=0&c=45,150,3,0,0", wait_until="domcontentloaded")
@@ -4978,17 +5134,14 @@ def the_strongest_two_are_marked(base, page, ctx):
         page.evaluate("() => window.earth.connect.open()")
         still(page)
         was = page.evaluate(STATE)["camera"]
-        found, drawn = tell(page, ("query_data", {"layer": "earthquakes", "rank": {"by": "magnitude", "top": 2}}),
-                            ("draw", {"title": "Two strongest earthquakes", "marks": [{"type": "marker", "at": ["$1"], "color": "#d55e00", "shape": "star", "number": True, "pulse": True, "label": "M{magnitude} {title}", "meaning": "Strongest earthquakes this week"}]}))
-        page.wait_for_timeout(2500)
+        found, drawn = tell(page, ("query_data", {"layer": "earthquakes", "rank": {"by": "magnitude", "top": 2}}), dots("$1", "Two strongest earthquakes", "#d55e00"))
+        page.wait_for_timeout(800)
         state = page.evaluate(STATE)
-        assert state["marked"] == ["Kamchatka, Russia", "East of Hokkaido, Japan"] and state["camera"] == was and drawn["in_view_now"] == "2 of 2", (state, drawn)
-        size = page.evaluate("() => { const c = window.earth.control.canvas, one = c.get(c.list()[0].id); return one.markers.map((mark) => [mark.size, mark.billboard.show, mark.label.show]); }")
-        assert all(pixels >= 28 and shown and words for pixels, shown, words in size), size
+        assert state["marked"] == drawn["returned"] == ["Kamchatka, Russia", "East of Hokkaido, Japan"] and state["camera"] == was, (state, drawn)
         page.screenshot(path=str(OUT / "marked-top-two.jpg"), type="jpeg", quality=88)
         entries = page.locator(".connect-drawing .connect-link")
-        assert entries.all_inner_texts() == ["1. M7.2 Kamchatka, Russia", "2. M7.1 East of Hokkaido, Japan", "Remove from the map"], entries.all_inner_texts()
-        assert "Strongest earthquakes this week, 2" in page.locator("#connect .connect-spoken").inner_text()
+        assert entries.all_inner_texts() == ["Kamchatka, Russia", "East of Hokkaido, Japan", "Remove from the map"], entries.all_inner_texts()
+        assert "Two strongest earthquakes, 2" in page.locator("#connect .connect-spoken").inner_text()
         refused, = tell(page, ("move_camera", {"result": found["result"], "item": 1, "asked_with": "mark", "those_words_ask": "to show, mark, draw, find or compare things"}))
         assert "does not ask" in refused["failed"], refused
         assert page.evaluate(STATE)["camera"] == was
@@ -4997,7 +5150,7 @@ def the_strongest_two_are_marked(base, page, ctx):
         page.wait_for_function("() => Math.abs(window.earth.earth.center().lat - 42) < 1", timeout=15000)
         entries.last.click()
         assert page.evaluate(STATE)["marks"] == [] and page.locator(".connect-drawing").count() == 0
-    return "both marked with a number, a label and a star of 28 pixels or more; the view moved only for the person's own key press"
+    return "both drawn and listed by name; the view moved only for the person's own key press"
 
 
 @check
@@ -5009,10 +5162,11 @@ def satellites_mean_every_satellite(base, page, ctx):
     page.evaluate("() => window.earth.connect.open()")
     still(page)
     was = page.evaluate(STATE)["camera"]
-    found, shown = tell(page, ("query_data", {"layer": "all-satellites", "areas": [{"place": "United States"}], "group_by": "source_layer"}), ("show_results", {"results": ["$1"]}))
-    assert not found.get("failed"), found
+    found, shown = tell(page, ("query_data", {"layer": "all-satellites", "areas": [{"place": "United States"}], "group_by": "source_layer"}),
+                        ("run_code", {"title": "Satellites", "legend": [], "code": (DOTS % ("$1", "violet")).replace("rows.map((row) => row.title)", "Object.entries(Object.groupBy(rows, (row) => row.layer)).map(([name, own]) => [name, own.length])").replace("7, 0, 7", "2, 0, 7")}))
+    assert not found.get("failed") and not shown.get("failed"), (found, shown)
     state = page.evaluate(STATE)
-    drawn = {layer: len(rows) for layer, rows in state["on"].items()}
+    drawn = dict(shown["returned"])
     assert found["examined"] > 10000 and found["matched"] > 100 and len(drawn) >= 4 and sum(drawn.values()) == found["matched"], (found["examined"], found["matched"], drawn)
     assert state["camera"] == was
     page.wait_for_timeout(1500)
@@ -5104,6 +5258,7 @@ def show_on_map_shows_only_what_was_asked(base, page, ctx):
         page.wait_for_function("Math.abs(window.earth.earth.center().lon + 76.5) < 0.2", timeout=15000)
         page.screenshot(path=str(OUT / "exact-camera.jpg"), type="jpeg", quality=85)
         show("no camera called", what="cameras", name="bridge 98")
+        page.wait_for_function("window.earth.layers.state('earthquakes').status === 'ok'", timeout=10000)  # it is read again
         assert page.evaluate(state) == {"earthquakes": ["Test quake"]}, "with nothing found, the earlier layers are back"
         show("Found 3: Flights from usa to india.", what="flights", **{"from": "usa", "to": "india"})
         assert plans[-1] == {"what": "flights", "from": "usa", "to": "india"}
