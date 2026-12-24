@@ -158,6 +158,7 @@ async def gdacs(client, *_):
                 f"{level} alert · {GDACS_TYPES.get(p.get('eventtype'), p.get('eventtype'))}", url=(p.get("url") or {}).get("report"),
                 **{"Alert level": level, "Severity": (p.get("severitydata") or {}).get("severitytext"),
                    "Country": p.get("country"), "From (UTC)": p.get("fromdate"), "To (UTC)": p.get("todate"),
+                   **({"_event_id": f"{p['eventtype']}-{p['eventid']}-{p['episodeid']}"} if p.get("eventtype") and p.get("eventid") and p.get("episodeid") else {}),
                    "_color": LEVEL_COLORS.get(level.lower(), "#9aa5b1")}))
     if not features and not any(data.get("features") for data in results):
         raise FeedError("GDACS returned no events.")
