@@ -31,14 +31,16 @@ ADDRESS_TILES = Archive(f"https://tiles.overturemaps.org/{FALLBACK_RELEASE}/addr
 ADDRESS_ZOOM = 14
 
 
-async def overture_addresses(client, lat, lon):
+def address_tile(lat, lon):
     scale = 2 ** ADDRESS_ZOOM
+    return (math.floor((lon + 180) / 360 * scale),
+            math.floor((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * scale))
 
-    def tile_x(longitude):
-        return math.floor((longitude + 180) / 360 * scale)
 
-    def tile_y(latitude):
-        return math.floor((1 - math.asinh(math.tan(math.radians(latitude))) / math.pi) / 2 * scale)
+async def overture_addresses(client, lat, lon, keep=None, reach=120):
+    """Mapped addresses within walking distance of a point. With `keep(address, street)`, the ones it accepts anywhere
+    in the tiles within `reach` metres instead: a street is longer than a walk from its middle."""
+    scale = 2 ** ADDRESS_ZOOM
 
     async def tile(x, y):
         async def load():
@@ -51,12 +53,16 @@ async def overture_addresses(client, lat, lon):
 
     # Include tiles across a seam within walking distance of the click.
     metres_lon = 111320 * math.cos(math.radians(lat))
-    dx, dy = 120 / metres_lon, 120 / 110540
-    tiles = await asyncio.gather(*(tile(x % scale, y) for x in range(tile_x(lon - dx), tile_x(lon + dx) + 1)
-                                   for y in range(tile_y(lat + dy), tile_y(lat - dy) + 1)),
+    dx, dy = reach / metres_lon, reach / 110540
+    (west, north), (east, south) = address_tile(lat + dy, lon - dx), address_tile(lat - dy, lon + dx)
+    tiles = await asyncio.gather(*(tile(x % scale, y) for x in range(west, east + 1) for y in range(north, south + 1)),
                                  return_exceptions=True)
     if all(isinstance(result, Exception) for result in tiles):
         raise FeedError("Overture address tiles are temporarily unavailable.")
+    if keep:
+        # A city tile holds up to 70,000 addresses.
+        tiles = await asyncio.to_thread(lambda: [[row for row in rows if keep(row[2], row[3])]
+                                                 for rows in tiles if not isinstance(rows, Exception)])
     matches = []
     seen = set()
     for result in tiles:
@@ -65,7 +71,7 @@ async def overture_addresses(client, lat, lon):
         for lon_, lat_, address, street, locality in result:
             distance = math.hypot(math.remainder(lon_ - lon, 360) * metres_lon, (lat_ - lat) * 110540)
             key = (lon_, lat_, address)
-            if distance <= 120 and key not in seen:
+            if (keep or distance <= reach) and key not in seen:
                 seen.add(key)
                 matches.append((distance, point(lon_, lat_, address, locality, address=address, street=street,
                                                 source="Overture Maps")))
@@ -124,6 +130,13 @@ def fold(text):
     text = unicodedata.normalize("NFKD", text.casefold())
     text = "".join(character for character in text if not unicodedata.combining(character))
     return re.sub(r"[\W_]+", " ", text).strip()
+
+
+def same_writing(some, others):
+    """Whether two lists of words share a script, so that comparing them says anything."""
+    def scripts(words):
+        return {unicodedata.name(word[0], "").split(" ")[0] for word in words if word[0].isalpha()}
+    return bool(scripts(some) & scripts(others))
 
 
 @datastore.follows("places/cities.json")

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.controllers.layers import _info, _results, read_layer, search_places
 from app.core.config import API_PREFIX
 from app.models.workspace import ClosedModel
-from app.services import basic, capabilities, finder, library, lookup, map_tools
+from app.services import address_text, basic, capabilities, finder, library, lookup, map_tools
 from app.services.capabilities import CODES, REGISTRY, CapabilityError
 from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
@@ -26,10 +26,14 @@ def refuse(error):
 
 
 @router.get("/basic/search", summary="What the search box finds: places by name, and one layer's switch")
-async def basic_search(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)], submitted: bool = False) -> dict:
+async def basic_search(request: Request, q: Annotated[str, Query(min_length=2, max_length=100)], submitted: bool = False,
+                       near: Annotated[str | None, Query(description="lat,lon: where an address without a city is looked for first")] = None) -> dict:
+    # Only an address needs the view: a town of this name near it is no better than the famous one.
+    near = near if submitted and address_text.read(q) else None
+
     async def find(text):
         try:
-            return await search_places(request, text, suggest=not submitted)
+            return await search_places(request, text, near=near, suggest=not submitted)
         except HTTPException as error:
             if error.status_code == 404:
                 return []  # nothing has that name, which is an answer, not a failure

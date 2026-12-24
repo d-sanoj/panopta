@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from dataclasses import replace
 from time import time
 from typing import Annotated, Literal
 
@@ -12,7 +13,7 @@ from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import ais_replay, overviews, rasters
 from app.services.selections import ResultSets
-from app.services import addresses, aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
+from app.services import address_text, addresses, aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
 from app.services import recent_imagery as latest
 from app.services import ephemeris, tracks
 from app.services import briefing as flight_briefing
@@ -698,19 +699,21 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
         local = await run_in_threadpool(places.local_places, q, near=point_near)
     except CoordinateError as error:
         raise HTTPException(422, str(error)) from error
-    if bundled or local and (local[0].properties.get("Kind") == "coordinates" or not addresses.normalize(q)[0]):
+    address = address_text.read(q)
+    if bundled or local and (local[0].properties.get("Kind") == "coordinates" or not (address and address.first)):
         return local
     client = request.app.state.feed_client
     # The geocoders are pulled toward the view, so the answer depends on it. A tenth of a degree (about
     # 10 km) is fine enough for that pull and keeps panning around one city on the same cached answer.
     bias = (round(point_near[0], 1), round(point_near[1], 1)) if point_near else None
     try:
-        snapshot = await client.snapshot(("place-v4", q.casefold(), suggest, bias), 300 if suggest else 3600,
+        snapshot = await client.snapshot(("place-v5", q.casefold(), suggest, bias), 300 if suggest else 3600,
             lambda: remote_place_results(client, q, suggest=suggest, near=bias))
     except FeedError as error:
         raise HTTPException(404 if "No place" in str(error) else 502, str(error)) from error
     features = list(snapshot.features)
-    if point_near:
+    # A town written after the street decides more than the view does.
+    if point_near and not (address and address.place and not address.first):
         lat, lon = point_near
         def away(feature):
             geometry = feature.geometry or {}
@@ -718,7 +721,7 @@ async def search_places(request: Request, q: Annotated[str, Query(min_length=2, 
                 return 1e9
             x, y = geometry["coordinates"][:2]
             return surface.distance_km(lat, lon, y, x)
-        features.sort(key=away)
+        features.sort(key=lambda feature: (bool(address) and not feature.properties.get("Locality verified"), away(feature)))
     return features
 
 
@@ -747,8 +750,10 @@ def nominatim_viewbox(lat, lon, reach=0.3):
                                                  min(180, lon + reach), max(-90, lat - reach)))
 
 
-async def nominatim_places(client, q, near=None):
-    params = {"q": q, "format": "jsonv2", "limit": 6, "accept-language": "en", "addressdetails": 1}
+async def nominatim_places(client, q, near=None, *, local=False):
+    params = {"q": q, "format": "jsonv2", "limit": 6, "addressdetails": 1}
+    if address_text.latin(q) and not local:
+        params["accept-language"] = "en"  # words in another script are answered, and compared, in that script
     if near:
         params.update(viewbox=nominatim_viewbox(*near), bounded=0)
     rows = json.loads(await client.nominatim_search(params, max_bytes=2_000_000))
@@ -762,37 +767,51 @@ async def nominatim_places(client, q, near=None):
         name = row.get("name") or display[0]
         address = row.get("address") or {}
         number, street = address.get("house_number"), address.get("road")
+        if street and not number:
+            # "221B Baker Street" is mapped as a name on Baker Street, without a number of its own.
+            called = address_text.read(name)
+            found = called and address_text.fit(street, called)
+            if found and found.grade == 2 and not found.left:
+                number = called.number.upper()
         rest = ", ".join(part.strip() for part in display[1:4])
         if number and street:
             name = f"{number} {street}"
             locality = address.get("city") or address.get("town") or address.get("village")
             rest = ", ".join(filter(None, (locality, address.get("state"), address.get("postcode"), address.get("country"))))
+        area = ", ".join(dict.fromkeys(str(address[key]) for key in AREAS if address.get(key)))
         features.append(surface.point(lon, lat, name, rest or row.get("type", "Place"),
             Kind=row.get("addresstype") or row.get("type") or "place", Zoom=17 if number and street else 15,
-            Source="OpenStreetMap (Nominatim)", Pin=addresses.EXACT if number and street else None,
-            **{"House number": number, "Street": street}))
+            Source="OpenStreetMap (Nominatim)", Pin=addresses.EXACT if number and street else None, Area=area or None,
+            **{"House number": number, "Street": street, "Country code": str(address.get("country_code") or "").upper() or None}))
     return surface.collect(features)
 
+
+# The parts of an answer that name the town and its districts, not the province or the country.
+AREAS = ("neighbourhood", "quarter", "suburb", "borough", "city_district", "village", "town", "municipality", "city", "county")
 
 # When only an estimated pin (the Census block range) has been confirmed, the providers that place
 # buildings exactly get this much longer to answer before the estimate is used.
 EXACT_GRACE = 0.6
+# Once one service has answered an address, the others get this much longer before the address tiles are read.
+OTHERS_GRACE = 2.5
+PLACES_DOWN = "The place search services did not answer. Try again in a moment."
 
 
 async def remote_places(client, q, *, suggest=False, near=None):
-    """Ask the geocoders at once and answer with the first one that confirms the place. A numbered address
-    must match house number, street and locality; an exact building beats a point estimated along the block."""
-    number, query = addresses.normalize(q)
+    """Ask the geocoders at once and answer with the first one that confirms the place. An address must match house
+    number, street and locality; an exact building beats a point estimated along the block."""
+    address = address_text.read(q)
+    query = address.query if address else " ".join(q.split())
     providers = [(surface.place_search, 7)]
     if not suggest:
         providers.append((nominatim_places, 7))
-        if number and addresses.us_address(query, near):
+        if address and address.first and addresses.us_address(query, near):
             providers.append((addresses.census_places, 5))
     pending = {asyncio.create_task(asyncio.wait_for(provider(client, query, near), cap)) for provider, cap in providers}
     asked = len(pending)
     loop = asyncio.get_running_loop()
     failures = 0
-    candidates, choices = [], []
+    candidates, judged = [], []
     estimated, deadline = None, None
     try:
         while pending:
@@ -806,38 +825,101 @@ async def remote_places(client, q, *, suggest=False, near=None):
                 except (FeedError, TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
                     failures += 1
                     continue
-                if not number:
+                if not address:
                     if features:
                         return features, None
                     continue
                 candidates.extend(features)
-                matches = [f for f in features if addresses.match(f, number, query)]
-                verified = [f for f in matches if f.properties["Locality verified"]]
+                answers = [(f, *addresses.judge(f, address)) for f in features]
+                answers = [row for row in answers if row[1]]
+                verified = [f for f in addresses.settle(answers, address) if f.properties["Locality verified"]]
                 exact = [f for f in verified if f.properties.get("Pin") != addresses.ESTIMATED]
                 if exact:
                     return exact, None
                 if verified and estimated is None:
                     estimated, deadline = verified, loop.time() + EXACT_GRACE
-                choices.extend(matches)
+                elif deadline is None:
+                    deadline = loop.time() + OTHERS_GRACE
+                judged.extend(answers)
     finally:
         for task in pending:
             task.cancel()
     if estimated:
         return estimated, None
+    if not address:
+        return [], PLACES_DOWN if failures == asked else None
+    choices = addresses.settle(judged, address)
+    # A name that only looked like an address ("Studio 54") is itself.
+    named = [f for f in candidates if not f.properties.get("House number")
+             and address.number in address_text.words(f.properties.get("title", ""))]
+    streets = [f for f in candidates if addresses.on_street(f, address)]
+    # A choice made only because no city was written stays one: the tiles cannot know which city either.
+    if not suggest and not named and failures < asked and (not choices or address.place):
+        houses, streets = await mapped_houses(client, address, candidates, choices, near)
+        verified = [f for f in houses if f.properties["Locality verified"]]
+        if verified:
+            return verified, None
+        choices = choices or houses
     if choices:
-        # Exact buildings first, then estimates; one choice per spot.
-        choices.sort(key=lambda f: f.properties.get("Pin") == addresses.ESTIMATED)
-        unique = {}
-        for feature in choices:
-            unique.setdefault(tuple(feature.geometry["coordinates"]), feature)
-        return list(unique.values()), None
-    if number and not suggest and candidates:
-        matches = await addresses.nearby_match(client, candidates, number, query)
-        if matches:
-            return matches, None
-    if failures == asked:
-        return [], "The place search services did not answer. Try again in a moment."
-    return [], None
+        return choices, None
+    if address.first and not (streets and addresses.country_of(streets[0]) == "JP"):
+        return [], PLACES_DOWN if failures == asked else None
+    # The street without its number, said to be so.
+    if not named:
+        for feature in streets:
+            feature.properties["missing_number"] = address.number
+    return named or streets or candidates, PLACES_DOWN if failures == asked else None
+
+
+async def street_pieces(client, address, candidates, near):
+    """The pieces of an address's street that are in its town: from the first answers, else by asking for the street alone."""
+    def here(rows):
+        return [f for f in rows if addresses.on_street(f, address) and addresses.in_town(f, address)]
+
+    async def ask(provider, query):
+        try:
+            return await asyncio.wait_for(provider(client, query, near), 5)
+        except (FeedError, TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
+            return []
+
+    pieces = here(candidates)
+    # Nominatim matches every word, so a street it finds is in the town that was written, in whatever language.
+    if addresses.sure_pieces(pieces, address):
+        return pieces
+    for query in filter(None, (address.street_query, address.bare_query)):
+        answers = await asyncio.gather(ask(nominatim_places, query), ask(surface.place_search, query))
+        found = here([f for rows in answers for f in rows])
+        if found:
+            return found + pieces
+    # An answer may not say its town at all; the houses along it are compared with the written one anyway.
+    return pieces or [f for f in candidates if addresses.on_street(f, address)]
+
+
+async def mapped_houses(client, address, candidates, choices, near):
+    """(houses, pieces of the street) for a number the geocoders did not confirm: the choices that lie on the street
+    in the right town, and what the open address tiles hold along it."""
+    japanese = re.fullmatch(r"\d+-\d+(?:-\d+)?", address.number) and not address.blocks
+    streets = await street_pieces(client, address, candidates, near)
+    sure = addresses.sure_pieces(streets, address)
+    confirmed = [f for f in choices if addresses.beside(f, sure)
+                 and addresses.judge(f, address, trusted=addresses.HERE)[0] and f.properties["Locality verified"]]
+    if confirmed:
+        return confirmed, streets
+    if japanese and streets and addresses.country_of(streets[0]) == "JP":
+        # "1-7-1 Nagatacho": the tiles have the town in Japanese only.
+        try:
+            local = await asyncio.wait_for(nominatim_places(client, address.street_query, near, local=True), 5)
+        except (FeedError, TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
+            local = []
+        if local:
+            town = str(local[0].properties.get("title", ""))
+            place, address = address.place, replace(address, street=town, place=(), blocks=address_text.town_blocks(town, address.number.split("-")))
+            houses = await addresses.tile_houses(client, local[:1], address)
+            for house in houses:
+                house.properties["Locality verified"] = True  # the town was found with the whole address
+                house.properties["subtitle"] = ", ".join([*place, "Japan"])
+            return houses, streets
+    return (await addresses.tile_houses(client, streets, address) if streets else []), streets
 
 
 @router.get("/directions", summary="Get driving directions between two points")

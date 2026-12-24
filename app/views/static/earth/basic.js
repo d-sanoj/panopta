@@ -2,7 +2,17 @@
 // (services/basic.py) and answers with places, layers or a notice; this file can only offer those two things. It is
 // given four functions and nothing else, so no text can reach a tool, a filter or a script.
 
+import { addressSource } from "./net.js";
+
 export const STATUS = "Places, flights and layer switches";
+
+export const PRESS_ENTER = "Press Enter to look it up.";
+export const ADDRESS_NOTES = {
+  found: "Confirm the city and street before flying.",
+  missing: "That house number is not on the map. These are the closest matches for the street.",
+};
+
+export const isHouse = (feature) => Boolean(feature.properties?.["House number"] && "Locality verified" in feature.properties);
 
 /** What a layer is really doing, in a few words: the switch and its data are two different things. */
 export function layerState(st) {
@@ -31,7 +41,13 @@ export function createBasic({ lookUp, layerOf, setLayer, flyToPlace }) {
   const placeRow = (feature) => {
     const { title, subtitle, Zoom } = feature.properties;
     const [lon, lat] = feature.geometry.coordinates;
-    return { kind: "place", title, sub: subtitle, hint: "Place", run: () => { flyToPlace({ title, sub: subtitle, lon, lat, zoom: Number(Zoom) || 12 }); return `Going to ${title}.`; } };
+    // A house that was looked up says where its pin comes from, gets a pin and is not kept among the recent places.
+    const address = isHouse(feature);
+    const sub = address ? [subtitle, addressSource(feature.properties)].filter(Boolean).join(" · ") : subtitle;
+    return { kind: "place", title, sub, hint: "Place", run: () => {
+      flyToPlace({ title, sub, lon, lat, zoom: Number(Zoom) || 12, address });
+      return address ? `Located ${title} · ${sub}` : `Going to ${title}.`;
+    } };
   };
 
   return {
@@ -51,7 +67,9 @@ export function createBasic({ lookUp, layerOf, setLayer, flyToPlace }) {
       const switches = (found.layers ?? []).map((id) => switchRow(id)).filter(Boolean);
       const pick = Number.isInteger(found.exact) ? places[found.exact] ?? null : null;
       const rows = pick || places.length > switches.length ? [...places, ...switches] : [...switches, ...places];
-      const note = found.notice ?? found.failed ?? (rows.length ? submitted && !pick ? "Choose one of these." : "" : "No place or layer has that name.");
+      // While typing, only one quick service is asked: that it is down or knows nothing is no answer yet.
+      const answer = rows.length ? ADDRESS_NOTES[found.address] ?? "Choose one of these." : "No place or layer has that name.";
+      const note = found.notice ?? (submitted ? found.failed ?? (pick ? null : answer) : rows.length ? null : PRESS_ENTER) ?? "";
       return { rows, note, pick };
     },
   };

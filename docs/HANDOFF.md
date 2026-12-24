@@ -350,6 +350,16 @@ which is why 3D cities outside well-mapped OSM areas look flat.
     interface's languages). Before, an airport's alias won and plain "Hyderabad" meant India. It applies only
     when the whole text names nothing exactly ("New Mexico" stays the state), and a country with no such place
     ("Atlanta, Georgia") goes on to the remote geocoders.
+  - House addresses are read in the order and script they are written (`address_text.py`: "Marienplatz 8, München",
+    "Carrera 6 # 15-88", "東京都港区芝公園4-2-8"), then compared part by part with what the services answer
+    (`addresses.py`: `judge`, `settle`). Only one confirmed house is flown to. A city in another language ("Praha") is
+    confirmed by Nominatim, which matches every word; a bundled city of that name far away vetoes it (Buñol is in the
+    province of Valencia). A number the geocoders lack is looked for along its street in Overture's address tiles
+    (`mapped_houses` in `layers.py`), and a number found nowhere returns the street with `missing_number`. Japan's
+    tiles hold blocks, so those pins say "The block, not the door". Tests: `tests/test_address_text.py`,
+    `tests/test_address_search.py`, smoke `addresses_land_in_the_middle_of_the_screen`.
+  - `earth.flyTo` never aims at sea level because the terrain was slow: `groundHeight` takes a coarse tile meanwhile and
+    the place is centred again when the detailed height arrives.
 - Verified (headless Chromium): "show the apple park" → Cupertino, "show me DFW", Taj Mahal,
   Springfield IL, earthquakes in Japan (3, framed), DFW→Apple Park flight route, recent imagery of Apple
   Park, nonsense place → readable "couldn't find" message, no page errors.

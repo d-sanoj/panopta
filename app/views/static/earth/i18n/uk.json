@@ -1271,6 +1271,9 @@
   "Outlined on the globe: {layer}. Press Show me to go there.": "На глобусі обведено: {layer}. Натисніть «Показати мені», щоб перейти туди.",
   "Show me": "Показати мені",
   "This source is not answering right now. Panopta keeps trying.": "Це джерело зараз не відповідає. Panopta продовжує спроби.",
-  "Traffic": "Рух"
+  "Traffic": "Рух",
+  "Press Enter to look it up.": "Натисніть Enter, щоб знайти.",
+  "That house number is not on the map. These are the closest matches for the street.": "Цього номера будинку немає на карті. Ось найближчі збіги за вулицею.",
+  "No place or layer has that name.": "Немає місця чи шару з такою назвою."
  }
 }

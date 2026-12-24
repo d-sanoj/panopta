@@ -1271,6 +1271,9 @@
   "Outlined on the globe: {layer}. Press Show me to go there.": "מסומן בקו על הגלובוס: {layer}. לחצו על ״הראה לי״ כדי להגיע לשם.",
   "Show me": "הראה לי",
   "This source is not answering right now. Panopta keeps trying.": "המקור הזה לא מגיב כרגע. Panopta ממשיך לנסות.",
-  "Traffic": "תנועה"
+  "Traffic": "תנועה",
+  "Press Enter to look it up.": "הקש Enter כדי לחפש.",
+  "That house number is not on the map. These are the closest matches for the street.": "מספר הבית הזה אינו במפה. אלה ההתאמות הקרובות ביותר לרחוב.",
+  "No place or layer has that name.": "אין מקום או שכבה בשם הזה."
  }
 }

@@ -1,7 +1,7 @@
 // The search box: places and one layer's switch, and no way to anything else.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createBasic, layerState } from "../../app/views/static/earth/basic.js";
+import { ADDRESS_NOTES, PRESS_ENTER, createBasic, layerState } from "../../app/views/static/earth/basic.js";
 
 const place = (title, subtitle, lon = 1, lat = 2) => ({ properties: { title, subtitle, Zoom: 5 }, geometry: { type: "Point", coordinates: [lon, lat] } });
 function harness(answer) {
@@ -58,4 +58,18 @@ test("an answer naming an action, a plan or an unknown layer gives nothing to ru
   const { basic, did } = harness({ steps: [{ do: "show" }], action: "navigate", layers: ["no-such-layer"], places: [{ properties: {}, geometry: null }], exact: 0 });
   assert.deepEqual((await basic.search("x", { submitted: true })).rows, []);
   assert.deepEqual(did, []);
+});
+
+test("a confirmed house flies with its pin, a missing number says so, and typing never reports a failure", async () => {
+  const house = place("8 Marienplatz", "Munich, Germany");
+  Object.assign(house.properties, { "House number": "8", "Locality verified": true, Source: "OpenStreetMap (Nominatim)", Pin: "Exact" });
+  const went = [];
+  const make = (answer) => createBasic({ lookUp: async () => answer, layerOf: () => null, setLayer: () => false, flyToPlace: (to) => went.push(to) });
+  const { pick } = await make({ places: [house], exact: 0, address: "found" }).search("Marienplatz 8, München", { submitted: true });
+  assert.equal(pick.run(), "Located 8 Marienplatz · Munich, Germany · OpenStreetMap, exact");
+  assert.equal(went[0].address, true);
+  assert.equal((await make({ places: [house], exact: null, address: "found" }).search("x", { submitted: true })).note, ADDRESS_NOTES.found);
+  assert.equal((await make({ places: [place("Coupure", "Ghent")], exact: null, address: "missing" }).search("x", { submitted: true })).note, ADDRESS_NOTES.missing);
+  for (const answer of [{ places: [], failed: "The place search failed: Photon" }, { places: [] }]) assert.equal((await make(answer).search("Marienplatz 8")).note, PRESS_ENTER);
+  assert.equal((await make({ places: [place("Berlin", "City")] }).search("Berl")).note, "");
 });

@@ -1271,6 +1271,9 @@
   "Outlined on the globe: {layer}. Press Show me to go there.": "Delimitato sul globo: {layer}. Premi Mostrami per andarci.",
   "Show me": "Mostrami",
   "This source is not answering right now. Panopta keeps trying.": "Al momento questa fonte non risponde. Panopta continua a provare.",
-  "Traffic": "Traffico"
+  "Traffic": "Traffico",
+  "Press Enter to look it up.": "Premi Invio per cercarlo.",
+  "That house number is not on the map. These are the closest matches for the street.": "Questo numero civico non è sulla mappa. Ecco le vie più corrispondenti.",
+  "No place or layer has that name.": "Nessun luogo o livello ha questo nome."
  }
 }

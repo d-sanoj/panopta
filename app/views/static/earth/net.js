@@ -70,7 +70,7 @@ export function placeSearchUrl(api, text, near, { suggest = false } = {}) {
 }
 
 // Where an address pin came from and how sure it is, for the line under the address:
-// "OpenStreetMap, exact" or "US Census, estimated along the block".
+// OpenStreetMap, exact; or US Census, estimated along the block.
 export function addressSource(properties = {}) {
   const source = String(properties.Source ?? "").replace(/\s*\(.*\)$/, "");
   const pin = properties.Pin ? String(properties.Pin).toLowerCase() : "";
@@ -103,6 +103,9 @@ export async function resolvePlace(api, name, hint = null, { within = 40 } = {})
   }
   if (address && (features.length !== 1 || !features[0].properties?.["Locality verified"])) {
     throw new Error("I could not confirm one building. Add the city and postal code, or choose a search result.");
+  }
+  if (!near && features[0]?.properties?.missing_number) {
+    throw new Error(`House number ${features[0].properties.missing_number} is not on the map there. Check the address, or name the street alone.`);
   }
   const found = features.map((f) => ({ name: f.properties?.title ?? text, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], kind: address ? "address" : f.properties?.Kind, subtitle: f.properties?.subtitle }));
   if (near) {

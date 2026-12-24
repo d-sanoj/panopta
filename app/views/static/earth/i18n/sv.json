@@ -1271,6 +1271,9 @@
   "Outlined on the globe: {layer}. Press Show me to go there.": "Inramat på jordgloben: {layer}. Tryck på Visa mig för att åka dit.",
   "Show me": "Visa mig",
   "This source is not answering right now. Panopta keeps trying.": "Den här källan svarar inte just nu. Panopta fortsätter att försöka.",
-  "Traffic": "Trafik"
+  "Traffic": "Trafik",
+  "Press Enter to look it up.": "Tryck på Enter för att söka.",
+  "That house number is not on the map. These are the closest matches for the street.": "Husnumret finns inte på kartan. Det här är de närmaste träffarna för gatan.",
+  "No place or layer has that name.": "Ingen plats eller inget lager har det namnet."
  }
 }

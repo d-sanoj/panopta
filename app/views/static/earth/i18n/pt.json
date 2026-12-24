@@ -1271,6 +1271,9 @@
   "Outlined on the globe: {layer}. Press Show me to go there.": "Contornada no globo: {layer}. Toque em Mostre-me para ir até lá.",
   "Show me": "Mostre-me",
   "This source is not answering right now. Panopta keeps trying.": "Esta fonte não está respondendo no momento. O Panopta continua tentando.",
-  "Traffic": "Trânsito"
+  "Traffic": "Trânsito",
+  "Press Enter to look it up.": "Pressione Enter para pesquisar.",
+  "That house number is not on the map. These are the closest matches for the street.": "Esse número não está no mapa. Estes são os resultados mais próximos para a rua.",
+  "No place or layer has that name.": "Nenhum lugar ou camada tem esse nome."
  }
 }

@@ -1271,6 +1271,9 @@
   "Outlined on the globe: {layer}. Press Show me to go there.": "已在地球上圈出{layer}的范围。按“带我去看”即可前往。",
   "Show me": "带我去看",
   "This source is not answering right now. Panopta keeps trying.": "该来源目前没有响应。Panopta 会继续尝试。",
-  "Traffic": "交通"
+  "Traffic": "交通",
+  "Press Enter to look it up.": "按 Enter 键进行查找。",
+  "That house number is not on the map. These are the closest matches for the street.": "地图上没有该门牌号。以下是最接近的街道结果。",
+  "No place or layer has that name.": "没有该名称的地点或图层。"
  }
 }

@@ -10,7 +10,7 @@
 
 import * as Cesium from "../vendor/cesium/index.js";
 import { TerrariumTerrainProvider, terrariumReachable } from "./terrain.js";
-import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource } from "./robust.js";
+import { createFrameMonitor, deviceBudget, farMosaicAlpha, isFlatGray, retryingResource, soonest } from "./robust.js";
 import { NATIONAL_HEIGHT, meshCovers, modelHealth } from "./coverage.js";
 import { followHorizon } from "./farside.js";
 import { streetProvider } from "./street-map.js";
@@ -43,15 +43,21 @@ export async function sampleGround(viewer, points, level = 13) {
   return points;
 }
 
-/** Ground height (metres above the ellipsoid) at a point: the loaded globe when it has the tile, else
- * the terrain service, else 0. Bounded in time so a slow terrain host never stalls a camera move. */
-export async function groundHeight(viewer, lon, lat, wait = 2500) {
-  const spot = Cesium.Cartographic.fromDegrees(lon, lat);
-  const loaded = viewer.scene.globe.getHeight(spot);
-  if (plausible(loaded)) return loaded;
-  const sampled = sampleGround(viewer, [spot]).then(([point]) => point.height);
-  const height = await Promise.race([sampled, new Promise((resolve) => setTimeout(() => resolve(null), wait))]);
-  return plausible(height) ? height : 0;
+/** Ground height (metres above the ellipsoid) at a point, for aiming a camera: { height, exact }. `height` comes soon:
+ * the loaded globe's when it has the tile, else the detailed terrain within `wait` ms, else whichever of a wide, coarse
+ * tile and the detailed one arrives first, and 0 only when neither does within `most` ms. `exact` is the detailed
+ * height when it arrives, or null. */
+export function groundHeight(viewer, lon, lat, wait = 260, most = 2500) {
+  const at = () => Cesium.Cartographic.fromDegrees(lon, lat);
+  const loaded = viewer.scene.globe.getHeight(at());
+  const sample = async (level) => {
+    try {
+      const [{ height }] = await Cesium.sampleTerrain(viewer.terrainProvider, level, [at()]);
+      return plausible(height) ? height : null;
+    } catch { return null; }
+  };
+  const exact = sample(13);
+  return { exact, height: plausible(loaded) ? Promise.resolve(loaded) : soonest(exact, () => sample(8), wait, most) };
 }
 
 const REEARTH_TERRAIN = "https://terrain.reearth.land/cesium-mesh/ellipsoid";
@@ -765,11 +771,22 @@ export async function createScene(container, config) {
         // Aim at the ground, not sea level: in a high city (Hyderabad is ~500 m up) a short range
         // measured from sea level would put the camera inside the terrain.
         earth.prefetch.prefetch(lon, lat, range);
-        const ground = range < 2e5 ? await groundHeight(viewer, lon, lat, range < 470 ? 450 : 260) : 0;
+        const measured = range < 2e5 ? groundHeight(viewer, lon, lat, range < 470 ? 450 : 260) : null;
+        const ground = measured ? await measured.height : 0;
         if (request !== navigationRequest) return cancel();
-        viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, ground), 10), {
-          offset: new Cesium.HeadingPitchRange(Cesium.Math.toRadians(heading), Cesium.Math.toRadians(pitch), range),
-          duration, complete, cancel,
+        const aim = (height, seconds, done) => viewer.camera.flyToBoundingSphere(
+          new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, height), 10), {
+            offset: new Cesium.HeadingPitchRange(Cesium.Math.toRadians(heading), Cesium.Math.toRadians(pitch), range),
+            duration: seconds, complete: done, cancel,
+          });
+        aim(ground, duration, async () => {
+          complete();
+          // A coarse height can be a hill away. The place is put back in the middle once the real one is known,
+          // unless the person has moved the map since.
+          const stood = viewer.camera.positionWC.clone();
+          const exact = await measured?.exact ?? viewer.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
+          if (request !== navigationRequest || earth.staying || !plausible(exact) || Math.abs(exact - ground) < Math.max(4, range * 0.03)) return;
+          if (Cesium.Cartesian3.distance(stood, viewer.camera.positionWC) < 0.5) aim(exact, 0.6);
         });
         return;
       }

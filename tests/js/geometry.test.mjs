@@ -245,3 +245,11 @@ test("resolvePlace: an address is looked for near the hint but never moved to it
   await assert.rejects(resolvePlace("/api", "6600 McKinney Ranch Pkwy, McKinney TX", { lat: 33.2, lon: -96.7 }));
   assert.deepEqual(asked, ["33.2000,-96.7000"]);
 });
+
+test("resolvePlace: a street is not given for a house number that is not on it", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const street = { geometry: { type: "Point", coordinates: [3.71, 51.05] }, properties: { title: "Coupure", missing_number: "9457" } };
+  globalThis.fetch = fakeFetch(() => ({ status: 200, body: JSON.stringify([street]) }));
+  await assert.rejects(resolvePlace("/api", "Coupure 9457, Gent"), /House number 9457 is not on the map there/);
+});

@@ -1271,6 +1271,9 @@
   "Outlined on the globe: {layer}. Press Show me to go there.": "تم رسم حدود {layer} على الكرة الأرضية. اضغط على «أرني» للانتقال إلى هناك.",
   "Show me": "أرني",
   "This source is not answering right now. Panopta keeps trying.": "هذا المصدر لا يستجيب الآن. يواصل Panopta المحاولة.",
-  "Traffic": "حركة المرور"
+  "Traffic": "حركة المرور",
+  "Press Enter to look it up.": "اضغط Enter للبحث عنه.",
+  "That house number is not on the map. These are the closest matches for the street.": "رقم المنزل هذا غير موجود على الخريطة. هذه أقرب النتائج للشارع.",
+  "No place or layer has that name.": "لا يوجد مكان أو طبقة بهذا الاسم."
  }
 }

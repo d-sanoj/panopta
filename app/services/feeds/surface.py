@@ -8,6 +8,7 @@ from google.transit import gtfs_realtime_pb2
 from google.protobuf.message import DecodeError
 
 from app.services import datastore
+from app.services.address_text import latin
 from app.services.feeds.geo import collect, finite, json_data, point, shape
 from app.services.feeds.http import FeedError
 
@@ -234,7 +235,8 @@ PHOTON_BIAS = {"zoom": 12, "location_bias_scale": 0.3}
 
 
 async def place_search(client, query, near=None):
-    params = {"q": query, "limit": 6, "lang": "en"}
+    # "default" answers in the place's own language, which words in another script are compared with.
+    params = {"q": query, "limit": 6, "lang": "en" if latin(query) else "default"}
     if near:
         params.update(lat=near[0], lon=near[1], **PHOTON_BIAS)
     data = await json_data(client, "https://photon.komoot.io/api/", params)
@@ -250,7 +252,8 @@ async def place_search(client, query, near=None):
         features.append(shape(row.get("geometry"), name, subtitle, Kind=props.get("type"),
                               Zoom=17 if number and street else None, Source="OpenStreetMap (Photon)",
                               Pin="Exact" if number and street else None,
-                              **{"House number": number, "Street": street}))
+                              Area=", ".join(dict.fromkeys(str(props[key]) for key in ("locality", "district", "city", "county") if props.get(key))) or None,
+                              **{"House number": number, "Street": street, "Country code": props.get("countrycode")}))
     return collect(features)
 
 async def wind_grid(client, lat, lon, *, model):

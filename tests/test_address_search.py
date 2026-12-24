@@ -7,7 +7,7 @@ import json
 import pytest
 
 from app.controllers import layers as routes
-from app.services import addresses, places
+from app.services import address_text, addresses, places
 from app.services.feeds import surface
 from app.services.feeds.geo import point
 from app.services.feeds.http import FeedError
@@ -69,8 +69,8 @@ def test_census_street_is_spelled_out():
 def test_a_usa_ending_still_verifies_a_us_address():
     found = point(-77.0365, 38.8976, "1600 Pennsylvania Avenue Northwest", "Washington, District Of Columbia, 20500, United States",
                   **{"House number": "1600", "Street": "Pennsylvania Avenue Northwest"})
-    number, query = addresses.normalize("1600 Pennsylvania Ave NW, Washington, DC 20500, USA")
-    assert addresses.match(found, number, query) and found.properties["Locality verified"]
+    address = address_text.read("1600 Pennsylvania Ave NW, Washington, DC 20500, USA")
+    assert addresses.judge(found, address) == (2, 2) and found.properties["Locality verified"]
 
 
 # --- the providers ---------------------------------------------------------------------------------------

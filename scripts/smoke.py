@@ -3955,6 +3955,57 @@ def glass_address_search(base, page, ctx):
 
 
 @check
+def addresses_land_in_the_middle_of_the_screen(base, page, ctx):
+    """A house written the local way flies straight to its pin, in the middle of the screen even where the ground is
+    high; a number the map lacks says so; and a slow service while typing is not reported as a failure."""
+    houses = {"Marienplatz 8, München": (11.575549, 48.137687), "Paseo de la Reforma 222, Ciudad de México": (-99.1625, 19.4288),
+              "Calle Potosí 1200, La Paz": (-68.1335, -16.4970)}
+    def answer(route, request):
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query)
+        text = params["q"][0]
+        if params["submitted"][0] != "true":
+            route.fulfill(json={"places": [], "layers": [], "exact": None, "failed": "The place search failed: Photon"})
+            return
+        assert "near" in params, "an address is looked for near the view first"
+        lon, lat = houses.get(text, (3.7126, 51.0488))
+        known = text in houses
+        about = {"title": text.split(",")[0], "subtitle": text.split(", ")[1], "Zoom": 18, "Source": "OpenStreetMap (Nominatim)"}
+        about |= {"House number": "8", "Street": "x", "Locality verified": True, "Pin": "Exact"} if known else {"missing_number": "9457"}
+        route.fulfill(json={"places": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": about}],
+                            "layers": [], "exact": 0 if known else None, "address": "found" if known else "missing"})
+
+    pattern = "**/api/v1/basic/search?*"
+    page.route(pattern, answer)
+    placed = """([lon, lat]) => { const { Cesium: C, earth } = window.earth, s = earth.viewer.scene;
+      const height = s.globe.getHeight(C.Cartographic.fromDegrees(lon, lat));
+      if (height === undefined || !s.globe.tilesLoaded) return null;
+      const at = C.SceneTransforms.worldToWindowCoordinates(s, C.Cartesian3.fromDegrees(lon, lat, height));
+      return at && [Math.abs(at.x / s.canvas.clientWidth - .5), Math.abs(at.y / s.canvas.clientHeight - .5), height]; }"""
+    off = []
+    try:
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        box = page.locator("#search-input")
+        for text, spot in houses.items():
+            box.fill(text)
+            page.locator(".search-note").filter(has_text="Press Enter to look it up").wait_for(timeout=5000)
+            box.press("Enter")
+            page.locator(".place-mark-label").filter(has_text=text.split(",")[0]).wait_for(timeout=10000)
+            still(page)
+            page.wait_for_function(f"(spot) => {{ const at = ({placed})(spot); return at && at[0] < .12 && at[1] < .12; }}", arg=spot, timeout=20000)
+            off.append(round(page.evaluate(placed, spot)[2]))
+        page.screenshot(path=str(OUT / "address-high-city.jpg"), type="jpeg", quality=85)
+        assert "Marienplatz" not in page.evaluate("localStorage.getItem('panopta.recentPlaces') || ''")
+        box.fill("Coupure 9457, Gent")
+        box.press("Enter")
+        page.locator(".search-note").filter(has_text="That house number is not on the map").wait_for(timeout=5000)
+        page.screenshot(path=str(OUT / "address-missing-number.jpg"), type="jpeg", quality=85)
+    finally:
+        page.unroute(pattern)
+    return f"three houses on ground {off} m high are in the middle of the screen; a missing number is said"
+
+
+@check
 def glass_workspace(base, page, ctx):
     page.goto(base + "/", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)

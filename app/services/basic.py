@@ -81,8 +81,16 @@ def asks(text):
 def alike(feature, text):
     """Whether a found place shares most of the words typed, misspelt or not: a place service answers almost anything."""
     from difflib import SequenceMatcher
-    about = places.fold(f"{feature.properties.get('title', '')} {feature.properties.get('subtitle', '')}").split()
+    said = feature.properties
+    if "Locality verified" in said or said.get("missing_number"):
+        return True  # an address was compared part by part already
+    about = places.fold(f"{said.get('title', '')} {said.get('subtitle', '')} {said.get('Area') or ''}").split()
     words = places.fold(text).split()
+    if not places.same_writing(about, words):
+        return bool(about and words)  # another script: the words cannot be compared, and the service matched them
+    title = places.fold(said.get("title", ""))
+    if len(title) > 1 and not title.isascii() and title in places.fold(text).replace(" ", ""):
+        return True  # Chinese and Japanese are written without spaces
     near = sum(any(one.startswith(word) or SequenceMatcher(None, word, one).ratio() >= 0.72 for one in about) for word in words)
     return bool(words) and near * 2 >= len(words) and (len(words) > 1 or near == 1)
 
@@ -93,6 +101,8 @@ def named(features, text):
     scope = places.country_scope(text)
     head = places.fold(scope[0]) if scope else None
     country = places.country_code(text)
+    if len(features) == 1 and features[0].properties.get("Locality verified"):
+        return 0
     exact = []
     for at, feature in enumerate(features):
         about = feature.properties
@@ -108,7 +118,7 @@ def named(features, text):
 async def search(text, find):
     """Everything basic search says about one text. `find(text)` is the place search; it raises when it is down."""
     text = " ".join(str(text).split())
-    empty = {"status": STATUS, "notice": None, "switch": None, "layers": [], "places": [], "exact": None, "failed": None}
+    empty = {"status": STATUS, "notice": None, "switch": None, "layers": [], "places": [], "exact": None, "failed": None, "address": None}
     command, layer, on = switch(text)
     if command:
         return {**empty, "switch": {"layer": layer.id, "on": on}} if layer else {**empty, "notice": NOTICE}
@@ -125,4 +135,6 @@ async def search(text, find):
     except Exception as error:
         return {**found, "failed": f"The place search failed: {error}"}
     rows = rows[:MOST_PLACES]
-    return {**found, "places": rows, "exact": named(rows, text) if not one_layer(text) else None}
+    about = rows[0].properties if rows else {}
+    address = "found" if "Locality verified" in about else "missing" if about.get("missing_number") else None
+    return {**found, "places": rows, "exact": named(rows, text) if not one_layer(text) else None, "address": address}

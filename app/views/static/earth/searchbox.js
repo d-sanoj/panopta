@@ -4,7 +4,7 @@
 
 import { getJSON, isShortPlusCode, placeSearchUrl, addressQuery, addressSource } from "./net.js";
 import { control } from "./controls.js";
-import { createBasic, STATUS } from "./basic.js";
+import { ADDRESS_NOTES, createBasic, STATUS } from "./basic.js";
 
 const RECENT_KEY = "panopta.recentPlaces";
 const MAX_RECENT = 5;
@@ -69,7 +69,13 @@ export function createSearch({ earth, layers, air, say, api }) {
   const basic = createBasic({
     // A short Plus code means a spot near the view, so it is looked up from there.
     lookUp: async (text, { submitted, signal }) => {
-      if (!isShortPlusCode(text)) return getJSON(`${api}/basic/search?${new URLSearchParams({ q: text.slice(0, 100), submitted })}`, { signal });
+      if (!isShortPlusCode(text)) {
+        const params = new URLSearchParams({ q: text.slice(0, 100), submitted });
+        const { lat, lon } = earth.center();
+        // An address without a city is looked for near the view first.
+        if (submitted) params.set("near", `${lat.toFixed(4)},${lon.toFixed(4)}`);
+        return getJSON(`${api}/basic/search?${params}`, { signal });
+      }
       const data = await getJSON(placeSearchUrl(api, text, earth.center(), { suggest: !submitted }), { signal });
       const places = Array.isArray(data) ? data : data.features ?? [];
       return { places, exact: places.length === 1 ? 0 : null };
@@ -169,7 +175,7 @@ export function createSearch({ earth, layers, air, say, api }) {
         return;
       }
       offered = q;
-      show([{ rows: choices }], { ready: false, note: choices.length ? "Confirm the city and street before flying." : addressMiss });
+      show([{ rows: choices }], { ready: false, note: choices.length ? ADDRESS_NOTES.found : addressMiss });
     } catch (error) {
       if (!mine.signal.aborted) show([], { note: error.status === 404 ? addressMiss : error.message });
     }
