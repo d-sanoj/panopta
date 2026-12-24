@@ -16,8 +16,8 @@ const ARROW = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" strok
 const LEAVE_MS = 160; // the words fade first; the liquid takes longer
 const MOST_STEPS = 40, MOST_RESULT = 24000;
 
-/** `tools`, `canvas`, `globe` and `placemarks` are map-control.js's. */
-export function createConnect({ tools, canvas, globe, placemarks }, { api, earth }) {
+/** `tools`, `visuals`, `globe` and `placemarks` are map-control.js's. */
+export function createConnect({ tools, visuals, globe, placemarks }, { api, earth }) {
   const button = document.querySelector("#connect-button");
   const panel = document.querySelector("#connect");
   const make = (tag, className = "", textContent = "") => Object.assign(document.createElement(tag), { className, textContent });
@@ -47,13 +47,21 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
   const text = make("pre", "connect-prompt"); // folded away until the arrow is pressed, or the browser does not let the page copy it
   text.tabIndex = 0;
   text.dataset.noI18n = "";
+  // For a chat without a terminal. Once added, every new chat in the Claude app has Panopta's tools.
+  const addon = make("div", "connect-addon");
+  const get = control("connect.addon", make("a", "connect-link", t("Add Panopta to the Claude app")));
+  Object.assign(get, { href: `${api}/connect/panopta.mcpb`, download: "panopta.mcpb" });
+  const how = make("p", "connect-how", t("Open the downloaded file and press Install. Every new chat then has Panopta."));
+  how.hidden = true;
+  get.addEventListener("click", () => { how.hidden = false; });
+  addon.append(get, how);
   const clearPins = press("connect.clear-pins", "button is-quiet clear-place-marks", "Clear all pins", placemarks.clear);
   clearPins.hidden = true;
   const steps = make("ol", "connect-steps");
   steps.dataset.noI18n = "";
   const drawings = make("div", "connect-drawings");
   const more = make("div", "connect-more");
-  more.append(problem, text, steps, drawings, clearPins);
+  more.append(problem, text, addon, steps, drawings, clearPins);
   const fit = () => { more.hidden = !problem.textContent && text.hidden && !steps.children.length && !drawings.children.length && clearPins.hidden; };
   placemarks.onChange((count) => { clearPins.hidden = count === 0; fit(); });
 
@@ -79,7 +87,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
   }
 
   function fold() {
-    text.hidden = !reading || state !== "ready";
+    text.hidden = addon.hidden = !reading || state !== "ready";
     read.setAttribute("aria-expanded", String(!text.hidden));
     fit();
   }
@@ -93,7 +101,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
 
   function end(said, wrong = "") {
     clearTimeout(expiry);
-    request?.abort();
+    for (const one of requests) one.abort();
     show("ended", said, wrong);
   }
 
@@ -102,7 +110,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
       renew.classList.add("is-busy");
       try {
         const { code, code_seconds: seconds } = await live.open();
-        text.textContent = connectPrompt(code);
+        text.textContent = connectPrompt(code, location.origin);
         steps.replaceChildren();
         const minutes = Math.round(seconds / 60);
         copy.title = `${tf("Paste this prompt into your MCP client. It works once, within {minutes} minutes.", { minutes })} ${t("The client can then control this map for half an hour.")}`;
@@ -150,7 +158,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
   } });
 
   // --- What the app does -----------------------------------------------------------------------------
-  let request = null; // the AbortController of the command under way
+  const requests = new Set(); // the AbortControllers of the commands under way: several specialists may work at once
 
   function paintStep(row, call) {
     row.dataset.status = call.status;
@@ -162,7 +170,8 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
   /** Tool calls from the connected app, as the server passed them on, each carried out where the person can see it. */
   async function carryOut({ calls: asked = [] }) {
     if (!asked.length) return { ok: true, state: await tools.look() };
-    const mine = request = new AbortController();
+    const mine = new AbortController();
+    requests.add(mine);
     setBusy("connected app", true);
     const calls = asked.map(({ tool, arguments: args }) => ({ name: tool, args, label: stepText(tool, args, tools.titleOf), status: "waiting" }));
     const rows = calls.map((call) => { const row = make("li"); steps.append(row); paintStep(row, call); return row; });
@@ -174,7 +183,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
         call.label = stepText(call.name, call.args, tools.titleOf); // an earlier call of this command may have made what it names
         paintStep(rows[at], call);
         try {
-          call.result = await tools.call(call.name, call.args, { signal: mine.signal });
+          call.result = await tools.call(call.name, call.args, { signal: mine.signal, upload: (blob) => live.upload(blob) });
           call.status = "done";
         } catch (error) {
           Object.assign(call, { status: "failed", note: error.message });
@@ -190,7 +199,8 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
       return { ok: false, code: stopped ? "cancelled" : "failed", note: stopped ? "The person at the map stopped this." : error.message, state: await tools.look() };
     } finally {
       globe.settle();
-      if (request === mine) { request = null; setBusy("connected app", false); }
+      requests.delete(mine);
+      setBusy("connected app", requests.size > 0);
     }
   }
 
@@ -225,7 +235,7 @@ export function createConnect({ tools, canvas, globe, placemarks }, { api, earth
       }
       list.append(row);
     }
-    details.append(summary, list, press("connect.drawing-remove", "connect-link", "Remove from the map", () => canvas.remove(added.id)));
+    details.append(summary, list, press("connect.drawing-remove", "connect-link", "Remove from the map", () => visuals.remove(added.id)));
     lists.set(added.id, details);
     drawings.append(details);
     fit();

@@ -2,7 +2,8 @@
 // Each tool does one plain thing and says what really happened, with counts and ids the app can go on with. One that
 // cannot do something says why and what would work; nothing here guesses what was meant or changes what was asked.
 //
-// Finding never draws and drawing never moves the camera. The rows of a result stay here in full; the app gets the
+// Finding never draws and drawing never moves the camera. What is drawn is the app's own code (visuals.js); there are no
+// ready-made marks here. The rows of a result stay here in full; the app gets the
 // count, the first few and an id, so a question about 16,000 satellites costs no more than one about two earthquakes.
 
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
@@ -54,24 +55,6 @@ export function fit(schema, value, path = "") {
   if (!right) throw new ToolError(`${at} must be ${KIND[schema.type]}.`);
   if (schema.enum && !schema.enum.includes(value)) throw new ToolError(`${at} "${value}" is not one of: ${schema.enum.join(", ")}.`);
   return value;
-}
-
-// Other names for the same thing, where only one reading is possible: a mark's title is its label. Code often holds a
-// spot as { lat, lon }, or names a result or place directly; all of those are `at`.
-const SAME = { title: "label", text: "label", name: "label", colour: "color", radius: "radius_km", latitude: "lat", longitude: "lon", lng: "lon" };
-const spotText = (one) => (one === null || typeof one !== "object" ? one : one.result ? `${one.result}${one.item ? `#${one.item}` : ""}` : one.place ?? (one.lat != null || one.latitude != null ? `${one.lat ?? one.latitude}, ${one.lon ?? one.lng ?? one.longitude}` : one));
-export function sameMeaning(mark) {
-  if (!mark || typeof mark !== "object" || Array.isArray(mark)) return mark;
-  const { result, item, items, place, lat, lon, points, at, ...out } = Object.fromEntries(Object.entries(mark).map(([key, value]) => [SAME[key] && !(SAME[key] in mark) ? SAME[key] : key, value]).filter(([key]) => !SAME[key]));
-  // An SVG written where a made picture's id goes is the mark's own symbol.
-  if (!out.svg && /^\s*<(svg|\?xml)/i.test(out.picture ?? "")) { out.svg = out.picture; delete out.picture; }
-  const rows = [items ?? item ?? []].flat();
-  const where = at ?? points ?? (result ? (rows.length ? rows.map((row) => `${result}#${row}`) : result) : place ?? (lat != null && lon != null ? `${lat}, ${lon}` : null));
-  if (where == null) return out;
-  const spots = [where].flat().map(spotText);
-  // ["27.175", "78.042"] is one spot in two parts, not two places called by numbers.
-  const numbers = spots.length % 2 === 0 && spots.every((one) => /^-?\d+(\.\d+)?$/.test(String(one).trim()));
-  return { ...out, at: numbers ? spots.flatMap((one, index) => (index % 2 ? [] : [`${one}, ${spots[index + 1]}`])) : spots };
 }
 
 const words = (text) => String(text ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -187,9 +170,13 @@ export function stepText(name, args = {}, titleOf = () => null) {
     find_capability: () => `Look for “${args.about ?? ""}”`,
     describe_layer: () => `Read what ${args.layer} holds`,
     query_data: () => `Search ${args.name ? `${args.layer} for ${args.name}` : args.layer}${places(args.areas) ? ` in ${places(args.areas)}` : ""}${args.rank?.by ? `, ${args.rank.order === "asc" ? "lowest" : "highest"} ${String(args.rank.by).replaceAll("_", " ")} first` : ""}`,
+    flight_paths: () => `Find flights from ${args.from ?? ""} to ${args.to ?? ""}`,
+    earthquake: () => `Look into the earthquake ${[args.result ? called(args.result, args.item ?? 1) : args.place ?? args.event_id, args.when].filter(Boolean).join(", ")}`,
+    disaster: () => `Look into the ${args.kind ?? "disaster"} ${[args.result ? called(args.result, args.item ?? 1) : args.name ?? args.place ?? args.event_id, args.when].filter(Boolean).join(", ")}`,
+    weather_field: () => `Read the weather over ${args.place ?? "the world"}`,
+    take_picture: () => "Look at the picture",
     read_rows: () => `Read more of ${called(args.result)}`,
-    show_results: () => `Show ${[args.results].flat().map((id) => called(id)).join(" and ")} on the globe`,
-    draw: () => `Draw ${args.title ?? ""}`,
+    run_code: () => `Draw ${args.title ?? ""}`,
     move_camera: () => `Go to ${args.place ?? (args.result ? called(args.result, args.item) : args.motion?.replaceAll("_", " ") ?? `${args.lat}, ${args.lon}`)}`,
     follow: () => (args.stop ? "Stop following" : `Follow ${called(args.result, args.item ?? 1)}`),
     set_layer: () => `${args.on === false ? "Turn off" : args.on ? "Turn on" : "Change"} ${args.layer}`,
@@ -199,8 +186,22 @@ export function stepText(name, args = {}, titleOf = () => null) {
   return (said ? said() : name).replace(/\s+/g, " ").trim().slice(0, 110);
 }
 
-/** `globe` is globe-results.js; `canvas`, `dispatcher`, `workspace` and `layers` are the app's. */
-export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, workspace, earth, results: panel, context, pointer }) {
+/** The middle of the largest piece of an area: where its name or number belongs. */
+export function middleOf(geometry) {
+  let best = null;
+  for (const [ring] of geometry?.type === "Polygon" ? [geometry.coordinates] : geometry?.type === "MultiPolygon" ? geometry.coordinates : []) {
+    let twice = 0, x = 0, y = 0;
+    for (let at = 0; at + 1 < ring.length; at++) {
+      const [ax, ay] = ring[at], [bx, by] = ring[at + 1], part = ax * by - bx * ay;
+      twice += part; x += (ax + bx) * part; y += (ay + by) * part;
+    }
+    if (twice && Math.abs(twice) > (best?.size ?? 0)) best = { size: Math.abs(twice), lon: x / (3 * twice), lat: y / (3 * twice) };
+  }
+  return best ? { lon: best.lon, lat: best.lat } : {};
+}
+
+/** `globe` is globe-results.js, `visuals` runs the app's own code (visuals.js); `dispatcher`, `workspace` and `layers` are the app's. */
+export function createMapTools({ api, specs, globe, visuals, layers, dispatcher, workspace, earth, results: panel, context, pointer }) {
   const kept = new Map(); // result id → set
   let serial = 0, drawn = 0;
 
@@ -303,12 +304,6 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
     return parts.length === 1 ? parts[0] : { all: parts };
   }
 
-  /** Whether every thing of a layer is drawn now, not only what a search picked from it. */
-  async function wholeIsOn(layer) {
-    const picked = new Set((globe.shown ?? []).flatMap((set) => set.items.map((item) => item.layer)));
-    return (await layerParts(layer).catch(() => [])).some((part) => layers.state(part)?.selected && !picked.has(part));
-  }
-
   // --- Finding -----------------------------------------------------------------------------------
 
   // A layer has no field for the place a thing is in, but "country is Japan" can only mean the area.
@@ -378,9 +373,6 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
       rows: set.items.slice(0, ROWS_SAID).map((item, index) => brief(item, index + 1)),
       ...(found.matched > set.items.length ? { left_out: `${(found.matched - set.items.length).toLocaleString("en-US")} of the ${found.matched.toLocaleString("en-US")} matches are not in this result${most ? `, because top is ${most}` : ""}.` } : {}),
       ...(set.items.length > ROWS_SAID ? { more: `${set.items.length - ROWS_SAID} more rows; read_rows gives them.` } : {}),
-      ...(set.items.length ? { on_the_globe: await wholeIsOn(layer) && found.matched < found.examined
-        ? `The whole layer is on, so everything in it shows, not only these. show_results with ${id} leaves only these.`
-        : `Not changed by this search. show_results with ${id} shows exactly these.` } : {}),
     };
   }
   // A comparison is always about a number, also when the app wrote it as text.
@@ -423,7 +415,7 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
       ...Object.entries(actions).filter(([, spec]) => spec.offered).map(([id, spec]) => ({ id, name: id.replaceAll("_", " "), about: spec.description, kind: "action", line: `use_capability name "${id}": ${spec.description.slice(0, 80)}` })),
       ...CONTROLS.filter((entry) => !entry.self).map((entry) => ({ id: entry.id, name: entry.does, about: "", kind: "control", line: `use_capability name "${entry.id}"${entry.input === "press" ? "" : `, value ${entry.input === "toggle" ? "true or false" : entry.input}`}: ${entry.does}` }))];
     const spots = await placesCalled(text, signal);
-    return [...spots.map((one) => `place ${one.name}: ${one.is}. Not a layer; draw marks it with at: ["${one.lat}, ${one.lon}"]`), ...rank(text, entries, most, { spread: true }).filter((one) => one.kind !== without).map((one) => one.line)];
+    return [...spots.map((one) => `place ${one.name}: ${one.is}. Not a layer; it is at latitude ${one.lat}, longitude ${one.lon}`), ...rank(text, entries, most, { spread: true }).filter((one) => one.kind !== without).map((one) => one.line)];
   }
 
   async function capabilities({ about, kind = "any" }, { signal } = {}) {
@@ -445,13 +437,13 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
         .map(({ id, entry }) => ({ name: id, does: entry.does, value: { press: "none", toggle: "true or false" }[entry.input] ?? entry.input, ...(entry.user ? { only_the_person: entry.user } : {}), ...(entry.confirm ? { asks_first: true } : {}) }));
     }
     const spots = await placesCalled(String(about ?? ""), signal);
-    if (spots.length) Object.assign(out, { places: spots, places_note: "Places are not layers. draw marks one by its name in at, and query_data searches inside or around one by its name in areas." });
+    if (spots.length) Object.assign(out, { places: spots, places_note: "Places are not layers. query_data searches inside or around one by its name in areas, and code finds one with map.place or map.border." });
     // Looked for among layers only, "the 3D sea floor" would never be found: it is a switch.
     if (kind !== "any") {
       const others = (await closest(String(about ?? ""), signal, { most: 5, without: kind })).filter((line) => !/^(place|tool) /.test(line)).slice(0, 3);
       if (others.length) out.other_kinds_that_fit = others;
     }
-    if (!Object.values(out).some((list) => list.length)) return { found: "Nothing by those words. Try other ones, or build it with draw." };
+    if (!Object.values(out).some((list) => list.length)) return { found: "nothing by those words. Try other ones, or build it with run_code." };
     return out;
   }
 
@@ -463,75 +455,129 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
     throw new ToolError(`There is no layer "${id}".${close.length ? ` Close ones: ${close.map((one) => `${one.id} (${one.name})`).join(", ")}.` : " Use find_capability."}`);
   }
 
-  // --- Drawing -----------------------------------------------------------------------------------
+  // --- Showing: the app's own code -----------------------------------------------------------------
 
-  /** What one entry of a mark's `at` names: { things }, or for an area { rings, center }. */
-  async function whereIs(text, at, { type }, signal) {
-    const row = /^(r\d+)(?:#(\d+))?$/.exec(text.trim()), spot = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(text.trim());
-    if (row) {
-      const items = itemsIn(row[1], row[2] ? Number(row[2]) : undefined);
-      const shapes = type === "area" ? items.map((item) => item.feature?.geometry).filter((shape) => /Polygon$/.test(shape?.type)) : [];
-      if (shapes.length) return { rings: shapes.flatMap((shape) => (shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates)) };
-      const things = items.map(thingOf).filter((one) => Number.isFinite(one.lon));
-      if (!things.length) throw new ToolError(`Mark ${at}: ${row[1]} has ${items.length ? "no things with a single position. Use an area mark, or show_results." : "no rows, so there is nothing to mark."}`);
-      return { things };
-    }
-    if (spot) {
-      const lat = Number(spot[1]), lon = Number(spot[2]);
-      if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new ToolError(`Mark ${at}: "${text}" is not "latitude, longitude".`);
-      return { things: [{ lat, lon }] };
-    }
-    if (type !== "area") return { things: [await placeOf(text, signal)] };
-    let region;
-    try { region = await getJSON(`${api}/regions?q=${encodeURIComponent(text)}`, { signal }); } catch (error) { if (signal?.aborted) throw error; throw new ToolError(`Mark ${at}: ${text} has no border to draw (${error.message}). Use a circle or a marker.`); }
-    const [w, s, e, n] = region.bbox;
-    return { rings: region.geometry.type === "Polygon" ? [region.geometry.coordinates] : region.geometry.coordinates, center: { name: region.name, lon: w > e ? ((w + e + 360) / 2 + 540) % 360 - 180 : (w + e) / 2, lat: (s + n) / 2 } };
+  const spotOf = (item) => { const { lon, lat, height } = thingOf(item); return Number.isFinite(lon) ? { lon, lat, height } : {}; };
+  /** Both ends of a flight whose route is known. */
+  const endsOf = ({ feature }) => { const p = feature?.properties ?? {}; return p._from_code ? { from_code: p._from_code, from_lon: p._from_lon, from_lat: p._from_lat, to_code: p._to_code, to_lon: p._to_lon, to_lat: p._to_lat } : {}; };
+  /** Every row of a result as plain data for the code, and the items they are. A line or an area comes with its shape. */
+  function rowsOf(id) {
+    const items = itemsIn(String(id));
+    return { items, rows: items.map((item) => ({ ...item, layer: item.layer, ...endsOf(item), ...(item.feature?.properties?._grid ? { grid: item.feature.properties._grid } : {}), ...spotOf(item), ...(item.feature?.geometry && item.feature.geometry.type !== "Point" ? { geometry: item.feature.geometry } : {}) })) };
   }
 
-  async function settle({ at: where, ...mark }, at, signal) {
-    const spec = { ...mark };
-    if (mark.type === "image" && mark.bbox) return spec;
-    const found = [];
-    for (const one of where) found.push(await whereIs(one, at, mark, signal));
-    const things = found.flatMap((one) => one.things ?? []), rings = found.flatMap((one) => one.rings ?? []);
-    if (!things.length && !rings.length) {
-      // Say what is there to stand on, so the next try needs no guess.
-      const ready = [...kept].filter(([, set]) => set.items.length).slice(-4).map(([id, set]) => `"${id}" for ${set.name} (${set.items.length})`);
-      throw new ToolError(`Mark ${at} (${mark.meaning}) does not say where it goes. Fill in at: ${ready.length ? `${ready.join(", ")}, or ` : ""}a place name, or "latitude, longitude".`);
+  // Code goes on running after the connection has ended, so it may look things up and never work the map's controls.
+  const FOR_CODE = new Set(["query_data", "flight_paths", "earthquake", "disaster", "weather_field", "read_rows", "describe_layer", "find_capability", "look_at_map"]);
+  async function answerCode(what, args, signal) {
+    if (what === "place") { const { name: called, item, lon, lat } = await placeOf(args.name, signal); return { name: called ?? item?.title, lon, lat }; }
+    if (what === "border") {
+      const { name: called, bbox, geometry } = await getJSON(`${api}/regions?q=${encodeURIComponent(args.name)}`, { signal });
+      return { name: called, bbox, ...middleOf(geometry), geometry };
     }
-    if (rings.length) {
-      if (things.length) throw new ToolError(`Mark ${at}: an area is drawn from borders or from corner points, not from both.`);
-      Object.assign(spec, { rings }, found.length === 1 && found[0].center ? { center: found[0].center } : {});
-    } else if (["line", "arrow", "area"].includes(mark.type)) {
-      if (mark.type === "area" && things.length < 3) throw new ToolError(`Mark ${at}: an area needs a place with a border, or at least three corners. Use a circle or a marker.`);
-      spec.points = things.map((one) => ({ name: one.item?.title ?? one.name, lon: one.lon, lat: one.lat, height: one.item ? one.height : mark.height_m }));
-    } else spec.things = things;
-    return spec;
+    if (what === "track") return trackOf(args, signal);
+    if (!FOR_CODE.has(what)) throw new ToolError(`Code can use ${[...FOR_CODE].join(", ")}. Use ${what} as a tool of its own.`);
+    return self.call(what, args, { signal });
   }
 
-  async function draw({ title, marks, replace }, { signal }) {
-    if (!marks.length) throw new ToolError("Give at least one mark.");
+  /** Where a flight, a ship or a satellite has been, as recorded, and where a flight still has to go. */
+  async function trackOf({ icao_address: hex, norad_id: norad, mmsi, title, lon, lat, height, to }, signal) {
+    const read = async (path) => { try { return await getJSON(`${api}${path}`, { signal }); } catch (error) { if (signal?.aborted) throw error; return null; } };
+    if (norad != null) {
+      const orbit = await read(`/satellites/${encodeURIComponent(norad)}/orbit`);
+      return { been: [], ahead: (orbit?.track ?? []).map(([east, north, km]) => [east, north, km * 1000]), ...(orbit ? { sensor: orbit.sensor ?? null } : { missing: "its orbit could not be read." }) };
+    }
+    if (/^[0-9a-f]{6}$/i.test(hex ?? "")) {
+      const flown = await read(`/aircraft/${hex}/track`), been = (flown?.path ?? []).map(([, east, north, up]) => [east, north, up || 0]);
+      if (been.length && Number.isFinite(lon)) been.push([lon, lat, height || 0]);
+      return { been, ahead: to?.every(Number.isFinite) && Number.isFinite(lon) ? [[lon, lat, height || 0], [to[0], to[1], 0]] : [], ...(been.length ? {} : { missing: "no flown track was recorded for it." }) };
+    }
+    const sailed = await read(`/vessels/${encodeURIComponent(mmsi ?? `name:${title}`)}/track`);
+    return { been: (sailed?.points ?? []).map((one) => [one.lon, one.lat, 0]), ahead: [], ...(sailed ? {} : { missing: "no earlier positions were recorded for it." }) };
+  }
+
+  /** A list of features as a result of its own: its id, how many, and the fields to draw from. */
+  function hold(features, layer, title) {
+    if (!features?.length) return null;
+    const set = globe.keep({ matched: features.length, features, fields: {} }, layer, title);
+    return { result: keep(set), rows: features.length, fields: Object.keys(set.items[0]).filter((key) => !QUIET_FIELDS.has(key)) };
+  }
+
+  const ask = (capability, body, signal) => getJSON(`${api}/capabilities/${capability}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+  const wordsOf = (name) => `${name[0].toUpperCase()}${name.slice(1)}`.replaceAll("_", " ");
+  /** Each part of an answer as a result of its own, so code can read and draw it as a layer. */
+  const heldParts = (parts, title, layerOf) => Object.fromEntries(Object.entries(parts).map(([name, rows]) => [name, hold(rows, layerOf(name), `${wordsOf(name)}, ${title}`)]));
+
+  /** One earthquake with all that is known about what it did, each part as a result. */
+  async function oneQuake({ result: id, item = 1, ...asked }, { signal }) {
+    if (id) {
+      const [quake] = itemsIn(id, item);
+      if (!quake?.observation_id || !/quake/.test(quake.layer)) throw new ToolError(`${id} holds no earthquakes of the layer earthquakes. Say place and when instead.`);
+      asked = { event_id: quake.observation_id };
+    }
+    if (!Object.keys(asked).length) throw new ToolError("say which one: place, when, a row of a result, or an event_id.");
+    const { parts, ...found } = await ask("earthquake", asked, signal);
+    signal?.throwIfAborted();
+    return { ...found, results: heldParts(parts, found.event.name, (name) => (name === "quake" || name === "aftershocks" ? "earthquakes" : `earthquake ${name.replaceAll("_", " ")}`)),
+      reading_it: "shaking_field has one row: its grid goes into map.shade or map.relief. The others are rows with positions or geometry. Intensity 4 is felt by most, 6 frightens and does slight damage, 8 and up destroys." };
+  }
+
+  /** One storm, flood, wildfire, eruption or drought with the area it reached. */
+  async function oneDisaster({ result: id, item = 1, ...asked }, { signal }) {
+    if (id) {
+      const key = itemsIn(id, item)[0]?.feature?.properties?._event_id;
+      if (!key) throw new ToolError(`${id} holds no disasters of the layer gdacs. Say kind with name, place or when instead.`);
+      asked = { event_id: key };
+    }
+    const { parts, ...found } = await ask("disaster", asked, signal);
+    signal?.throwIfAborted();
+    return { ...found, results: heldParts(parts, found.event.name, (name) => (name === "event" ? "gdacs" : `disaster ${name}`)) };
+  }
+
+  /** The weather as grids that code can color, raise or let drift. */
+  async function weatherField({ place }, { signal }) {
+    const { parts, ...found } = await ask("weather_field", place ? { place } : {}, signal);
+    signal?.throwIfAborted();
+    return { ...found, results: heldParts(parts, found.place, () => "weather field"), rows: parts.field.map(({ properties: { _grid: grid, ...about } }) => ({ ...about, cells: `${grid.width} x ${grid.height}` })),
+      reading_it: "Rows in the order temperature, pressure, wind. Each has grid for map.shade, map.relief and map.sample; the grid of wind also has u and v in meters a second, toward the east and the north." };
+  }
+
+  /** Every way to fly between two places. The paths, the airports and the aircraft in the air are each a result of their own. */
+  async function flightPaths({ from, to, stops = 1, airline }, { signal }) {
+    const found = await getJSON(`${api}/capabilities/flight_paths`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, to, stops, ...(airline ? { airline } : {}) }), signal });
+    signal?.throwIfAborted();
+    const name = `${found.from} to ${found.to}`, tally = (rows) => rows.reduce((all, { properties: { Part: part } }) => { all[part] = (all[part] ?? 0) + 1; return all; }, {});
+    const { direct, hubs } = found, parted = (rows, layer, title) => (rows?.length ? { ...hold(rows, layer, title), by_part: tally(rows) } : null);
+    return {
+      from: found.from, to: found.to, direct, layover_hubs: hubs.length + found.hubs_left_out, ...(hubs.length ? { best_hubs: hubs.slice(0, 12) } : {}), ...(hubs.length > 12 ? { other_hubs: hubs.slice(12).map((one) => one.hub).join(", ") } : {}),
+      paths: parted(found.paths, "flights", `Flight paths ${name}`), airports: parted(found.airports, "airports", `Airports ${name}`),
+      in_the_air: found.in_the_air?.length ? { ...parted(found.in_the_air, "flights", `In the air ${name}`), flights: found.in_the_air.filter((one) => one.properties.Part === "direct").map((one) => one.properties.title) } : found.in_the_air ? "none of them right now" : "could not be read",
+      reading_it: "part is direct, first leg or second leg. Each row of paths is one airport pair with its line as geometry; from_lon, from_lat, to_lon and to_lat are its ends. The line is the shortest way, not the track flown.",
+      ...(found.notes.length ? { notes: found.notes } : {}), source: found.source,
+    };
+  }
+
+  async function runCode({ title, code, legend = [], replace }, { signal }) {
     if (/^(none|null|no)$/i.test(replace ?? "")) replace = null;
-    // A mark on an aircraft or a satellite would be wrong within seconds if the thing itself were not on the globe.
-    const there = new Set(globe.shown.flatMap((set) => set.items.map(rowKey)));
-    const along = [...new Set(marks.flatMap((mark) => mark.at.map((one) => /^r\d+/.exec(one.trim())?.[0])).filter(Boolean))].map(result).filter((set) => set.items.some(moving) && set.items.some((item) => !there.has(rowKey(item)))).sort((a, b) => b.items.length - a.items.length);
-    for (const set of along) if (set.items.some((item) => !there.has(rowKey(item)))) { globe.show([set], { beside: true }); set.items.forEach((item) => there.add(rowKey(item))); }
-    if (marks.length > 400) throw new ToolError(`That is ${marks.length} marks; the most is 400 in one drawing. Use one mark with a result, or an image.`);
-    if (replace && !canvas.has(replace)) throw new ToolError(`There is no drawing ${replace}. There are: ${canvas.list().map((one) => one.id).join(", ") || "none"}.`);
-    const ready = [];
-    for (const [at, mark] of marks.entries()) ready.push(await settle(mark, at + 1, signal));
+    if (replace && !visuals.has(replace)) throw new ToolError(`There is no drawing ${replace}. There are: ${visuals.list().map((one) => one.id).join(", ") || "none"}.`);
+    const entries = legend.slice(0, 40).map(({ result: id, ...entry }) => {
+      if (!id) return entry;
+      const items = itemsIn(id);
+      return { ...entry, count: items.length, rows: items.length <= 12 ? items.map((item) => ({ text: String(item.title ?? ""), item })).filter((one) => Number.isFinite(thingOf(one.item).lon)) : [] };
+    });
     const id = `d${++drawn}`;
-    let drawing, old = null;
-    try { drawing = await canvas.draw(title, ready, { signal, id }); } catch (error) { if (signal?.aborted) throw error; throw new ToolError(error.message); }
-    drawing.specs = ready;
-    if (replace) { old = canvas.get(replace); canvas.remove(replace); }
-    workspace.journal({ name: `drawing ${drawing.title}`, what: "graphic", remove() { const gone = canvas.remove(id); if (old) void canvas.restore(old); return gone; } });
-    const total = drawing.markers.length;
-    return { drawing: id, drawn: drawing.groups.map((group) => ({ type: group.type, meaning: group.meaning, count: group.count, color: ready[group.index]?.color_by ? `by ${ready[group.index].color_by}` : ready[group.index]?.color ?? "not given, so one was picked", ...(group.scale ? { scale: group.scale } : {}), ...(group.kinds ? { kinds: group.kinds.map((kind) => `${kind.name}: ${kind.count}`) } : {}) })),
-      ...(total ? { in_view_now: inView(drawing.markers) } : {}), camera: "left where the person has it",
-      ...(along.length ? { also_on_globe: along.map(keep), because: "they move, and their marks move with them" } : {}) };
+    let made;
+    try { made = await visuals.run({ id, title, code, legend: entries }, { signal, instead: replace }); } catch (error) { if (signal?.aborted) throw error; throw new ToolError(error.message); }
+    const old = replace ? visuals.get(replace) : null, { visual, value } = made;
+    if (old) visuals.remove(replace);
+    workspace.journal({ name: `drawing ${visual.title}`, what: "graphic", remove() { const gone = visuals.remove(id); if (old) again(old); return gone; } });
+    const { canvas_covered: covered, on_globe: solid } = visuals.list().find((one) => one.id === id) ?? {};
+    return { drawing: id, ...(value != null ? { returned: clip(value, 6000) } : {}), ...(visual.logs.length ? { logged: visual.logs.slice(0, 30) } : {}),
+      ...(covered ? { canvas_covered: covered } : {}), ...(solid ? { on_globe: solid } : {}),
+      ...(!solid && (!covered || covered === "0%") ? { nothing_seen: covered ? "The canvas is empty in the view the person has now. That is right only if everything is elsewhere on the globe; say where, or check the code." : "The code drew nothing: call map.frame, map.mesh, map.lines, map.sprites or map.ground." } : {}),
+      camera: "left where the person has it" };
   }
-  const moving = (item) => item.icao_address != null || item.norad_id != null || item.mmsi != null;
+  /** Undo runs a drawing's code again. What it read may be gone by then, and then it stays away. */
+  const again = (old) => { visuals.restore(old).catch((error) => console.warn(`${old.title} could not be drawn again`, error)); };
 
   /** The shaking the USGS measured around one earthquake. Where it published none, that is the answer. */
   async function shaking({ result: id, item = 1 }, signal) {
@@ -539,9 +585,9 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
     if (quake.layer !== "earthquakes" || !quake.observation_id) throw new ToolError("Shaking outlines exist only for things of the layer earthquakes.");
     const data = await getJSON(`${api}/observations/shake/${encodeURIComponent(quake.observation_id)}`, { signal });
     if (!data.geometry?.features?.length) throw new ToolError(`The USGS has published no shaking map for ${quake.title}, so there is no measured outline to draw. A circle of a chosen distance is possible, if it is called that.`);
-    const graphic = await workspace.draw(quake.title, [quake], {}, signal, data.geometry);
-    workspace.journal({ name: `the shaking outline of ${quake.title}`, what: "graphic", remove: graphic.remove });
-    return { done: `Drew the USGS shaking outlines for ${quake.title}.` };
+    const rows = data.geometry.features.map((feature) => ({ ...feature, properties: { ...feature.properties, title: feature.properties?.title ?? `Shaking around ${quake.title}` } }));
+    const set = globe.keep({ matched: rows.length, features: rows, fields: {} }, "earthquakes", `Measured shaking around ${quake.title}`), kept = keep(set);
+    return { result: kept, what: set.name, in_result: rows.length, fields: Object.keys(set.items[0] ?? {}), note: `Each row is one outline with its geometry: await map.rows("${kept}") in run_code.` };
   }
 
   // --- The tools ---------------------------------------------------------------------------------
@@ -557,26 +603,27 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
       return { layer, name: about.name, rows: about.rows, coverage: about.coverage, updated: about.fetched_at, ...(about.covers ? { covers: about.covers } : {}), ...(about.note ? { note: about.note } : {}), ...(about.reason ? { reason: about.reason } : {}), fields };
     },
     query_data: query,
+    flight_paths: flightPaths,
+    earthquake: oneQuake,
+    disaster: oneDisaster,
+    weather_field: weatherField,
     read_rows({ result: id, first_row: start = 1, count = 20, fields }) {
       const { items } = result(id), known = new Set(items.slice(0, 200).flatMap(Object.keys));
       const strange = (fields ?? []).filter((field) => !known.has(field));
       if (strange.length) throw new ToolError(`${id} has no field called ${strange.join(" or ")}. Its fields: ${[...known].filter((field) => field !== "feature" && field !== "layer" && !QUIET_FIELDS.has(field)).join(", ")}.`);
       return { result: id, of: items.length, rows: items.slice(Math.max(0, start - 1), start - 1 + Math.min(60, count)).map((item, index) => brief(item, start + index, fields)) };
     },
-    show_results({ results: ids, keep_others: beside, color }) {
-      const sets = ids.map(result), empty = ids.filter((id, at) => !sets[at].items.length);
-      const full = sets.filter((set) => set.items.length);
-      if (!full.length) throw new ToolError(`${empty.join(" and ")} ${empty.length === 1 ? "has" : "have"} no rows, so there is nothing to show.`);
-      if (color && globalThis.CSS && !CSS.supports("color", color)) throw new ToolError(`"${color}" is not a CSS color.`);
-      globe.show(full, { beside, color });
-      const there = globe.shown;
-      return { on_globe: there.map((set) => ({ result: keep(set), what: set.name, count: set.items.length, ...(set.result.matched > set.items.length ? { of_all_matched: set.result.matched } : {}) })), ...(empty.length ? { empty } : {}), in_view_now: inView(full.flatMap((set) => set.items)), camera: "left where the person has it" };
+    run_code: runCode,
+    async take_picture(_, { signal, upload }) {
+      if (!upload) throw new ToolError("pictures go only to a connected app.");
+      const { blob, width, height } = await visuals.picture({ signal });
+      const { picture } = await upload(blob);
+      return { picture, width, height, reading_it: "dark plates are where Panopta's panels cover the map. The place names are Panopta's own.", drawings: visuals.list() };
     },
-    draw,
     async move_camera({ place: called, view, result: given, item: row, lat, lon, height_km: high, motion, those_words_ask: kind }, { signal }) {
       const meant = given ? null : asResult(called), id = given ?? meant?.result, item = row ?? meant?.item, place = meant ? null : called;
       // The view is the person's: it moves only when their own words ask for that.
-      if (kind.startsWith("to show")) throw new ToolError("This request does not ask for the view to move, so the view stays as it is, whatever words this is called with. Put things on the globe, tell the person where they are, and offer to take them there.");
+      if (kind.startsWith("to show")) throw new ToolError("This request does not ask for the view to move, so the view stays as it is, whatever words this is called with. Draw things where they are, tell the person where they are, and offer to take them there.");
       // The answer waits for the camera, so what it says is in view really is.
       const arrived = async (answer) => {
         let late;
@@ -615,7 +662,7 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
       }
       if (!told.length) throw new ToolError(failed.join(" "));
       return { done: told.join(" "), ...(already ? { changed: false, note: `It was already ${on ? "on" : "off"}.` } : {}), ...(failed.length ? { failed } : {}),
-        ...(on && layers.state((await layerParts(layer))[0])?.layer.mode === "data" ? { note: "That is everything in it, all over the world. If they asked for only some of it, such as one place, turn it off and use query_data and show_results." } : {}) };
+        ...(on && layers.state((await layerParts(layer))[0])?.layer.mode === "data" ? { note: "That is everything in it, all over the world. If they asked for only some of it, such as one place, turn it off, find those with query_data and draw them with run_code." } : {}) };
     },
     async use_capability({ name: called, arguments: args, value, go_there: going }, { signal }) {
       const id = called.trim().replace(/^(control|action)\s+/i, ""); // "control globe.labels" is the control and its kind
@@ -624,7 +671,9 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
       if (Object.hasOwn(actions, id)) {
         const takes = Object.entries(actions[id].properties).map(([key, part]) => `${key} (${part.enum?.join("|") ?? part.type})`).join(", ");
         if (value != null && !args) throw new ToolError(`${id} is an action, so it takes arguments and no value: ${takes || "none"}.`);
-        const stays = ALSO_FLIES.has(id) && !going && !args?.drive, act = () => dispatcher.act(id, args ?? {});
+        const stays = ALSO_FLIES.has(id) && !going && !args?.drive;
+        // These answer, and Panopta would also put a pin of its own there. What an app shows, it draws itself.
+        const quiet = actions[id].properties.show && args?.show == null && !going ? { show: false } : {}, act = () => dispatcher.act(id, { ...args, ...quiet });
         const made = say(clip(await (stays ? earth.stay(act) : act()), 5000));
         // Called with nothing to do, it did nothing. "ok" would be read as done.
         if (takes && !Object.keys(args ?? {}).length && made.ok === true && Object.keys(made).length === 1) throw new ToolError(`Nothing changed, because no arguments were given. ${id} takes: ${takes}.`);
@@ -637,28 +686,19 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
     remove({ what }) {
       const id = String(what).trim();
       if (id === "last_change") { const undone = workspace.undoLast(); return { done: undone ? `Took back: ${undone}.` : "There was nothing to take back." }; }
-      if (canvas.has(id)) { const old = canvas.get(id); canvas.remove(id); workspace.journal({ name: `removing ${old.title}`, what: "graphic", remove() { void canvas.restore(old); } }); return { done: `Removed ${old.title}.` }; }
+      if (visuals.has(id)) { const old = visuals.get(id); visuals.remove(id); workspace.journal({ name: `removing ${old.title}`, what: "graphic", remove() { again(old); } }); return { done: `Removed ${old.title}.` }; }
       if (kept.has(id)) {
         const name = kept.get(id).name;
         return { done: globe.hide([kept.get(id)]) ? `Took ${name} off the globe.` : `${name} was not on the globe.` };
       }
       const told = [];
-      if (["drawings", "everything"].includes(id)) { const all = canvas.clear(); void dispatcher.act("clear_marks", {}).catch(() => {}); told.push(`${all} drawings removed`); }
+      if (["drawings", "everything"].includes(id)) { const all = visuals.clear(); void dispatcher.act("clear_marks", {}).catch(() => {}); told.push(`${all} drawings removed`); }
       if (["results", "everything"].includes(id)) { const all = globe.hide(globe.shown); if (!all) panel.close?.(); told.push(`${all} results taken off`); }
       if (["layers", "everything"].includes(id)) { const on = layers.active().map((st) => st.layer.id); for (const layer of on) layers.setLayer(layer, false); told.push(`${on.length} layers turned off`); }
-      if (!told.length) throw new ToolError(`There is no "${id}" on the map. Drawings: ${canvas.list().map((one) => one.id).join(", ") || "none"}. Results: ${[...kept.keys()].join(", ") || "none"}. Or: last_change, drawings, results, layers, everything.`);
+      if (!told.length) throw new ToolError(`There is no "${id}" on the map. Drawings: ${visuals.list().map((one) => one.id).join(", ") || "none"}. Results: ${[...kept.keys()].join(", ") || "none"}. Or: last_change, drawings, results, layers, everything.`);
       return { done: `${told.join(", ")}.` };
     },
   };
-
-  function inView(items) {
-    const points = items.filter((item) => Number.isFinite(item.lon));
-    if (!points.length) return "areas or lines";
-    // Behind an open panel is not in view. Asking the page what is on top is slow, so a crowd is judged by a sample.
-    const sample = points.length > 300 ? points.filter((_, at) => at % Math.ceil(points.length / 300) === 0) : points;
-    const seen = Math.round((sample.filter((item) => earth.sees(item)).length * points.length) / sample.length);
-    return seen ? `${seen} of ${points.length}` : "none: they are on another part of the globe. Say where, and offer to take the person there";
-  }
 
   /** What the app starts from: names, counts and ids, never whole tables. */
   function state() {
@@ -671,24 +711,26 @@ export function createMapTools({ api, specs, globe, canvas, layers, dispatcher, 
       layers_on: now.layers_on.map((layer) => ({ id: callName(layer.id, wholes), count: layer.count, ...(layer.status !== "ok" ? { status: layer.status } : {}) })),
       results_newest_first: [...kept].slice(-8).reverse().map(([id, set]) => ({ id, what: set.name, count: set.items.length, ...(there.includes(set) ? { on_globe: true } : {}), first: set.items.slice(0, 3).map((item) => item.title) })),
       ...((latest) => (latest ? { last_change: { was: latest.name, ...(latest.back ? { 'remove "last_change" brings back': latest.back } : {}) } } : {}))(workspace.latest?.()),
-      drawings: canvas.list(), selected: clicked, pointer: now.pointer, following: now.following_flight, route: now.route, last_place: now.last_place?.name,
+      drawings: visuals.list(), selected: clicked, pointer: now.pointer, following: now.following_flight, route: now.route, last_place: now.last_place?.name,
     }).filter(([, value]) => value != null && !(Array.isArray(value) && !value.length)));
   }
 
-  return {
+  const self = {
+    /** For the code of a visual: the rows of a result, and answers to what it asks. */
+    rowsOf, answerCode,
     /** What is on the map now. The names the server gives things are read first, once. */
     async look() { wholes = (await specs()).whole ?? {}; return state(); },
     /** What an id stands for, in words the person knows. */
-    titleOf: (id, row = null) => (row && kept.get(id)?.items[row - 1]?.title) || kept.get(id)?.name || canvas.get(id)?.title || null,
+    titleOf: (id, row = null) => (row && kept.get(id)?.items[row - 1]?.title) || kept.get(id)?.name || visuals.get(id)?.title || null,
     /** Run one tool. The schemas come from the server, so what the app was told and what is accepted are the same. */
-    async call(tool, given, { signal } = {}) {
+    async call(tool, given, { signal, upload } = {}) {
       const { tools, whole } = await specs();
       wholes = whole ?? {};
       const about = tools.find((one) => one.name === tool);
       if (!about || !Object.hasOwn(TOOLS, tool)) throw new ToolError(`There is no tool called ${tool}. There are: ${tools.map((one) => one.name).join(", ")}.`);
       signal?.throwIfAborted();
-      if (tool === "draw" && Array.isArray(given?.marks)) given = { ...given, marks: given.marks.map(sameMeaning) };
-      return TOOLS[tool](fit(about.parameters, given ?? {}), { signal });
+      return TOOLS[tool](fit(about.parameters, given ?? {}), { signal, upload });
     },
   };
+  return self;
 }

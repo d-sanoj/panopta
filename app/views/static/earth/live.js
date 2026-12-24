@@ -5,8 +5,13 @@ import { getJSON } from "./net.js";
 
 const body = (value) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
 
-/** What to paste into the MCP client. Short, because connect_globe answers with the instructions and tools. For a model, so always in English. */
-export const connectPrompt = (code) => `Use the Panopta MCP server: call connect_globe with code ${code} to connect to my open map, then control_globe for what I ask.`;
+/** What to paste into the AI app. It works in one that has Panopta's MCP tools and in one that has only a terminal, so
+ * nobody has to set anything up first. Short, because the answer brings the instructions and tools. For a model, so
+ * always in English. `base` is this page's own address. */
+export const connectPrompt = (code, base) => `Connect to my Panopta map, which is open on this computer, then do what I ask on it.
+If you have Panopta's MCP tools: call connect_globe with code ${code}, then control_globe.
+If you do not, nothing needs installing. Run this in the terminal, and its answer explains the rest:
+curl -s -X POST "${base}/api/v1/live/connect?terminal=true" -H "content-type: application/json" -d '{"code":"${code}"}'`;
 
 /** A report the server would refuse as too large, cut to what each call did, so the app still hears the outcome. */
 export const shrink = (result) => ({
@@ -14,6 +19,12 @@ export const shrink = (result) => ({
   note: "The map did this, but its full answer was too large to send back. Ask for less at a time to see the details.",
   ...(Array.isArray(result?.calls) ? { calls: result.calls.map(({ tool, ok, error }) => ({ tool, ok, ...(error ? { error: String(error).slice(0, 300) } : {}) })) } : {}),
 });
+
+// Tools that only look. Specialists use these at the same time; anything that changes the map waits its turn. The browser
+// opens six connections to one server, and the wait for commands, their reports and the map's own data need some too.
+const LOOKS = new Set(["look_at_map", "find_capability", "describe_layer", "query_data", "flight_paths", "earthquake", "disaster", "weather_field", "read_rows", "take_picture"]);
+export const onlyLooks = (command) => (command.calls ?? []).every((call) => LOOKS.has(call.tool));
+const AT_ONCE = 3;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -36,6 +47,24 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, p
     }
   }
 
+  async function work(mine, command) {
+    const result = await carryOut(command, mine.key).catch((error) => ({ ok: false, code: "failed", note: error.message }));
+    // A report that never arrives ends in the server saying the map did not answer; the map itself goes on.
+    await report(mine, command.request_id, result).catch(() => {});
+  }
+
+  /** Commands that look run a few at a time, beside those that change the map, which run one after another. */
+  function hand(mine, command) {
+    if (!onlyLooks(command)) { mine.turn = mine.turn.then(() => session === mine && work(mine, command)); return; }
+    mine.waiting.push(command);
+    const next = () => {
+      if (session !== mine || mine.looking >= AT_ONCE || !mine.waiting.length) return;
+      mine.looking++;
+      void work(mine, mine.waiting.shift()).finally(() => { mine.looking--; next(); });
+    };
+    next();
+  }
+
   async function listen(mine) {
     let misses = 0;
     while (session === mine) {
@@ -45,8 +74,7 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, p
         if (session !== mine) continue;
         if (Boolean(connected) !== mine.connected) onConnected(mine.connected = Boolean(connected));
         if (!command || session !== mine) continue;
-        const result = await carryOut(command, mine.key).catch((error) => ({ ok: false, code: "failed", note: error.message }));
-        await report(mine, command.request_id, result);
+        hand(mine, command);
       } catch (error) {
         if (session !== mine) return;
         // A server that restarted no longer knows this map, and one that stays away is not worth waiting on.
@@ -57,11 +85,16 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, p
   }
 
   return {
+    /** Leave a picture of the map with the server, for the connected app to fetch. Returns its id. */
+    upload(blob) {
+      if (!session) throw new Error("the connection has ended");
+      return getJSON(`${api}/live/picture`, { method: "POST", headers: { "content-type": "image/jpeg", "x-live-session": session.key }, body: blob, signal: AbortSignal.timeout(20000) });
+    },
     get on() { return Boolean(session); },
     async open() {
       this.close();
       const made = await getJSON(`${api}/live/open`, body({}));
-      const mine = session = { key: made.session, stop: new AbortController(), connected: false };
+      const mine = session = { key: made.session, stop: new AbortController(), connected: false, turn: Promise.resolve(), waiting: [], looking: 0 };
       void listen(mine);
       return made;
     },

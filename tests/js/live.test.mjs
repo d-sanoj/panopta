@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectPrompt, createLiveLink, shrink } from "../../app/views/static/earth/live.js";
+import { connectPrompt, createLiveLink, onlyLooks, shrink } from "../../app/views/static/earth/live.js";
 
 // A scripted server for the page's side of pairing (services/live.py). Each path answers from its own list of
 // replies: { status, json }, or "down" for a network failure. /live/next waits, like the real long poll, once its
@@ -44,9 +44,13 @@ const opened = () => ({ "/live/open": [{ json: { session: "s1", code: "ABCD-EFGH
 const command = (id, calls = [{ tool: "look_at_map", arguments: {} }]) => ({ json: { command: { request_id: id, calls }, connected: true } });
 
 test("the prompt names the tool and the code, in English for the model", () => {
-  const prompt = connectPrompt("ABCD-EFGH");
+  const prompt = connectPrompt("ABCD-EFGH", "http://127.0.0.1:4173");
   assert.match(prompt, /connect_globe with code ABCD-EFGH/);
   assert.match(prompt, /control_globe/);
+  // An app without the tools gets a whole command, for this page's own address, with the code in the body and not the address.
+  const command = prompt.split("\n").at(-1);
+  assert.match(command, /^curl .*"http:\/\/127\.0\.0\.1:4173\/api\/v1\/live\/connect\?terminal=true"/);
+  assert.deepEqual(JSON.parse(command.match(/-d '(.*)'$/)[1]), { code: "ABCD-EFGH" });
 });
 
 test("a command is carried out once and its result reported for its request", async () => {
@@ -72,10 +76,11 @@ test("a command that throws is reported as failed, not dropped", async () => {
 });
 
 test("a report that does not arrive is sent again, and the command is not run again", async () => {
-  const sent = server({ ...opened(), "/live/next": [command("r3"), { status: 410 }], "/live/report": ["down", { status: 503 }, { json: { ok: true } }] });
+  const sent = server({ ...opened(), "/live/next": [command("r3")], "/live/report": ["down", { status: 503 }, { json: { ok: true } }] });
   const { live, heard } = link();
   await live.open();
-  await until(() => heard.ends.length);
+  await until(() => sent.filter((one) => one.path === "/live/report").length === 3);
+  live.close();
   assert.equal(sent.filter((one) => one.path === "/live/report").length, 3);
   assert.equal(heard.ran.length, 1);
   assert.deepEqual(heard.pauses.slice(0, 2), [500, 1000]);
@@ -137,4 +142,23 @@ test("sharing again closes the earlier session first", async () => {
 test("shrink keeps only small, plain parts", () => {
   assert.deepEqual(shrink(null), { ok: false, note: shrink(null).note });
   assert.deepEqual(shrink({ ok: true, code: "cancelled", calls: [{ tool: "x", ok: true, error: "e".repeat(1000), result: 1 }] }).calls[0].error.length, 300);
+});
+
+test("specialists look at the same time, and what changes the map waits its turn", async () => {
+  const looks = (id) => command(id, [{ tool: "query_data", arguments: {} }]), draws = (id) => command(id, [{ tool: "query_data", arguments: {} }, { tool: "run_code", arguments: {} }]);
+  assert.deepEqual([onlyLooks(looks("a").json.command), onlyLooks(draws("a").json.command), onlyLooks({ calls: [] })], [true, false, true]);
+  const sent = server({ ...opened(), "/live/next": [draws("w1"), draws("w2"), looks("l1"), looks("l2"), looks("l3"), looks("l4")] });
+  const open = new Map(), { live, heard } = link({ carryOut: ({ request_id: id }) => new Promise((done) => open.set(id, () => { open.delete(id); done({ ok: true }); })) });
+  await live.open();
+  await until(() => open.size === 4);
+  assert.deepEqual([...open.keys()].sort(), ["l1", "l2", "l3", "w1"], "one change and three looks");
+  open.get("l2")();
+  await until(() => open.has("l4"));
+  assert.ok(!open.has("w2"));
+  open.get("w1")();
+  await until(() => open.has("w2"));
+  for (const finish of [...open.values()]) finish();
+  await until(() => sent.filter((one) => one.path === "/live/report").length === 6);
+  assert.equal(heard.ran.length, 6);
+  live.close();
 });

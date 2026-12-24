@@ -11,7 +11,7 @@ import { t, tf } from "./i18n.js";
 import { satellitePasses } from "./workflows.js";
 import { createWorkspace } from "./workspace.js";
 import { createGlobeResults } from "./globe-results.js";
-import { createCanvas } from "./canvas.js";
+import { createVisuals } from "./visuals.js";
 import { createMapTools } from "./map-tools.js";
 import { createOperator } from "./control-operator.js";
 import { createDispatcher } from "./dispatch.js";
@@ -719,12 +719,10 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
   const toolSpecs = () => (specs ??= getJSON(`${api}/live/tools`, { signal: AbortSignal.timeout(8000) }).catch((error) => { specs = null; throw error; }));
   const dispatcher = createDispatcher({ actions: ACTIONS, operator, specs: async () => (await toolSpecs()).actions });
 
-  // globe-results.js draws exact results and takes them back; canvas.js draws whatever else the app wants to show.
+  // globe-results.js keeps exact results; visuals.js runs the code an app writes to show them.
   const globe = createGlobeResults({ api, earth, layers, air, space, info, results, workspace, showSets, frame: (points) => flyToPoints(points) });
-  const canvas = createCanvas(earth, { onChange: onDrawing,
-    live: (item) => (item.icao_address != null ? air.positionOf(String(item.icao_address)) : item.norad_id != null && item.feature ? space.positionOf(item.feature) : null),
-    moves: (item) => Boolean(item && (item.icao_address != null || item.norad_id != null)) });
-  const tools = createMapTools({ api, specs: toolSpecs, globe, canvas, layers, workspace, earth, results, context, pointer: pointerSpot, dispatcher });
+  const visuals = createVisuals(earth, { url: `${api}/live/sandbox.js`, onChange: onDrawing, rows: (id) => tools.rowsOf(id), watch: globe.watch, ask: (...asked) => tools.answerCode(...asked) });
+  const tools = createMapTools({ api, specs: toolSpecs, globe, visuals, layers, workspace, earth, results, context, pointer: pointerSpot, dispatcher });
 
   /** Re-run a saved search (from a shared link) without moving the camera the link already placed. */
   async function restoreFilter({ id, match, minimum, region, region_lat, region_lon }) {
@@ -739,7 +737,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
     workspace.openSnapshot(await getJSON(`${api}/selections/${key}`, { signal: AbortSignal.timeout(12000) }));
   }
 
-  return { actions: ACTIONS, tools, canvas, globe, placemarks, restoreFilter, openSelection,
+  return { actions: ACTIONS, tools, visuals, globe, placemarks, workspace, restoreFilter, openSelection,
     /** Actions from parts of the page that are made later (military context, drone check, clock). */
     extend: (more) => Object.assign(ACTIONS, more),
     /** The clock and its timeline, made later too. */

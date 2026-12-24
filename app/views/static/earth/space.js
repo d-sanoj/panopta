@@ -97,16 +97,8 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       for (const feature of features) {
         if (feature.geometry?.type !== "Point") continue;
         const p = feature.properties;
-        const km = Number(p["Altitude (km)"]);
-        const [lon, lat] = feature.geometry.coordinates;
-        const item = { feature, lon, lat, alt: km * 1000, now: [lon, lat, km * 1000] };
-        if (Number.isFinite(p._next_lon) && Number.isFinite(p._time)) {
-          item.start = unit(lon, lat);
-          item.end = unit(p._next_lon, p._next_lat);
-          item.endAlt = p._next_alt_km * 1000;
-          item.t0 = p._time * 1000;
-          item.span = p._next_seconds * 1000;
-        }
+        const item = { feature, ...track(feature) };
+        item.now = [item.lon, item.lat, item.alt];
         const big = p["NORAD ID"] === 25544 || st.layer.id === "iss";
         item.billboard = entry.collection.add({
           image, width: 24, height: 24,
@@ -181,6 +173,10 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   markAltitude(null);
 
   function at(item, wall, out) {
+    const { lon, lat, alt } = along(item, wall);
+    return { lon, lat, alt, position: Cesium.Cartesian3.fromDegrees(lon, lat, alt, undefined, out) };
+  }
+  function along(item, wall) {
     let lon = item.lon, lat = item.lat, alt = item.alt;
     if (item.start) {
       // Past the server's two predictions the path is extrapolated along the same great circle.
@@ -188,7 +184,12 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       [lon, lat] = toLonLat(slerp(item.start, item.end, f));
       alt = item.alt + (item.endAlt - item.alt) * Math.max(-1, Math.min(1, f));
     }
-    return { lon, lat, alt, position: Cesium.Cartesian3.fromDegrees(lon, lat, alt, undefined, out) };
+    return { lon, lat, alt };
+  }
+  function track(feature) {
+    const p = feature.properties, [lon, lat] = feature.geometry.coordinates, item = { lon, lat, alt: Number(p["Altitude (km)"]) * 1000 };
+    if (Number.isFinite(p._next_lon) && Number.isFinite(p._time)) Object.assign(item, { start: unit(lon, lat), end: unit(p._next_lon, p._next_lat), endAlt: p._next_alt_km * 1000, t0: p._time * 1000, span: p._next_seconds * 1000 });
+    return item;
   }
 
   // Ask the server where every satellite of a layer is at the world time, and move the items there.
@@ -597,6 +598,8 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     markAltitude(position) { if (!riding) markAltitude(position); },
     get rideAnchor() { return riding?.target; },
     get riding() { return riding ? { norad: riding.feature.properties["NORAD ID"] ?? null, title: riding.feature.properties.title, layerId: riding.layerId } : null; },
+    /** Where a satellite that is not drawn is now: { lon, lat, height } at any later moment. */
+    reckon(feature) { const item = track(feature); return () => { const { lon, lat, alt } = along(item, clockNow()); return { lon, lat, height: alt }; }; },
     positionOf(feature, drawSelection = false) {
       const current = find(feature);
       if (!current) return null;

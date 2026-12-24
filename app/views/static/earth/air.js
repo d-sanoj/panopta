@@ -310,15 +310,16 @@ export function createAir(earth, layers, { api, say }) {
   }
   document.addEventListener("earth:results", clearRoutes);
 
-  async function showSelectedPath(feature, layerId) {
+  /** `spot` says where a plane is that a connected app drew and no layer shows. */
+  async function showSelectedPath(feature, layerId, spot = null) {
     clearSelectedPath();
     // The airports describe an estimate, not a track. Join two geodesic
     // legs at the actual moving symbol, including its displayed altitude.
     const p = feature.properties;
     const key = keyOf(feature);
     const planeNow = () => {
-      const item = byLayer.get(layerId)?.planes.get(key);
-      return item ? positionAt(item.plane, document.timeline.currentTime ?? performance.now()) : null;
+      const item = byLayer.get(layerId)?.planes.get(key), drawn = !item && spot?.();
+      return item ? positionAt(item.plane, document.timeline.currentTime ?? performance.now()) : drawn ? [drawn.lon, drawn.lat, (drawn.height || 0) / exaggeration] : null;
     };
     if (planeFrom(feature).route) {
       const from = unit(p._from_lon, p._from_lat);
@@ -1006,6 +1007,8 @@ export function createAir(earth, layers, { api, say }) {
     get replaying() { return replaying; },
     // The ring follows the drawn icon. Other callers may need a fresh position
     // even for off-screen aircraft skipped by moveAll.
+    /** Where an aircraft that is not drawn is now, from its last report: { lon, lat, height } at any later moment. */
+    reckon(feature) { const plane = planeFrom(feature); return () => { const [lon, lat, height] = positionAt(plane, performance.now()); return { lon, lat, height }; }; },
     positionOf(key, drawSelection = false, layerId) {
       if (follow?.key === key) {
         const here = now3();

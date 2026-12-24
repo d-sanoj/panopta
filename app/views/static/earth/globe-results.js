@@ -55,7 +55,7 @@ export function groupsOf(result, items, name) {
 
 export function createGlobeResults({ earth, layers, air, space, info, results, workspace, showSets, frame = null, api }) {
   const viewer = earth.viewer;
-  let sets = [];          // result sets, oldest first: { name, layer, items, result, groups, shown, color }
+  let sets = [];          // result sets, oldest first: { name, layer, items, result, groups, shown }
   let focus = null;       // { item, set } the person picked last
   let shown = null;       // what this module last put in the results panel
   let seen = null;        // the feature card that was already there: a different one was picked by the person
@@ -114,20 +114,13 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
   // --- Drawing results -------------------------------------------------------------------------
 
   /** Everything this module remembers, so undo brings back what was picked together with the picture. */
-  const memory = () => ({ shown, sets, on: new Set(sets.filter((set) => set.shown)), colors: new Map(sets.map((set) => [set, set.color])) });
+  const memory = () => ({ shown, sets, on: new Set(sets.filter((set) => set.shown)) });
   function recall(was) {
     ({ sets } = was);
-    for (const set of sets) Object.assign(set, { shown: was.on.has(set), color: was.colors.get(set) });
+    for (const set of sets) set.shown = was.on.has(set);
     focus = null;
     shown = was.shown;
     if (shown) shown.pins = showSets(shown.sets, { move: false, reload }).pins;
-    paint();
-  }
-
-  /** Give the icons of the sets that have a color that color. Where two overlap, the later one is the one seen. */
-  function paint() {
-    const tints = (shown?.sets ?? []).filter((set) => set.color && set.items.length).map((set) => ({ layers: [...new Set(set.items.map((item) => item.layer))], color: set.color, keys: new Set(set.items.map(rowKey)) }));
-    layers.setTints?.(tints, (feature, layer) => rowKey(itemsOf({ features: [feature] }, layer)[0]));
   }
 
   /** The rows of each group the globe does not hold, and the rows it holds that nobody asked for. A count alone would
@@ -165,7 +158,6 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     for (const set of sets) set.shown = list.includes(set);
     for (const set of list) set.shown = true;
     const mine = shown = { pins: panel.pins, sets: list };
-    paint();
     workspace.journal({ name: name ?? `showing ${list.map((set) => set.name).join(" and ")}`, what: "results", back: named(was), remove() {
       if (shown === mine) {
         if (!was.shown && results.current?.pins === mine.pins) results.close();
@@ -208,6 +200,30 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     if (!at) return { lon: live?.geometry?.coordinates?.[0] ?? item.lon, lat: live?.geometry?.coordinates?.[1] ?? item.lat, height: 0 };
     const spot = Cesium.Cartographic.fromCartesian(at);
     return { lon: Cesium.Math.toDegrees(spot.longitude), lat: Cesium.Math.toDegrees(spot.latitude), height: spot.height };
+  }
+
+  /** Keeps things that move up to date for a drawing of them, whether or not their layer is on. Between reports each goes
+   *  on along its course. Who is in it never changes, and one that drops out of the feed keeps going from its last report. */
+  function watch(items) {
+    const course = new Map(), known = new Map(items.map((item) => [rowKey(item), item])), byLayer = new Map(), stop = new AbortController();
+    const set = (item, feature) => course.set(rowKey(item), AIR.has(item.layer) ? air.reckon(feature) : item.norad_id != null ? space.reckon(feature) : () => ({ lon: feature.geometry.coordinates[0], lat: feature.geometry.coordinates[1], height: 0 }));
+    for (const item of items) {
+      if (!exactKey(item) || item.feature?.geometry?.type !== "Point" || !(AIR.has(item.layer) || item.norad_id != null || item.mmsi != null)) continue;
+      set(item, item.feature);
+      (byLayer.get(item.layer) ?? byLayer.set(item.layer, []).get(item.layer)).push(item);
+    }
+    async function refresh() {
+      if (document.hidden) return;
+      for (const [layer, rows] of byLayer) for (let from = 0; from < rows.length; from += 5000) {
+        try {
+          const next = await getJSON(`${api}/capabilities/query_layer`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
+            body: JSON.stringify({ layer, ids: rows.slice(from, from + 5000).map((item) => String(exactKey(item).value)), raw: true, map_selection: true, ...(layer === "flights" ? {} : earth.center()) }) });
+          for (const row of itemsOf(next, layer)) { const item = known.get(rowKey(row)); if (item && row.feature.geometry?.type === "Point") set(item, row.feature); }
+        } catch { if (stop.signal.aborted) return; /* its last course goes on until the next try */ }
+      }
+    }
+    const timer = byLayer.size ? setInterval(refresh, 20000) : 0;
+    return { spot: (item) => (course.has(rowKey(item)) ? course.get(rowKey(item))() : null), stop() { clearInterval(timer); stop.abort(); } };
   }
 
   // --- One thing at a time ---------------------------------------------------------------------
@@ -326,16 +342,9 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
   });
 
   return {
-    viewArea, spot, flyTo, follow, stopFollowing, setLayer,
+    viewArea, spot, watch, flyTo, follow, stopFollowing, setLayer,
     /** What a query returned, as a set that can be shown, pointed at and measured from. Nothing on the globe changes. */
     keep: (result, layer, name, items = itemsOf(result, layer)) => ({ name, layer, result, items, shown: false, groups: groupsOf(result, items, name) }),
-    /** Show exactly these sets, beside or in place of what is shown. The camera stays. Undo brings the old ones back. */
-    show(list, { beside = false, color = null } = {}) {
-      sync();
-      const was = memory(), old = beside && shown ? shown.sets.filter((set) => !list.includes(set)) : [];
-      for (const set of list) { remember(set); if (color) set.color = color; }
-      render([...old, ...list], { was });
-    },
     /** Take sets off the globe. Those beside them stay. */
     hide(list) {
       sync();
@@ -345,7 +354,6 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
       if (rest.length) render(rest, { was, name: "taking results off" });
       else {
         results.close();
-        layers.setTints?.([]);
         shown = null;
         for (const one of sets) one.shown = false;
         workspace.journal({ name: "taking the results off", what: "results", back: named(was), remove: ({ still: stay } = {}) => (shown || stay ? false : recall(was)) });

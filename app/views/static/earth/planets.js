@@ -192,7 +192,7 @@ export function createSky(earth, { api, say }) {
   listeners.add(() => {
     input.checked = on;
     const moonBody = data?.bodies.find((b) => b.id === "moon");
-    hint.textContent = moonBody ? `True positions now · Moon ${Math.round(moonBody.lit_fraction * 100)}% lit · zoom out (✦) to see them` : "True positions from Astronomy Engine";
+    hint.textContent = moonBody ? `True positions now · Moon ${Math.round(moonBody.lit_fraction * 100)}% lit · zoom out to see them` : "True positions from Astronomy Engine";
   });
 
   document.addEventListener("earth:labels", () => { labels.show = on && earth.placeNames; });

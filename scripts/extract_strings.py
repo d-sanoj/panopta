@@ -20,6 +20,8 @@ TEMPLATE = ROOT / "app" / "views" / "templates" / "earth.html"
 LITERAL = re.compile(r"""(?<![\w$])(["'`])((?:\\.|(?!\1).){2,90})\1""")
 ATTRIBUTE = re.compile(r"""(?:aria-label|title|placeholder|alt)=["']([^"'{}<>]{2,90})["']""")
 TEXT = re.compile(r">([^<>{}]{2,90})<")
+# What these say goes to a connected app that wrote the code, never to the person.
+FOR_APPS = {"visuals.js", "visual-sandbox.js"}
 CODE = re.compile(r"[{}<>=;$\\]|https?:|^\.|\.(js|css|json|png|svg)\b|^[a-z0-9_-]+$|^#|^rgba?\(|^[A-Z0-9_]+$|\b(px|rem|em)\b")
 
 
@@ -41,6 +43,8 @@ def collect():
             if interface_text(match.group(1)):
                 found.add(" ".join(match.group(1).split()))
     for path in sorted(EARTH.glob("*.js")):
+        if path.name in FOR_APPS:
+            continue
         source = path.read_text()
         for match in LITERAL.finditer(source):
             text = match.group(2)

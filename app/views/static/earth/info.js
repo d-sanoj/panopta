@@ -324,7 +324,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     const aircraft = typeof hex === "string" && /^[0-9a-f]{6}$/i.test(hex);
     if (p.subtitle && !aircraft) head.append(el("p", p.subtitle, "info-sub"));
     const body = el("div", null, "info-body");
-    const groups = featureDetails(p, { aircraft, coordinates: feature.geometry?.coordinates,
+    const groups = featureDetails(p, { aircraft, drawn: layer.drawn, coordinates: feature.geometry?.coordinates,
       registered: p.MMSI != null || p["NORAD ID"] != null });
     if (p["NORAD ID"] != null) {
       const illustration = el("img", null, "satellite-sketch");

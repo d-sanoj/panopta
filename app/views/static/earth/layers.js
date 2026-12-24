@@ -286,58 +286,6 @@ export function createLayers(earth, { api, say }) {
     return extra ? [...own, extra] : own;
   }
 
-  // --- Colours of groups -------------------------------------------------------------------------
-  // What a connected app was asked to colour ("the ones in India green"). A group keeps its colour while its things move
-  // and refresh.
-  let tints = [], keyOf = () => null; // [{ layers, color, keys: Set, paint }]
-
-  function setTints(next, key = keyOf) {
-    const before = tints;
-    tints = next.map((tint) => ({ ...tint, paint: Cesium.Color.fromCssColorString(tint.color) })).filter((tint) => tint.paint);
-    keyOf = key;
-    for (const st of states.values()) {
-      if (st.selected && [...before, ...tints].some((tint) => tint.layers.includes(st.layer.id))) paintTints(st);
-    }
-    scene.requestRender();
-  }
-
-  function paintTints(st) {
-    const mine = tints.filter((tint) => tint.layers.includes(st.layer.id));
-    for (const collection of collectionsOf(st)) {
-      for (let i = 0; i < collection.length; i++) {
-        const billboard = collection.get(i), feature = billboard.id?.feature;
-        if (!feature || (!mine.length && !billboard._tint)) continue;
-        const key = mine.length ? keyOf(feature, st.layer.id) : null;
-        // The last group that holds a thing is the one seen, so two overlapping groups always look the same.
-        const tint = mine.findLast((one) => one.keys.has(key));
-        const icon = billboard._icon;
-        if (icon) {
-          // The same symbol drawn in the group's colour: tinting a coloured symbol would turn red on blue into black.
-          if (tint || billboard._tint) billboard.image = icon.redraw(tint ? tint.paint.toCssHexString() : icon.color);
-          billboard._tint = tint?.color ?? null;
-          continue;
-        }
-        const own = billboard._tintBase ?? Cesium.Color.clone(billboard.color);
-        const color = tint ? tint.paint.withAlpha(own.alpha) : own;
-        billboard._tintBase = tint ? own : null;
-        billboard._tint = tint?.color ?? null;
-        billboard.color = color;
-      }
-    }
-  }
-
-  /** The colour a drawn thing has from its group, for checking what is really on the globe. */
-  function tintOf(id, key) {
-    const st = states.get(id);
-    for (const collection of st ? collectionsOf(st) : []) {
-      for (let i = 0; i < collection.length; i++) {
-        const billboard = collection.get(i);
-        if (billboard._tint && billboard.id?.feature && keyOf(billboard.id.feature, id) === key) return billboard._tint;
-      }
-    }
-    return null;
-  }
-
   /** The things a layer really holds icons for, or its features when it draws lines, areas or summaries. */
   function held(id) {
     const st = states.get(id);
@@ -356,7 +304,6 @@ export function createLayers(earth, { api, say }) {
 
   function drawFeatures(st, features) {
     draw(st, features);
-    if (tints.length) paintTints(st);
   }
 
   function draw(st, features) {
@@ -1030,7 +977,7 @@ export function createLayers(earth, { api, say }) {
     /** Tell everything that lists the layers that something about them changed. */
     changed: notify,
     // Colours of the groups a connected app was asked to paint, and what is really drawn, by identity.
-    setTints, tintOf, held,
+    held,
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     timedLayers: () => [...states.values()].filter((st) => st.selected && isTimed(st.layer)).map((st) => st.layer),
     get archiveDay() { return archiveDay; },

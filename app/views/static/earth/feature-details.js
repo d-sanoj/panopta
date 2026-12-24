@@ -32,7 +32,7 @@ export function flightSummary(properties, coordinates, speed) {
   ];
 }
 
-export function featureDetails(properties, { aircraft = false, coordinates, registered = false } = {}) {
+export function featureDetails(properties, { aircraft = false, coordinates, registered = false, drawn = false } = {}) {
   const primary = aircraft ? flightSummary(properties, coordinates) : [];
   const tracking = [], registration = [], extra = [];
   for (const [key, value] of Object.entries(properties)) {
@@ -43,6 +43,8 @@ export function featureDetails(properties, { aircraft = false, coordinates, regi
     else if (!aircraft && PRIMARY.test(key) && primary.length < 4) primary.push([key, value]);
     else extra.push([key, value]);
   }
+  // What a drawing stands for has its own fields, so none is known to be the main one: the first of them are shown at once.
+  if (drawn) primary.push(...extra.splice(0, Math.max(0, 6 - primary.length)));
   return { primary, tracking, registration, extra };
 }
 

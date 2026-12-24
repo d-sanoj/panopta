@@ -5,7 +5,7 @@
 // The marks come from the server's overview of the layer (services/overviews.py). They give way to the layer
 // itself as soon as the view is close enough for it to load.
 
-import { placeLabels } from "./canvas.js";
+import { placeLabels } from "./label-places.js";
 import { surfaceLines } from "./farside.js";
 import { tf } from "./i18n.js";
 import * as icons from "./icons.js";

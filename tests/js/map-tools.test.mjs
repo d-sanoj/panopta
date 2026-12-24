@@ -1,13 +1,15 @@
-// What a connected app's tools do in the page: the arguments they take, what they find and draw, and the drawing rules.
+// What a connected app's tools do in the page: the arguments they take, what they find, and how the app's own code gets what it needs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { brief, clip, createMapTools, fit, rank, sameMeaning, stepText } from "../../app/views/static/earth/map-tools.js";
-import { cleanSvg, fillLabel, inkOn, placeLabels, rampColor, scaleOf } from "../../app/views/static/earth/canvas.js";
+import { brief, clip, createMapTools, fit, middleOf, rank, stepText } from "../../app/views/static/earth/map-tools.js";
+import { featureDetails } from "../../app/views/static/earth/feature-details.js";
+import { placeLabels } from "../../app/views/static/earth/label-places.js";
+import { checkMesh } from "../../app/views/static/earth/visuals.js";
 
 test("steps read as plain words", () => {
   const titles = (id, row) => (id === "r1" ? (row ? "M7.1 Hokkaido" : "Top 2 Earthquakes") : null);
   assert.equal(stepText("query_data", { layer: "earthquakes", areas: [{ place: "Japan" }], rank: { by: "depth_km" } }), "Search earthquakes in Japan, highest depth km first");
-  assert.equal(stepText("show_results", { results: ["r1"] }, titles), "Show Top 2 Earthquakes on the globe");
+  assert.equal(stepText("run_code", { title: "Shaking Japan", code: "" }, titles), "Draw Shaking Japan");
   assert.equal(stepText("move_camera", { result: "r1", item: 1 }, titles), "Go to M7.1 Hokkaido");
   assert.equal(stepText("set_layer", { layer: "flights", on: false }), "Turn off flights");
 });
@@ -20,17 +22,6 @@ test("arguments are put right only where one reading is possible, and refused wi
   assert.throws(() => fit(schema, { n: 1, kind: "thing" }), /any, layer/);
   assert.throws(() => fit(schema, {}), /n/);
   assert.throws(() => fit(schema, { n: 1, extra: 2 }), /extra/);
-});
-
-test("the ways models write where a mark goes all mean one thing", () => {
-  assert.deepEqual(sameMeaning({ type: "marker", result: "r1" }).at, ["r1"]);
-  assert.deepEqual(sameMeaning({ type: "marker", result: "r1", items: [1, 2] }).at, ["r1#1", "r1#2"]);
-  assert.deepEqual(sameMeaning({ type: "text", lat: 30, lon: -97 }).at, ["30, -97"]);
-  assert.deepEqual(sameMeaning({ type: "marker", at: "r1", picture: "<svg></svg>" }), { type: "marker", svg: "<svg></svg>", at: ["r1"] });
-  assert.deepEqual(sameMeaning({ type: "marker", at: ["27.175", "78.042"] }).at, ["27.175, 78.042"]);
-  assert.deepEqual(sameMeaning({ type: "line", at: [1, 2, 3, 4] }).at, ["1, 2", "3, 4"]);
-  assert.deepEqual(sameMeaning({ type: "marker", at: ["Paris", "Rome"] }).at, ["Paris", "Rome"]);
-  assert.deepEqual(sameMeaning({ type: "arrow", at: ["Hyderabad", { place: "London" }] }).at, ["Hyderabad", "London"]);
 });
 
 test("a place is found as a place, not mistaken for a layer or for nothing", async (t) => {
@@ -77,30 +68,57 @@ test("a row is told by its number, name and plain values", () => {
   assert.deepEqual(brief({ title: "Q", magnitude: 7.12345, url: "https://x", lat: 1.23456, lon: 2, geometry: {} }, 1), { n: 1, title: "Q", magnitude: 7.123, lat: 1.235, lon: 2 });
 });
 
-/** The real tools over a small world: two earthquakes, a canvas that notes what it draws, a camera that notes its moves. */
+/** The real tools over a small world: two earthquakes, visuals that note the code they get, a camera that notes its moves. */
 async function toolsOver(t, { catalog = [], switched = [], datasets = {}, whole = {}, act = null, actions = null, rows = [["Kamchatka", 7.2, 158, 53], ["Hokkaido", 7.1, 144, 42]] } = {}) {
   const features = rows.map(([title, magnitude, lon, lat]) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] }, properties: { title, Magnitude: magnitude } }));
   const { execFileSync } = await import("node:child_process");
   toolsOver.specs ??= JSON.parse(execFileSync(process.env.PYTHON ?? ".venv/bin/python", ["-c", "import json; from app.services import map_tools; print(json.dumps(map_tools.schemas()))"], { encoding: "utf8" }));
   t.mock.method(globalThis, "fetch", async () => Response.json({ matched: features.length, examined: 400, features, fields: { title: "title", magnitude: "Magnitude" }, coverage: { complete: true } }));
-  const drawn = [], flown = [], shown = [], acts = [], stayed = [];
+  const ran = [], flown = [], shown = [], acts = [], stayed = [];
   const { itemsOf } = await import("../../app/views/static/earth/globe-results.js");
   const globe = { shown: [], focus: null, viewArea: () => ({}), spot: (item) => ({ lon: item.lon, lat: item.lat, height: 0 }), keep: (result, layer, name) => ({ name, layer, result, items: itemsOf(result, layer), groups: [] }),
     show: (sets, options) => { shown.push([sets, options]); globe.shown = sets; }, flyTo: async (items) => { flown.push(items.map((item) => item.title)); return "Flew."; } };
-  const canvas = { has: () => false, list: () => [], draw: async (title, marks) => { drawn.push(marks); return { title, markers: marks.flatMap((mark) => mark.things ?? []), groups: marks.map((mark, index) => ({ index, type: mark.type, meaning: mark.meaning, count: mark.things?.length ?? 1 })) }; } };
-  const tools = createMapTools({ api: "/api/v1", specs: async () => ({ tools: toolsOver.specs, whole, actions: actions ?? { navigate: { description: "Show a route", offered: true, properties: {}, required: [] } }, datasets }), globe: { ...globe, setLayer: async ({ layer }) => { switched.push(layer); return "On."; } }, canvas,
+  const visuals = { has: () => false, get: () => null, list: () => ran.map((one) => ({ id: one.id, title: one.title, canvas_covered: "3%" })), run: async (one) => { ran.push(one); return { visual: { ...one, logs: [] }, value: 1 }; } };
+  const tools = createMapTools({ api: "/api/v1", specs: async () => ({ tools: toolsOver.specs, whole, actions: actions ?? { navigate: { description: "Show a route", offered: true, properties: {}, required: [] } }, datasets }), globe: { ...globe, setLayer: async ({ layer }) => { switched.push(layer); return "On."; } }, visuals,
     layers: { state: (id) => { const layer = catalog.find((one) => one.id === id); return layer ? { layer } : null; }, catalog, active: () => [] }, dispatcher: { act: act ?? (async (...all) => { acts.push(all); return { note: "ok" }; }) }, workspace: { journal() {} }, earth: { center: () => ({ lat: 12, lon: 34 }), sees: () => true, stay: async (work) => { stayed.push(1); return work(); } }, results: {}, context: () => ({}), pointer: () => null });
-  return { tools, drawn, flown, shown, acts, stayed };
+  return { tools, ran, flown, shown, acts, stayed };
 }
 
-test("the top two earthquakes are found and marked, and the camera stays", async (t) => {
-  const { tools, drawn, flown } = await toolsOver(t);
+test("the app's own code gets the rows, says what it did, and the camera stays", async (t) => {
+  const { tools, ran, flown } = await toolsOver(t);
   const found = await tools.call("query_data", { layer: "earthquakes", rank: { by: "magnitude", top: 2 } });
   assert.deepEqual([found.result, found.matched, found.rows[0].title], ["r1", 2, "Kamchatka"]);
-  const made = await tools.call("draw", { title: "Strongest", marks: [{ type: "marker", at: ["r1"], color: "red", meaning: "Strongest earthquakes", number: true, label: "M{magnitude}" }] });
-  assert.deepEqual(drawn[0][0].things.map((thing) => [thing.lon, thing.lat]), [[158, 53], [144, 42]]);
+  const made = await tools.call("run_code", { title: "Strongest", code: "return 1", legend: [{ meaning: "Strongest earthquakes", color: "red", result: "r1" }] });
+  assert.deepEqual([made.drawing, made.returned, made.canvas_covered], ["d1", 1, "3%"]);
+  assert.deepEqual([ran[0].code, ran[0].legend[0].count, ran[0].legend[0].rows.map((row) => row.text)], ["return 1", 2, ["Kamchatka", "Hokkaido"]]);
   assert.match(made.camera, /left where the person has it/);
   assert.equal(flown.length, 0);
+  const { rows, items } = tools.rowsOf("r1");
+  assert.deepEqual(rows.map((row) => [row.title, row.magnitude, row.lon, row.lat, row.layer]), [["Kamchatka", 7.2, 158, 53, "earthquakes"], ["Hokkaido", 7.1, 144, 42, "earthquakes"]]);
+  assert.equal(items.length, 2);
+});
+
+test("code that runs on may look things up, and never work the map", async (t) => {
+  const { tools } = await toolsOver(t);
+  assert.equal((await tools.answerCode("query_data", { layer: "earthquakes" })).matched, 2);
+  for (const other of ["use_capability", "move_camera", "run_code", "remove", "constructor"]) await assert.rejects(tools.answerCode(other, {}), /Code can use/);
+});
+
+test("ready-made marks are gone, and code needs a title and a legend", async (t) => {
+  const { tools } = await toolsOver(t);
+  for (const old of ["draw", "show_results"]) await assert.rejects(tools.call(old, {}), new RegExp(`no tool called ${old}`));
+  await assert.rejects(tools.call("run_code", { code: "1" }), /needs title and legend/);
+  await assert.rejects(tools.call("run_code", { title: "x", code: "1", legend: [], replace: "d9" }), /no drawing d9/);
+});
+
+test("a shape from code is held to what the globe can draw", () => {
+  const shape = (more) => ({ positions: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), triangles: new Uint32Array([0, 1, 2]), ...more });
+  assert.equal(checkMesh(shape()), 3);
+  assert.throws(() => checkMesh(shape({ triangles: new Uint32Array([0, 1, 7]) })), /corner 7, but there are 3/);
+  assert.throws(() => checkMesh(shape({ positions: new Float64Array([0, 0, NaN, 1, 0, 0, 0, 1, 0]) })), /not a number/);
+  assert.throws(() => checkMesh(shape({ positions: new Float64Array([0, 140, 0, 1, 0, 0, 0, 1, 0]) })), /longitude, latitude and meters of height, in that order/);
+  assert.throws(() => checkMesh(shape({ colors: new Uint8Array(4) })), /colors must hold/);
+  assert.throws(() => checkMesh(shape(), { vertices: 2 }), /at most 2/);
 });
 
 test("the view moves only when the request asks for it", async (t) => {
@@ -122,11 +140,11 @@ test("an action that would also fly somewhere stays, unless going there was aske
   assert.deepEqual([stayed.length, acts.length], [1, 2]);
 });
 
-test("a named place is drawn where it is, not where the person looks", async (t) => {
-  const { tools, drawn } = await toolsOver(t);
+test("code finds a named place where it is, not where the person looks", async (t) => {
+  const { tools } = await toolsOver(t);
   t.mock.method(globalThis, "fetch", async (url) => { assert.match(String(url), /places\?q=Texas$/); return Response.json([{ type: "Feature", geometry: { type: "Point", coordinates: [-99, 31] }, properties: { title: "Texas", Kind: "state" } }]); });
-  await tools.call("draw", { title: "x", marks: [{ type: "marker", at: ["Texas"], color: "red", meaning: "Texas" }] });
-  assert.deepEqual([drawn[0][0].things[0].lon, drawn[0][0].things[0].lat], [-99, 31]);
+  const found = await tools.answerCode("place", { name: "Texas" });
+  assert.deepEqual([found.lon, found.lat], [-99, 31]);
 });
 
 test("a distance is measured from the middle of a city and from the border of a country", async (t) => {
@@ -185,33 +203,14 @@ test("turning off what is off is no change", async (t) => {
 
 test("a tool says what would work when something is missing or misnamed", async (t) => {
   const { tools } = await toolsOver(t);
-  await assert.rejects(tools.call("show_results", { results: ["r9"] }), /no result called r9.*query_data first/);
+  await assert.rejects(tools.call("run_code", { title: "x", code: "1", legend: [{ meaning: "x", result: "r9" }] }), /no result called r9.*query_data first/);
   await tools.call("query_data", { layer: "earthquakes" });
   await assert.rejects(tools.call("read_rows", { result: "r9" }), /There is: r1/);
   await assert.rejects(tools.call("read_rows", { result: "r1", fields: ["elevation"] }), /no field called elevation.*magnitude/);
-  await assert.rejects(tools.call("draw", { title: "x", marks: [{ type: "marker", at: [], color: "red", meaning: "m" }] }), /"r1" for/);
   await assert.rejects(tools.call("use_capability", { name: "navigat" }), /navigate/);
-  await assert.rejects(tools.call("run_code", { purpose: "x", code: "1" }), /no tool called run_code/);
 });
 
 // --- Marks anyone can read ---------------------------------------------------------------------------
-
-test("ink on a marker is the one easier to read", () => {
-  assert.equal(inkOn([240, 228, 66]), "#000000");
-  assert.equal(inkOn([0, 60, 120]), "#ffffff");
-});
-
-test("a label takes a row's own values and leaves out what it lacks", () => {
-  assert.equal(fillLabel("M{magnitude} {title} {nothing}", { magnitude: 7.1, title: "Hokkaido" }), "M7.1 Hokkaido");
-  assert.equal(fillLabel("{population}", { population: 1234567 }), "1,234,567");
-});
-
-test("values set sizes and colors, and a missing one is not the smallest", () => {
-  const scale = scaleOf([10, "20", null, 30]);
-  assert.deepEqual([scale(10), scale(20), scale(30), scale(null)], [0, 0.5, 1, null]);
-  assert.equal(rampColor(0), "rgb(68, 1, 84)");
-  assert.equal(rampColor(1), "rgb(253, 231, 37)");
-});
 
 test("labels never cover each other, and one without room waits", () => {
   const box = (x, y) => ({ x, y, radius: 10, width: 60, height: 18 });
@@ -221,18 +220,23 @@ test("labels never cover each other, and one without room waits", () => {
   assert.ok(placeLabels(Array.from({ length: 12 }, () => box(100, 100))).includes(null));
 });
 
-test("the model's own symbol keeps its shapes and loses everything that could act or load", () => {
-  const svg = cleanSvg('<svg viewBox="0 0 9 9" onload="x()"><script>alert(1)</script><image href="https://evil.example/a.png"/><a href="javascript:x()"><path d="M0 0" fill="url(#g)" onclick=\'y()\'/></a><rect style="fill:url(https://evil.example)"/></svg>');
-  assert.doesNotMatch(svg, /script|onload|onclick|evil|javascript/i);
-  assert.match(svg, /<path d="M0 0" fill="url\(#g\)"/);
-  assert.match(svg, /^<svg xmlns=/);
-  for (const bad of ["<div></div>", "<svg>", "<!DOCTYPE x><svg></svg>", `<svg>${" ".repeat(60001)}</svg>`]) assert.throws(() => cleanSvg(bad));
-});
-
 test("a long value is cut and says how much was left out", () => {
   const cut = clip(Array.from({ length: 1000 }, (_, at) => ({ at })), 500);
   assert.equal(cut.first.length + cut.left_out, 1000);
   assert.deepEqual(clip({ a: 1 }), { a: 1 });
   const answer = clip({ result: "r1", matched: 300, rows: Array.from({ length: 300 }, (_, n) => ({ n })) }, 500);
   assert.deepEqual([answer.result, answer.matched, answer.rows.length + answer.left_out_here.rows], ["r1", 300, 300]);
+});
+
+test("the middle of a country is in its largest piece", () => {
+  const box = (west, south, size) => [[[west, south], [west + size, south], [west + size, south + size], [west, south + size], [west, south]]];
+  const { lon, lat } = middleOf({ type: "MultiPolygon", coordinates: [box(100, 50, 1), box(0, 0, 10)] });
+  assert.ok(Math.abs(lon - 5) < 1e-9 && Math.abs(lat - 5) < 1e-9);
+  assert.deepEqual(middleOf({ type: "Point", coordinates: [1, 2] }), {});
+});
+
+test("a card opened from a drawing shows its first facts at once", () => {
+  const facts = { title: "Gaziantep", Shaking: "very strong", Population: 5, _hidden: 1 };
+  assert.deepEqual(featureDetails(facts, { drawn: true }).primary, [["Shaking", "very strong"], ["Population", 5]]);
+  assert.deepEqual(featureDetails(facts).primary, []);
 });

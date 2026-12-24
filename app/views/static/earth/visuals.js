@@ -1,0 +1,523 @@
+// Visuals a connected AI app programs itself. Its JavaScript runs in a worker (visual-sandbox.js) that has a canvas over
+// the whole map and asks this module for anything else: rows, 3D geometry on the globe, ground heights, the pointer.
+// Everything that comes back is checked here as data. Nothing from the code is ever run in the page.
+
+import { Cesium } from "./scene.js";
+
+export const LIMITS = { code: 100000, start: 45000, quiet: 8000, first: 1500, visuals: 6, things: 200, vertices: 400000, lines: 20000, sprites: 20000, calls: 2000, logs: 60 };
+
+const MOST = [540, 90, 1e9]; // degrees, degrees, meters
+const PANELS = ".topbar > *, .statusbar, .workspace-focus, .bottom-row > *, body > aside, .panels > *, .toasts > *";
+
+/** Numbers from the code, or an error that names what is wrong. */
+export function checkMesh({ positions, triangles, colors, uv }, limits = LIMITS) {
+  const count = positions.length / 3;
+  if (!Number.isInteger(count) || count < 3) throw new Error("positions must be lon, lat, height for at least three corners.");
+  if (count > limits.vertices || triangles.length > limits.vertices * 6) throw new Error(`A mesh has at most ${limits.vertices.toLocaleString("en-US")} corners.`);
+  if (!triangles.length || triangles.length % 3) throw new Error("triangles must hold three corner numbers for each triangle.");
+  for (let at = 0; at < positions.length; at++) {
+    if (!Number.isFinite(positions[at])) throw new Error("positions holds something that is not a number.");
+    if (Math.abs(positions[at]) > MOST[at % 3]) throw new Error(`Corner ${Math.floor(at / 3)} is not on or near the Earth. Give longitude, latitude and meters of height, in that order.`);
+  }
+  for (const one of triangles) if (one >= count) throw new Error(`triangles names corner ${one}, but there are ${count}, counted from 0.`);
+  if (colors && colors.length !== count * 4) throw new Error("colors must hold red, green, blue and alpha, 0 to 255, for every corner.");
+  if (uv && uv.length !== count * 2) throw new Error("uv must hold two numbers for every corner.");
+  return count;
+}
+
+const VS = `in vec3 position3DHigh;
+in vec3 position3DLow;
+in vec3 normal;
+in vec4 color;
+in vec2 st;
+in float batchId;
+out vec4 v_color;
+out vec2 v_st;
+out vec3 v_normal;
+void main() {
+  v_color = color;
+  v_st = st;
+  v_normal = czm_normal * normal;
+  gl_Position = czm_modelViewProjectionRelativeToEye * czm_computePosition();
+}`;
+// The picture and the light go through a Cesium material, which looks after the texture and binds both.
+const PICTURE = `czm_material czm_getMaterial(czm_materialInput given) {
+  czm_material made = czm_getDefaultMaterial(given);
+  vec4 color = texture(picture, given.st);
+  made.diffuse = color.rgb;
+  made.alpha = color.a;
+  made.specular = lit;
+  return made;
+}`;
+const FS = `in vec4 v_color;
+in vec2 v_st;
+in vec3 v_normal;
+void main() {
+  czm_materialInput given;
+  given.st = v_st;
+  czm_material made = czm_getMaterial(given);
+  vec4 color = v_color * vec4(made.diffuse, made.alpha);
+  if (color.a < 0.004) discard;
+  float light = mix(1.0, 0.45 + 0.55 * abs(normalize(v_normal).z), made.specular);
+  out_FragColor = vec4(color.rgb * light, color.a);
+}`;
+
+const pictureOf = (bitmap) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d").drawImage(bitmap, 0, 0);
+  bitmap.close?.();
+  return canvas;
+};
+
+/**
+ * `rows(result)` gives { rows, items } of a result; `watch(items)` keeps them fresh and gives { spot(item), stop() };
+ * `ask(name, args, signal)` answers "place", "border" and the finding tools. `onChange` hears about every visual that
+ * appears or goes.
+ */
+export function createVisuals(earth, { url, rows, watch, ask, onChange = () => {}, limits = LIMITS, makeWorker = (address) => new Worker(address, { name: "AI visual" }) }) {
+  const { viewer, scene } = earth;
+  const visuals = new Map();
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let tiles = 0;
+
+  const colorOf = (text, fallback = Cesium.Color.WHITE) => {
+    if (text == null) return fallback;
+    const color = Cesium.Color.fromCssColorString(String(text));
+    if (!color) throw new Error(`"${text}" is not a CSS color.`);
+    return color;
+  };
+  const spotOn = (lon, lat, height, what) => {
+    if (![lon, lat, height].every(Number.isFinite)) throw new Error(`${what} has a longitude, latitude or height that is not a number.`);
+    if ([lon, lat, height].some((value, at) => Math.abs(value) > MOST[at])) throw new Error(`${what} is not on or near the Earth. Give longitude, latitude and meters of height, in that order.`);
+    return Cesium.Cartesian3.fromDegrees(lon, lat, height);
+  };
+  const within = (value, low, high, fallback) => (Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback);
+  const groundHeight = (lon, lat) => scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
+
+  // --- 3D geometry on the globe ----------------------------------------------------------------------
+
+  function mesh(args) {
+    const count = checkMesh(args, limits), { positions, triangles, colors, uv, lit, seeThrough } = args;
+    const one = colorOf(args.color).toBytes(), points = new Float64Array(count * 3), tints = colors ? new Uint8Array(colors) : new Uint8Array(count * 4), spot = new Cesium.Cartesian3();
+    for (let at = 0; at < count; at++) {
+      Cesium.Cartesian3.fromDegrees(positions[at * 3], positions[at * 3 + 1], positions[at * 3 + 2], undefined, spot);
+      Cesium.Cartesian3.pack(spot, points, at * 3);
+      if (!colors) tints.set(one, at * 4);
+    }
+    const { ComponentDatatype: Type, GeometryAttribute: Attribute } = Cesium;
+    let geometry = new Cesium.Geometry({ primitiveType: Cesium.PrimitiveType.TRIANGLES, indices: new Uint32Array(triangles), boundingSphere: Cesium.BoundingSphere.fromVertices(points),
+      attributes: { position: new Attribute({ componentDatatype: Type.DOUBLE, componentsPerAttribute: 3, values: points }), color: new Attribute({ componentDatatype: Type.UNSIGNED_BYTE, componentsPerAttribute: 4, normalize: true, values: tints }),
+        st: new Attribute({ componentDatatype: Type.FLOAT, componentsPerAttribute: 2, values: uv ?? new Float32Array(count * 2) }) } });
+    geometry = Cesium.GeometryPipeline.computeNormal(geometry);
+    const material = new Cesium.Material({ fabric: { uniforms: { picture: args.image ? pictureOf(args.image) : Cesium.Material.DefaultImageId, lit: lit ? 1 : 0 }, source: PICTURE } });
+    const clear = Boolean(seeThrough || args.image || one[3] < 255 || (colors && tints.some((value, at) => at % 4 === 3 && value < 255)));
+    const appearance = new Cesium.Appearance({ translucent: clear, closed: false, material, vertexShaderSource: VS, fragmentShaderSource: FS,
+      renderState: { depthTest: { enabled: true }, depthMask: !clear, cull: { enabled: false }, ...(clear ? { blending: Cesium.BlendingState.ALPHA_BLEND } : {}) } });
+    return new Cesium.Primitive({ geometryInstances: new Cesium.GeometryInstance({ geometry }), appearance, asynchronous: false, allowPicking: false, compressVertices: false });
+  }
+
+  function lines({ lines: all }) {
+    if (all.length > limits.lines) throw new Error(`At most ${limits.lines.toLocaleString("en-US")} lines at once.`);
+    const raised = new Cesium.PolylineCollection(), instances = [];
+    if (!all.some((line) => line.points.length >= 6)) throw new Error("A line needs at least two points.");
+    for (const line of all) {
+      if (line.points.length < 6) continue; // a way with nothing in it, such as the past of something that just started
+      const { points } = line, color = colorOf(line.color), width = within(line.width, 1, 64, 3), raisedLine = Number.isFinite(points[2]);
+      const positions = [];
+      for (let at = 0; at < points.length; at += 3) {
+        const spot = spotOn(points[at], points[at + 1], raisedLine ? points[at + 2] : 0, "A line");
+        if (!positions.length || !Cesium.Cartesian3.equalsEpsilon(spot, positions.at(-1), 0, 0.01)) positions.push(spot);
+      }
+      if (positions.length < 2) continue; // all of it is one spot
+      const material = line.arrow ? Cesium.Material.fromType("PolylineArrow", { color }) : line.glow ? Cesium.Material.fromType("PolylineGlow", { color, glowPower: 0.22 }) : Cesium.Material.fromType("Color", { color });
+      if (raisedLine) raised.add({ positions, width, material });
+      else instances.push(new Cesium.GroundPolylinePrimitive({ asynchronous: true, allowPicking: false, geometryInstances: new Cesium.GeometryInstance({ geometry: new Cesium.GroundPolylineGeometry({ positions, width }) }), appearance: new Cesium.PolylineMaterialAppearance({ material }) }));
+      if (instances.length > 500) throw new Error("At most 500 lines can lie on the ground at once. Give the others a height as the third number of each point.");
+    }
+    const group = new Cesium.PrimitiveCollection();
+    group.add(raised);
+    instances.forEach((one) => group.add(one));
+    return group;
+  }
+
+  function sprites({ sprites: all, images }) {
+    if (all.length > limits.sprites) throw new Error(`At most ${limits.sprites.toLocaleString("en-US")} sprites at once.`);
+    const pictures = images.map((image) => { if (!image) throw new Error("Every sprite needs an image: an OffscreenCanvas from map.canvas()."); return pictureOf(image); });
+    const made = new Cesium.BillboardCollection({ scene }), stamp = Math.random().toString(36).slice(2);
+    for (const one of all) {
+      const picture = pictures[one.image], onGround = !Number.isFinite(one.height);
+      const sprite = made.add({ position: spotOn(one.lon, one.lat, onGround ? 0 : one.height, "A sprite"), rotation: -Cesium.Math.toRadians(within(one.rotate, -36000, 36000, 0)), scale: within(one.size, 1, 1024, picture.width) / picture.width,
+        color: colorOf(one.color), heightReference: onGround ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE, ...(onGround ? { disableDepthTestDistance: 50000 } : {}) });
+      sprite.setImage(`${stamp}-${one.image}`, picture);
+    }
+    return made;
+  }
+
+  function ground({ bbox, image, opacity }) {
+    const [west, south, east, north] = bbox ?? [];
+    if (![west, south, east, north].every(Number.isFinite) || south >= north || west === east || Math.abs(south) > 90 || Math.abs(north) > 90 || Math.abs(west) > 180 || Math.abs(east) > 180) throw new Error("bbox must be west, south, east, north in degrees.");
+    if (!image) throw new Error("ground needs an image: an OffscreenCanvas from map.canvas().");
+    return new Cesium.GroundPrimitive({ asynchronous: false, allowPicking: false, geometryInstances: new Cesium.GeometryInstance({ geometry: new Cesium.RectangleGeometry({ rectangle: Cesium.Rectangle.fromDegrees(west, south, east, north), vertexFormat: Cesium.EllipsoidSurfaceAppearance.VERTEX_FORMAT }) }),
+      appearance: new Cesium.EllipsoidSurfaceAppearance({ aboveGround: false, material: new Cesium.Material({ translucent: true, fabric: { type: "Image", uniforms: { image: pictureOf(image), color: Cesium.Color.WHITE.withAlpha(within(opacity, 0, 1, 1)) } } }) }) });
+  }
+  /** A country, or any other GeoJSON area, on the ground itself, or as a block that stands up when it has a height. */
+  function area({ geometry, color, height, base = 0 }) {
+    const parts = geometry?.type === "Polygon" ? [geometry.coordinates] : geometry?.type === "MultiPolygon" ? geometry.coordinates : null;
+    if (!parts?.length) throw new Error("area needs the geometry of an area, such as (await map.border(name)).geometry.");
+    let corners = 0;
+    const paint = colorOf(color), tall = Number.isFinite(height) && height > 0, instances = [];
+    const ring = (points) => { corners += points.length; if (corners > limits.vertices) throw new Error("This area has too many corners."); return points.map(([lon, lat]) => spotOn(lon, lat, 0, "An area")); };
+    for (const [outer, ...holes] of parts) {
+      if (!(outer?.length >= 4)) continue;
+      const polygonHierarchy = new Cesium.PolygonHierarchy(ring(outer), holes.filter((hole) => hole.length >= 4).map((hole) => new Cesium.PolygonHierarchy(ring(hole))));
+      const vertexFormat = tall ? Cesium.PerInstanceColorAppearance.VERTEX_FORMAT : Cesium.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT;
+      instances.push(new Cesium.GeometryInstance({ geometry: new Cesium.PolygonGeometry({ polygonHierarchy, vertexFormat, arcType: Cesium.ArcType.GEODESIC, ...(tall ? { height: within(base, -10000, MOST[2], 0), extrudedHeight: within(height, 1, 5e6, 1) } : {}) }),
+        attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(paint) } }));
+    }
+    if (!instances.length) throw new Error("This area has no part with at least three corners.");
+    const appearance = new Cesium.PerInstanceColorAppearance({ translucent: paint.alpha < 1, closed: false, flat: !tall });
+    return tall ? new Cesium.Primitive({ geometryInstances: instances, appearance, asynchronous: true, allowPicking: false }) : new Cesium.GroundPrimitive({ geometryInstances: instances, appearance, asynchronous: true, allowPicking: false });
+  }
+  const KINDS = { mesh, lines, sprites, ground, area };
+
+  /** Geometry the globe cannot draw would stop its drawing for good. This stops only the visual it came from. */
+  const guarded = (inner, broke) => ({
+    update(state) { if (!inner) return; try { inner.update(state); } catch (error) { const bad = inner; inner = null; setTimeout(() => { try { bad.destroy(); } catch { /* half made */ } broke(error); }, 0); } },
+    isDestroyed: () => false,
+    destroy() { inner?.destroy(); inner = null; },
+  });
+
+  // --- One visual ----------------------------------------------------------------------------------------
+
+  // What already covers the map: Panopta's panels and the place names it writes. Words go where they can be read, and a
+  // name that is there need not be written twice. Read a few times a second at most.
+  let coverNow = null, coverAt = 0;
+  function cover() {
+    if (coverNow && performance.now() - coverAt < 150) return coverNow;
+    coverAt = performance.now();
+    const { clientWidth: width, clientHeight: height } = scene.canvas, free = { left: 8, top: 8, right: width - 8, bottom: height - 8 };
+    const seen = (one) => one.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
+    const boxOf = (one) => { const box = one.getBoundingClientRect(); return [box.left, box.top, box.right, box.bottom]; };
+    const panels = [...document.querySelectorAll(PANELS)].filter(seen).map(boxOf).filter(([left, top, right, bottom]) => right - left > 20 && bottom - top > 12);
+    for (const [, top, , bottom] of panels) {
+      if (bottom < height * 0.15) free.top = Math.max(free.top, bottom + 6);
+      else if (top > height * 0.85) free.bottom = Math.min(free.bottom, top - 6);
+    }
+    const names = [];
+    for (const one of document.querySelectorAll(".globe-label.is-on")) { if (names.length >= 150) break; if (one.textContent) names.push({ name: one.textContent, box: boxOf(one) }); }
+    return coverNow = { free, panels, names };
+  }
+
+  // --- Clicking what a visual shows ----------------------------------------------------------------------
+  // A click on anything from the data opens its card, as on Panopta's own layers. The code may say what is where (touch);
+  // without that, the rows it read are looked for at their own places.
+
+  let selected = null, picks = 0;
+  const askPick = (visual, x, y) => new Promise((resolve) => {
+    const id = ++picks, late = setTimeout(() => { visual.picking.delete(id); resolve({}); }, 250);
+    visual.picking.set(id, (found) => { clearTimeout(late); resolve(found ?? {}); });
+    visual.worker.postMessage({ type: "pick", id, x, y });
+  });
+  const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84), corner = new Cesium.Cartesian3(), clip = new Cesium.Cartesian4();
+  function screenOf(lon, lat, height, view) {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+    Cesium.Cartesian3.fromDegrees(lon, lat, height || 0, undefined, corner);
+    if (!occluder.isPointVisible(corner)) return null;
+    Cesium.Matrix4.multiplyByVector(matrix, Cesium.Cartesian4.fromElements(corner.x, corner.y, corner.z, 1, clip), clip);
+    return clip.w > 0 ? [((clip.x / clip.w) * 0.5 + 0.5) * view.width, (0.5 - (clip.y / clip.w) * 0.5) * view.height] : null;
+  }
+  const lineAway = ([ax, ay], [bx, by], x, y) => { const dx = bx - ax, dy = by - ay, t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(ax + dx * t - x, ay + dy * t - y); };
+  const holds = (rings, lon, lat) => rings.reduce((inside, ring) => { for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [ax, ay] = ring[i], [bx, by] = ring[j]; if (ay > lat !== by > lat && lon < ((bx - ax) * (lat - ay)) / (by - ay) + ax) inside = !inside; } return inside; }, false);
+  const CARD_ITSELF = /^(_|url$|photo|image|title$|subtitle$|live |youtube|media type|icao address|norad id|mmsi)/i; // these make the card fetch or play something
+
+  /** What a visual shows at a spot of the screen. `exact` is a thing or a line, `broad` an area that other things may lie on. */
+  async function pick(x, y) {
+    const running = [...visuals.values()].filter((visual) => !visual.over).reverse(), view = running.length ? viewNow() : null;
+    let broad = null;
+    occluder.cameraPosition = viewer.camera.positionWC;
+    const rowOf = (visual, result, at) => { const read = visual.read.get(result), item = read?.items[at]; return item ? { visual, card: `${result}:${at}`, item, spot: () => read.live?.spot(item) ?? read.rows[at] } : null; };
+    const meant = (visual, told) => {
+      if (told?.card) { const cut = told.card.lastIndexOf(":"); return rowOf(visual, told.card.slice(0, cut), Number(told.card.slice(cut + 1))); }
+      const facts = told?.facts;
+      if (!facts || typeof facts !== "object") return null;
+      const details = Object.entries(facts.details ?? {}).filter(([key, value]) => !CARD_ITSELF.test(key) && ["string", "number", "boolean"].includes(typeof value)).slice(0, 30).map(([key, value]) => [key.slice(0, 60), typeof value === "string" ? value.slice(0, 300) : value]);
+      const spot = [facts.lon, facts.lat].every(Number.isFinite) ? { lon: facts.lon, lat: facts.lat, height: 0 } : null;
+      return { visual, facts: { title: String(facts.title ?? visual.title).slice(0, 120), ...(facts.subtitle ? { subtitle: String(facts.subtitle).slice(0, 200) } : {}), ...Object.fromEntries(details) }, spot: () => spot };
+    };
+    for (const visual of running) {
+      const found = visual.framing ? await askPick(visual, x, y) : {};
+      const exact = meant(visual, found.exact);
+      if (exact) return { exact };
+      broad ??= meant(visual, found.broad);
+      if (found.chosen || (!found.ink && !visual.things.size)) continue;
+      let best = null, ground = null, small = Infinity;
+      for (const [result, { items, rows: drawn, live }] of visual.read) for (let at = 0; at < items.length; at++) {
+        const shape = items[at].feature?.geometry;
+        if (!shape || shape.type === "Point") {
+          const now = live?.spot(items[at]) ?? drawn[at];
+          for (const height of now.height > 100 ? [now.height, 0] : [now.height]) {
+            const spot = screenOf(now.lon, now.lat, height, view), away = spot ? Math.hypot(spot[0] - x, spot[1] - y) : Infinity;
+            if (away <= 16 && !(best?.away <= away)) best = { away, result, at };
+          }
+        } else if (shape.type.endsWith("LineString")) {
+          for (const line of shape.type === "LineString" ? [shape.coordinates] : shape.coordinates) for (let i = 0, last = null; i < line.length; i++) {
+            const spot = screenOf(line[i][0], line[i][1], 0, view), away = spot && last ? lineAway(last, spot, x, y) + 2 : Infinity; // a point on it is meant first
+            if (away <= 9 && !(best?.away <= away)) best = { away, result, at };
+            last = spot;
+          }
+        } else if (shape.type.endsWith("Polygon")) {
+          ground ??= groundAt(x, y) ?? NaN;
+          for (const part of shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates) if (ground.lon != null && holds(part, ground.lon, ground.lat)) {
+            const size = part[0].reduce((all, [lon]) => [Math.min(all[0], lon), Math.max(all[1], lon)], [540, -540]), wide = size[1] - size[0];
+            if (wide < small) { small = wide; broad = rowOf(visual, result, at) ?? broad; }
+          }
+        }
+      }
+      if (best) return { exact: rowOf(visual, best.result, best.at) };
+    }
+    return { broad };
+  }
+
+  function groundAt(x, y) {
+    const ray = viewer.camera.getPickRay(new Cesium.Cartesian2(x, y)), hit = ray && scene.globe.pick(ray, scene), spot = hit && Cesium.Cartographic.fromCartesian(hit);
+    return spot ? { lon: Cesium.Math.toDegrees(spot.longitude), lat: Cesium.Math.toDegrees(spot.latitude) } : null;
+  }
+
+  const matrix = new Cesium.Matrix4();
+  function viewNow() {
+    const { camera } = viewer, { clientWidth: width, clientHeight: height } = scene.canvas, spot = camera.positionCartographic;
+    Cesium.Matrix4.multiply(camera.frustum.projectionMatrix, camera.viewMatrix, matrix);
+    return { matrix: Cesium.Matrix4.toArray(matrix), eye: [camera.positionWC.x, camera.positionWC.y, camera.positionWC.z], width, height, ratio: Math.min(2, devicePixelRatio || 1), focal: (camera.frustum.projectionMatrix[5] * height) / 2,
+      lon: Cesium.Math.toDegrees(spot.longitude), lat: Cesium.Math.toDegrees(spot.latitude), altitude: spot.height, heading: Cesium.Math.toDegrees(camera.heading), pitch: Cesium.Math.toDegrees(camera.pitch), calm: calm(), selected, ...cover() };
+  }
+
+  /** Ask for a frame. One at a time: while the code is still drawing, the newest view waits, so slow code only lags. */
+  function push(visual, measure = false) {
+    if (!visual.framing || visual.over || document.hidden) return;
+    if (visual.drawing) { visual.again = true; return; }
+    visual.drawing = true;
+    visual.worker.postMessage({ type: "frame", view: viewNow(), time: (performance.now() - visual.started) / 1000, tiles, measure: measure || visual.part == null });
+  }
+
+  function stop(visual) {
+    visual.over = true;
+    visual.worker.terminate();
+    visual.inner.abort();
+    clearInterval(visual.beat);
+    clearInterval(visual.clock);
+    clearInterval(visual.moving);
+    for (const { live } of visual.followed.values()) live.stop();
+    visual.canvas.remove();
+    for (const one of visual.things.values()) scene.primitives.remove(one);
+    visual.things.clear();
+    scene.requestRender();
+  }
+
+  function answer(visual, { name, args }) {
+    if (++visual.calls > limits.calls && !["update", "heights"].includes(name)) throw new Error(`The code made more than ${limits.calls.toLocaleString("en-US")} calls.`);
+    if (name === "rows") {
+      const found = rows(args.result);
+      visual.read.set(args.result, { items: found.items, rows: found.rows.map(({ lon, lat, height }) => ({ lon, lat, height })), live: null });
+      found.rows.forEach((row, at) => { row.card = `${args.result}:${at}`; });
+      if (args.live) {
+        visual.followed.get(args.result)?.live.stop();
+        visual.followed.set(args.result, { items: found.items, live: watch(found.items) });
+        visual.read.get(args.result).live = visual.followed.get(args.result).live;
+        const most = Math.max(...[...visual.followed.values()].map(({ items }) => items.length));
+        clearInterval(visual.moving);
+        visual.moving = setInterval(() => follow(visual), most > 1000 ? 250 : 80);
+      }
+      return found.rows;
+    }
+    if (name === "tool") return ask(String(args.name), args.args ?? {}, visual.inner.signal);
+    if (name === "track") return ask(name, args, visual.inner.signal);
+    if (name === "place" || name === "border") return ask(name, { name: String(args.name ?? "") }, visual.inner.signal);
+    if (name === "heights") {
+      if (!Array.isArray(args.points) || args.points.length > 5000) throw new Error("heights takes up to 5,000 [lon, lat] pairs.");
+      return args.points.map(([lon, lat]) => groundHeight(lon, lat) ?? null);
+    }
+    if (name === "add" || name === "update") {
+      if (!Object.hasOwn(KINDS, args.kind)) throw new Error("There is no such thing to add.");
+      if (name === "update" && !visual.things.has(args.id)) throw new Error("That was already removed.");
+      if (name === "add" && visual.things.size >= limits.things) throw new Error(`A visual has at most ${limits.things} 3D things. Put more into each, or update them.`);
+      const made = KINDS[args.kind](args), id = name === "add" ? ++visual.serial : args.id;
+      if (name === "update") scene.primitives.remove(visual.things.get(id));
+      visual.things.set(id, scene.primitives.add(guarded(made, (error) => visual.fail(`The globe could not draw this map.${args.kind}: ${error.message}${args.kind === "lines" ? ". Points on opposite sides of the Earth need others in between." : ""}`))));
+      visual.kinds[args.kind] = (visual.kinds[args.kind] ?? 0) + (name === "add" ? 1 : 0);
+      scene.requestRender();
+      return id;
+    }
+    if (name === "take") { const there = visual.things.get(args.id); if (there) { scene.primitives.remove(there); visual.things.delete(args.id); scene.requestRender(); } return Boolean(there); }
+    throw new Error(`There is no ${name}.`);
+  }
+
+  function follow(visual) {
+    if (document.hidden) return;
+    for (const [result, { items, live }] of visual.followed) {
+      const spots = new Float64Array(items.length * 3).fill(NaN);
+      items.forEach((item, at) => { const now = live.spot(item); if (Number.isFinite(now?.lon)) spots.set([now.lon, now.lat, now.height || 0], at * 3); });
+      visual.worker.postMessage({ type: "moved", result, spots }, [spots.buffer]);
+    }
+    push(visual);
+  }
+
+  scene.postRender.addEventListener(() => { for (const visual of visuals.values()) push(visual); });
+  scene.globe.tileLoadProgressEvent.addEventListener((left) => { if (!left) { tiles++; for (const visual of visuals.values()) push(visual); } });
+  document.addEventListener("visibilitychange", () => { for (const visual of visuals.values()) push(visual); });
+
+  const at = new Cesium.Cartesian2();
+  function point(what, event) {
+    const listening = [...visuals.values()].filter((visual) => visual.listening.has(what));
+    if (!listening.length) return;
+    const box = scene.canvas.getBoundingClientRect();
+    at.x = event.clientX - box.left;
+    at.y = event.clientY - box.top;
+    const ray = viewer.camera.getPickRay(at), hit = ray && scene.globe.pick(ray, scene), spot = hit && Cesium.Cartographic.fromCartesian(hit);
+    for (const visual of listening) visual.worker.postMessage({ type: "pointer", what, at: { x: at.x, y: at.y, lon: spot ? Cesium.Math.toDegrees(spot.longitude) : null, lat: spot ? Cesium.Math.toDegrees(spot.latitude) : null } });
+    listening.forEach((visual) => push(visual));
+  }
+  let pressed = null, moved = 0;
+  scene.canvas.addEventListener("pointerdown", (event) => { pressed = [event.clientX, event.clientY]; });
+  scene.canvas.addEventListener("pointerup", (event) => { if (pressed && Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) < 5) point("click", event); });
+  scene.canvas.addEventListener("pointermove", (event) => { if (performance.now() - moved > 40) { moved = performance.now(); point("move", event); } }, { passive: true });
+
+  /**
+   * Run a piece of code as a visual. Resolves once the code has finished setting up, with what it drew; the visual then
+   * goes on by itself until it is removed. Code that fails while setting up leaves nothing behind.
+   */
+  function run({ id, title, code, legend = [] }, { signal, instead = null } = {}) {
+    if (typeof code !== "string" || !code.trim()) return Promise.reject(new Error("There is no code to run."));
+    if (code.length > limits.code) return Promise.reject(new Error(`The code is too long. Keep it under ${limits.code.toLocaleString("en-US")} characters.`));
+    const others = [...visuals.values()].filter((one) => !one.over && one.id !== instead);
+    if (others.length >= limits.visuals) return Promise.reject(new Error(`${limits.visuals} visuals are running already. Remove or replace one: ${others.map((one) => one.id).join(", ")}.`));
+    signal?.throwIfAborted();
+    const canvas = Object.assign(document.createElement("canvas"), { className: "visual-canvas" });
+    canvas.setAttribute("aria-hidden", "true"); // the list in the MCP card says in words what is drawn
+    canvas.dataset.visual = id;
+    document.body.append(canvas);
+    const visual = { id, title: String(title || "Visual").slice(0, 120), code, legend, worker: makeWorker(url), canvas, inner: new AbortController(), things: new Map(), read: new Map(), picking: new Map(), kinds: {}, followed: new Map(), listening: new Set(),
+      logs: [], calls: 0, serial: 0, started: performance.now(), heard: performance.now(), part: null, error: null, framing: false, drawing: false, over: false,
+      groups: legend.map(({ meaning, color, count = 1, rows: named = [] }) => ({ meaning: String(meaning), color, count, rows: named, image: swatch(color) })) };
+    return new Promise((resolve, reject) => {
+      let settled = false, first = 0;
+      const settle = (done, value) => { if (settled) return; settled = true; clearTimeout(slow); clearTimeout(first); signal?.removeEventListener("abort", aborted); done(value); };
+      const fail = (message) => {
+        if (visual.over) return undefined;
+        visual.error = message;
+        if (!settled) { visuals.delete(id); stop(visual); return settle(reject, Object.assign(new Error(`${message}${visual.logs.length ? ` It had logged: ${visual.logs.slice(-5).join(" | ")}` : ""}`), { visual })); }
+        // It was running: what it drew last would no longer be true, so it goes, and look_at_map says why.
+        stop(visual);
+        onChange({ removed: visual });
+        return undefined;
+      };
+      visual.fail = fail;
+      const aborted = () => { visuals.delete(id); stop(visual); settle(reject, signal.reason); };
+      const slow = setTimeout(() => fail(`The code had not finished setting up after ${limits.start / 1000} seconds and was stopped.`), limits.start);
+      signal?.addEventListener("abort", aborted, { once: true });
+      const report = (value) => settle(resolve, { visual, value });
+      visual.beat = setInterval(() => {
+        if (document.hidden) { visual.heard = performance.now(); return; } // a hidden page's timers and workers may both sleep
+        if (performance.now() - visual.heard > limits.quiet) { fail(`The code was busy for ${limits.quiet / 1000} seconds without a pause and was stopped. Is there an endless loop?`); return; }
+        visual.worker.postMessage({ type: "ping" });
+      }, 1000);
+      visual.worker.onerror = (event) => { event.preventDefault?.(); fail(event.message || "The code could not be started."); };
+      visual.worker.onmessage = async ({ data }) => {
+        if (visual.over) return;
+        visual.heard = performance.now();
+        if (data.type === "log") { if (visual.logs.length < limits.logs) visual.logs.push(data.text); }
+        else if (data.type === "failed") fail(data.message);
+        else if (data.type === "framing") {
+          visual.framing = true;
+          clearInterval(visual.clock);
+          // Someone who asked for less motion gets the picture without the animation.
+          if (data.fps && !calm()) visual.clock = setInterval(() => push(visual), 1000 / data.fps);
+          push(visual);
+        } else if (data.type === "redraw") push(visual);
+        else if (data.type === "snapshot") { if (visual.shown) visual.shown(data.image); else data.image?.close(); }
+        else if (data.type === "picked") { visual.picking.get(data.id)?.(data.found); visual.picking.delete(data.id); }
+        else if (data.type === "listening") visual.listening.add(data.what);
+        else if (data.type === "drawn") {
+          visual.drawing = false;
+          if (data.part != null) visual.part = data.part;
+          if (data.ask.length) { visual.worker.postMessage({ type: "heights", tiles, points: data.ask, heights: data.ask.map(([lon, lat]) => groundHeight(lon, lat) ?? null) }); visual.again = true; }
+          if (visual.finished && data.part != null) report(visual.value);
+          if (visual.again) { visual.again = false; push(visual); }
+        } else if (data.type === "done") {
+          visual.finished = true;
+          visual.value = data.value;
+          // Its first frame says whether anything can be seen. A hidden map draws none, so it is not waited for long.
+          if (!visual.framing) { report(data.value); return; }
+          first = setTimeout(() => report(data.value), limits.first);
+          visual.part = null;
+          push(visual, true);
+        } else if (data.type === "call") {
+          const reply = { type: "reply", id: data.id };
+          try { reply.value = await answer(visual, data); } catch (error) { reply.error = error?.message ?? String(error); }
+          if (!visual.over) visual.worker.postMessage(reply);
+        }
+      };
+      visuals.set(id, visual);
+      const own = canvas.transferControlToOffscreen();
+      visual.worker.postMessage({ type: "run", code, canvas: own, view: viewNow() }, [own]);
+    }).then((made) => { onChange({ added: made.visual }); return made; });
+  }
+
+  /**
+   * The map as the person sees it, with every visual, as a JPEG. The app that wrote a visual cannot look at the screen, and
+   * without this it cannot know that labels collide or that nothing stands out. Panels are plain plates: what is in them
+   * is not needed.
+   */
+  async function picture({ width: most = 1280, signal } = {}) {
+    if (document.hidden) throw new Error("The map's tab is in the background, so there is nothing to see. The person has to bring it to the front.");
+    const running = () => [...visuals.values()].filter((visual) => visual.framing && !visual.over);
+    for (let turn = 0; turn < 20 && (!scene.globe.tilesLoaded || running().some((visual) => visual.drawing || visual.again)); turn++) { signal?.throwIfAborted(); await new Promise((resolve) => setTimeout(resolve, 150)); }
+    signal?.throwIfAborted();
+    const view = viewNow(), scale = Math.min(1, most / view.width), sheet = Object.assign(document.createElement("canvas"), { width: Math.round(view.width * scale), height: Math.round(view.height * scale) }), ink = sheet.getContext("2d");
+    const layers = await Promise.all(running().map((visual) => new Promise((resolve) => {
+      const late = setTimeout(() => { visual.shown = null; resolve(null); }, 2500);
+      visual.shown = (image) => { clearTimeout(late); visual.shown = null; resolve(image); };
+      visual.worker.postMessage({ type: "snapshot", view, time: (performance.now() - visual.started) / 1000, tiles });
+    })));
+    scene.requestRender();
+    scene.render(); // its drawing buffer is empty again after this task, so it is copied at once
+    ink.drawImage(scene.canvas, 0, 0, sheet.width, sheet.height);
+    for (const image of layers) if (image) { ink.drawImage(image, 0, 0, sheet.width, sheet.height); image.close(); }
+    ink.scale(scale, scale);
+    ink.textAlign = "center"; ink.textBaseline = "middle"; ink.lineJoin = "round"; ink.lineWidth = 3; ink.strokeStyle = "rgba(0,0,0,.7)"; ink.fillStyle = "#fff"; ink.font = "600 12px system-ui, sans-serif";
+    for (const { name, box: [left, top, right, bottom] } of view.names) { ink.strokeText(name, (left + right) / 2, (top + bottom) / 2, right - left); ink.fillText(name, (left + right) / 2, (top + bottom) / 2, right - left); }
+    ink.fillStyle = "rgba(20,22,26,.86)";
+    for (const [left, top, right, bottom] of view.panels) { ink.beginPath(); ink.roundRect(left, top, right - left, bottom - top, 12); ink.fill(); }
+    const blob = await new Promise((resolve) => sheet.toBlob(resolve, "image/jpeg", 0.82));
+    if (!blob) throw new Error("The browser could not make a picture of the map.");
+    return { blob, width: sheet.width, height: sheet.height };
+  }
+
+  const swatch = (color) => {
+    if (!color || !CSS.supports("color", color)) return null;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><rect x="2" y="2" width="14" height="14" rx="4" fill="${color.replace(/[<>"&]/g, "")}" stroke="#fff"/></svg>`)}`;
+  };
+
+  function remove(id) {
+    const visual = visuals.get(id);
+    if (!visual) return false;
+    visuals.delete(id);
+    stop(visual);
+    onChange({ removed: visual });
+    return true;
+  }
+
+  return {
+    run, remove, picture, pick,
+    /** The row whose card is open, so a visual can make it stand out. */
+    select(card) { if (selected === card) return; selected = card; for (const visual of visuals.values()) push(visual); },
+    has: (id) => visuals.has(id),
+    get: (id) => visuals.get(id) ?? null,
+    /** Run one again that was taken off, for undo. */
+    restore: (visual) => (visuals.has(visual.id) ? false : run(visual)),
+    list: () => [...visuals.values()].map(({ id, title, error, part, kinds }) => ({ id, title, made_with: "run_code", ...(error ? { stopped: error } : { ...(part != null ? { canvas_covered: `${+(part * 100).toFixed(1)}%` } : {}), ...(Object.keys(kinds).length ? { on_globe: { ...kinds } } : {}) }) })),
+    clear() { const all = [...visuals.keys()]; all.forEach(remove); return all.length; },
+    get size() { return visuals.size; },
+  };
+}
