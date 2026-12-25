@@ -1,5 +1,7 @@
 # Panopta work queue
 
+**Current work: the job process for connected AI apps. Its plan and open steps are in [AGENTIC_PLAN.md](AGENTIC_PLAN.md).**
+
 Ordered by value to the owner. Each task says what "done" means; prove it with a check in
 `scripts/smoke.py` and screenshots. Keep `[ ]` / `[x]` and the notes current as you go, so whoever picks
 this up next (Claude or Codex) knows exactly where things stand. Rules: `AGENTS.md`. Context:
