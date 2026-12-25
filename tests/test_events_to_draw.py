@@ -262,7 +262,7 @@ async def test_see_globe_answers_with_a_picture_over_mcp(monkeypatch):
     monkeypatch.setattr(mcp_server, "call", call)
     async with Client(mcp_server.server) as client:
         answer = await client.call_tool("see_globe", {"connection": "c"})
-        assert not answer.is_error and [one.type for one in answer.content] == ["image", "text"] and json.loads(answer.content[1].text) == {"width": 640}
+        assert not answer.is_error and [one.type for one in answer.content] == ["image", "text"] and json.loads(answer.content[1].text) == {"picture": "p1", "width": 640}  # a review names the picture it judged
         made["calls"] = [{"ok": False, "error": "The map was closed."}]
         assert "The map was closed." in (await client.call_tool("see_globe", {"connection": "c"})).content[0].text
 

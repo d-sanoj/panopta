@@ -5056,6 +5056,14 @@ def a_connected_app_controls_one_map(base, page, ctx):
             return [call.get("result") or call["error"] for call in done["calls"]], page.evaluate(STATE)
         names = {tool["name"] for tool in held["tools"]}
         assert {"query_data", "run_code", "move_camera"} <= names and not names & {"draw", "show_results"}, names
+        # Nothing is done before the request is understood, and a job is opened with the person's own words.
+        (early,), state = do(("query_data", {"layer": "flights"}), ok=False)
+        assert "open_job" in early and not fixed.seen, early
+        words = "show me flights over Texas"
+        do(("open_job", {"asked": words, "parts": [{"kind": "show", "because": "show me", "slots": {"subject": {"value": "flights", "from": "said", "because": "flights"},
+            "limit": {"value": "over Texas", "from": "said", "because": "over Texas"}}}]}),
+           ("submit", {"step": "question", "record": {"subject": ["all-aircraft"], "place": {"names": ["Texas"]}, "time": "now", "must_show": ["aircraft"]}}),
+           ("submit", {"step": "plan", "record": {"tasks": [{"id": "t1", "agent": "flights-space", "tool": "query_data", "goal": "Aircraft over Texas", "covers": ["aircraft"], "done_when": "counted"}]}}))
         start = page.evaluate(STATE)["camera"]
         find = lambda place, **more: ("query_data", {"layer": "flights", "areas": [{"place": place}], **more})
         # A count leaves the map alone.
@@ -5066,6 +5074,8 @@ def a_connected_app_controls_one_map(base, page, ctx):
         (five,), _ = do(("query_data", {"layer": "flights", "areas": [{"place": "Dallas", "radius_km": 150}], "rank": {"by": "ground_speed_kt", "top": 5}}))
         expected = near_dallas(150)
         assert five["matched"] == len(expected), (five["matched"], len(expected), fixed.seen[-1])
+        do(("submit", {"step": "design", "record": {"id": "d1", "claim": "The five fastest near Dallas", "form": "own", "shows": [five["result"]], "ramp": "kinds",
+                                                    "layers": [{"role": "things", "block": "own", "what": "each aircraft where it is", "result": five["result"]}]}}))
         # Drawn by the app's own code: exactly those, in order, and not one row of a layer switched on for it.
         (drawn,), state = do(dots(five["result"], "Fastest near Dallas", "gold"))
         assert drawn["returned"] == [one["properties"]["title"] for one in expected[:5]] == state["marked"], (drawn, state["marked"])
@@ -5115,6 +5125,119 @@ def a_connected_app_controls_one_map(base, page, ctx):
         status, gone = post("/live/run", {"connection": held["connection"], "request_id": "smoke-after-stop", "calls": [{"tool": "look_at_map", "arguments": {}}]})
         assert status == 410, gone
     return f"{count[0]} commands, {len(ROWS['flights'])} aircraft known, never more drawn than asked for"
+
+
+@check
+def a_job_goes_from_the_words_to_a_checked_answer(base, page, ctx):
+    """One whole request over the live connection: understood, planned, queried with code, designed, drawn, measured by the
+    map, judged and answered. A number nobody found, and a picture that leaves things out, are held back."""
+    import threading
+
+    from fixed_globe import FixedGlobe
+
+    def post(path, body):
+        out = []
+        worker = threading.Thread(target=lambda: out.append(api(base, f"/api/v1{path}", body)))
+        worker.start()
+        while worker.is_alive():
+            page.wait_for_timeout(20)
+        assert out[0][0] == 200, out[0]
+        return out[0][1]
+
+    with FixedGlobe(page):
+        page.goto(f"{base}/", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        page.locator("#connect-button").click()
+        page.wait_for_function("() => window.earth.connect.state === 'ready'")
+        held = post("/live/connect", {"code": re.search(r"code ([A-Z0-9-]{9})", page.evaluate("() => window.earth.connect.prompt"))[1]})["connection"]
+        count = [0]
+
+        def do(*calls, role="lead", ok=True):
+            count[0] += 1
+            done = post("/live/run", {"connection": held, "request_id": f"job-{time.time_ns()}-{count[0]}", "role": role, "calls": [{"tool": tool, "arguments": arguments} for tool, arguments in calls]})
+            assert done["ok"] == ok, done
+            return done["calls"]
+        say = lambda step, record: ("submit", {"step": step, "record": record})
+        asked = "where did the ground shake near Japan this week"
+        done = do(("open_job", {"asked": asked, "parts": [{"kind": "show", "because": "where did the ground shake", "slots": {
+                      "subject": {"value": "earthquakes", "from": "inferred", "because": "the ground shake"}, "place": {"value": "Japan", "from": "said", "because": "near Japan"},
+                      "limit": {"value": "only where", "from": "said", "because": "where"}}}]}),
+                  say("question", {"subject": ["earthquakes"], "place": {"names": ["Japan"]}, "time": {"last_hours": 168}, "must_show": ["quakes"]}),
+                  say("plan", {"tasks": [{"id": "t1", "agent": "hazards", "tool": "run_query", "goal": "Quakes near Japan and the airports beside them", "covers": ["quakes"], "done_when": "saved"}]}))
+        assert "earthquakes" in json.dumps(done[0]["result"]["layers_that_fit"][:4]), done[0]
+        query = """const quakes = await q.layer("earthquakes", {areas: [{place: "Japan"}], last_hours: 168});
+const airports = await q.layer("airports");
+const rows = q.nearest(quakes, airports).map(({row, found}) => ({...row, airport_km: Math.round(found[0]?.km ?? 0)}));
+return {id: await q.save(rows, {name: "Quakes and their nearest airport", units: {airport_km: "km"}}), many: rows.length};"""
+        (found,) = do(("run_query", {"title": "Quakes near Japan", "code": query}), role="hazards")
+        result, many = found["result"]["returned"]["id"], found["result"]["returned"]["many"]
+        assert many == 3 and found["results_suit"][result]["count"] == 3, found
+        draw = """const rows = await map.rows("%s");
+map.frame(({ctx, project, touch, spread}) => { for (const row of rows.slice(0, MANY)) { const at = project(row.lon, row.lat); if (!at.front) continue;
+  ctx.beginPath(); ctx.arc(at.x, at.y, 9, 0, 7); ctx.fillStyle = "#f2c14d"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#101010"; ctx.stroke(); touch(row, {x: at.x, y: at.y, radius: 12}); } });""" % result
+        design = {"id": "d1", "claim": "The ground shook in three places", "form": "own", "shows": [result], "ramp": "heat", "layers": [{"role": "things", "block": "own", "what": "each quake", "result": result}]}
+        (wrong,) = do(say("design", {**design, "form": "heat", "layers": [{"role": "field", "block": "heat", "what": "density", "result": result}]}), ok=False)
+        assert "too few" in json.dumps(wrong["problems"]), wrong
+        do(say("design", design), role="visuals")
+        (part,) = do(("run_code", {"title": "Quakes", "code": draw.replace("MANY", "1"), "legend": [{"meaning": "Quake", "color": "#f2c14d"}]}), role="visuals")
+        assert "1 of 3 are shown" in json.dumps(part["result"]["fix"]), part
+        (whole,) = do(("run_code", {"title": "Quakes", "file": "code/d1.v1.js", "edits": [{"find": "rows.slice(0, 1)", "replace": "rows"}], "legend": [{"meaning": "Quake", "color": "#f2c14d"}]}), role="visuals")
+        assert whole["result"]["measured"]["drawn"][result] == {"rows": 3, "drawn": 3} and whole["result"]["measured"]["fps"] >= 30, whole
+        assert len(page.evaluate("() => window.earth.control.visuals.list()")) == 1, "the first version stayed"
+        (seen,) = do(("take_picture", {}), role="critic")
+        do(say("review", {"drawing": "d1.v2", "picture": seen["result"]["picture"], "must_show": {"quakes": True}, "verdict": "pass"}), role="critic")
+        (loose,) = do(say("answer", {"text": "It shook in 7 places."}), ok=False)
+        assert "without a source" in json.dumps(loose["problems"]), loose
+        (told,) = do(say("answer", {"text": "It shook in 3 places.", "numbers": [{"value": 3, "from": result, "field": "count"}]}))
+        assert told["result"]["step"] == "done"
+        page.wait_for_function("() => [...document.querySelectorAll('.connect-steps .is-job')].some((row) => row.textContent.includes('Answered'))", timeout=10000)
+        if not page.locator("#connect").is_visible():
+            page.locator("#connect-button").click()
+        page.screenshot(path=str(OUT / "job-steps.jpg"), type="jpeg", quality=80)
+        with page.expect_download() as saved:
+            page.locator('[data-control="connect.save-job"]').click()
+        job = json.loads(Path(saved.value.path()).read_text())
+        assert {"intent.json", "question.json", "plan.json", "queries/q1.js", "design/d1.json", "code/d1.v2.js", "reviews/d1.v2.json", "answer.json"} <= set(job["files"]), list(job["files"])
+        page.locator('[data-control="connect.stop"]').click()
+    return f"{count[0]} commands, {len(job['files'])} files in the job"
+
+
+@check
+def every_building_block_draws(base, page, ctx):
+    """Each of the 36 blocks on data made here: it draws, says nothing is wrong, keeps up 30 frames a second, and leaves
+    nothing behind. Pictures in scripts/out/blocks."""
+    from block_examples import DATA, EXAMPLES, SAVED
+    folder = OUT / "blocks"
+    folder.mkdir(exist_ok=True)
+    page.goto(f"{base}/", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.wait_for_function("() => window.earth?.control && window.earth.connect")
+    data, slow, wrong = {}, [], []
+    for made in tell(page, *(("run_query", {"title": "Data for the blocks", "code": f"const WANTED = {json.dumps(names)};{DATA}"}) for names in SAVED)):
+        assert made.get("status") == "ok", made
+        data |= made["returned"]
+    only = [name for name in os.environ.get("BLOCKS", "").split(",") if name]
+    for name, ((lon, lat, high), code) in EXAMPLES.items():
+        if only and name not in only:
+            continue
+        page.evaluate("""([lon, lat, km]) => { const E = window.earth, C = E.Cesium; E.earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(lon, lat, km * 1000), orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } }); }""", [lon, lat, high])
+        (drawn,) = tell(page, ("run_code", {"title": name, "code": f"const DATA = {json.dumps(data)};\n{code}", "legend": []}))
+        if "failed" in drawn:
+            wrong.append(f"{name}: {drawn['failed'][:160]}")
+            continue
+        page.wait_for_timeout(1400)  # what arrives or grows has arrived
+        shown = [data[key] for key in data if f"DATA.{key}" in code]
+        found = page.evaluate("([drawings, results]) => window.earth.control.visuals.measure({ drawings, results })", [[drawn["drawing"]], shown])
+        page.screenshot(path=str(folder / f"{name}.jpg"), type="jpeg", quality=80)
+        stopped = [one for one in page.evaluate("() => window.earth.control.visuals.list()") if one.get("stopped")]
+        if stopped or found.get("blank") or found.get("error"):
+            wrong.append(f"{name}: {stopped or found}")
+        if found["fps"] < 30:
+            slow.append(f"{name} {found['fps']}")
+        tell(page, ("remove", {"what": "drawings"}))
+    left = page.evaluate("() => document.querySelectorAll('.visual-canvas').length")
+    assert not wrong and not slow and not left, (wrong, slow, left)
+    return f"{len(only) or len(EXAMPLES)} blocks drawn, each at 30 frames a second or more"
 
 
 @check

@@ -22,15 +22,16 @@ export const shrink = (result) => ({
 
 // Tools that only look. Specialists use these at the same time; anything that changes the map waits its turn. The browser
 // opens six connections to one server, and the wait for commands, their reports and the map's own data need some too.
-const LOOKS = new Set(["look_at_map", "find_capability", "describe_layer", "query_data", "flight_paths", "earthquake", "disaster", "weather_field", "read_rows", "take_picture"]);
+const LOOKS = new Set(["look_at_map", "find_capability", "describe_layer", "query_data", "flight_paths", "earthquake", "disaster", "weather_field", "run_query", "trace", "read_rows", "take_picture"]);
 export const onlyLooks = (command) => (command.calls ?? []).every((call) => LOOKS.has(call.tool));
 const AT_ONCE = 3;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, pause = wait }) {
+export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, onJob = () => {}, pause = wait }) {
   let session = null;
-  /** `onConnected(on)` hears when an app has used the code, and when its half hour is over or it left. */
+  /** `onConnected(on)` hears when an app has used the code, and when its half hour is over or it left. `onJob(job)` hears
+   * how far the app's present job is, whenever that changes. */
 
   /** The app waits for this answer, and asking again never runs a command twice: a lost report would leave it waiting
    * on something that already happened. So a report that does not arrive is sent again, and one too large is cut down. */
@@ -69,10 +70,11 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, p
     let misses = 0;
     while (session === mine) {
       try {
-        const { command, connected } = await getJSON(`${api}/live/next`, { ...body({ session: mine.key }), signal: AbortSignal.any([mine.stop.signal, AbortSignal.timeout(40000)]) });
+        const { command, connected, job } = await getJSON(`${api}/live/next`, { ...body({ session: mine.key }), signal: AbortSignal.any([mine.stop.signal, AbortSignal.timeout(40000)]) });
         misses = 0;
         if (session !== mine) continue;
         if (Boolean(connected) !== mine.connected) onConnected(mine.connected = Boolean(connected));
+        if (job && JSON.stringify(job) !== mine.job) { mine.job = JSON.stringify(job); onJob(job); }
         if (!command || session !== mine) continue;
         hand(mine, command);
       } catch (error) {
@@ -90,11 +92,16 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, p
       if (!session) throw new Error("the connection has ended");
       return getJSON(`${api}/live/picture`, { method: "POST", headers: { "content-type": "image/jpeg", "x-live-session": session.key }, body: blob, signal: AbortSignal.timeout(20000) });
     },
+    /** Every file of the present job, for the person to keep. The server forgets it after half an hour. */
+    job() {
+      if (!session) throw new Error("the connection has ended");
+      return getJSON(`${api}/live/job`, { ...body({ session: session.key }), signal: AbortSignal.timeout(15000) });
+    },
     get on() { return Boolean(session); },
     async open() {
       this.close();
       const made = await getJSON(`${api}/live/open`, body({}));
-      const mine = session = { key: made.session, stop: new AbortController(), connected: false, turn: Promise.resolve(), waiting: [], looking: 0 };
+      const mine = session = { key: made.session, stop: new AbortController(), connected: false, turn: Promise.resolve(), waiting: [], looking: 0, job: "" };
       void listen(mine);
       return made;
     },

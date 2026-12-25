@@ -9,12 +9,49 @@
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { rowKey } from "./globe-results.js";
 import { BY_ID, CONTROLS } from "./control-catalog.js";
+import { profileOf } from "./profile.js";
+import { createQueries } from "./queries.js";
 
 const KEEP_RESULTS = 30, ROWS_SAID = 10, FIELDS_SAID = 14;
 const QUIET_FIELDS = new Set(["url", "image", "image_url", "stream", "stream_url", "icon", "observation_id", "source_layer", "in_areas", "areas"]);
 
 /** An error the app can act on. */
 export class ToolError extends Error {}
+
+/** The ids of the results an answer brought, wherever in it they are named. */
+export function resultsIn(answer, deep = 3) {
+  if (!answer || typeof answer !== "object" || deep < 0) return [];
+  const own = (id) => (typeof id === "string" && /^r\d+$/.test(id) ? [id] : []);
+  return [...new Set(Array.isArray(answer) ? answer.flatMap((one) => (typeof one === "string" ? own(one) : resultsIn(one, deep - 1)))
+    : Object.entries(answer).flatMap(([key, value]) => (key === "result" ? own(value) : key === "rows" ? [] : resultsIn(value, deep - 1))))];
+}
+
+const SUMS = {
+  count: (numbers, items) => items.length, total: (numbers) => numbers.reduce((sum, one) => sum + one, 0), mean: (numbers) => numbers.reduce((sum, one) => sum + one, 0) / numbers.length,
+  most: (numbers) => numbers.reduce((best, one) => Math.max(best, one), -Infinity), least: (numbers) => numbers.reduce((best, one) => Math.min(best, one), Infinity),
+};
+/** Whether a number of an answer is really in the result it names. Gives null, or what is wrong. */
+export function traceNumber({ value, from, row, field, times = 1 }, set) {
+  if (!set) return `There is no result ${from}.`;
+  const { items } = set, close = (actual) => {
+    const digits = /\.(\d+)$/.exec(String(value))?.[1].length ?? 0; // 5.4 stands for 5.43, and 5,400 for 5,423
+    return Math.abs(value - actual * times) <= Math.max(0.5 * 10 ** -digits, Math.abs(actual * times) * 0.01) + 1e-9;
+  };
+  const [how, of] = String(field ?? "count").split(/:(.*)/);
+  if (row == null) {
+    if (!Object.hasOwn(SUMS, how) || (how !== "count" && !of)) return `Give row with ${field}, or a field such as count, total:${field}, mean:${field}, most:${field} or least:${field}.`;
+    const numbers = how === "count" ? [] : items.map((item) => Number(item[of] ?? NaN)).filter(Number.isFinite);
+    if (how !== "count" && !numbers.length) return `${from} has no numbers in ${of}.`;
+    const actual = SUMS[how](numbers, items);
+    return close(actual) || (how === "count" && set.result?.matched === value) ? null : `${from} says ${tidy(actual)} for ${field ?? "count"}, not ${value}.`;
+  }
+  const item = items[row - 1];
+  if (!item) return `${from} has rows 1 to ${items.length}.`;
+  if (!field) return "Give the field the number is from.";
+  if (item[field] == null) return `Row ${row} of ${from} has no ${field}. It has: ${Object.keys(item).filter((key) => !QUIET_FIELDS.has(key) && key !== "feature").slice(0, 16).join(", ")}.`;
+  const actual = Number(item[field]);
+  return Number.isFinite(actual) && close(actual) ? null : `Row ${row} of ${from} says ${tidy(item[field])} for ${field}, not ${value}.`;
+}
 
 // Actions that answer something and also fly there. Asked for the weather in Delhi, nobody asked to go to Delhi.
 const ALSO_FLIES = new Set(["weather_here", "satellite_pass", "navigate", "show_on_map", "mark_place", "population_near"]);
@@ -176,6 +213,7 @@ export function stepText(name, args = {}, titleOf = () => null) {
     weather_field: () => `Read the weather over ${args.place ?? "the world"}`,
     take_picture: () => "Look at the picture",
     read_rows: () => `Read more of ${called(args.result)}`,
+    run_query: () => `Work out ${args.title ?? ""}`,
     run_code: () => `Draw ${args.title ?? ""}`,
     move_camera: () => `Go to ${args.place ?? (args.result ? called(args.result, args.item) : args.motion?.replaceAll("_", " ") ?? `${args.lat}, ${args.lon}`)}`,
     follow: () => (args.stop ? "Stop following" : `Follow ${called(args.result, args.item ?? 1)}`),
@@ -418,13 +456,20 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     return [...spots.map((one) => `place ${one.name}: ${one.is}. Not a layer; it is at latitude ${one.lat}, longitude ${one.lon}`), ...rank(text, entries, most, { spread: true }).filter((one) => one.kind !== without).map((one) => one.line)];
   }
 
+  /** The layers that fit by meaning, as the server ranks them. Without an answer the words of their names decide. */
+  async function byMeaning(about, most, signal) {
+    const found = await getJSON(`${api}/live/meaning?most=${most}&q=${encodeURIComponent(String(about ?? "").slice(0, 400) || "anything")}`, { signal }).catch((error) => { if (signal?.aborted) throw error; return null; });
+    return Array.isArray(found) && found.length ? found : null;
+  }
+
   async function capabilities({ about, kind = "any" }, { signal } = {}) {
     const { actions, datasets, whole } = await specs();
     const out = {};
     if (kind === "any" || kind === "layer") {
       const entries = [...Object.entries(datasets).map(([id, parts]) => ({ id, name: id.replaceAll("-", " "), about: parts.map(name).join(" "), parts })),
         ...layers.catalog.map((layer) => ({ id: layer.id, name: layer.name, about: `${layer.category} ${layer.description ?? ""}`, layer }))];
-      out.layers = rank(about, entries, kind === "layer" ? 16 : 10).map(({ id, name: title, layer, parts }) => (parts ? { id, covers: parts.map((part) => callName(part, whole)) } : {
+      const most = kind === "layer" ? 16 : 10, meant = await byMeaning(about, most, signal), known = new Map(entries.map((entry) => [entry.id, entry]));
+      out.layers = (meant ? meant.map(({ layer }) => known.get(whole[layer] ?? layer)).filter(Boolean) : rank(about, entries, most)).map(({ id, name: title, layer, parts }) => (parts ? { id, covers: parts.map((part) => callName(part, whole)) } : {
         id: callName(id, whole), name: title, about: tidy(layer.description), reads: layer.mode === "data" ? (layer.local ? "rows, around the place asked about" : "rows") : layer.mode === "reference" ? "nothing to draw" : "picture only: set_layer shows it, it cannot be queried",
         ...(layer.access === LOCKED ? { cannot_be_shown: "Only whoever runs this server can allow it." } : {}), ...(layers.state(id)?.selected ? { on: true } : {}) }));
     }
@@ -507,6 +552,26 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
   /** Each part of an answer as a result of its own, so code can read and draw it as a layer. */
   const heldParts = (parts, title, layerOf) => Object.fromEntries(Object.entries(parts).map(([name, rows]) => [name, hold(rows, layerOf(name), `${wordsOf(name)}, ${title}`)]));
 
+  /** For a query: rows of a layer as they came, all of them, in the shape the server gives. */
+  async function readLayer(layer, { areas, filters, fields, ...time }, signal) {
+    const body = { layer, raw: true, ...Object.fromEntries(Object.entries(time).filter(([, value]) => value != null)), ...(fields?.length ? { fields } : {}) };
+    const made = [];
+    for (const area of (areas ?? []).filter((one) => one && Object.keys(one).length && !(Object.keys(one).length === 1 && one.world))) made.push(await areaOf(area, signal));
+    if (made.length) body.areas = made; else Object.assign(body, (({ lat, lon }) => ({ lat, lon }))(earth.center()));
+    if (filters?.length) body.filters = filters.map((rule) => (rule.any ? { any: rule.any.map(numeric) } : numeric(rule)));
+    return getJSON(`${api}/capabilities/query_layer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+  }
+  const queries = createQueries({ api, url: `${api}/live/query-sandbox.js`, read: readLayer, itemsIn, ask: answerCode, spot: (item) => globe.spot(item),
+    keepSet: (found, layer, title, items) => keep(globe.keep(found, layer, title, items)) });
+
+  async function runQuery({ title, code }, { signal }) {
+    if (typeof code !== "string" || !code.trim()) throw new ToolError("There is no code to run.");
+    const { status, error, results = [], returned, saved, ...told } = await queries.run({ code, title }, { signal });
+    // A query that broke is a failed call, with everything needed to mend it.
+    if (status !== "ok") throw new ToolError([`${error.message}${error.line ? ` (line ${error.line})` : ""}`, error.try_this, saved?.length && `These were already saved and can be used: ${saved.map((one) => `${one.result} (${one.name})`).join(", ")}.`, told.log.length && `It had logged: ${clip(told.log.slice(-5).join(" | "), 800)}`].filter(Boolean).join(" "));
+    return { status, ...told, results: saved ?? results.map((id) => ({ result: id })), ...(returned !== undefined ? { returned: clip(returned, 6000) } : {}) };
+  }
+
   /** One earthquake with all that is known about what it did, each part as a result. */
   async function oneQuake({ result: id, item = 1, ...asked }, { signal }) {
     if (id) {
@@ -558,7 +623,8 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
 
   async function runCode({ title, code, legend = [], replace }, { signal }) {
     if (/^(none|null|no)$/i.test(replace ?? "")) replace = null;
-    if (replace && !visuals.has(replace)) throw new ToolError(`There is no drawing ${replace}. There are: ${visuals.list().map((one) => one.id).join(", ") || "none"}.`);
+    const lost = replace && !visuals.has(replace) ? replace : null; // the person may have cleaned the map meanwhile
+    if (lost) replace = null;
     const entries = legend.slice(0, 40).map(({ result: id, ...entry }) => {
       if (!id) return entry;
       const items = itemsIn(id);
@@ -570,11 +636,13 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     const old = replace ? visuals.get(replace) : null, { visual, value } = made;
     if (old) visuals.remove(replace);
     workspace.journal({ name: `drawing ${visual.title}`, what: "graphic", remove() { const gone = visuals.remove(id); if (old) again(old); return gone; } });
+    // Most drawings fade in, so an empty canvas is believed only after a moment.
+    for (let wait = 0; wait < 12 && visual.part === 0 && !Object.keys(visual.kinds).length && !signal?.aborted; wait++) await new Promise((resolve) => setTimeout(resolve, 100));
     const { canvas_covered: covered, on_globe: solid } = visuals.list().find((one) => one.id === id) ?? {};
     return { drawing: id, ...(value != null ? { returned: clip(value, 6000) } : {}), ...(visual.logs.length ? { logged: visual.logs.slice(0, 30) } : {}),
       ...(covered ? { canvas_covered: covered } : {}), ...(solid ? { on_globe: solid } : {}),
       ...(!solid && (!covered || covered === "0%") ? { nothing_seen: covered ? "The canvas is empty in the view the person has now. That is right only if everything is elsewhere on the globe; say where, or check the code." : "The code drew nothing: call map.frame, map.mesh, map.lines, map.sprites or map.ground." } : {}),
-      camera: "left where the person has it" };
+      ...(lost ? { not_replaced: `${lost} is no longer on the map, so nothing had to go.` } : {}), camera: "left where the person has it" };
   }
   /** Undo runs a drawing's code again. What it read may be gone by then, and then it stays away. */
   const again = (old) => { visuals.restore(old).catch((error) => console.warn(`${old.title} could not be drawn again`, error)); };
@@ -613,6 +681,7 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
       if (strange.length) throw new ToolError(`${id} has no field called ${strange.join(" or ")}. Its fields: ${[...known].filter((field) => field !== "feature" && field !== "layer" && !QUIET_FIELDS.has(field)).join(", ")}.`);
       return { result: id, of: items.length, rows: items.slice(Math.max(0, start - 1), start - 1 + Math.min(60, count)).map((item, index) => brief(item, start + index, fields)) };
     },
+    run_query: runQuery,
     run_code: runCode,
     async take_picture(_, { signal, upload }) {
       if (!upload) throw new ToolError("pictures go only to a connected app.");
@@ -715,7 +784,23 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     }).filter(([, value]) => value != null && !(Array.isArray(value) && !value.length)));
   }
 
+  /** What Panopta itself asks to check a step (services/jobs.py). An app is never offered these. */
+  const CHECKS = {
+    trace: ({ numbers }) => ({ wrong: numbers.map((one) => traceNumber(one, kept.get(one.from))) }),
+    measure: (asked, { signal }) => visuals.measure(asked, { signal }),
+  };
+
+  const profiles = new WeakMap(); // set -> its profile, made once
+  const profileFor = (id) => {
+    const set = kept.get(id);
+    if (!set) return null;
+    if (!profiles.has(set)) profiles.set(set, profileOf({ items: set.items, name: set.name, layer: set.result?.layer ?? set.items[0]?.layer, result: set.result }));
+    return profiles.get(set);
+  };
+
   const self = {
+    /** What the data of an answer is like, for each result it brought. */
+    profilesOf: (answer) => Object.fromEntries(resultsIn(answer).map((id) => [id, profileFor(id)]).filter(([, profile]) => profile)),
     /** For the code of a visual: the rows of a result, and answers to what it asks. */
     rowsOf, answerCode,
     /** What is on the map now. The names the server gives things are read first, once. */
@@ -724,6 +809,7 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     titleOf: (id, row = null) => (row && kept.get(id)?.items[row - 1]?.title) || kept.get(id)?.name || visuals.get(id)?.title || null,
     /** Run one tool. The schemas come from the server, so what the app was told and what is accepted are the same. */
     async call(tool, given, { signal, upload } = {}) {
+      if (Object.hasOwn(CHECKS, tool)) return CHECKS[tool](given ?? {}, { signal });
       const { tools, whole } = await specs();
       wholes = whole ?? {};
       const about = tools.find((one) => one.name === tool);

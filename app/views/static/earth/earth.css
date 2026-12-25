@@ -444,6 +444,8 @@ html[dir="rtl"] .connect { left: 0; margin-left: 0; justify-items: end; }
 .connect-steps { max-height: 72px; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: none; list-style: none; color: var(--muted); font-size: 12px; }
 .connect-steps li[data-status="running"] { color: var(--text); }
 .connect-steps li[data-status="failed"] { color: #ff8a80; }
+.connect-steps li.is-job { color: var(--text); font-weight: 600; }
+.connect-save { font-size: 12px; }
 .connect-drawings { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
 .connect-drawing summary { width: fit-content; cursor: pointer; }
 .connect-drawing ul { margin: 5px 0 0; padding-left: 18px; overflow-wrap: anywhere; }

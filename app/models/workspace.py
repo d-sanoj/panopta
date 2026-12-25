@@ -155,6 +155,8 @@ class DataQuery(Criteria):
     name: Name | None = None  # one exact thing: a call sign, registration, number or title
     ids: list[Name] = Field(default_factory=list, max_length=5000)  # only these, by ICAO address, NORAD ID, MMSI or event ID
     raw: bool = False  # return the published features instead of items, for a map to draw
+    rows_most: int | None = Field(None, ge=1, le=200_000)  # raw only: every match up to this many, for a query that calculates and draws nothing itself
+    fields: list[Name] = Field(default_factory=list, max_length=40)  # raw only: just these properties, with the title and what identifies a row
     save: bool = False  # keep the matches for a while and return their result_id
     outline: bool = False  # add a light outline of the region, to draw
     intersect: bool = False  # search where two areas overlap, only when that is what was asked

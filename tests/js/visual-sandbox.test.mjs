@@ -1,31 +1,11 @@
 // The helpers a connected app's own code draws with, run in the real sandbox script with the browser parts stood in for.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
+import { start, valueOf, viewOver } from "./sandbox.mjs";
 
-const source = readFileSync(new URL("../../app/views/static/earth/visual-sandbox.js", import.meta.url), "utf8");
-class OffscreenCanvas {
-  constructor(width, height) { Object.assign(this, { width, height }); }
-  getContext() { return { createImageData: (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }), putImageData: (sheet) => { this.sheet = sheet; } }; }
-}
 /** What the code returned, or the error it ended with. `answer` stands in for the page. */
-const run = (code, answer) => runWith({}, code, answer);
-function runWith(lent, code, answer = () => null) {
-  return new Promise((resolve, reject) => {
-    let listen;
-    const self = Object.create({ postMessage(message) {
-      if (message.type === "done") resolve(structuredClone(message.value)); // out of the sandbox's own world
-      if (message.type === "failed") reject(new Error(message.message));
-      if (message.type === "call") listen({ stopImmediatePropagation() {}, data: { type: "reply", id: message.id, value: answer(message.name, message.args) } });
-    } });
-    self.addEventListener = (type, listener) => { if (type === "message") listen = listener; };
-    const scope = vm.createContext({ self, OffscreenCanvas, ImageBitmap: class {}, setTimeout });
-    vm.runInContext(source, scope);
-    for (const [name, make] of Object.entries(lent)) scope[name] = make(listen);
-    listen({ stopImmediatePropagation() {}, data: { type: "run", code, canvas: {}, view: null } });
-  });
-}
+const run = (code, answer = () => null) => valueOf(code, { answer });
+const runWith = (lent, code, answer) => { let listen; return start(code, { answer, lent: { ...Object.fromEntries(Object.entries(lent).map(([name, make]) => [name, (...args) => make(listen)(...args)])) }, hear: (heard) => { listen = heard; } }).then((one) => one.value); };
 
 test("a field is read between its cells and is nothing outside them", async () => {
   const grid = "{ west: 0, south: 0, east: 2, north: 1, width: 3, height: 2, values: [0, 10, 20, 100, 110, null] }";
@@ -71,4 +51,66 @@ test("ground heights of a long list are asked for in parts and come back in orde
   const answer = await run(`const all = await map.heights(Array.from({ length: 12000 }, (_, at) => [at / 100, 0])); return [all.length, all[0], all[11999]];`,
     (name, { points }) => { asked.push(points.length); return points.map(([lon]) => Math.round(lon * 100)); });
   assert.deepEqual([asked, answer], [[5000, 5000, 2000], [12000, 0, 11999]]);
+});
+
+test("a field over the whole Earth has no hole at a pole and no seam at the date line", async () => {
+  const [north, south, west, east, corner] = await run(`const spots = []; for (let lon = -180; lon < 180; lon += 10) spots.push([lon, 88], [lon, -88], [lon, 0]);
+    const g = map.density(spots, { radius_km: 600 }); return [map.sample(g, 0, 89.9), map.sample(g, 0, -89.9), map.sample(g, -179.99, 0), map.sample(g, 179.99, 0), g.most];`);
+  assert.ok(north > 20 && south > 20 && Math.abs(west - east) < 0.05 && corner >= north, String([north, south, west, east, corner]));
+});
+
+const ROWS = [{ card: "r1:0", title: "One", lon: 0, lat: 0, n: 1 }, { card: "r1:1", title: "Two", lon: 170, lat: 0, n: 5 }];
+const rowsOnly = (name) => (name === "rows" ? structuredClone(ROWS) : name === "add" ? 1 : null);
+
+test("painters lie in the order of their layers, and the code's own frame replaces only itself", async () => {
+  const one = await start(`map.frame(({ ctx }) => ctx.fillText("words", 0, 0), { layer: "words" }); map.frame(({ ctx }) => ctx.fillText("again", 0, 0), { layer: "words" }); map.frame(({ ctx }) => ctx.fillText("field", 0, 0), { layer: "field", fps: 20 });`);
+  assert.deepEqual(one.frame().filter(([name]) => name === "fillText").map(([, text]) => text), ["field"]);
+  assert.deepEqual(one.messages.filter((message) => message.type === "framing").map((message) => message.fps), [0, 20]);
+  await assert.rejects(start('map.frame(() => {}, { layer: "sky" })'), /no layer "sky"/);
+});
+
+test("measuring counts the rows that are really shown, from every side of the Earth", async () => {
+  const drawn = (code) => start(code, { answer: rowsOnly }).then((one) => one.measure({ results: ["r1"] }));
+  const dots = await drawn(`const rows = await map.rows("r1"); map.frame(({ project, touch }) => { for (const row of rows) { const p = project(row.lon, row.lat, 0); if (p.front) touch(row, { x: p.x, y: p.y, radius: 5 }); } });`);
+  assert.deepEqual(dots.drawn, { r1: { rows: 2, drawn: 2 } }); // the second is on the far side now
+  const some = await drawn(`const rows = await map.rows("r1"); map.frame(({ project, touch }) => { const p = project(0, 0, 0); touch(rows[0], { x: p.x, y: p.y, radius: 5 }); });`);
+  assert.deepEqual(some.drawn, { r1: { rows: 2, drawn: 1 } });
+  const sprites = await drawn(`const rows = await map.rows("r1"), image = map.canvas(8, 8, (ctx) => ctx.fillRect(0, 0, 8, 8)); await map.sprites(rows.map(({ lon, lat }) => ({ lon, lat, image })));`);
+  assert.deepEqual(sprites.drawn, { r1: { rows: 2, drawn: 2 } });
+  const field = await drawn(`const rows = await map.rows("r1"); map.shows(rows); map.frame(() => {});`);
+  assert.deepEqual(field.drawn, { r1: { rows: 2, drawn: 2 } });
+});
+
+test("names that find no room are told, and only those on the screen", async () => {
+  const one = await start(`map.frame(({ spread }) => { spread([{ x: 400, y: 300, width: 80, height: 20, text: "A" }, { x: 5000, y: 300, width: 80, height: 20, text: "far" }, { x: 600, y: 400, width: 3000, height: 20, text: "too wide" }]); });`);
+  assert.deepEqual(one.measure().labels, { asked: 2, hidden: ["too wide"] });
+});
+
+test("a part that can be dragged is told to the page once and hears the drag", async () => {
+  const one = await start(`globalThis.heard = []; map.frame(({ grip }) => grip("line", { left: 10, top: 10, width: 20, height: 40 }, (at) => heard.push(at.phase)));`);
+  one.frame(); one.frame();
+  assert.deepEqual(one.messages.filter((message) => message.grips).map((message) => structuredClone(message.grips)), [[{ id: "line", box: [10, 10, 30, 50], cursor: "grab" }]]);
+});
+
+test("the code cannot reach what the sandbox is made of", async () => {
+  assert.deepEqual(await run(`return ["send", "call", "painters", "block", "given", "listener"].map((name) => { try { return typeof (0, eval)(name); } catch (error) { return error.name; } })`), Array(6).fill("ReferenceError"));
+  await assert.rejects(run("map.mine = 1"), /not extensible|read only|Cannot add/);
+});
+
+test("colors, scales and moments are read however they are written", async () => {
+  // The kit is only for the blocks, so it is reached here as they reach it.
+  const { script } = await import("./sandbox.mjs"), vm = await import("node:vm");
+  const scope = vm.createContext({ self: Object.assign(Object.create({ postMessage() {} }), { addEventListener() {} }), OffscreenCanvas: class {} });
+  vm.runInContext(script("draw").replace(/\}\)\(\);$/, "globalThis.kit = { rgbaOf, rampAt, scaleOf, momentOf, numberText, away, kmApart, circle, kindsOf };\n})();"), scope);
+  const { kit } = scope, plain = (value) => structuredClone(value);
+  assert.deepEqual(["#fff", "#11223380", "rgb(1, 2, 3)", "rgba(1 2 3 / 50%)"].map((color) => plain(kit.rgbaOf(color))), [[255, 255, 255, 255], [17, 34, 51, 128], [1, 2, 3, 255], [1, 2, 3, 128]]);
+  assert.deepEqual(plain(kit.rampAt(["#000", "#ffffff"])(0.5)).map(Math.round), [128, 128, 128, 255]);
+  const share = kit.scaleOf([0, 50, 100]);
+  assert.deepEqual([share(50), share(NaN), share(1000), share.high], [0.5, 0, 1, 100]);
+  assert.equal(kit.momentOf({ time: "2026-12-25T00:00:00Z" }), Date.UTC(2026, 11, 25));
+  assert.equal(kit.momentOf({ observed_time: 1766620800 }), 1766620800000);
+  assert.ok(Number.isNaN(kit.momentOf({ time: 12 })));
+  assert.deepEqual([999, 12345, 2.5e6, 0.123].map(kit.numberText), ["999", "12k", "2.5M", "0.12"]);
+  assert.ok(Math.abs(kit.kmApart({ lon: 10, lat: 60 }, kit.away({ lon: 10, lat: 60 }, 45, 500)) - 500) < 0.01);
+  assert.equal(viewOver(0, 0).matrix.length, 16);
 });

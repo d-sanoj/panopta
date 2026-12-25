@@ -241,6 +241,7 @@ export const CONTROLS = [
     { id: "connect.read", input: "press", does: "Show the prompt", self: true },
     { id: "connect.addon", input: "press", does: "Add Panopta to the Claude app", self: true },
     { id: "connect.renew", input: "press", does: "Get a new prompt", self: true },
+    { id: "connect.save-job", input: "press", does: "Save the MCP client's job to a file", self: true },
     { id: "connect.stop", input: "press", does: "Disconnect the MCP client", self: true },
     { id: "connect.drawing", input: "press", does: "Show or hide the list of what the MCP client drew", self: true },
     { id: "connect.drawing-go", input: "press", does: "Fly to a thing the MCP client marked", self: true },

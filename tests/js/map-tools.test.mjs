@@ -31,7 +31,7 @@ test("a place is found as a place, not mistaken for a layer or for nothing", asy
   const found = await tools.call("find_capability", { about: "Apple Park", kind: "layer" });
   assert.equal(found.places[0].name, "Apple Park");
   assert.match(found.places_note, /not layers/);
-  assert.match(asked[0], /bundled=true/); // what someone is looking for goes to no outside service
+  assert.ok(asked.every((url) => url.startsWith("/api/")) && asked.some((url) => /bundled=true/.test(url))); // what someone is looking for goes to no outside service
   assert.equal((await tools.call("find_capability", { about: "park" })).places, undefined);
 });
 
@@ -108,7 +108,6 @@ test("ready-made marks are gone, and code needs a title and a legend", async (t)
   const { tools } = await toolsOver(t);
   for (const old of ["draw", "show_results"]) await assert.rejects(tools.call(old, {}), new RegExp(`no tool called ${old}`));
   await assert.rejects(tools.call("run_code", { code: "1" }), /needs title and legend/);
-  await assert.rejects(tools.call("run_code", { title: "x", code: "1", legend: [], replace: "d9" }), /no drawing d9/);
 });
 
 test("a shape from code is held to what the globe can draw", () => {

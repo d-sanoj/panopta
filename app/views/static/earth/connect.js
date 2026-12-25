@@ -59,9 +59,11 @@ export function createConnect({ tools, visuals, globe, placemarks }, { api, eart
   clearPins.hidden = true;
   const steps = make("ol", "connect-steps");
   steps.dataset.noI18n = "";
+  const saveJob = named(press("connect.save-job", "connect-link connect-save", "Save this job", () => { void keepJob(); }), "Save everything of this job to a file: the question, plan, queries, code and answer");
+  saveJob.hidden = true;
   const drawings = make("div", "connect-drawings");
   const more = make("div", "connect-more");
-  more.append(problem, text, addon, steps, drawings, clearPins);
+  more.append(problem, text, addon, steps, saveJob, drawings, clearPins);
   const fit = () => { more.hidden = !problem.textContent && text.hidden && !steps.children.length && !drawings.children.length && clearPins.hidden; };
   placemarks.onChange((count) => { clearPins.hidden = count === 0; fit(); });
 
@@ -112,6 +114,8 @@ export function createConnect({ tools, visuals, globe, placemarks }, { api, eart
         const { code, code_seconds: seconds } = await live.open();
         text.textContent = connectPrompt(code, location.origin);
         steps.replaceChildren();
+        heard = 0;
+        saveJob.hidden = true;
         const minutes = Math.round(seconds / 60);
         copy.title = `${tf("Paste this prompt into your MCP client. It works once, within {minutes} minutes.", { minutes })} ${t("The client can then control this map for half an hour.")}`;
         show("ready", copy.title);
@@ -147,7 +151,33 @@ export function createConnect({ tools, visuals, globe, placemarks }, { api, eart
     }
   }
 
-  const live = createLiveLink({ api, carryOut, onEnd: (said) => end("", t(said)), onConnected(on) {
+  // The steps of the app's job stand among what it does, so the person sees what it understood and how far it is.
+  let heard = 0;
+  function showJob({ news = [] }) {
+    for (const [number, said] of news) {
+      if (number <= heard) continue;
+      heard = number;
+      const row = make("li", "is-job");
+      paintStep(row, { status: "done", label: said });
+      steps.append(row);
+    }
+    while (steps.children.length > MOST_STEPS) steps.firstChild.remove();
+    saveJob.hidden = false;
+    fit();
+  }
+  async function keepJob() {
+    problem.textContent = "";
+    try {
+      const job = await live.job(), link = make("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(job, null, 1)], { type: "application/json" }));
+      link.download = `panopta-${job.job}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    } catch (error) { problem.textContent = error.message; }
+    fit();
+  }
+
+  const live = createLiveLink({ api, carryOut, onJob: showJob, onEnd: (said) => end("", t(said)), onConnected(on) {
     if (on) {
       clearTimeout(expiry);
       show("connected", t("An MCP client is connected and can control this map."));
@@ -184,6 +214,8 @@ export function createConnect({ tools, visuals, globe, placemarks }, { api, eart
         paintStep(rows[at], call);
         try {
           call.result = await tools.call(call.name, call.args, { signal: mine.signal, upload: (blob) => live.upload(blob) });
+          const profiles = tools.profilesOf(call.result);
+          if (Object.keys(profiles).length) call.profiles = profiles;
           call.status = "done";
         } catch (error) {
           Object.assign(call, { status: "failed", note: error.message });
@@ -193,7 +225,7 @@ export function createConnect({ tools, visuals, globe, placemarks }, { api, eart
         mine.signal.throwIfAborted();
       }
       return { ok: calls.every((call) => call.status === "done"), calls: calls.map((call) => ({ tool: call.name, ok: call.status === "done",
-        ...(call.status === "done" ? { result: clip(call.result ?? { done: true }, MOST_RESULT) } : { error: call.note }) })), state: await tools.look() };
+        ...(call.status === "done" ? { result: clip(call.result ?? { done: true }, MOST_RESULT), ...(call.profiles ? { profiles: call.profiles } : {}) } : { error: call.note }) })), state: await tools.look() };
     } catch (error) {
       const stopped = mine.signal.aborted;
       return { ok: false, code: stopped ? "cancelled" : "failed", note: stopped ? "The person at the map stopped this." : error.message, state: await tools.look() };

@@ -3,6 +3,7 @@
 // Everything that comes back is checked here as data. Nothing from the code is ever run in the page.
 
 import { Cesium } from "./scene.js";
+import { around, contrast, together, turning, under } from "./visual-check.js";
 
 export const LIMITS = { code: 100000, start: 45000, quiet: 8000, first: 1500, visuals: 6, things: 200, vertices: 400000, lines: 20000, sprites: 20000, calls: 2000, logs: 60 };
 
@@ -76,7 +77,7 @@ const pictureOf = (bitmap) => {
  * `ask(name, args, signal)` answers "place", "border" and the finding tools. `onChange` hears about every visual that
  * appears or goes.
  */
-export function createVisuals(earth, { url, rows, watch, ask, riding = () => "", ridden = () => false, onChange = () => {}, limits = LIMITS, makeWorker = (address) => new Worker(address, { name: "AI visual" }) }) {
+export function createVisuals(earth, { url, rows, watch, ask, riding = () => "", ridden = () => false, fly = () => {}, onChange = () => {}, limits = LIMITS, makeWorker = (address) => new Worker(address, { name: "AI visual" }) }) {
   const { viewer, scene } = earth;
   const visuals = new Map();
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -182,12 +183,29 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     const appearance = new Cesium.PerInstanceColorAppearance({ translucent: paint.alpha < 1, closed: false, flat: !tall });
     return tall ? new Cesium.Primitive({ geometryInstances: instances, appearance, asynchronous: true, allowPicking: false }) : new Cesium.GroundPrimitive({ geometryInstances: instances, appearance, asynchronous: true, allowPicking: false });
   }
-  const KINDS = { mesh, lines, sprites, ground, area };
+  // The models and how to choose them load with the first drawing that wants one.
+  const models = async (args, visual) => (await import("./visual-models.js")).createModels(args, (card) => itemBehind(visual, card));
+  const KINDS = { mesh, lines, sprites, ground, area, models };
+  const itemBehind = (visual, card) => { const cut = String(card).lastIndexOf(":"); return visual.read.get(String(card).slice(0, cut))?.items[Number(String(card).slice(cut + 1))] ?? null; };
+
+  /** Heights above the sea over an area as a grid, rows from south to north. The floor of the sea is below 0. */
+  async function terrain({ bbox, cells }) {
+    const [west, south, east, north] = bbox ?? [], wide = east - west + (east < west ? 360 : 0);
+    if (![west, south, east, north].every(Number.isFinite) || south >= north || !wide || Math.abs(south) > 90 || Math.abs(north) > 90) throw new Error("terrain needs bbox: west, south, east, north in degrees.");
+    const most = Math.round(within(cells, 8, 128, 96)), squeeze = Math.max(0.05, Math.cos(((south + north) / 2) * (Math.PI / 180))), tall = (north - south) / (wide * squeeze);
+    const width = Math.max(4, Math.round(most * Math.min(1, 1 / tall))), height = Math.max(4, Math.round(most * Math.min(1, tall))), points = [];
+    // The outer rows and columns lie on the edges of the box, as sample, shade and relief read a grid.
+    for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) points.push([west + (column / (width - 1)) * wide, south + (row / (height - 1)) * (north - south)]);
+    const { heightsAboveSea } = await import("./above-sea.js");
+    const values = await heightsAboveSea(points, (north - south) / height, { signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error("The heights did not load. Ask for a smaller area, or try again in a moment."); });
+    if (!values.some((one) => one != null)) throw new Error("There are no heights for this area.");
+    return { west, south, east: west + wide, north, width, height, values, unit: "m" };
+  }
 
   /** Geometry the globe cannot draw would stop its drawing for good. This stops only the visual it came from. */
   const guarded = (inner, broke) => ({
-    marks: inner.marks,
-    update(state) { if (!inner) return; try { inner.update(state); } catch (error) { const bad = inner; inner = null; setTimeout(() => { try { bad.destroy(); } catch { /* half made */ } broke(error); }, 0); } },
+    marks: inner.marks, models: inner.models, show: true,
+    update(state) { if (!inner || !this.show) return; try { inner.update(state); } catch (error) { const bad = inner; inner = null; setTimeout(() => { try { bad.destroy(); } catch { /* half made */ } broke(error); }, 0); } },
     isDestroyed: () => false,
     destroy() { inner?.destroy(); inner = null; },
   });
@@ -231,7 +249,10 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
   }
   function stepAside(visual) {
     const gone = goneFrom(visual);
-    for (const { marks } of visual.things.values()) for (const [sprite, card] of marks ?? []) { const show = !gone.has(card); if (sprite.show !== show) sprite.show = show; }
+    for (const { marks, models: real } of visual.things.values()) {
+      for (const [sprite, card] of marks ?? []) { const show = !gone.has(card); if (sprite.show !== show) sprite.show = show; }
+      for (const { model, card } of real ?? []) model.show = !gone.has(card);
+    }
   }
 
   let selected = null, picks = 0;
@@ -319,12 +340,13 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     if (!visual.framing || visual.over || document.hidden) return;
     if (visual.drawing) { visual.again = true; return; }
     visual.drawing = true;
-    visual.worker.postMessage({ type: "frame", view: viewNow(), gone: [...goneFrom(visual)], time: (performance.now() - visual.started) / 1000, tiles, measure: measure || visual.part == null });
+    visual.worker.postMessage({ type: "frame", view: viewNow(), gone: [...goneFrom(visual)], time: (performance.now() - visual.started) / 1000, tiles, measure: measure || !visual.part }); // until it has shown something: much of it fades in
   }
 
   function stop(visual) {
     visual.over = true;
     visual.worker.terminate();
+    for (const done of visual.measuring.values()) done(null);
     visual.inner.abort();
     clearInterval(visual.beat);
     clearInterval(visual.clock);
@@ -336,7 +358,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     scene.requestRender();
   }
 
-  function answer(visual, { name, args }) {
+  async function answer(visual, { name, args }) {
     if (++visual.calls > limits.calls && !["update", "heights"].includes(name)) throw new Error(`The code made more than ${limits.calls.toLocaleString("en-US")} calls.`);
     if (name === "rows") {
       const found = rows(args.result);
@@ -359,14 +381,24 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
       if (!Array.isArray(args.points) || args.points.length > 5000) throw new Error("heights takes up to 5,000 [lon, lat] pairs.");
       return args.points.map(([lon, lat]) => groundHeight(lon, lat) ?? null);
     }
+    if (name === "terrain") return terrain(args);
+    if (name === "fly") {
+      // The view is the person's. A drawing may turn it only as the answer to a press on something of its own.
+      if (!(performance.now() - visual.pressed < 2500)) throw new Error("The view moves only when the person has just pressed something in this drawing.");
+      const { lon, lat, height, heading, pitch, seconds } = args;
+      if (![lon, lat].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 540) throw new Error("fly needs lon and lat in degrees.");
+      await fly({ lon, lat, height: within(height, 200, 4e7, 1.5e6), heading: within(heading, -360, 360, 0), pitch: within(pitch, -90, 0, -90), duration: within(seconds, 0, 8, 2) });
+      return true;
+    }
     if (name === "add" || name === "update") {
       if (!Object.hasOwn(KINDS, args.kind)) throw new Error("There is no such thing to add.");
       if (name === "update" && !visual.things.has(args.id)) throw new Error("That was already removed.");
       if (name === "add" && visual.things.size >= limits.things) throw new Error(`A visual has at most ${limits.things} 3D things. Put more into each, or update them.`);
-      const made = KINDS[args.kind](args), id = name === "add" ? ++visual.serial : args.id;
+      const made = await KINDS[args.kind](args, visual), id = name === "add" ? ++visual.serial : args.id;
+      if (visual.over || (name === "update" && !visual.things.has(id))) { made.destroy(); throw new Error("That was removed while it was loading."); }
       if (name === "update") scene.primitives.remove(visual.things.get(id));
       visual.things.set(id, scene.primitives.add(guarded(made, (error) => visual.fail(`The globe could not draw this map.${args.kind}: ${error.message}${args.kind === "lines" ? ". Points on opposite sides of the Earth need others in between." : ""}`))));
-      if (args.kind === "sprites") stepAside(visual);
+      if (args.kind === "sprites" || args.kind === "models") stepAside(visual);
       visual.kinds[args.kind] = (visual.kinds[args.kind] ?? 0) + (name === "add" ? 1 : 0);
       scene.requestRender();
       return id;
@@ -382,6 +414,12 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
       items.forEach((item, at) => { const now = live.spot(item); if (Number.isFinite(now?.lon)) spots.set([now.lon, now.lat, now.height || 0], at * 3); });
       visual.worker.postMessage({ type: "moved", result, spots }, [spots.buffer]);
     }
+    let turned = false;
+    for (const { models: real } of visual.things.values()) for (const one of real ?? []) {
+      const now = one.item && visual.read.get(one.card.slice(0, one.card.lastIndexOf(":")))?.live?.spot(one.item);
+      if (Number.isFinite(now?.lon)) { one.go(now, now.heading); turned = true; }
+    }
+    if (turned) scene.requestRender();
     push(visual);
   }
 
@@ -404,6 +442,51 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     for (const visual of listening) visual.worker.postMessage({ type: "pointer", what, at: { x: at.x, y: at.y, lon: spot ? Cesium.Math.toDegrees(spot.longitude) : null, lat: spot ? Cesium.Math.toDegrees(spot.latitude) : null } });
     listening.forEach((visual) => push(visual));
   }
+
+  // --- Handles --------------------------------------------------------------------------------------------
+  // A drawing may have something to drag or press: the bar of a timeline, the line between two dates, the button of a
+  // step. While it is held the globe stays still.
+  const gripAt = (x, y) => {
+    for (const visual of [...visuals.values()].reverse()) {
+      const grip = visual.over ? null : visual.grips.findLast(({ box: [left, top, right, bottom] }) => x >= left && x <= right && y >= top && y <= bottom);
+      if (grip) return { visual, grip };
+    }
+    return null;
+  };
+  let held = null, pointing = false;
+  const spotOf = (event) => { const box = scene.canvas.getBoundingClientRect(); return [event.clientX - box.left, event.clientY - box.top]; };
+  function tellHeld(phase, event) {
+    const [x, y] = spotOf(event), ground = groundAt(x, y);
+    held.visual.worker.postMessage({ type: "held", id: held.grip.id, at: { phase, x, y, lon: ground?.lon ?? null, lat: ground?.lat ?? null } });
+  }
+  function letGo(event) {
+    if (!held) return;
+    const still = Math.hypot(event.clientX - held.from[0], event.clientY - held.from[1]) < 5;
+    held.visual.pressed = performance.now();
+    if (!held.visual.over) { tellHeld("end", event); if (still && event.type === "pointerup") tellHeld("press", event); }
+    held = null;
+    scene.screenSpaceCameraController.enableInputs = true;
+  }
+  scene.canvas.addEventListener("pointerdown", (event) => {
+    const found = event.button === 0 && visuals.size && gripAt(...spotOf(event));
+    if (!found) return;
+    event.preventDefault();
+    event.stopImmediatePropagation(); // neither the globe nor what lies under the handle is meant
+    held = { ...found, from: [event.clientX, event.clientY], told: 0 };
+    scene.screenSpaceCameraController.enableInputs = false;
+    tellHeld("start", event);
+  }, true);
+  addEventListener("pointermove", (event) => {
+    if (held) {
+      if (performance.now() - held.told > 25) { held.told = performance.now(); tellHeld("move", event); }
+      return;
+    }
+    if (!visuals.size && !pointing) return;
+    const over = event.target === scene.canvas && gripAt(...spotOf(event));
+    if (over || pointing) { scene.canvas.style.cursor = over ? over.grip.cursor || "pointer" : ""; pointing = Boolean(over); }
+  }, { passive: true });
+  for (const ending of ["pointerup", "pointercancel"]) addEventListener(ending, letGo, true);
+
   let pressed = null, moved = 0;
   scene.canvas.addEventListener("pointerdown", (event) => { pressed = [event.clientX, event.clientY]; });
   scene.canvas.addEventListener("pointerup", (event) => { if (pressed && Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) < 5) point("click", event); });
@@ -423,7 +506,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     canvas.setAttribute("aria-hidden", "true"); // the list in the MCP card says in words what is drawn
     canvas.dataset.visual = id;
     document.body.append(canvas);
-    const visual = { id, title: String(title || "Visual").slice(0, 120), code, legend, worker: makeWorker(url), canvas, inner: new AbortController(), things: new Map(), read: new Map(), picking: new Map(), kinds: {}, followed: new Map(), listening: new Set(),
+    const visual = { id, title: String(title || "Visual").slice(0, 120), code, legend, worker: makeWorker(url), canvas, inner: new AbortController(), things: new Map(), read: new Map(), picking: new Map(), measuring: new Map(), grips: [], pressed: -Infinity, kinds: {}, followed: new Map(), listening: new Set(),
       logs: [], calls: 0, serial: 0, started: performance.now(), heard: performance.now(), part: null, error: null, framing: false, drawing: false, over: false,
       groups: legend.map(({ meaning, color, count = 1, rows: named = [] }) => ({ meaning: String(meaning), color, count, rows: named, image: swatch(color) })) };
     return new Promise((resolve, reject) => {
@@ -463,10 +546,12 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
         } else if (data.type === "redraw") push(visual);
         else if (data.type === "snapshot") { if (visual.shown) visual.shown(data.image); else data.image?.close(); }
         else if (data.type === "picked") { visual.picking.get(data.id)?.(data.found); visual.picking.delete(data.id); }
+        else if (data.type === "measured") { visual.measuring.get(data.id)?.(data.found); visual.measuring.delete(data.id); }
         else if (data.type === "listening") visual.listening.add(data.what);
         else if (data.type === "drawn") {
           visual.drawing = false;
           if (data.part != null) visual.part = data.part;
+          if (data.grips) visual.grips = data.grips;
           if (data.ask.length) { visual.worker.postMessage({ type: "heights", tiles, points: data.ask, heights: data.ask.map(([lon, lat]) => groundHeight(lon, lat) ?? null) }); visual.again = true; }
           if (visual.finished && data.part != null) report(visual.value);
           if (visual.again) { visual.again = false; push(visual); }
@@ -490,6 +575,72 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     }).then((made) => { onChange({ added: made.visual }); return made; });
   }
 
+  // --- Measuring ------------------------------------------------------------------------------------------
+
+  let measures = 0;
+  const frameOf = (visual, view) => ({ view, time: (performance.now() - visual.started) / 1000, tiles, gone: [...goneFrom(visual)] });
+  const inkOf = (visual, view) => new Promise((resolve) => {
+    if (!visual.framing) { resolve(null); return; }
+    const late = setTimeout(() => { visual.shown = null; resolve(null); }, 2500);
+    visual.shown = (image) => { clearTimeout(late); visual.shown = null; resolve(image); };
+    visual.worker.postMessage({ type: "snapshot", ...frameOf(visual, view) });
+  });
+
+  /**
+   * What drawings really show, without moving the person's map: how many things of each result are drawn, seen from all
+   * around the Earth, which names found no room, how long a frame takes while the Earth turns, and whether the colors
+   * stand out from the ground under them.
+   */
+  async function measure({ drawings, results }, { signal } = {}) {
+    const asked = (drawings ?? [...visuals.keys()]).map((id) => visuals.get(id)).filter((one) => one && !one.over);
+    if (!asked.length) return { blank: true, drawn: {}, labels: { asked: 0, hidden: [] } };
+    for (let turn = 0; turn < 12 && asked.some((visual) => visual.drawing || visual.again); turn++) await new Promise((resolve) => setTimeout(resolve, 100));
+    signal?.throwIfAborted();
+    const view = viewNow(), projection = Cesium.Matrix4.toArray(viewer.camera.frustum.projectionMatrix), sides = around(view, projection), turns = turning(view);
+    const told = await Promise.all(asked.map((visual) => new Promise((resolve) => {
+      const id = ++measures, late = setTimeout(() => { visual.measuring.delete(id); resolve({ error: "It could not be measured in time." }); }, Math.min(limits.quiet - 1000, 7000));
+      visual.measuring.set(id, (found) => { clearTimeout(late); resolve(found); });
+      const frames = (views) => views.map((one) => frameOf(visual, one));
+      visual.worker.postMessage({ type: "measure", id, now: frameOf(visual, view), around: frames(sides), turn: frames(turns), results });
+    })));
+    signal?.throwIfAborted();
+    const all = together(told), solid = asked.flatMap((visual) => [...visual.things.values()]);
+    const drawnAny = Object.values(all.drawn).some((one) => one.drawn);
+    const extra = document.hidden ? 0 : costOf(solid), slowest = Math.max(all.frame_ms, extra, 1000 / 60);
+    return { drawn: all.drawn, labels: all.labels, fps: Math.round(1000 / slowest), ...(all.error ? { error: all.error } : {}),
+      ...(!solid.length && !all.part && !drawnAny ? { blank: true } : {}), ...(!solid.length && all.part === 0 && drawnAny ? { off_view: true } : {}),
+      ...(document.hidden ? {} : { contrast: await colorsOver(asked, view) }) };
+  }
+
+  /** What 3D things add to a frame of the globe, in ms: drawn with and without them. */
+  function costOf(things) {
+    if (!things.length) return 0;
+    const time = () => { const from = performance.now(); for (let at = 0; at < 4; at++) scene.render(); scene.context._gl?.finish?.(); return (performance.now() - from) / 4; };
+    const show = (on) => { for (const one of things) one.show = on; };
+    scene.render(); // whatever is new is made ready first, and that is not what a frame costs
+    const whole = time();
+    show(false);
+    const without = time();
+    show(true);
+    scene.requestRender();
+    return Math.max(0, whole - without);
+  }
+
+  /** How far each color of the legends stands out from the map under the drawing, 1 to 21. */
+  async function colorsOver(asked, view) {
+    const sheet = () => Object.assign(document.createElement("canvas"), { width: 320, height: Math.max(1, Math.round((320 * view.height) / view.width)) });
+    const inks = (await Promise.all(asked.map((visual) => inkOf(visual, view)))).filter(Boolean), map = sheet(), ink = sheet(), options = { willReadFrequently: true };
+    scene.render();
+    map.getContext("2d", options).drawImage(scene.canvas, 0, 0, map.width, map.height);
+    for (const image of inks) { ink.getContext("2d", options).drawImage(image, 0, 0, ink.width, ink.height); image.close(); }
+    const bytes = (canvas) => canvas.getContext("2d", options).getImageData(0, 0, canvas.width, canvas.height).data, below = under(bytes(map), inks.length ? bytes(ink) : null), out = [];
+    for (const { color } of asked.flatMap((visual) => visual.legend)) {
+      const paint = color && Cesium.Color.fromCssColorString(String(color));
+      if (paint) out.push({ color: String(color).slice(0, 40), ratio: Math.round(contrast(paint.toBytes().slice(0, 3), below) * 10) / 10 });
+    }
+    return out.slice(0, 24);
+  }
+
   /**
    * The map as the person sees it, with every visual, as a JPEG. The app that wrote a visual cannot look at the screen, and
    * without this it cannot know that labels collide or that nothing stands out. Panels are plain plates: what is in them
@@ -501,11 +652,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     for (let turn = 0; turn < 20 && (!scene.globe.tilesLoaded || running().some((visual) => visual.drawing || visual.again)); turn++) { signal?.throwIfAborted(); await new Promise((resolve) => setTimeout(resolve, 150)); }
     signal?.throwIfAborted();
     const view = viewNow(), scale = Math.min(1, most / view.width), sheet = Object.assign(document.createElement("canvas"), { width: Math.round(view.width * scale), height: Math.round(view.height * scale) }), ink = sheet.getContext("2d");
-    const layers = await Promise.all(running().map((visual) => new Promise((resolve) => {
-      const late = setTimeout(() => { visual.shown = null; resolve(null); }, 2500);
-      visual.shown = (image) => { clearTimeout(late); visual.shown = null; resolve(image); };
-      visual.worker.postMessage({ type: "snapshot", view, gone: [...goneFrom(visual)], time: (performance.now() - visual.started) / 1000, tiles });
-    })));
+    const layers = await Promise.all(running().map((visual) => inkOf(visual, view)));
     scene.requestRender();
     scene.render(); // its drawing buffer is empty again after this task, so it is copied at once
     ink.drawImage(scene.canvas, 0, 0, sheet.width, sheet.height);
@@ -535,14 +682,14 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
   }
 
   return {
-    run, remove, picture, pick,
+    run, remove, picture, pick, measure,
     /** The row whose card is open, so a visual can make it stand out. */
     select(card) { if (selected === card) return; selected = card; for (const visual of visuals.values()) push(visual); },
     has: (id) => visuals.has(id),
     get: (id) => visuals.get(id) ?? null,
     /** Run one again that was taken off, for undo. */
     restore: (visual) => (visuals.has(visual.id) ? false : run(visual)),
-    list: () => [...visuals.values()].map(({ id, title, error, part, kinds }) => ({ id, title, made_with: "run_code", ...(error ? { stopped: error } : { ...(part != null ? { canvas_covered: `${+(part * 100).toFixed(1)}%` } : {}), ...(Object.keys(kinds).length ? { on_globe: { ...kinds } } : {}) }) })),
+    list: () => [...visuals.values()].map(({ id, title, error, part, kinds }) => ({ id, title, made_with: "run_code", ...(error ? { stopped: error } : { ...(part != null ? { canvas_covered: part && part < 0.001 ? "less than 0.1%" : `${+(part * 100).toFixed(1)}%` } : {}), ...(Object.keys(kinds).length ? { on_globe: { ...kinds } } : {}) }) })),
     clear() { const all = [...visuals.keys()]; all.forEach(remove); return all.length; },
     get size() { return visuals.size; },
   };

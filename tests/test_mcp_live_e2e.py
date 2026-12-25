@@ -51,7 +51,7 @@ class Page:
                     await asyncio.sleep(self.delay)
                     did = [call["tool"] for call in command["calls"]]
                     await self.http.post("/live/report", json={"session": self.session, "request_id": command["request_id"],
-                                                               "result": {"ok": True, "did": did, "state": {"camera": "Paris"}}})
+                                                               "result": {"ok": True, "calls": [{"tool": one, "ok": True, "result": {}} for one in did], "did": did, "state": {"camera": "Paris"}}})
         self.task = asyncio.create_task(loop())
 
     async def stop(self):
@@ -95,11 +95,14 @@ async def test_pairing_end_to_end(globe):
         assert joined.structured_content["seconds"] == 1800 and joined.structured_content["tools"] and joined.structured_content["how_to_work"]
         await until(lambda: True in page.connected)
 
-        ran = await client.call_tool("control_globe", {"connection": connection, "calls": [{"tool": "look_at_map"}, {"tool": "move_camera", "arguments": {"place": "Paris"}}],
-                                                       "request_id": "first-request"})
-        assert ran.structured_content == {"request_id": "first-request", "ok": True, "did": ["look_at_map", "move_camera"], "state": {"camera": "Paris"}}
-        again = await client.call_tool("control_globe", {"connection": connection, "calls": [{"tool": "look_at_map"}, {"tool": "move_camera", "arguments": {"place": "Paris"}}],
-                                                         "request_id": "first-request"})
+        early = await client.call_tool("control_globe", {"connection": connection, "calls": [{"tool": "move_camera", "arguments": {"place": "Paris"}}]})
+        assert not early.structured_content["ok"] and "open_job" in early.structured_content["calls"][0]["error"] and not page.commands
+        go = {"asked": "take me to Paris", "parts": [{"kind": "control", "because": "take me to", "slots": {"subject": {"value": "the camera", "from": "inferred", "because": "take me"}}}]}
+        calls = [{"tool": "open_job", "arguments": go}, {"tool": "look_at_map"}, {"tool": "move_camera", "arguments": {"place": "Paris"}}]
+        ran = await client.call_tool("control_globe", {"connection": connection, "calls": calls, "request_id": "first-request"})
+        assert ran.structured_content["ok"] and ran.structured_content["did"] == ["look_at_map", "move_camera"] and ran.structured_content["state"] == {"camera": "Paris"}
+        assert ran.structured_content["calls"][0]["result"]["lane"] == "fast" and ran.structured_content["job"]["step"] == "done"
+        again = await client.call_tool("control_globe", {"connection": connection, "calls": calls, "request_id": "first-request"})
         assert again.structured_content == ran.structured_content and len(page.commands) == 1  # asked twice, run once
         other = await client.call_tool("control_globe", {"connection": connection, "calls": [{"tool": "follow"}], "request_id": "first-request"})
         assert other.is_error and "already used for something else" in said(other)

@@ -721,7 +721,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
 
   // globe-results.js keeps exact results; visuals.js runs the code an app writes to show them.
   const globe = createGlobeResults({ api, earth, layers, air, space, info, results, workspace, showSets, frame: (points) => flyToPoints(points) });
-  const visuals = createVisuals(earth, { url: `${api}/live/sandbox.js`, onChange: onDrawing, rows: (id) => tools.rowsOf(id), watch: globe.watch, riding: globe.riding, ridden: globe.ridden, ask: (...asked) => tools.answerCode(...asked) });
+  const visuals = createVisuals(earth, { url: `${api}/live/sandbox.js`, onChange: onDrawing, rows: (id) => tools.rowsOf(id), watch: globe.watch, riding: globe.riding, ridden: globe.ridden, fly: (to) => { workspace.journal({ name: "the camera move", what: "camera", remove: earth.keepView() }); return earth.flyTo(to); }, ask: (...asked) => tools.answerCode(...asked) });
   const tools = createMapTools({ api, specs: toolSpecs, globe, visuals, layers, workspace, earth, results, context, pointer: pointerSpot, dispatcher });
 
   /** Re-run a saved search (from a shared link) without moving the camera the link already placed. */

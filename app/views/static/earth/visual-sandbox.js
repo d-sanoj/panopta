@@ -1,35 +1,66 @@
 // Where a connected AI app's own JavaScript runs, to draw whatever it likes on the map (visuals.js is the page's side).
 //
 // It is a Web Worker: the code has a transparent canvas over the whole map, real 3D geometry on the globe, the rows of
-// its results and the pointer. It has no page, no keys, no storage and no files. The server sends this file from
-// /api/v1/live/sandbox.js with a policy that blocks every request and import; what could make one is removed here too,
-// in case a browser ignores a worker's policy. It draws in its own thread, so code that hangs never freezes the map.
+// its results and the pointer. It has no page, no keys, no storage and no files. The server sends it from
+// /api/v1/live/sandbox.js, put together from sandbox/parts.json: lock.js, geo.js, this file, then kit.js and the building
+// blocks (blocks-*.js), which add themselves to map. A policy blocks every request and import. It draws in its own
+// thread, so code that hangs never freezes the map.
 
-for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "WebSocketStream", "EventSource", "importScripts", "indexedDB", "caches", "cookieStore", "BroadcastChannel",
-  "Worker", "SharedWorker", "WebTransport", "RTCPeerConnection", "Notification", "navigator", "location", "close", "FontFace", "webkitRequestFileSystem", "webkitRequestFileSystemSync"]) {
-  for (let scope = self; scope; scope = Object.getPrototypeOf(scope)) {
-    try { delete scope[name]; } catch { /* not removable here */ }
-    try { if (name in scope) Object.defineProperty(scope, name, { value: undefined, configurable: false }); } catch { /* fixed */ }
-  }
+const waiting = new Map(), handlers = { click: [], move: [] }, tracked = new Map(), heights = new Map(), missing = new Map();
+let next = 0, logs = 0, canvas = null, view = null, context = null, gl = false, last = 0, reported = false, tiles = -1;
+
+// Everything that draws on the canvas, from the ground up: the code's own frame and each building block is one painter.
+const ORDER = { field: 0, area: 1, path: 2, flow: 3, things: 4, words: 5 };
+const painters = [];
+let own = null, made = 0, pace = -1;
+/** Take the canvas for drawing in 2D or WebGL. It can be only one of them. */
+function open(webgl) {
+  if (context && gl !== webgl) throw new Error("The canvas is already used the other way: choose 2D or WebGL once. Building blocks that draw on the canvas need 2D.");
+  if (context) return;
+  gl = webgl;
+  context = webgl ? canvas.getContext("webgl2", { premultipliedAlpha: true, preserveDrawingBuffer: true }) : canvas.getContext("2d");
+  if (!context) throw new Error("This browser cannot give the code that canvas.");
+}
+/** Ask the page for as many frames a second as the busiest painter needs. A picture that stands still costs nothing. */
+function setPace() {
+  const wanted = Math.min(60, Math.max(0, ...painters.map((one) => one.fps)));
+  if (wanted === pace) { send({ type: "redraw" }); return; }
+  pace = wanted;
+  send({ type: "framing", fps: wanted });
+}
+/** Add a painter to the canvas. `layer` says how high it lies; `rows` are the things it stands for. */
+function onCanvas(layer, draw, { fps = 0, rows = null, webgl = false } = {}) {
+  if (!(layer in ORDER)) throw new Error(`There is no layer "${layer}". There are: ${Object.keys(ORDER).join(", ")}.`);
+  open(webgl);
+  const one = { rank: ORDER[layer], serial: ++made, draw, fps: Math.min(60, Math.max(0, Number(fps) || 0)), rows };
+  painters.push(one);
+  painters.sort((a, b) => a.rank - b.rank || a.serial - b.serial);
+  setPace();
+  return {
+    get fps() { return one.fps; },
+    set fps(value) { if (one.fps !== value) { one.fps = value; setPace(); } },
+    set rows(value) { one.rows = value; },
+    remove() { const at = painters.indexOf(one); if (at >= 0) { painters.splice(at, 1); setPace(); } },
+  };
 }
 
-const send = self.postMessage.bind(self);
-// The code speaks to the page only through map, so it can neither forge a message nor listen in on one.
-for (let scope = self; scope; scope = Object.getPrototypeOf(scope)) { try { delete scope.postMessage; } catch { /* fixed */ } }
-const RADII = [6378137, 6378137, 6356752.314245179], E2 = 1 - (RADII[2] / RADII[0]) ** 2, RAD = Math.PI / 180;
-const waiting = new Map(), handlers = { click: [], move: [] }, tracked = new Map(), heights = new Map(), missing = new Map();
-let next = 0, logs = 0, canvas = null, view = null, painter = null, context = null, gl = false, last = 0, reported = false, tiles = -1;
+// What the drawing really shows, for the check that nothing is missing: rows a painter or a 3D thing stands for, and rows
+// that were given a touch while it was measured.
+const standing = new Set(), placed = new Map(); // 3D things by their number, with what they were made from
+const owners = new WeakMap(); // the shape of a row, or its coordinates → the row's card
+let counting = null, labels = { asked: 0, hidden: [] };
+/** Say that something other than the canvas (a mesh, a field) stands for these rows. Gives a function that takes it back. */
+function stand(rows) { const one = { rows }; standing.add(one); return () => standing.delete(one); }
+
+// Parts of the canvas the person can take hold of or press, such as the line of a comparison. Told anew by every frame.
+let grips = [], gripsSaid = "";
+/** Within a frame: a box that can be dragged or pressed. `listen({ phase, x, y, lon, lat })` hears "start", "move", "end" and "press". */
+function grip(id, { left, top, width, height }, listen, cursor = "grab") { grips.push({ id: String(id), box: [left, top, left + width, top + height], listen, cursor }); }
 
 /** Something the page does or knows. */
 function call(name, args, transfer = []) {
   const id = ++next;
   return new Promise((resolve, reject) => { waiting.set(id, { resolve, reject }); send({ type: "call", id, name, args }, transfer); });
-}
-
-/** Longitude, latitude and metres of height as metres from the centre of the Earth. */
-function xyz(lon, lat, height = 0) {
-  const sin = Math.sin(lat * RAD), cos = Math.cos(lat * RAD), n = RADII[0] / Math.sqrt(1 - E2 * sin * sin);
-  return [(n + height) * cos * Math.cos(lon * RAD), (n + height) * cos * Math.sin(lon * RAD), (n * (1 - E2) + height) * sin];
 }
 
 /** The height of the ground, once the page has said. Until then, and from far away where it makes no difference, 0. */
@@ -78,36 +109,6 @@ function project(lon, lat, height) {
 // --- Shapes and ways ------------------------------------------------------------------------------------
 // Geometry only: how anything looks is up to the code.
 
-const pairs = (points) => (ArrayBuffer.isView(points) ? Array.from({ length: points.length / 2 }, (_, at) => [points[at * 2], points[at * 2 + 1]]) : points.map((one) => (Array.isArray(one) ? one : [one.lon, one.lat, one.height])));
-const unit = ([lon, lat]) => { const cos = Math.cos(lat * RAD); return [cos * Math.cos(lon * RAD), cos * Math.sin(lon * RAD), Math.sin(lat * RAD)]; };
-const apart = (a, b) => { const p = unit(a), q = unit(b), cross = Math.hypot(p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]); return Math.atan2(cross, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]); };
-
-/** The shortest way over the Earth through two or more places, as [lon, lat, height] every `step` km, rising to `height` meters halfway along each part. */
-function path(places, { height = 0, step = 60 } = {}) {
-  const stops = pairs(places), out = [];
-  for (let at = 0; at < stops.length - 1; at++) {
-    const a = stops[at], b = stops[at + 1], angle = apart(a, b), sin = Math.sin(angle), p = unit(a), q = unit(b), count = Math.min(400, Math.max(8, Math.ceil(angle * 6371 / Math.max(1, step))));
-    for (let i = out.length ? 1 : 0; i <= count; i++) {
-      const t = i / count, m = sin < 1e-9 ? 1 - t : Math.sin((1 - t) * angle) / sin, n = sin < 1e-9 ? t : Math.sin(t * angle) / sin;
-      const [x, y, z] = [0, 1, 2].map((part) => p[part] * m + q[part] * n);
-      out.push([Math.atan2(y, x) / RAD, Math.atan2(z, Math.hypot(x, y)) / RAD, (a[2] ?? 0) * (1 - t) + (b[2] ?? 0) * t + height * Math.sin(Math.PI * t)]);
-    }
-  }
-  return out;
-}
-
-const measured = new WeakMap();
-/** The spot a share (0 to 1) of the way along a path: { lon, lat, height, heading, km }. */
-function along(points, share) {
-  let lengths = measured.get(points);
-  if (!lengths) { lengths = [0]; for (let at = 1; at < points.length; at++) lengths.push(lengths[at - 1] + apart(points[at - 1], points[at]) * 6371); measured.set(points, lengths); }
-  const far = Math.min(1, Math.max(0, share)) * lengths.at(-1);
-  let low = 0, high = lengths.length - 1;
-  while (high - low > 1) { const middle = (low + high) >> 1; if (lengths[middle] <= far) low = middle; else high = middle; }
-  const a = points[low], b = points[high], t = (far - lengths[low]) / (lengths[high] - lengths[low] || 1), turn = ((b[0] - a[0] + 540) % 360) - 180, lat = a[1] + (b[1] - a[1]) * t;
-  return { lon: ((a[0] + turn * t + 540) % 360) - 180, lat, height: (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * t, heading: (Math.atan2(turn * Math.cos(lat * RAD), b[1] - a[1]) / RAD + 360) % 360, km: far };
-}
-
 /** How far to turn something drawn pointing up so that it points along a compass heading on the screen, in radians. */
 function facing(lon, lat, heading, height) {
   const reach = view.altitude > 2e6 ? 0.3 : 0.02, a = project(lon, lat, height), b = project(lon + (reach * Math.sin(heading * RAD)) / Math.max(0.05, Math.cos(lat * RAD)), lat + reach * Math.cos(heading * RAD), height);
@@ -149,6 +150,7 @@ function ringsOf(shape) {
  * along the horizon where the shape goes on behind the Earth; the edge stops there.
  */
 function trace(shape) {
+  if (counting) { const card = shape.card ?? owners.get(shape); if (typeof card === "string") counting.add(card); }
   const area = new Path2D(), edge = new Path2D(), { matrix: m, eye, width, height: tall } = view;
   const c = eye.map((part, at) => part / RADII[at]), far = Math.hypot(...c), n = c.map((part) => part / far), limb = 1 / far, wide = Math.sqrt(Math.max(0, 1 - limb * limb));
   const coarse = Math.max(0, COARSE.findLastIndex((least) => least < view.altitude / view.focal * 1.2));
@@ -183,39 +185,19 @@ const around = (x, y, width, height, gap) => { const middle = y - height / 2, ce
  */
 function spread(boxes) {
   const taken = [...view.panels, ...view.names.map((one) => one.box)], { left: west, top: north, right: east, bottom: south } = view.free;
-  return boxes.map(({ x, y, width, height, gap = 10 }) => {
+  return boxes.map(({ x, y, width, height, gap = 10, text = "" }) => {
     if (![x, y, width, height].every(Number.isFinite)) return null;
     if (x < west - width || x > east + width || y < north - height || y > south + height) return null;
     for (const off of [gap, gap + 22, gap + 46]) for (const [left, top] of around(x, y, width, height, off)) {
       if (left < west || top < north || left + width > east || top + height > south) continue;
       if (taken.some((one) => left < one[2] + 4 && left + width > one[0] - 4 && top < one[3] + 3 && top + height > one[1] - 3)) continue;
       taken.push([left, top, left + width, top + height]);
+      labels.asked++;
       return { left, top, away: off > gap };
     }
+    if (x >= west && x <= east && y >= north && y <= south) { labels.asked++; if (labels.hidden.length < 20) labels.hidden.push(String(text).slice(0, 60)); }
     return null;
   });
-}
-
-// --- Fields ------------------------------------------------------------------------------------------
-// A grid is { west, south, east, north, width, height, values }, rows from south to north, null where nothing is known.
-
-const eastOf = (grid) => (grid.east <= grid.west ? grid.east + 360 : grid.east);
-const wrap = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
-/** The value between the four around a spot, given in columns and rows of the grid. */
-function between({ width, height, values }, column, row) {
-  const x = Math.min(width - 1, Math.max(0, column)), y = Math.min(height - 1, Math.max(0, row)), left = Math.min(width - 2, Math.floor(x)), low = Math.min(height - 2, Math.floor(y)), u = x - left, v = y - low;
-  let sum = 0, all = 0;
-  for (const [dx, dy, part] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) { const one = values[(low + dy) * width + left + dx]; if (one != null && part) { sum += one * part; all += part; } }
-  return all > 0.5 ? sum / all : null;
-}
-const checkGrid = (grid) => { if (!grid?.values || !(grid.width > 1) || !(grid.height > 1) || grid.values.length !== grid.width * grid.height) throw new Error("A grid needs west, south, east, north, width, height and that many values. shaking_field has one in its first row: (await map.rows(id))[0].grid."); };
-
-/** The value of a field at a place, null outside it. A wind grid gives { value, u, v }, so things can drift with it. */
-function sample(grid, lon, lat) {
-  const wide = eastOf(grid) - grid.west, x = ((((lon - grid.west) % 360) + 360) % 360) / wide * (grid.width - 1), y = (lat - grid.south) / (grid.north - grid.south) * (grid.height - 1);
-  if (x > grid.width - 1 || y < 0 || y > grid.height - 1) return null;
-  const value = between(grid, x, y);
-  return grid.u ? { value, u: between({ ...grid, values: grid.u }, x, y), v: between({ ...grid, values: grid.v }, x, y) } : value;
 }
 
 /** A field as a smooth picture for map.ground: paint(value, { lon, lat, edge }) gives [red, green, blue, alpha], 0 to 255. edge goes from 0 at the border of the grid to 1 inside. */
@@ -253,31 +235,12 @@ function relief(grid, { height, color, detail = 150 }) {
   return { positions, triangles, colors, lit: true };
 }
 
-/** Many points as a field of how many lie around each spot, or of the sum of weight(row). The grid also has `most`, its highest value. */
-function density(points, { radius_km: far = 100, weight = null, cells = 240, bbox = null } = {}) {
-  const spots = points.map((one) => (Array.isArray(one) ? { lon: one[0], lat: one[1], one } : { lon: one.lon, lat: one.lat, one })).filter((one) => Number.isFinite(one.lon) && Number.isFinite(one.lat));
-  if (!spots.length) throw new Error("density needs points with lon and lat.");
-  const middle = spots[0].lon, reach = far / 111, near = (lon) => middle + wrap(lon - middle);
-  let [west, south, east, north] = bbox ?? spots.reduce((all, { lon, lat }) => [Math.min(all[0], near(lon)), Math.min(all[1], lat), Math.max(all[2], near(lon)), Math.max(all[3], lat)], [Infinity, Infinity, -Infinity, -Infinity]);
-  if (!bbox) { const side = 3 * reach / Math.max(0.15, Math.cos(Math.max(Math.abs(south), Math.abs(north)) * RAD)); west -= side; east += side; south = Math.max(-85, south - 3 * reach); north = Math.min(85, north + 3 * reach); }
-  if (east <= west) east += 360;
-  if (east - west > 359) { west = -180; east = 180; }
-  const most = Math.min(600, Math.max(8, cells)), step = Math.max(east - west, north - south) / most, width = Math.max(2, Math.round((east - west) / step)), height = Math.max(2, Math.round((north - south) / step)), values = new Array(width * height).fill(0);
-  for (const { lon, lat, one } of spots) {
-    const heavy = weight ? Number(weight(one)) || 0 : 1, squeeze = Math.max(0.1, Math.cos(lat * RAD)), x = ((((lon - west) % 360) + 360) % 360) / (east - west) * (width - 1), y = (lat - south) / (north - south) * (height - 1);
-    const across = Math.min(width, 3 * reach / squeeze / step), down = 3 * reach / step;
-    for (let row = Math.max(0, Math.ceil(y - down)); row <= Math.min(height - 1, y + down); row++) for (let column = Math.max(0, Math.ceil(x - across)); column <= Math.min(width - 1, x + across); column++) {
-      const dx = (column - x) * step * squeeze / reach, dy = (row - y) * step / reach;
-      values[row * width + column] += heavy * Math.exp(-(dx * dx + dy * dy) / 2);
-    }
-  }
-  return { west, south, east, north, width, height, values, most: values.reduce((all, one) => Math.max(all, one), 0) };
-}
-
 // What can be clicked in the frame on the screen now, the last drawn on top. A row opens its card on the map.
 let touchable = [], probe = null;
 function touch(what, shape, width = 0) {
-  if (!what || !shape || touchable.length >= 20000) return;
+  if (!what || !shape) return;
+  if (counting && what.card) counting.add(what.card);
+  if (touchable.length >= 20000) return;
   touchable.push([what, shape, width]);
 }
 
@@ -324,18 +287,20 @@ function thing(kind, prepare) {
     const make = async (from) => { const { args, transfer } = await prepare(from); return { args: { kind, ...args }, transfer }; };
     let { args, transfer } = await make(spec);
     const id = await call("add", args, transfer);
+    placed.set(id, { kind, spec });
     return Object.freeze({
-      async update(change) { spec = { ...spec, ...change }; ({ args, transfer } = await make(spec)); await call("update", { id, ...args }, transfer); },
-      remove: () => call("take", { id }),
+      async update(change) { spec = Array.isArray(change) ? change : { ...(Array.isArray(spec) ? {} : spec), ...change }; ({ args, transfer } = await make(spec)); await call("update", { id, ...args }, transfer); placed.set(id, { kind, spec }); },
+      remove: () => { placed.delete(id); return call("take", { id }); },
     });
   };
 }
 
-const map = Object.freeze({
+const map = {
   /** Every row of a result, with all its fields and lon, lat and height. `live`: what moves keeps moving, in the same row objects. */
   async rows(result, { live = false } = {}) {
     const rows = await call("rows", { result, live });
     if (live) tracked.set(result, rows);
+    for (const { geometry, card } of rows) if (geometry && typeof card === "string") { owners.set(geometry, card); if (geometry.coordinates) owners.set(geometry.coordinates, card); }
     (given.get(result) ?? given.set(result, []).get(result)).push({ rows, first: rows.map(({ lon, lat }) => [lon, lat]) });
     return rows;
   },
@@ -350,20 +315,20 @@ const map = Object.freeze({
     return found;
   },
   path, along, shade, relief, density, sample,
+  /** The height of the ground over an area as a grid, in meters, also where the person has not looked yet. */
+  terrain: ({ bbox, cells = 96 }) => call("terrain", { bbox, cells }),
   /** One of the map's finding tools, such as query_data. */
   tool: (name, args = {}) => call("tool", { name, args }),
-  /** Draw on the canvas over the map: again whenever the map moves, and `fps` times a second for animation. */
-  frame(draw, { fps = 0, webgl = false } = {}) {
+  /** Draw on the canvas over the map: again whenever the map moves, and `fps` times a second for animation. The code has one
+   *  frame of its own; it lies among the building blocks at `layer`. */
+  frame(draw, { fps = 0, webgl = false, layer = "things" } = {}) {
     if (typeof draw !== "function") throw new Error("map.frame takes a function.");
-    if (context && gl !== webgl) throw new Error("The canvas is already used the other way: choose 2D or WebGL once.");
-    if (!context) {
-      gl = webgl;
-      context = webgl ? canvas.getContext("webgl2", { premultipliedAlpha: true, preserveDrawingBuffer: true }) : canvas.getContext("2d");
-      if (!context) throw new Error("This browser cannot give the code that canvas.");
-    }
-    painter = draw;
-    send({ type: "framing", fps: Math.min(60, Math.max(0, Number(fps) || 0)) });
+    const before = own;
+    own = onCanvas(layer, draw, { fps, webgl });
+    before?.remove();
   },
+  /** Rows that a mesh, an area or a field of your own stands for, so that nothing counts as missing. */
+  shows: (rows) => { stand([rows].flat()); },
   canvas: (width, height, draw) => { const made = new OffscreenCanvas(Math.min(4096, Math.max(1, width)), Math.min(4096, Math.max(1, height))); if (draw) draw(made.getContext("2d"), made); return made; },
   mesh: thing("mesh", async ({ positions, triangles, colors, color, image, uv, lit = false, seeThrough = false }) => {
     const args = { positions: flat(positions), triangles: flat(triangles, Uint32Array), colors: colors ? flat(colors, Uint8ClampedArray) : null, color, uv: uv ? flat(uv, Float32Array) : null, lit, seeThrough, image: await bitmap(image) };
@@ -382,6 +347,8 @@ const map = Object.freeze({
   on(what, listener) { if (!handlers[what]) throw new Error('map.on takes "click" or "move".'); handlers[what].push(listener); send({ type: "listening", what }); },
   redraw: () => send({ type: "redraw" }),
   xyz,
+  /** A named ramp or a list of colors as a function: a share from 0 to 1 gives a CSS color. */
+  ramp: (colors = "heat") => { const at = rampAt(colors); return (share) => cssOf(at(share)); },
   project: (lon, lat, height) => project(lon, lat, height),
   // The page looks up 5,000 at a time, so that a long list does not hold up the globe.
   async heights(points) {
@@ -391,20 +358,23 @@ const map = Object.freeze({
     return all;
   },
   get view() { return view && { width: view.width, height: view.height, lon: view.lon, lat: view.lat, altitude: view.altitude, heading: view.heading, pitch: view.pitch, calm: view.calm, free: view.free, panels: view.panels, names: view.names }; },
-});
+};
+/** A building block: map[name]. It goes into map before the code runs, which gets it frozen. */
+const BLOCKS = new Set();
+function block(name, make) { if (name in map) throw new Error(`map.${name} is there twice.`); map[name] = make; BLOCKS.add(name); }
 
 const say = (...words) => {
   if (++logs > 60) return;
   send({ type: "log", text: words.map((word) => { if (typeof word === "string") return word; try { return JSON.stringify(word); } catch { return String(word); } }).join(" ").slice(0, 1000) });
 };
-const told = Object.freeze({ log: say, info: say, warn: say, error: say, debug: say });
+const listener = Object.freeze({ log: say, info: say, warn: say, error: say, debug: say });
 
 const LINES_ABOVE = 3; // of the function the code is wrapped in
 function explain(error) {
   const line = Number(/(?:<anonymous>|Function|anonymous):(\d+)(?::\d+)?\)?/.exec(String(error?.stack ?? "").split("\n").slice(1).join("\n"))?.[1]);
   return `${error?.name ?? "Error"}: ${error?.message ?? error}${line > LINES_ABOVE ? ` (line ${line - LINES_ABOVE})` : ""}`;
 }
-const failed = (error) => { painter = null; send({ type: "failed", message: explain(error) }); };
+const failed = (error) => { painters.length = 0; send({ type: "failed", message: explain(error) }); };
 self.addEventListener("unhandledrejection", (event) => { event.preventDefault(); failed(event.reason); });
 
 /** How much of the canvas has anything on it, 0 to 1, so an app that cannot see the map knows whether it drew. */
@@ -418,36 +388,78 @@ function painted() {
 }
 
 function paint(data) {
-  view = data.view;
+  view = { ...data.view, panels: [...data.view.panels ?? []] }; // blocks add their own plates to the panels, for this frame only
   leaveOut(data.gone);
   touchable = [];
+  grips = [];
+  labels = { asked: 0, hidden: [] };
   if (tiles !== data.tiles) tiles = data.tiles; // finer ground may have arrived, so heights are asked again
-  if (painter) {
-    const wide = Math.round(view.width * view.ratio), tall = Math.round(view.height * view.ratio);
-    if (canvas.width !== wide || canvas.height !== tall) { canvas.width = wide; canvas.height = tall; }
-    const about = { width: view.width, height: view.height, time: data.time, dt: last ? data.time - last : 0, project, trace, spread, facing, touch, selected: view.selected ?? null, map, view: map.view, calm: view.calm };
-    last = data.time;
-    try {
-      if (gl) painter({ ...about, gl: context, canvas, matrix: view.matrix, eye: view.eye });
-      else {
-        context.setTransform(1, 0, 0, 1, 0, 0);
-        context.globalAlpha = 1;
-        context.globalCompositeOperation = "source-over";
-        context.clearRect(0, 0, wide, tall);
-        context.setTransform(view.ratio, 0, 0, view.ratio, 0, 0);
-        painter({ ...about, ctx: context });
-      }
-    } catch (error) { failed(error); }
+  if (!painters.length || !context) { if (context && !gl) { context.setTransform(1, 0, 0, 1, 0, 0); context.clearRect(0, 0, canvas.width, canvas.height); } return; }
+  const wide = Math.round(view.width * view.ratio), tall = Math.round(view.height * view.ratio);
+  if (canvas.width !== wide || canvas.height !== tall) { canvas.width = wide; canvas.height = tall; }
+  const about = { width: view.width, height: view.height, time: data.time, dt: last ? Math.max(0, data.time - last) : 0, project, trace, spread, facing, touch, grip, selected: view.selected ?? null, map, view: map.view, calm: view.calm };
+  last = data.time;
+  try {
+    if (gl) { for (const one of painters) one.draw({ ...about, gl: context, canvas, matrix: view.matrix, eye: view.eye }); return; }
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, wide, tall);
+    for (const one of [...painters]) {
+      context.save();
+      context.setTransform(view.ratio, 0, 0, view.ratio, 0, 0);
+      try { one.draw({ ...about, ctx: context }); } finally { context.restore(); }
+    }
+  } catch (error) { failed(error); }
+}
+
+/** Wait until what was drawn is really on the canvas: reading one spot of a small copy makes the browser finish it. */
+function flush() { probe ??= new OffscreenCanvas(17, 17).getContext("2d", { willReadFrequently: true }); probe.drawImage(canvas, 0, 0, 1, 1); probe.getImageData(0, 0, 1, 1); }
+
+/** The rows that stand on the globe as sprites, lines or areas, known by their place or their shape. */
+function cardsOnGlobe() {
+  const cards = new Set(), spots = new Map();
+  const listOf = (spec, name) => (Array.isArray(spec) ? spec : spec[name] ?? Object.values(spec));
+  for (const { kind, spec } of placed.values()) {
+    if (kind === "sprites") {
+      if (!spots.size) for (const sets of given.values()) for (const { rows, first } of sets) rows.forEach((row, at) => { for (const [lon, lat] of [first[at], [row.lon, row.lat]]) { const key = `${lon},${lat}`; (spots.get(key) ?? spots.set(key, []).get(key)).push(row.card); } });
+      for (const { lon, lat } of listOf(spec, "sprites")) for (const card of spots.get(`${lon},${lat}`) ?? []) cards.add(card);
+    } else if (kind === "lines") for (const { points } of listOf(spec, "lines")) { const card = points && typeof points === "object" ? owners.get(points) : null; if (card) cards.add(card); }
+    else if (kind === "area") { const card = spec.geometry?.card ?? owners.get(spec.geometry); if (card) cards.add(card); }
   }
+  return cards;
+}
+
+/**
+ * What the drawing really does, measured without moving the person's map: which rows it shows from every side of the Earth,
+ * the names that found no room, and how long a frame takes while the view turns.
+ */
+function measure({ now, around, turn, results }) {
+  const cards = counting = new Set(), times = [];
+  let hidden = { asked: 0, hidden: [] }, part = null;
+  try {
+    paint(now);
+    hidden = labels;
+    if (context) { try { part = painted(); } catch { part = null; } }
+    for (const one of around) paint(one);
+    counting = null;
+    if (context) for (const one of turn) { const from = performance.now(); paint(one); flush(); times.push(performance.now() - from); }
+  } finally { counting = null; paint(now); }
+  const add = (rows) => { for (const row of rows ?? []) if (row?.card) cards.add(row.card); };
+  for (const card of cardsOnGlobe()) cards.add(card);
+  for (const one of standing) add(one.rows);
+  for (const one of painters) add(one.rows);
+  const drawn = Object.fromEntries((results ?? [...given.keys()]).map((id) => { let count = 0; for (const card of cards) if (card.startsWith(`${id}:`)) count++; return [id, { rows: given.get(id)?.at(-1)?.rows.length ?? null, drawn: count }]; }));
+  times.sort((a, b) => a - b);
+  return { drawn, labels: { asked: hidden.asked, hidden: hidden.hidden }, part, frame_ms: times.length ? times[Math.floor(times.length * 0.9)] : 0 };
 }
 
 function frame(data) {
   paint(data);
   let part = null;
-  if (painter && data.measure) { try { part = painted(); } catch { part = null; } }
-  const ask = [...missing.values()];
+  if (painters.length && data.measure) { try { part = painted(); } catch { part = null; } }
+  const ask = [...missing.values()], held = grips.map(({ id, box, cursor }) => ({ id, box, cursor })), words = JSON.stringify(held);
   missing.clear();
-  send({ type: "drawn", part, ask });
+  send({ type: "drawn", part, ask, ...(words !== gripsSaid ? { grips: held } : {}) });
+  gripsSaid = words;
 }
 
 const AsyncFunction = (async () => {}).constructor;
@@ -462,7 +474,7 @@ self.addEventListener("message", async (event) => {
   } else if (data.type === "frame") frame(data);
   else if (data.type === "snapshot") {
     let image = null;
-    if (painter) { paint(data); try { const copy = new OffscreenCanvas(canvas.width, canvas.height); copy.getContext("2d").drawImage(canvas, 0, 0); image = copy.transferToImageBitmap(); } catch { /* nothing on it yet */ } }
+    if (context) { paint(data); try { const copy = new OffscreenCanvas(canvas.width, canvas.height); copy.getContext("2d").drawImage(canvas, 0, 0); image = copy.transferToImageBitmap(); } catch { /* nothing on it yet */ } }
     send({ type: "snapshot", image }, image ? [image] : []);
   }
   else if (data.type === "pick") {
@@ -478,11 +490,17 @@ self.addEventListener("message", async (event) => {
     rows.forEach((row, at) => { if (Number.isFinite(data.spots[at * 3])) { row.lon = data.spots[at * 3]; row.lat = data.spots[at * 3 + 1]; row.height = data.spots[at * 3 + 2]; } });
   } else if (data.type === "pointer") {
     for (const listener of handlers[data.what]) { try { await listener(data.at); } catch (error) { failed(error); } }
+  } else if (data.type === "held") {
+    try { await grips.find((one) => one.id === data.id)?.listen(data.at); send({ type: "redraw" }); } catch (error) { failed(error); }
+  } else if (data.type === "measure") {
+    let found = null;
+    try { found = measure(data); } catch (error) { found = { error: explain(error) }; }
+    send({ type: "measured", id: data.id, found });
   } else if (data.type === "run" && !reported) {
     reported = true;
     ({ canvas, view } = data);
     try {
-      const value = await new AsyncFunction("map", "console", `"use strict";\n${data.code}\n`)(map, told);
+      const value = await new AsyncFunction("map", "console", `"use strict";\n${data.code}\n`)(Object.freeze(map), listener);
       let plain; // only plain data leaves: functions, cycles and the like become text
       try { plain = value === undefined ? null : JSON.parse(JSON.stringify(value)); } catch { plain = String(value); }
       send({ type: "done", value: plain });

@@ -174,7 +174,8 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
         if rows and not time_field:
             raise ValueError("This layer does not say when its observations happened, so it cannot be searched by time. It holds what is there now: leave last_hours out to search that.")
 
-    requested = [query.sort, query.measure, query.group_by, time_field, *query.select, *(rule.field for rule in rules_in(query.filters))]
+    wanted_fields = query.fields if query.raw else []
+    requested = [query.sort, query.measure, query.group_by, time_field, *query.select, *wanted_fields, *(rule.field for rule in rules_in(query.filters))]
     aliases, countries = {}, None
     if query.group_by and field_name(query.group_by) == "country" and not fields.match("country", names) and shapes.get("Point"):
         countries = {}  # worked out from each point's position, once the matches are known
@@ -296,10 +297,11 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
         ranked.sort(key=lambda pair: pair[0], reverse=query.order == "desc")
         ordered = [at for _, at in ranked]
     unlimited = "limit" not in query.model_fields_set
-    expanded = query.map_selection and unlimited
+    all_rows = query.rows_most if query.raw else None  # a query's code reads far more rows than a map can draw
+    expanded = (query.map_selection or all_rows) and unlimited
     if expanded and query.sort:
         ordered = ordered + sorted(set(found) - set(ordered))  # nothing is dropped for lacking the measurement; it comes last
-    limit = MAP_ROWS if expanded else query.limit
+    limit = (all_rows or MAP_ROWS) if expanded else query.limit
     if query.limit_each and member is not None:
         # The first few of each area, area by area. One thing in two areas is listed once.
         # The nearest of each is measured from that area's own point, not from whichever point is closer.
@@ -315,10 +317,11 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
     else:
         chosen = ordered[query.offset:query.offset + limit]
     items, size, raw = [], 0, []
+    cut = _only(wanted_fields, names, column, worked_out) if wanted_fields else None
     for at in chosen:
         row = rows[at]
         if query.raw:
-            raw.append({"type": "Feature", "geometry": row.geometry, "properties": row.properties,
+            raw.append({"type": "Feature", "geometry": row.geometry, "properties": cut(row.properties) if cut else row.properties,
                         **({} if not measured or np.isnan(distance[at]) else {"distance_km": round(float(distance[at]), 3)}),
                         **({} if member is None else {"areas": _in(parts, good, member, at)})})
             continue
@@ -394,6 +397,18 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
         result["groups"] = dict(groups.most_common(30))
         result["group_count"] = len(groups)
     return result
+
+
+def _only(wanted, names, column, worked_out):
+    """Cuts a row's properties to the wanted fields, so that a long answer stays small. What a row is called, what
+    identifies it and the hidden parts a map needs always stay. A field that is worked out is added under its name."""
+    keys = {"title", "Source layer", *(names[code] for name in wanted if (code := column(name)) in names), *fields.IDENTITIES.values()}
+    made = {name.replace("_", " ").capitalize(): name for name in (worked_out.get(field_name(one)) for one in wanted) if name}
+
+    def cut(properties):
+        return {**{key: value for key, value in properties.items() if key in keys or key.startswith("_")},
+                **{label: computed.value(name, properties) for label, name in made.items()}}
+    return cut
 
 
 def _in(parts, good, member, at):

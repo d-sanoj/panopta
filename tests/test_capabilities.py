@@ -188,15 +188,17 @@ async def test_a_connected_app_gets_the_tools_and_uses_them_on_that_map(page, ap
     joined = page("/live/connect", {"code": opened["code"]}).json()
     tools = {tool["name"]: tool["parameters"] for tool in joined["tools"]}
     assert {"query_data", "run_code", "use_capability"} <= set(tools) and not {"draw", "show_results"} & set(tools)
-    assert "code" in tools["run_code"]["properties"] and "a lead and specialists" in joined["how_to_work"] and "map.rows" in joined["how_to_work"]
-    assert {"hazards", "weather", "visuals", "controls"} <= {one["id"] for one in joined["specialists"]}
-    calls = [{"tool": "query_data", "arguments": {"layer": "flights"}}]
+    assert "code" in tools["run_code"]["properties"] and "open_job" in joined["how_to_work"] and "map.rows" not in joined["how_to_work"]  # only who draws reads how to draw
+    assert {"hazards", "weather", "visuals", "critic", "controls"} <= {one["id"] for one in joined["specialists"]}
+    calls = [{"tool": "describe_layer", "arguments": {"layer": "flights"}}]
     # The test client answers in a loop of its own, where nothing here could wake it. This one shares the board's.
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_client.app), base_url=HOST, headers={"origin": HOST}) as other:
         sent = asyncio.ensure_future(other.post("/api/v1/live/run", json={"connection": joined["connection"], "request_id": "request-9", "calls": calls}))
         assert (await board.next(opened["session"]))["calls"] == calls
         board.report(opened["session"], "request-9", {"ok": True})
         assert (await sent).json() == {"ok": True}
+        early = await other.post("/api/v1/live/run", json={"connection": joined["connection"], "request_id": "request-10", "calls": [{"tool": "query_data", "arguments": {}}]})
+        assert not early.json()["ok"] and "open_job" in early.json()["calls"][0]["error"]  # refused here, the map never hears of it
 
 
 @pytest.mark.parametrize("call", [{"tool": "draw"}, {"tool": "show_results"}, {"tool": "eval"}, {"tool": "run_code", "ai": True}])

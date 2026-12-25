@@ -216,6 +216,8 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
   const movesAs = (item, feature) => (AIR.has(item.layer) ? air.reckon(feature) : item.norad_id != null ? space.reckon(feature) : null);
 
   // Where a thing is now: aircraft and satellites have moved since they were found.
+  // Rows a query worked out have no feed to ask: a height the code gave them is where they are.
+  const ownHeight = (item) => ((item.layer === "query" && item.feature?.geometry?.type === "Point" && item.feature.geometry.coordinates[2]) || 0);
   function spot(item) {
     const st = layers.state(item.layer), key = exactKey(item);
     const live = key && st?.selected && st.features ? byKey(st.features, key.key).get(key.value) : null;
@@ -224,7 +226,7 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
       // Not drawn now: worked out from its last report, as for a drawing that follows it, so it is never put on the ground.
       const now = item.feature?.geometry?.type === "Point" && exactKey(item) ? movesAs(item, live || item.feature)?.() : null;
       if (Number.isFinite(now?.lon) && Number.isFinite(now.lat)) return { ...now, height: now.height || 0 };
-      return { lon: live?.geometry?.coordinates?.[0] ?? item.lon, lat: live?.geometry?.coordinates?.[1] ?? item.lat, height: 0 };
+      return { lon: live?.geometry?.coordinates?.[0] ?? item.lon, lat: live?.geometry?.coordinates?.[1] ?? item.lat, height: ownHeight(item) };
     }
     const spot = Cesium.Cartographic.fromCartesian(at);
     return { lon: Cesium.Math.toDegrees(spot.longitude), lat: Cesium.Math.toDegrees(spot.latitude), height: spot.height };

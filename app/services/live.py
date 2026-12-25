@@ -3,7 +3,7 @@
 The person asks their map to share control and reads out a short code. Whoever has the code can exchange it, once and
 within five minutes, for a handle that works for half an hour on that one map. Commands are calls of
 the map's tools (map_tools.py), checked against their schemas. Several agents of one app may send them at the same time. Each carries a request ID, so a repeated command is answered from its first run. The map reports what it did,
-and that report, not the sending, is the answer. Codes and handles travel in request bodies, so no log has them.
+and that report, not the sending, is the answer. A command may take several trips to the map: jobs.py decides what is sent when. Codes and handles travel in request bodies, so no log has them.
 """
 
 import asyncio
@@ -13,12 +13,14 @@ from secrets import choice, token_urlsafe
 from time import monotonic
 
 from app.services.capabilities import CapabilityError
+from app.services.jobs import Desk
 
 LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # none that look alike
 CODE_SECONDS, HANDLE_SECONDS = 300, 1800
 WAIT_SECONDS = 25     # one long poll by the page
 GONE_SECONDS = 40     # a page that has not asked for this long is closed or asleep
 ANSWER_SECONDS = 45   # less than the minute many clients wait, so they hear that it needs longer and not nothing
+STOPPED = {"ok": False, "code": "unavailable", "note": "The map stopped sharing before it answered."}
 MOST_SESSIONS, MOST_WAITING, MOST_KEPT, MOST_GUESSES, MOST_PICTURES = 8, 24, 80, 10, 6
 
 
@@ -28,7 +30,10 @@ class Session:
     opened: float
     seen: float
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(MOST_WAITING))
-    answers: OrderedDict = field(default_factory=OrderedDict)  # request ID -> (what was asked, its future)
+    answers: OrderedDict = field(default_factory=OrderedDict)  # request ID -> (what was asked, the task that answers it)
+    awaited: dict = field(default_factory=dict)  # what the page was sent -> the future its report settles
+    desk: Desk = field(default_factory=Desk)  # the jobs of this map
+    shown: dict | None = None  # the job as the page was last told of it
     pictures: OrderedDict = field(default_factory=OrderedDict)  # id -> JPEG, the last few
     handle: str | None = None
     until: float = 0
@@ -55,9 +60,9 @@ class Live:
     def close(self, key):
         session = self.sessions.pop(key, None)
         self.codes = {code: entry for code, entry in self.codes.items() if entry[1] != key}
-        for _, answer in (session.answers.values() if session else ()):
+        for answer in (session.awaited.values() if session else ()):
             if not answer.done():
-                answer.set_result({"ok": False, "code": "unavailable", "note": "The map stopped sharing before it answered."})
+                answer.set_result(dict(STOPPED))
         return bool(session)
 
     def claim(self, code):
@@ -93,8 +98,9 @@ class Live:
         if session.waiting and session.queue.empty():
             session.queue.put_nowait(None)
 
-    async def run(self, handle, request_id, command):
-        """Send one command and wait for what the map says it did."""
+    async def run(self, handle, request_id, command, carry=None):
+        """Carry out one command and wait for its answer. `carry(session, send)` may answer some of its calls itself and
+        send the others to the map in several trips; without it the whole command goes there as it is."""
         session = self._held(handle)
         if request_id in session.answers:
             asked, answer = session.answers[request_id]
@@ -105,11 +111,14 @@ class Live:
                 raise CapabilityError("unavailable", "The map is not answering. Its tab may be closed.")
             if sum(not one.done() for _, one in session.answers.values()) >= MOST_WAITING:
                 raise CapabilityError("busy", "The map is still working on earlier commands. Wait for some of them.")
-            answer = asyncio.get_running_loop().create_future()
-            try:
-                session.queue.put_nowait({"request_id": request_id, **command})
-            except asyncio.QueueFull as error:
-                raise CapabilityError("busy", "The map is still working on earlier commands. Wait for some of them.") from error
+            trips = 0
+
+            async def send(calls):
+                nonlocal trips
+                trips += 1
+                return await self._trip(session, request_id if trips == 1 else token_urlsafe(12), {**command, "calls": calls})
+
+            answer = asyncio.ensure_future(carry(session, send) if carry else send(command["calls"]))
             session.answers[request_id] = (command, answer)
             for key in [key for key, (_, one) in session.answers.items() if one.done()][:max(0, len(session.answers) - MOST_KEPT)]:
                 del session.answers[key]
@@ -117,7 +126,40 @@ class Live:
         if not done:
             return {"ok": False, "code": "still_working", "request_id": request_id,
                     "note": f'This needs longer. Nothing failed: send the same calls with request_id "{request_id}" again to hear the result. It will not run twice.'}
+        if self._job(session) != session.shown:
+            self._wake(session)  # the person sees at once how far the job is
         return answer.result()
+
+    async def _trip(self, session, trip, command):
+        """Hand the page something to do and wait for its report."""
+        if session.key not in self.sessions:
+            return dict(STOPPED)
+        answer = session.awaited[trip] = asyncio.get_running_loop().create_future()
+        try:
+            session.queue.put_nowait({"request_id": trip, "calls": command["calls"]})
+            return await answer
+        except asyncio.QueueFull as error:
+            raise CapabilityError("busy", "The map is still working on earlier commands. Wait for some of them.") from error
+        finally:
+            session.awaited.pop(trip, None)
+
+    @staticmethod
+    def _job(session):
+        job = session.desk.job(needed=False) if session.desk.jobs else None
+        return {**job.status(), "news": session.desk.news[-6:]} if job else None
+
+    def job(self, key):
+        """How far the latest job is, for the person at the map."""
+        session = self.sessions.get(key)
+        if not session:
+            return None
+        session.shown = self._job(session)
+        return session.shown
+
+    def saved(self, key, name=None):
+        """Everything of a job as one file. Only the page can ask, and only when the person presses Save."""
+        job = self._session(key).desk.job(name)
+        return job.pack()
 
     async def next(self, key):
         """The page's next command, or nothing after a while."""
@@ -132,8 +174,10 @@ class Live:
 
     def report(self, key, request_id, result):
         session = self._session(key)
-        _, answer = session.answers.get(request_id, (None, None))
+        answer = session.awaited.get(request_id)
         if not answer:
+            if request_id in session.answers:
+                return  # reported twice, because the first answer to the page was lost
             raise CapabilityError("unknown", "No command has that request_id.")
         if not answer.done():
             answer.set_result(result)

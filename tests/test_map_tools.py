@@ -8,13 +8,13 @@ from app.services import lookup, map_tools
 
 def test_the_tools_name_what_exists(app_client):
     told = app_client.get("/api/v1/live/tools").json()
-    assert [tool["name"] for tool in told["tools"]] == list(map_tools.TOOLS) and len(map_tools.TOOLS) == 16
+    assert [tool["name"] for tool in told["tools"]] == list(map_tools.TOOLS) and len(map_tools.TOOLS) == 20
     layers = lookup.every_layer()
     assert all(part in layers for parts in told["datasets"].values() for part in parts)
     *described, others = map_tools.LAYERS.splitlines()
     named = [line.split(":")[0] for line in described] + [name.split(" ")[0] for name in others.split(", ")]
     assert len(named) > 12 and all(name in layers or name in told["datasets"] for name in named), named
-    assert {"run_code", "take_picture", "flight_paths", "earthquake", "disaster", "weather_field", "move_camera"} <= set(map_tools.TOOLS) and all(tool["parameters"]["additionalProperties"] is False for tool in told["tools"])
+    assert {"open_job", "submit", "pad", "run_query", "run_code", "take_picture", "flight_paths", "earthquake", "disaster", "weather_field", "move_camera"} <= set(map_tools.TOOLS) and all(tool["parameters"]["additionalProperties"] is False for tool in told["tools"])
 
 
 def test_every_action_offered_says_what_it_does_and_takes(app_client):
@@ -42,3 +42,25 @@ def test_a_subject_is_everything_in_it_and_a_layer_only_itself():
     assert lookup.layer("satellites")[0] == "satellites" and lookup.subject("sat-starlink")[0] == "sat-starlink"
     names = [layer.name.casefold() for layer in lookup.every_layer().values()]
     assert "satellites" not in names and "ungrouped satellites" not in names
+
+
+# --- Building blocks ----------------------------------------------------------------------------------
+
+def test_every_building_block_is_built_described_and_has_rules():
+    """The picture rules, what the app reads and the sandbox itself name the same 36 blocks."""
+    import re
+
+    from app.services import rules, sandboxes
+    script = sandboxes.script("draw")
+    built = set(re.findall(r'^\s*(?:block|rebuilt|alone)\("(\w+)"', script, re.M))
+    told = set(re.findall(r"^- map\.(\w+)\(", map_tools.BLOCKS, re.M))
+    assert built == told == set(rules.BLOCKS) and len(built) == 36
+
+
+def test_the_query_tools_described_are_the_ones_there():
+    import re
+
+    from app.services import sandboxes
+    script = sandboxes.script("query")
+    named = set(re.findall(r"\bq\.(\w+)\(", map_tools.QUERY))
+    assert len(named) > 20 and all(re.search(rf"\b{name}\b", script) for name in named), named

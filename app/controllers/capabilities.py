@@ -1,18 +1,19 @@
 """One door to every server capability, and the pairing that lets a local app control one open map."""
 
 import asyncio
+from functools import partial
 import json
 from ipaddress import ip_address
 from typing import Annotated, Any, Literal
 
+import httpx
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.controllers.layers import _info, _results, read_layer, search_places
-from app.core.config import API_PREFIX, VIEWS_DIR
+from app.controllers.layers import _info, _results, read_layer, remote_places, search_places
+from app.core.config import API_PREFIX
 from app.models.workspace import ClosedModel
-from app.services import address_text, basic, capabilities, finder, library, lookup, map_tools, specialists
+from app.services import address_text, basic, capabilities, finder, geography, jobs, library, lookup, map_tools, meanings, sandboxes, specialists
 from app.services.capabilities import CODES, REGISTRY, CapabilityError
 from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
@@ -109,6 +110,10 @@ class Seen(Connection):
     picture: Annotated[str, Field(max_length=32)]
 
 
+class JobKey(SessionKey):
+    job: Annotated[str, Field(max_length=40)] | None = None
+
+
 APP_TOOLS = tuple(one["name"] for one in map_tools.schemas())
 
 
@@ -121,6 +126,8 @@ class Call(ClosedModel):
 class Command(Connection):
     request_id: Annotated[str, Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
     calls: Annotated[list[Call], Field(max_length=8)] = Field(default_factory=list)  # none: only report the state
+    job: Annotated[str, Field(max_length=40)] | None = None  # the latest one, when left out
+    role: Annotated[str, Field(max_length=40)] = "lead"  # which agent asks: lead, a specialist's id, visuals, critic or controls
 
 
 def local_browser(request):
@@ -156,7 +163,7 @@ async def next_live(request: Request, body: SessionKey) -> dict:
     _page(request)
     try:
         command = await LIVE.next(body.session)
-        return {"command": command, "connected": LIVE.connected(body.session)}
+        return {"command": command, "connected": LIVE.connected(body.session), "job": LIVE.job(body.session)}
     except CapabilityError as error:
         raise refuse(error) from error
 
@@ -201,6 +208,17 @@ async def see_live(request: Request, body: Seen) -> Response:
         raise refuse(error) from error
 
 
+@router.post("/live/job", summary="Everything of a job as one file, for the person at the map to save")
+async def save_live_job(request: Request, body: JobKey) -> dict:
+    _page(request)
+    try:
+        return LIVE.saved(body.session, body.job)
+    except CapabilityError as error:
+        raise refuse(error) from error
+    except jobs.Refused as error:
+        raise HTTPException(404, str(error)) from error
+
+
 @router.post("/live/close", summary="Stop sharing control of this map")
 async def close_live(request: Request, body: SessionKey) -> dict:
     _page(request)
@@ -233,12 +251,32 @@ async def disconnect_live(request: Request, body: Connection) -> dict:
 async def run_live(request: Request, body: Command) -> dict:
     same_computer(request)
     try:
-        command = {"calls": [call.model_dump(mode="json") for call in body.calls]}
+        command = {"calls": [call.model_dump(mode="json") for call in body.calls], "job": body.job, "role": specialists.role(body.role)}
         if len(json.dumps(command)) > 200_000:
             raise CapabilityError("invalid_arguments", "That is too much for one request. Send less at a time.")
-        return await LIVE.run(body.connection, body.request_id, command)
+
+        async def carry(session, send):
+            return await jobs.carry(session.desk, command, send, partial(real_place, request.app.state.feed_client))
+
+        return await LIVE.run(body.connection, body.request_id, command, carry)
     except CapabilityError as error:
         raise refuse(error) from error
+
+
+async def real_place(client, name):
+    """Whether a place of this name exists. A lookup that does not answer is no reason to doubt the person."""
+    if geography.plain(name) in geography.WORLD or geography.find(name)[0]:
+        return True
+    try:
+        found, down = await remote_places(client, name)
+        return bool(found or down)
+    except (FeedError, httpx.HTTPError):
+        return True
+
+
+@router.get("/live/meaning", summary="The layers that fit what someone said, by meaning and not only by name")
+async def live_meaning(q: Annotated[str, Query(min_length=1, max_length=400)], most: Annotated[int, Query(ge=1, le=20)] = 8) -> list[dict]:
+    return meanings.rank(q, most=most, modes=("data", "tiles"))
 
 
 @router.get("/live/specialists/{name}", summary="The brief of one specialist sub-agent: how it works, its layers and its tools")
@@ -248,14 +286,14 @@ async def live_specialist(name: str) -> dict:
     raise HTTPException(404, f"There is no specialist called {name[:60]}. There are: {', '.join(one['id'] for one in specialists.team())}.")
 
 
-# Code an AI app wrote runs in a worker made from this file. The policy is the worker's own: no request, no import and no
-# worker of its own; only text it was given may become code.
-SANDBOX = {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-eval'", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
-
-
 @router.get("/live/sandbox.js", include_in_schema=False)
-async def live_sandbox() -> FileResponse:
-    return FileResponse(VIEWS_DIR / "static" / "earth" / "visual-sandbox.js", media_type="text/javascript", headers=SANDBOX)
+async def live_sandbox() -> Response:
+    return Response(sandboxes.script("draw"), media_type="text/javascript", headers=sandboxes.HEADERS)
+
+
+@router.get("/live/query-sandbox.js", include_in_schema=False)
+async def live_query_sandbox() -> Response:
+    return Response(sandboxes.script("query"), media_type="text/javascript", headers=sandboxes.HEADERS)
 
 
 @router.get("/live/tools", summary="The map's tools, the named actions they can use and which layers make up a whole subject")
