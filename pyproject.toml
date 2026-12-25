@@ -4,14 +4,14 @@ version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
     "astronomy-engine>=2.1",
-    "fastapi[standard]>=0.165.2",
+    "fastapi[standard]>=0.168.4",
     "gtfs-realtime-bindings>=3.0.0",
     "h3>=4.5.1",
     "httpx>=0.29.0",
-    "mcp>=2.3.0",
+    "mcp>=2.4.0",
     "mgrs>=1.7.1",
     "openlocationcode>=1.0.1",
-    "pyarrow>=20",
+    "pyarrow>=27.0.0",
     "pyproj>=3.8.0",
     "rasterio>=1.5.2",
     "rio-tiler>=7",
