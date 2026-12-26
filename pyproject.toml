@@ -23,6 +23,13 @@ dependencies = [
 [tool.fastapi]
 entrypoint = "app.main:app"
 
+# orjson 3.13.0, the newest release, has open memory-safety advisories with no fix yet (GHSA-gxwc-9pfr-x84p,
+# GHSA-xx49-6mph-j9xm, GHSA-8w9h-qcf8-jg86, GHSA-x24x-6cph-g679). Only pymseed pulls it in, as an optional
+# speed-up that falls back to the standard json module, and it would parse JSON headers inside MiniSEED
+# records fetched from outside. Leave it out until a fixed release ships, then drop this line.
+[tool.uv]
+exclude-dependencies = ["orjson"]
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
