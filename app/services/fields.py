@@ -84,13 +84,15 @@ def parse_time(value):
 
 def names_of(features):
     """code name -> the published key, for every public field in these observations."""
-    names, observed, points = {}, False, False
+    names, observed, points, seen = {}, False, False, set()
     for feature in features:
         points = points or feature.geometry.get("type") == "Point"
         observed = observed or "_observation_id" in feature.properties
         for key in feature.properties:
-            if not key.startswith("_"):
-                names.setdefault(field_name(key), key)
+            if key not in seen:  # thousands of rows share a few keys: each is named once
+                seen.add(key)
+                if not key.startswith("_"):
+                    names.setdefault(field_name(key), key)
     if observed:
         names["observation_id"] = "_observation_id"
     if points:

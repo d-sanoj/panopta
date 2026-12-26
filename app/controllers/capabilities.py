@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic_core import to_json
 
 from app.controllers.layers import _info, _results, read_layer, remote_places, search_places
 from app.core.config import API_PREFIX
@@ -80,7 +81,9 @@ async def run_capability(request: Request, name: str, arguments: dict[str, Any],
         while not (await asyncio.wait({task}, timeout=0.5))[0]:
             if await request.is_disconnected():
                 raise HTTPException(499, "The request was cancelled.")
-        return task.result()
+        # Written in one step: FastAPI's own encoder visits every value in Python, about a second for a query that reads all
+        # 16,000 satellites, and while it does, no other request moves.
+        return Response(to_json(task.result(), by_alias=True, inf_nan_mode="null"), media_type="application/json")
     except CapabilityError as error:
         raise refuse(error) from error
     finally:
@@ -162,7 +165,13 @@ async def open_live(request: Request) -> dict:
 async def next_live(request: Request, body: SessionKey) -> dict:
     _page(request)
     try:
-        command = await LIVE.next(body.session)
+        waiting = asyncio.ensure_future(LIVE.next(body.session))
+        # A tab that closed or crashed stops waiting; its wait is given up at once, so a command sent to it is known to be lost.
+        while not (await asyncio.wait({waiting}, timeout=1))[0]:
+            if await request.is_disconnected():
+                waiting.cancel()
+                return {"command": None}
+        command = waiting.result()
         return {"command": command, "connected": LIVE.connected(body.session), "job": LIVE.job(body.session)}
     except CapabilityError as error:
         raise refuse(error) from error
@@ -294,6 +303,18 @@ async def live_sandbox() -> Response:
 @router.get("/live/query-sandbox.js", include_in_schema=False)
 async def live_query_sandbox() -> Response:
     return Response(sandboxes.script("query"), media_type="text/javascript", headers=sandboxes.HEADERS)
+
+
+QUERY_HOST = """<!doctype html><meta charset="utf-8"><title>Panopta query sandbox</title><script src="/static/earth/query-host.js"></script>"""
+# The hidden page that runs queries in a browser process of their own (isolated-worker.js). Only the map may hold it.
+
+
+@router.get("/live/query-host.html", include_in_schema=False)
+async def live_query_host(request: Request) -> Response:
+    port = f":{request.url.port}" if request.url.port else ""  # this Panopta only, not another app on this computer
+    return Response(QUERY_HOST, media_type="text/html", headers={
+        "Content-Security-Policy": f"default-src 'none'; script-src 'self'; worker-src 'self'; frame-ancestors http://127.0.0.1{port} http://localhost{port}",
+        "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/live/tools", summary="The map's tools, the named actions they can use and which layers make up a whole subject")

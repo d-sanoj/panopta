@@ -158,7 +158,7 @@ async def test_codes_and_connections_expire(globe, monkeypatch):
 
 
 async def test_a_map_whose_tab_closed(globe, monkeypatch):
-    monkeypatch.setattr(live, "GONE_SECONDS", 0.2)
+    monkeypatch.setattr(live, "LOST_SECONDS", 0.2)
     async with page_and_client(globe, listening=False) as (page, client):
         connection = (await client.call_tool("connect_globe", {"code": page.code})).structured_content["connection"]
         await asyncio.sleep(0.4)

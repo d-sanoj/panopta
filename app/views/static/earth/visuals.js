@@ -507,7 +507,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     canvas.dataset.visual = id;
     document.body.append(canvas);
     const visual = { id, title: String(title || "Visual").slice(0, 120), code, legend, worker: makeWorker(url), canvas, inner: new AbortController(), things: new Map(), read: new Map(), picking: new Map(), measuring: new Map(), grips: [], pressed: -Infinity, kinds: {}, followed: new Map(), listening: new Set(),
-      logs: [], calls: 0, serial: 0, started: performance.now(), heard: performance.now(), part: null, error: null, framing: false, drawing: false, over: false,
+      logs: [], calls: 0, serial: 0, started: performance.now(), heard: performance.now(), part: null, error: null, framing: false, drawing: false, reading: false, over: false,
       groups: legend.map(({ meaning, color, count = 1, rows: named = [] }) => ({ meaning: String(meaning), color, count, rows: named, image: swatch(color) })) };
     return new Promise((resolve, reject) => {
       let settled = false, first = 0;
@@ -526,15 +526,28 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
       const slow = setTimeout(() => fail(`The code had not finished setting up after ${limits.start / 1000} seconds and was stopped.`), limits.start);
       signal?.addEventListener("abort", aborted, { once: true });
       const report = (value) => settle(resolve, { visual, value });
+      let ticked = performance.now();
       visual.beat = setInterval(() => {
-        if (document.hidden) { visual.heard = performance.now(); return; } // a hidden page's timers and workers may both sleep
-        if (performance.now() - visual.heard > limits.quiet) { fail(`The code was busy for ${limits.quiet / 1000} seconds without a pause and was stopped. Is there an endless loop?`); return; }
+        // A hidden page's timers and workers may both sleep. And when the map itself was too busy to look (the globe
+        // taking in a large picture on a slow computer), the worker's answers are still waiting to be read: not its silence.
+        const now = performance.now(), late = now - ticked > 2000;
+        ticked = now;
+        if (document.hidden || late) { visual.heard = now; return; }
+        // While the map reads the drawing back it waits for the graphics card, not for the app's code, so it gets longer.
+        const quiet = visual.reading ? limits.start : limits.quiet;
+        if (performance.now() - visual.heard > quiet) {
+          fail(visual.reading ? `The browser did not finish showing the drawing for ${quiet / 1000} seconds and it was stopped. The computer's graphics are overloaded: draw less in each frame.`
+            : `The code was busy for ${quiet / 1000} seconds without a pause and was stopped. Is there an endless loop?`);
+          return;
+        }
         visual.worker.postMessage({ type: "ping" });
       }, 1000);
       visual.worker.onerror = (event) => { event.preventDefault?.(); fail(event.message || "The code could not be started."); };
       visual.worker.onmessage = async ({ data }) => {
         if (visual.over) return;
         visual.heard = performance.now();
+        visual.reading = data.type === "reading";
+        if (data.type === "reading") return;
         if (data.type === "log") { if (visual.logs.length < limits.logs) visual.logs.push(data.text); }
         else if (data.type === "failed") fail(data.message);
         else if (data.type === "framing") {
@@ -592,8 +605,11 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
    * stand out from the ground under them.
    */
   async function measure({ drawings, results }, { signal } = {}) {
-    const asked = (drawings ?? [...visuals.keys()]).map((id) => visuals.get(id)).filter((one) => one && !one.over);
-    if (!asked.length) return { blank: true, drawn: {}, labels: { asked: 0, hidden: [] } };
+    const named = (drawings ?? [...visuals.keys()]).map((id) => visuals.get(id)), asked = named.filter((one) => one && !one.over);
+    // A drawing the map had to stop is not empty: it says why it stopped.
+    const stopped = named.find((one) => one?.over && one.error);
+    // One the person cleaned away while it was made is gone, not empty.
+    if (!asked.length) return stopped ? { stopped: stopped.error, drawn: {}, labels: { asked: 0, hidden: [] } } : named.length && named.every((one) => !one) ? { removed: true, drawn: {}, labels: { asked: 0, hidden: [] } } : { blank: true, drawn: {}, labels: { asked: 0, hidden: [] } };
     for (let turn = 0; turn < 12 && asked.some((visual) => visual.drawing || visual.again); turn++) await new Promise((resolve) => setTimeout(resolve, 100));
     signal?.throwIfAborted();
     const view = viewNow(), projection = Cesium.Matrix4.toArray(viewer.camera.frustum.projectionMatrix), sides = around(view, projection), turns = turning(view);
@@ -604,11 +620,14 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
       visual.worker.postMessage({ type: "measure", id, now: frameOf(visual, view), around: frames(sides), turn: frames(turns), results });
     })));
     signal?.throwIfAborted();
+    // One may have been stopped while it was measured, or beside others that still run: its reason is the news, not "empty".
+    const halted = named.find((one) => one?.over && one.error);
     const all = together(told), solid = asked.flatMap((visual) => [...visual.things.values()]);
     const drawnAny = Object.values(all.drawn).some((one) => one.drawn);
     const extra = document.hidden ? 0 : costOf(solid), slowest = Math.max(all.frame_ms, extra, 1000 / 60);
-    return { drawn: all.drawn, labels: all.labels, fps: Math.round(1000 / slowest), ...(all.error ? { error: all.error } : {}),
-      ...(!solid.length && !all.part && !drawnAny ? { blank: true } : {}), ...(!solid.length && all.part === 0 && drawnAny ? { off_view: true } : {}),
+    return { drawn: all.drawn, labels: all.labels, fps: Math.round(1000 / slowest), ...(all.error ? { error: all.error } : {}), ...(halted ? { stopped: halted.error } : {}),
+      // A drawing that could not be measured in time, or was stopped, is not known to be empty.
+      ...(!all.error && !halted && !solid.length && !all.part && !drawnAny ? { blank: true } : {}), ...(!solid.length && all.part === 0 && drawnAny ? { off_view: true } : {}),
       ...(document.hidden ? {} : { contrast: await colorsOver(asked, view) }) };
   }
 

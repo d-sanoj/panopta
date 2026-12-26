@@ -48,8 +48,14 @@ class Refused(Exception):
 
 
 def readable(error):
-    """What pydantic found wrong, a line each, with where."""
-    return [("shape", ".".join(str(part) for part in one["loc"]) or "record", one["msg"].removeprefix("Value error, ")) for one in error.errors()[:8]]
+    """What pydantic found wrong, a line each, with where, in words an app acts on without knowing Panopta's classes."""
+    def said(one):
+        if one["type"] == "too_short" and one.get("ctx", {}).get("min_length") == 1:
+            return "Give at least one."
+        if one["type"] in ("model_type", "dict_type"):
+            return "Give an object with named fields here, such as {\"names\": [\"Japan\"]}." if one["loc"][-1:] == ("place",) else "Give an object with named fields here."
+        return one["msg"].removeprefix("Value error, ")
+    return [("shape", ".".join(str(part) for part in one["loc"]) or "record", said(one)) for one in error.errors()[:8]]
 
 
 def _shape(model, given):
@@ -77,6 +83,7 @@ class Job:
     warned: set = field(default_factory=set)  # layers it was told of once
     refined: str | None = None
     rounds: int = 0
+    unmeasured: int = 0  # drawings in a row that the map could not measure
     open_problems: list = field(default_factory=list)
     asking: str | None = None
 
@@ -116,9 +123,9 @@ class Job:
 
     def write(self, path, text):
         if path not in self.files and len(self.files) >= MOST_FILES:
-            raise Refused(f"The scratchpad holds {MOST_FILES} files at most.")
+            raise Refused(f"The scratchpad holds {MOST_FILES} files at most. Write over one that is no longer needed (the same path replaces it), or start a new job with open_job.")
         if sum(map(len, self.files.values())) - len(self.files.get(path, "")) + len(text) > MOST_TEXT:
-            raise Refused("The scratchpad is full. Keep the code shorter.")
+            raise Refused(f"The scratchpad is full: it holds {MOST_TEXT:,} characters in all. Write shorter files, or write over ones no longer needed (the same path replaces it); pad with action list shows their sizes.")
         self.files[path] = text
 
     def keep(self, path, record):
@@ -167,7 +174,8 @@ class Desk:
         if found:
             found.used = monotonic()
         elif name or needed:
-            raise Refused(f"There is no job {name}. It may have ended: jobs are kept for half an hour." if name else
+            raise Refused(f"There is no job {name}. It may have ended: a map keeps its {MOST_JOBS} newest jobs, each for half an hour after its last use. "
+                          "Start it again with open_job." if name else
                           "Start with open_job: say what kind of request this is, in the person's own words. Nothing else works before it.")
         return found
 
@@ -194,7 +202,9 @@ class Desk:
         self.tidy()
         self.tell(f"Understood: {', '.join(dict.fromkeys(part.kind for part in intent.parts))}")
         subjects = " ".join(value for part in intent.parts if "subject" in part.slots for value in part.slots["subject"].values)
-        found = [] if job.kinds <= {"control"} else meanings.rank(f"{subjects} {intent.asked}", most=8)
+        # A change to an earlier job ("make it blue") is about that job's layers: its words would only match others by chance.
+        # One that names a subject of its own ("add ships too") does bring new layers.
+        found = [] if job.kinds <= {"control", "refine"} and not subjects.strip() else meanings.rank(f"{subjects} {intent.asked}", most=8)
         whole = meanings.complete([one["layer"] for one in found[:2]], next(iter(job.kinds))) if found and lane == "full" and not earlier else {}
         return {"job": job.id, "lane": lane, "means": intents.LANES[lane], **({"refines": earlier.id, "kept": list(job.files)} if earlier else {}),
                 "next": job.next(), **({"layers_that_fit": [{key: one[key] for key in ("layer", "name", "about")} for one in found]} if found else {}),
@@ -249,7 +259,8 @@ class Desk:
     async def _question(self, job, record, _, real_place):
         chosen = [specialists.lookup.WHOLE.get(name, name) for name in record.subject]
         known = specialists.lookup.every_layer()
-        layers = {name: None if name in specialists.lookup.DATASETS or name in known else [one["layer"] for one in meanings.rank(name.replace("-", " "), most=3)] for name in chosen}
+        # A finding tool may stand for the subject, as flight_paths does for the ways between two places: its answer is known.
+        layers = {name: None if name in meanings.TOOLS or name in specialists.lookup.DATASETS or name in known else [one["layer"] for one in meanings.rank(name.replace("-", " "), most=3)] for name in chosen}
         missed = [one for one in meanings.missed(job.intent.asked, chosen) if one["layer"] not in job.warned] if not job.refined else []
         job.warned |= {one["layer"] for one in missed}
         narrowed = any(part.slots.get("limit") and part.slots["limit"].source == "said" for part in job.intent.parts) or bool(job.refined)
@@ -476,6 +487,20 @@ class Desk:
         job.records.pop("review", None)
         job.measured = {"drawing": call["version"], **await inner("measure", {"drawings": [one["drawing"] for one in job.drawings.values()], "results": design.shows})}
         self.tell(f"Drawn: {call['version']}")
+        if job.measured.get("removed"):
+            job.step = "draw"
+            return {"version": call["version"], "not_measured": "The person cleaned the map while this was drawn, so it is gone. This is not counted as a round. Ask them whether they still want it before you draw it again.", "next": job.next()}
+        if job.measured.get("error") and not job.measured.get("drawn") and not job.measured.get("stopped"):
+            # The map may only have been too busy, so the first time costs no round. A second time in a row is the drawing's
+            # own doing (too slow, or its code fails when measured), and it counts like any other, or it could be sent forever.
+            job.unmeasured += 1
+            if job.unmeasured < 2:
+                job.step = "draw"
+                return {"version": call["version"], "not_measured": f"The map could not measure this drawing: {job.measured['error']} This is not counted as a round. Send the same run_code again; a second time in a row counts as one, so if the code does much in each frame, do less.", "next": job.next()}
+            change = f"The map could not measure it twice in a row: {job.measured['error']} Do less in each frame, and check that the code runs without an error."
+            told = self._again(job, [{"rule": "draw.unmeasured", "where": "the drawing", "change": change}])
+            return {"version": call["version"], **told, "next": job.next()}
+        job.unmeasured = 0
         wrong = [*rules.drawing(design, job.measured, job.profiles), *rules.readable(job.measured)]
         shown = {key: job.measured[key] for key in ("drawn", "fps", "labels", "off_view") if job.measured.get(key) not in (None, {})}
         if not wrong:

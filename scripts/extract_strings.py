@@ -21,7 +21,11 @@ LITERAL = re.compile(r"""(?<![\w$])(["'`])((?:\\.|(?!\1).){2,90})\1""")
 ATTRIBUTE = re.compile(r"""(?:aria-label|title|placeholder|alt)=["']([^"'{}<>]{2,90})["']""")
 TEXT = re.compile(r">([^<>{}]{2,90})<")
 # What these say goes to a connected app that wrote the code, never to the person.
-FOR_APPS = {"visuals.js", "visual-sandbox.js"}
+# Files whose words are read by the connected AI app, not by the person: they stay in English.
+FOR_APPS = {"visuals.js", "visual-sandbox.js", "visual-models.js", "queries.js", "query-sandbox.js", "isolated-worker.js", "query-host.js"}
+# Words of those files that do reach the person: the name a saved result gets, the group of rows without a value, a
+# field's label on a card.
+SEEN_FROM_APPS = {"Query", "Query result", "Not reported", "Satellite number"}
 CODE = re.compile(r"[{}<>=;$\\]|https?:|^\.|\.(js|css|json|png|svg)\b|^[a-z0-9_-]+$|^#|^rgba?\(|^[A-Z0-9_]+$|\b(px|rem|em)\b")
 
 
@@ -44,6 +48,8 @@ def collect():
                 found.add(" ".join(match.group(1).split()))
     for path in sorted(EARTH.glob("*.js")):
         if path.name in FOR_APPS:
+            source = path.read_text()
+            found.update(text for text in SEEN_FROM_APPS if f'"{text}"' in source)
             continue
         source = path.read_text()
         for match in LITERAL.finditer(source):

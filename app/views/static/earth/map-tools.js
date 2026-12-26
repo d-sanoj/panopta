@@ -11,6 +11,7 @@ import { rowKey } from "./globe-results.js";
 import { BY_ID, CONTROLS } from "./control-catalog.js";
 import { profileOf } from "./profile.js";
 import { createQueries } from "./queries.js";
+import { isolatedWorkers } from "./isolated-worker.js";
 
 const KEEP_RESULTS = 30, ROWS_SAID = 10, FIELDS_SAID = 14;
 const QUIET_FIELDS = new Set(["url", "image", "image_url", "stream", "stream_url", "icon", "observation_id", "source_layer", "in_areas", "areas"]);
@@ -212,6 +213,9 @@ export function stepText(name, args = {}, titleOf = () => null) {
     disaster: () => `Look into the ${args.kind ?? "disaster"} ${[args.result ? called(args.result, args.item ?? 1) : args.name ?? args.place ?? args.event_id, args.when].filter(Boolean).join(", ")}`,
     weather_field: () => `Read the weather over ${args.place ?? "the world"}`,
     take_picture: () => "Look at the picture",
+    // The job's own checks, which Panopta asks of the page: named for the person, not by their tool names.
+    measure: () => "Measure the drawing",
+    trace: () => "Check where each number comes from",
     read_rows: () => `Read more of ${called(args.result)}`,
     run_query: () => `Work out ${args.title ?? ""}`,
     run_code: () => `Draw ${args.title ?? ""}`,
@@ -561,7 +565,7 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     if (filters?.length) body.filters = filters.map((rule) => (rule.any ? { any: rule.any.map(numeric) } : numeric(rule)));
     return getJSON(`${api}/capabilities/query_layer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
   }
-  const queries = createQueries({ api, url: `${api}/live/query-sandbox.js`, read: readLayer, itemsIn, ask: answerCode, spot: (item) => globe.spot(item),
+  const queries = createQueries({ api, url: `${api}/live/query-sandbox.js`, read: readLayer, itemsIn, ask: answerCode, spot: (item) => globe.spot(item), makeWorker: isolatedWorkers({ host: `${api}/live/query-host.html` }),
     keepSet: (found, layer, title, items) => keep(globe.keep(found, layer, title, items)) });
 
   async function runQuery({ title, code }, { signal }) {
@@ -637,11 +641,18 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     if (old) visuals.remove(replace);
     workspace.journal({ name: `drawing ${visual.title}`, what: "graphic", remove() { const gone = visuals.remove(id); if (old) again(old); return gone; } });
     // Most drawings fade in, so an empty canvas is believed only after a moment.
-    for (let wait = 0; wait < 12 && visual.part === 0 && !Object.keys(visual.kinds).length && !signal?.aborted; wait++) await new Promise((resolve) => setTimeout(resolve, 100));
-    const { canvas_covered: covered, on_globe: solid } = visuals.list().find((one) => one.id === id) ?? {};
+    // A frame that has not come back yet (part is null) is waited for too: a busy graphics card can hold the first one up.
+    for (let wait = 0; wait < 12 && visual.framing && !(visual.part > 0) && !Object.keys(visual.kinds).length && !signal?.aborted; wait++) await new Promise((resolve) => setTimeout(resolve, 100));
+    const { canvas_covered: covered, on_globe: solid, stopped } = visuals.list().find((one) => one.id === id) ?? {};
+    const unseen = visual.framing && visual.part == null && !solid; // its first frame is not back: whether it shows anything is not known yet
+    if (!visuals.list().some((one) => one.id === id)) return { drawing: id, removed: "The person cleaned the map while this was being drawn, so it is not there. Draw it again only if they still want it.", camera: "left where the person has it" };
+    // Stopped while its first frames were waited for: the reason is what is known, not whether anything shows.
+    // It fails like code that stops before it has drawn.
+    if (stopped) throw new ToolError(`${stopped}${visual.logs.length ? ` It had logged: ${visual.logs.slice(-5).join(" | ")}` : ""}`);
     return { drawing: id, ...(value != null ? { returned: clip(value, 6000) } : {}), ...(visual.logs.length ? { logged: visual.logs.slice(0, 30) } : {}),
       ...(covered ? { canvas_covered: covered } : {}), ...(solid ? { on_globe: solid } : {}),
-      ...(!solid && (!covered || covered === "0%") ? { nothing_seen: covered ? "The canvas is empty in the view the person has now. That is right only if everything is elsewhere on the globe; say where, or check the code." : "The code drew nothing: call map.frame, map.mesh, map.lines, map.sprites or map.ground." } : {}),
+      ...(unseen ? { not_seen_yet: "Its first frame has not come back from the browser yet, so whether it shows anything is not known. look_at_map tells, in a moment." } : {}),
+      ...(!unseen && !solid && (!covered || covered === "0%") ? { nothing_seen: covered ? "The canvas is empty in the view the person has now. That is right only if everything is elsewhere on the globe; say where, or check the code." : "The code drew nothing: call map.frame, map.mesh, map.lines, map.sprites or map.ground." } : {}),
       ...(lost ? { not_replaced: `${lost} is no longer on the map, so nothing had to go.` } : {}), camera: "left where the person has it" };
   }
   /** Undo runs a drawing's code again. What it read may be gone by then, and then it stays away. */

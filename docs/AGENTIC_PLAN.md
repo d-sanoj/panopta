@@ -1,7 +1,7 @@
 # The job process for connected AI apps: what is built, what is next
 
 Start here to continue this work. Read `AGENTS.md` first (the owner's rules), then this file. Branch: `duetedits_feature`.
-Written December 25, 2026, after commit `8a775b3`.
+Written December 25, 2026, after commit `8a775b3`; steps worked through the same day (uncommitted at the time of writing).
 
 ## The idea in short
 
@@ -48,65 +48,88 @@ job is kept 30 minutes after its last use, 24 jobs a connection, 120 files and 1
 
 ## What has been checked
 
-- JavaScript unit tests: 440 of 440 pass.
-- Python: the full suite ran with one failure, a test that expected the old answer of `see_globe`. It was corrected, and the
-  ten test files closest to this work pass (224). **The full suite has not been run again since.**
-- In a real browser, with `scripts/smoke.py`: one whole job from the words to the answer, all 36 blocks (each at 30 frames a
-  second or more), and four older checks of a connected app. **The rest of the smoke checks have not been run.**
+- JavaScript unit tests: 447 of 447 pass (December 25).
+- Python: the full suite passes, 3,222 and 3 skipped (December 25, before the last review fixes; the files they touch pass again).
+- In a real browser: 128 of 155 smoke checks run, every connected-app check passes; step 5 has the rest.
 - Layer search on questions written for it: the right layer is first for 76% and in the first five for 94% of wordings held
   back from tuning. The same author wrote questions and cards, so real people will probably score lower.
-- Stress: 12 queries at the same time over one connection all came back (one named a layer that does not exist, and was told
-  so in words). **The other stress cases below have not been run.**
+- Stress: every case of step 1 was run; what they found is there.
+- A second agent reviewed both batches of changes; its findings are fixed, except the rare one listed in `docs/TODO.md`.
 
 ## What is next, in this order
 
+Steps 1 to 6 were worked through on December 25, in a headless Chromium with software WebGL (SwiftShader) on a cloud machine
+that could not reach most live sources (flights, CelesTrak, USGS, air quality, imagery tiles). Data came from
+`scripts/fixed_globe.py` and 19,799 made-up satellites; frames a second there say little about a real graphics card. Nothing
+is committed yet. What each step found:
+
 ### 1. Stress test over the live connection
-Open the map in a browser, connect, open a proper job (the gates refuse queries without one), then:
-
-- [ ] Endless loops: `while (true) {}` and a loop that fills memory, beside a normal query. Each must stop by itself, the normal
-      one must answer, and the map must stay smooth.
-- [ ] Much data: all satellites joined with all power plants, 25,000 rows saved, then drawn with clusters, heat, columns,
-      timeline, labels and shells. Note the time and frames a second of each.
-- [ ] Breaking out of both sandboxes: fetch, import, WebSocket, XMLHttpRequest, indexedDB, `Function` through a constructor,
-      fake messages to the page, a changed `Object.prototype`, and very large answers. Nothing may reach the network or the page.
-- [ ] 12 drawings arriving while the map is being cleaned. No canvas or worker may be left behind.
-- [ ] The same `request_id` sent five times at once. It must run once.
-- [ ] The tab closed, reloaded or put to sleep in the middle of a query. The app must get a readable answer soon.
-- [ ] More than 24 jobs, a full scratchpad, a job used after 30 minutes.
-
-A client must repeat a call with the same `request_id` while the answer has the code `still_working`.
+- [x] Endless loops: `while (true) {}` in a query stops by itself and the query beside it answers; the page's main thread
+      never waited more than 20 ms. **A loop that fills memory took the whole tab down** (the map, every drawing, the
+      connection). Fixed: queries run in a process of their own (`isolated-worker.js`, `query-host.js`,
+      `/live/query-host.html`), and the app is told in words. A query running beside the guilty one fails too, and is told to run again.
+- [x] Much data: 19,799 satellites joined with power plants, 25,000 rows saved, then drawn with clusters, heat, columns,
+      timeline, labels and shells: each drew in 1 to 3 s. Frames a second could not be measured in software WebGL (the
+      measurement timed out), so that number is still owed on a real graphics card. Before the fix below, heat and landscape were
+      stopped as "endless loops" while the graphics card was busy.
+- [x] Breaking out of both sandboxes: fetch, import, WebSocket, XMLHttpRequest, indexedDB, `Function` through a constructor,
+      fake messages to the page, a changed `Object.prototype`, Worker, WebAssembly and very large answers. All refused or
+      cut short; nothing reached the network or the page.
+- [x] 12 drawings arriving while the map is being cleaned: 6 kept (the limit), the rest refused in words; no canvas or worker left.
+- [x] The same `request_id` sent five times at once ran once; the same id with other calls is refused in words.
+- [x] **The tab closed, reloaded or put to sleep: the app was told `still_working` for ever.** Fixed (`LOST_SECONDS` in
+      `live.py`, `pagehide` in `connect.js`): reload 12 s, closed tab 36 s, then a note asking to share the map again. A page
+      that was only asleep finishes the command when it wakes.
+- [x] More than 24 jobs, a full scratchpad, a job used after it ended: each refused in words that say what to do. The "no such
+      job" message now says jobs end half an hour after their last use, and how to start again.
 
 ### 2. Known weak spots
-- [ ] **Satellites are slow in a query:** 13 s for 16,040 rows with 12 queries running, while the server needs under 1 s. Not
-      explained yet. Look first at `spot` in `queries.js` (`rowOf`), which works out each satellite's position by itself.
-- [ ] `map.routes` with 25,000 live aircraft took about 50 ms a frame in Node. The aim is 20 ms.
-- [ ] New texts are not translated. `scripts/extract_strings.py` reports 96% for the other languages. Most of the new texts are only read by
-      the AI app: add their files to `FOR_APPS` there, then translate what the person sees ("Save this job", its tooltip,
-      "Nearest (km)", "Query result" and the like).
+- [x] **Satellites slow in a query:** the cause was the server, not `spot` in `queries.js`. FastAPI's encoder spent about 1 s on
+      each 12 MB answer and compression ran at level 9. Answers are now written with `pydantic_core.to_json` and compressed at
+      level 6. Twelve at once: about 1.0 to 1.5 s each in the browser, 5.3 s for all twelve, was 13 s each.
+- [x] `map.routes` with 25,000 aircraft: 22 ms a frame in Node, was 53 ms (each craft's place and course worked out once).
+- [x] New texts: the files the AI app reads were added to `FOR_APPS`; the 11 texts the person sees are in all 14 languages (100%).
 
 ### 3. Look at the pictures again
-The colors of `heat` and `cool` were turned round (dark is little, bright is much) after the blocks were last looked at.
-- [ ] Run `scripts/smoke.py --only every_building_block` and look at each picture in `scripts/out/blocks/`. `BLOCKS=heat,wave`
-      in the environment draws only those.
-- [ ] See each block with real data, straight down and tilted, over light and dark imagery, and drag what can be dragged
-      (timeline, swipe, front, the panel of below, the button of tour).
-- [ ] Look at the job steps and the "Save this job" button in the MCP card (`scripts/out/job-steps.jpg`).
+- [x] `every_building_block`: 35 of 36 drew and were looked at; heat and cool read right (dark is little). `orbit` needs
+      CelesTrak, which this machine cannot reach. Fixed: a drawing waiting for the graphics card was stopped as an endless loop.
+- [~] Straight down and tilted views were seen. Light imagery and real data could not be (no imagery tiles or live sources here).
+      Dragged and pressed: the tour's button and a handle of the code's own (new smoke check below). The timeline, swipe, front
+      and the panel of below were not dragged by hand.
+- [x] Job steps and "Save this job" in the MCP card look right (`scripts/out/job-steps.jpg`). Two steps showed tool names
+      ("trace", "measure"); they now read "Check where each number comes from" and "Measure the drawing".
 
 ### 4. Real AI apps, start to finish
-- [ ] Connect one and ask in everyday words: "show me flights from India to Japan", "is it safe to breathe outside in Delhi",
-      "where did the ground shake this week", "which reactors are near those quakes", "make it blue", "turn on the clouds".
-- [ ] Note each refusal the app did not understand, and make that message clearer. A gate should cost one round, not three.
-- [ ] Run `scripts/score.py` before and after changing the meaning cards. Do not tune on the held-back wordings.
+- [~] No real AI app could be connected here. Each question was played as the app over the live connection, start to finish:
+      quakes this week (one round per step), reactors near those quakes (worked, nearest reactors listed), India to Japan
+      flights (question and plan pass in one round; the route table is not reachable here, and that was said), Delhi air and
+      clouds (sources not reachable here; said honestly, never as zero), make it blue (refine opens, a wrong slot refused in words).
+- [x] Refusals that cost an extra round were made plain: the GUIDE's flights example named the wrong ids; "world" as a place was
+      refused with a class name; an empty list and a wrong object were refused in Pydantic's words; a drawing the map could not
+      measure, had stopped, or the person cleaned away was called empty and cost a round. A place may now be "world", "the view",
+      a name or a list of names.
+- [x] `scripts/score.py`: held back 76% first and 94% in the first five; open 78% and 96%. No meaning cards were changed, so
+      nothing to compare.
 
 ### 5. Tests still missing
-- [ ] `/live/meaning`, `/live/job`, and a job over several trips to the page in `live.py`.
-- [ ] In `map-tools.js`: `trace`, `resultsIn`, and what a failed query says about results it had already saved.
-- [ ] Grips, `fly` (only right after a press on the drawing), and 3D models of ships and satellites, in the browser.
-- [ ] The full Python suite and the full smoke run. Three smoke checks had trouble before this work: `new_sidebar_and_styles` is outdated,
-      `reference_markers_and_standard_map` fails, and `concise_feature_and_flight_details` times out on aerial tiles.
+- [x] `/live/meaning`, `/live/job`, and one command over several trips to the page: `tests/test_live_routes.py`.
+- [x] `trace`, `resultsIn`, and what a failed query says about results it had already saved: `tests/js/map-tools.test.mjs`.
+- [x] Grips, `fly` and 3D models in the browser: smoke `a_drawing_moves_the_view_only_after_a_press_and_shows_ships_and_satellites_as_models`.
+      It found a real fault: a satellite that a query placed itself lost its 3D model (its number is renamed `satellite_number`). Fixed.
+- [~] Python: 3,224 pass, 3 skipped. JavaScript: 447 pass (heavy timing tests can miss their limit while a browser runs beside them).
+      Smoke, one check at a time (`scripts/smoke.py` has 155): 128 ran, 68 passed, 47 failed and 13 ran past 150 s; the other 27
+      (buildings, cameras, imagery) were left, because each only waits on hosts this machine cannot reach. Every check of a
+      connected app passes (12). Two of them were behind the job process and were brought up to date: `the_prompt_works_without_mcp_tools`
+      now opens a job from the terminal before it draws, and `two_countries_are_one_answer` allows 5% between two drawings of
+      aircraft that fly on in between. Nearly all other failures wait on blocked sources (tiles, cameras, live feeds, NOAA,
+      WorldPop, NDW, GitHub). Not explained by blocked hosts, and untouched by this work: `new_sidebar_and_styles` (outdated, as
+      said), `reference_markers_and_standard_map` (no line under the satellite: `b.high` of undefined), `fleet_models` (the module
+      `/static/earth/fleetset.js` is missing), `boxes_hold_what_is_in_them` (the close button of the military box sits 10 px from
+      its edge), `boot_sequence` (the loading screen lifts before the view is drawn, in software WebGL). `concise_feature_and_flight_details` passed.
 
 ### 6. Documents
-- [ ] Bring `docs/HANDOFF.md` (the part on a connected MCP client), `docs/TODO.md` and `docs/CONNECT-THROUGH-MCP.md` up to date.
+- [x] `docs/HANDOFF.md` (a connected MCP client, and a December 25 section), `docs/TODO.md` (what this left open) and
+      `docs/CONNECT-THROUGH-MCP.md` (a lost map, queries in their own process, new checks).
 
 ## Two agents at once
 

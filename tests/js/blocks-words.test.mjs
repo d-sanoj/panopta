@@ -122,6 +122,9 @@ test("models are handed to the page with where they are and which way they head"
   assert.deepEqual(args, { kind: "models", models: [{ card: "r1:0", lon: 0, lat: 0, height: 11000, heading: 250, pitch: 0, size: "true", kind: "aircraft" }, { card: "r1:1", lon: 3, lat: 1, height: 0, heading: null, pitch: 0, size: "true", kind: "ship" }] });
   assert.deepEqual(words(play(one, 1)), ["AIC101", "Ever Given"]);
   assert.equal(one.measure({ results: ["r1"] }).drawn.r1.drawn, 2);
+  // A satellite that a query placed itself keeps only its number as satellite_number: it is still a satellite.
+  const placed = await draw('await map.model([{ title: "ISS (ZARYA)", lon: 2, lat: 48, height: 420000, satellite_number: 25544 }])');
+  assert.equal(placed.calls.find(([name]) => name === "add")[1].models[0].kind, "satellite");
   await assert.rejects(draw('await map.model([{ title: "Thing", lon: 0, lat: 0 }])'), /no telling what "Thing" is/);
   await assert.rejects(draw('await map.model("r1", { kind: "car" })', sets), /kind is aircraft, helicopter, ship/);
 });

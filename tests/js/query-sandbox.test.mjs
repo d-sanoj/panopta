@@ -273,3 +273,8 @@ test("empty lists give empty answers everywhere", async () => {
   assert.deepEqual(await valueOf(`const area = { name: "A", geometry: { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } };
     return [q.within([], [], { km: 5 }), q.nearest([], []), q.inside([], area), q.overlap([], []), q.join([], [], { on: "x" }), q.pivot([], { row: "a", column: "b" }), q.rank([], "x"), q.outliers([], "x"), q.score([], { x: 1 }), q.window([], { hours: 1 }), q.trend([]), q.compare([], [], { by: "x" }), q.replay([])].map((one) => one.length)`), new Array(13).fill(0));
 });
+
+test("a number the code returns under the name rows stays that number", async () => {
+  // It was shown as "(NaN rows)": only a list of rows that says its count is shortened.
+  assert.deepEqual(await valueOf("return { rows: 25000, sats: 3 };"), { rows: 25000, sats: 3 });
+});

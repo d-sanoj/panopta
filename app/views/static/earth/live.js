@@ -110,7 +110,8 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, o
       const { key, stop } = session;
       session = null;
       stop.abort();
-      getJSON(`${api}/live/close`, body({ session: key })).catch(() => {});
+      // keepalive: a tab that is closing or reloading still says so, and the app hears it at once instead of waiting.
+      getJSON(`${api}/live/close`, { ...body({ session: key }), keepalive: true }).catch(() => {});
       return true;
     },
   };

@@ -244,6 +244,30 @@ Traps found this round:
 - **Housekeeping:** all 14 interface languages complete; the keys panel names the real cost of each key; Python packages updated (FastAPI 0.168, sse-starlette 4,
   pyarrow 27); the unused Cesium builds (`Cesium.js`, `index.cjs`) and `panopta-monogram.webp` removed.
 
+## December 25: the job process under stress (branch `duetedits_feature`)
+
+The job process for connected apps (`docs/AGENTIC_PLAN.md`) was run hard over the live connection in a real browser. What changed:
+
+- **A query that fills memory no longer takes the tab down.** Queries run in a worker inside a hidden page on the other
+  local name of the server (`127.0.0.1` and `localhost` are two sites, so the browser gives it a process of its own):
+  `isolated-worker.js`, `query-host.js`, `GET /api/v1/live/query-host.html`. If that process dies, the query and any beside it
+  are told so in words, and the map goes on. Where the hidden page cannot start, queries run in a page worker as before.
+- **A tab closed, reloaded or put to sleep in the middle of a command** now gives the app a readable answer instead of
+  `still_working` for ever (`LOST_SECONDS` in `services/live.py`, and `pagehide` in `connect.js`). The sharing ends with it,
+  so a frozen page cannot run the command later. Measured: reload 12 s, closed tab 36 s.
+- **Satellites in a query were slow because of the server**, not `queries.js`: FastAPI's encoder took about a second for each
+  12 MB answer, and the whole answer was compressed at level 9. Capability answers are now written with `pydantic_core.to_json`
+  (NaN and infinity become null) and compressed at level 6 (`main.py`). Twelve queries at once: about 1.5 s each, was 13 s.
+- **Drawings are not stopped for a busy graphics card.** The drawing worker says when it waits for the GPU (`reading`), and
+  the heartbeat ignores ticks that arrive late because the page itself was busy. A drawing stopped by the map is reported
+  with its reason, one the person cleaned away as gone, and one the map could not measure in time costs no round the first time.
+- `map.routes` with 25,000 aircraft: 22 ms a frame in Node, was 53 ms.
+- Gate messages that cost an app an extra round were made plainer (`jobs.py`, `rules.py`, the GUIDE's examples in `map_tools.py`),
+  and a place may be written as "world", "the view", a name or a list of names.
+- A satellite that a query placed itself (its number then reads `satellite_number`) is drawn as a satellite by `model` and `routes`.
+- Tests: `tests/test_stress_fixes.py`, `tests/test_live_routes.py`, `tests/js/isolated-worker.test.mjs`, and the smoke check
+  `a_drawing_moves_the_view_only_after_a_press_and_shows_ships_and_satellites_as_models`.
+
 ## CI/CD (December 11)
 
 Workflows live in `.github/workflows/`; the README's "CI and releases" table says what runs where.
@@ -310,6 +334,13 @@ app/views/static/earth/    the browser app (ES modules, no build step)
 Panopta has no AI of its own. An app reaches the open map through MCP: `connect_globe` with the code from the MCP pill's
 prompt, then `control_globe`. The page carries out each tool call (`connect.js`, `map-tools.js`) and says what really
 happened. [Connecting through MCP](CONNECT-THROUGH-MCP.md) describes the tools, what stays with the person and how to check it.
+
+**Jobs.** Anything that needs data or a drawing goes through a job: `open_job`, then the question, plan, queries, design,
+drawing, review and answer, each checked before the next opens (`services/jobs.py`, `services/rules.py`;
+[the plan](AGENTIC_PLAN.md) has the whole process and its limits). The app's code runs in two closed sandboxes: queries in
+`query-sandbox.js` (in a process of its own, see December 25) and drawings in `visual-sandbox.js`. A command that takes longer
+than the wait answers `still_working` with its `request_id`; sending the same `request_id` again waits for the same command,
+and it runs once however often it is sent. A map that stops answering in the middle ends the sharing with a readable note.
 
 **Exact requests** ("cameras in Texas", "flights from the USA to India") are one action, `show_on_map`. `POST /live/find`
 (`services/finder.py`) runs it on the cached feeds without turning layers on, and keeps the matches for 30 minutes so

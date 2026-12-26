@@ -171,6 +171,8 @@ def design(record, profiles, kinds=(), quoted=lambda words: False):
 def drawing(record, measured, profiles):
     """Gate 5. What is on the map is what was found, and it moves smoothly. `measured` comes from the map, never from the app."""
     wrong = []
+    if measured.get("stopped"):
+        return [("draw.stopped", measured.get("drawing", "drawing"), f"The map stopped this drawing: {measured['stopped']} Mend the code and send it again.")]
     if measured.get("blank"):
         return [("draw.blank", measured.get("drawing", "drawing"), "Nothing can be seen. Check the code, or say where to look if everything lies elsewhere.")]
     enough = {name: max((layer.most for layer in record.layers if layer.most and layer.block != "labels" and layer.result in (None, name)), default=None) for name in record.shows}

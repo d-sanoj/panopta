@@ -239,3 +239,37 @@ test("a card opened from a drawing shows its first facts at once", () => {
   assert.deepEqual(featureDetails(facts, { drawn: true }).primary, [["Shaking", "very strong"], ["Population", 5]]);
   assert.deepEqual(featureDetails(facts).primary, []);
 });
+
+// --- What Panopta checks for itself, and what a broken query leaves ----------------------------------------
+
+test("the result ids of an answer are found wherever they are named, but not among its rows", async () => {
+  const { resultsIn } = await import("../../app/views/static/earth/map-tools.js");
+  assert.deepEqual(resultsIn({ result: "r1", paths: { result: "r2" }, results: [{ result: "r3" }, "r4", "not-an-id"], rows: [{ result: "r9" }] }).sort(), ["r1", "r2", "r3", "r4"]);
+  assert.deepEqual(resultsIn({ a: { b: { c: { d: { result: "r5" } } } } }), []); // deeper than an answer goes
+  assert.deepEqual([resultsIn(null), resultsIn("r1"), resultsIn({ result: "x1" })], [[], [], []]);
+});
+
+test("a number of an answer is traced to the result it names, and a wrong one says what the result holds", async (t) => {
+  const { tools } = await toolsOver(t);
+  await tools.call("query_data", { layer: "earthquakes", rank: { by: "magnitude", top: 2 } });
+  const { wrong } = await tools.call("trace", { numbers: [
+    { value: 2, from: "r1", field: "count" }, { value: 7.2, from: "r1", field: "most:magnitude" }, { value: 7.1, from: "r1", row: 2, field: "magnitude" },
+    { value: 6.4, from: "r1", field: "most:magnitude" }, { value: 7.2, from: "r1", row: 3, field: "magnitude" }, { value: 1, from: "r9", field: "count" }, { value: 1, from: "r1", row: 1 }] });
+  assert.deepEqual(wrong.slice(0, 3), [null, null, null]);
+  assert.match(wrong[3], /r1 says 7\.2 for most:magnitude, not 6\.4/); // 7 would pass: it is 7.2 rounded
+  assert.match(wrong[4], /r1 has rows 1 to 2/);
+  assert.equal(wrong[5], "There is no result r9.");
+  assert.equal(wrong[6], "Give the field the number is from.");
+});
+
+test("a query that breaks after it saved says which results it saved and can still be used", async (t) => {
+  const { makeWorker } = await import("./query-worker.mjs");
+  const was = globalThis.Worker;
+  globalThis.Worker = class { constructor() { return makeWorker(); } };
+  t.after(() => { globalThis.Worker = was; });
+  const { tools } = await toolsOver(t);
+  const failed = await tools.call("run_query", { title: "Two steps", code: 'const quakes = await q.layer("earthquakes"); await q.save(quakes, { name: "All quakes" }); return quakes[5].title.length;' }).catch((error) => error);
+  assert.ok(failed instanceof Error, "it failed");
+  assert.match(failed.message, /These were already saved and can be used: r\d+ \(All quakes\)/);
+  assert.match(failed.message, /line 1/);
+});

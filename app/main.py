@@ -61,7 +61,9 @@ async def unexpected_error(request: Request, error: Exception):
     slow = isinstance(error, TimeoutError)
     return JSONResponse({"detail": "An upstream service took too long to answer. Try again in a moment." if slow
                          else "Something went wrong on the server while answering that."}, status_code=504 if slow else 500)
-app.add_middleware(GZipMiddleware, minimum_size=2048)
+# zlib's usual level: the highest one (Starlette's default) takes several times as long for a 2% smaller answer, and a
+# large answer, such as every satellite for a query, held every other request back while it was compressed.
+app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=6)
 
 
 @app.middleware("http")

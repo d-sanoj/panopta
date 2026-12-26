@@ -109,12 +109,18 @@ function away({ lon, lat }, heading, km) {
 const circle = (spot, km, corners = 72) => Array.from({ length: corners + 1 }, (_, at) => { const one = away(spot, (at % corners) * (360 / corners), km); return [one.lon, one.lat]; });
 const kmApart = (a, b) => apart([a.lon, a.lat], [b.lon, b.lat]) * EARTH_KM;
 
+const isYear = (value) => Number.isInteger(value) && value >= 1000 && value <= 3000;
+/** Whether a named field holds a whole year in every row that has it. */
+const yearsIn = (rows, field) => Boolean(field) && rows.some((row) => row[field] != null) && rows.every((row) => row[field] == null || isYear(row[field]));
 /** A moment of a row in milliseconds, from the named field or the first that holds one. */
 const MOMENTS = ["time", "observed_at", "detected", "started", "updated", "date", "when", "published", "issued"];
-function momentOf(row, field) {
+function momentOf(row, field, years = false) {
   for (const key of field ? [field] : [...MOMENTS, ...Object.keys(row).filter((one) => /time|date/.test(one))]) {
     const value = row[key], at = typeof value === "number" ? (value > 1e11 ? value : value * 1000) : typeof value === "string" ? Date.parse(value) : NaN;
     if (Number.isFinite(at) && (typeof value === "string" || value > 1e8)) return at;
+    // A field the code named that holds whole years in every row, such as the year a plant opened, is read as those years
+    // (yearsIn says so). Times such as 1200 or seconds such as 1500 also fit, but not in every row.
+    if (field && years && isYear(value)) return Date.UTC(value, 0, 1);
   }
   return NaN;
 }

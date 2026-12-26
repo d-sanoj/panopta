@@ -419,7 +419,7 @@ rebuilt("timeline", async (what, { field, seconds = 12, loop = true, keep = "fad
   if (keep !== "fade" && keep !== "stay") throw new Error(`keep is "fade" or "stay", not "${keep}".`);
   if (!Number.isFinite(seconds)) throw new Error("seconds must be a number from 6 to 20.");
   if (hours != null) timeWithin("window_hours", hours, 0.001, 1e7);
-  const given = await rowsFrom(what), rows = located(given).map((row) => ({ row, at: momentOf(row, field) })).filter((one) => Number.isFinite(one.at)).sort((a, b) => a.at - b.at);
+  const given = await rowsFrom(what), years = yearsIn(given, field), rows = located(given).map((row) => ({ row, at: momentOf(row, field, years) })).filter((one) => Number.isFinite(one.at)).sort((a, b) => a.at - b.at);
   if (!rows.length) throw new Error(`No row has a place and a time${field ? ` in "${field}"` : ""}. Name the field that holds the time. The fields: ${Object.keys(given[0]).slice(0, 25).join(", ")}.`);
   const events = rows.map((one) => one.row), times = Float64Array.from(rows, (one) => one.at), first = times[0], last = times.at(-1), span = last - first, length = clamp(seconds, 6, 20), window = hours ? hours * TIME_HOUR : span * 0.14;
   const read = valueOf(value), numbers = events.map((row, at) => read(row, at)), weighed = value != null;

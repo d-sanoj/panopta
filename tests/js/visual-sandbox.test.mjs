@@ -101,7 +101,7 @@ test("colors, scales and moments are read however they are written", async () =>
   // The kit is only for the blocks, so it is reached here as they reach it.
   const { script } = await import("./sandbox.mjs"), vm = await import("node:vm");
   const scope = vm.createContext({ self: Object.assign(Object.create({ postMessage() {} }), { addEventListener() {} }), OffscreenCanvas: class {} });
-  vm.runInContext(script("draw").replace(/\}\)\(\);$/, "globalThis.kit = { rgbaOf, rampAt, scaleOf, momentOf, numberText, away, kmApart, circle, kindsOf };\n})();"), scope);
+  vm.runInContext(script("draw").replace(/\}\)\(\);$/, "globalThis.kit = { rgbaOf, rampAt, scaleOf, momentOf, yearsIn, numberText, away, kmApart, circle, kindsOf };\n})();"), scope);
   const { kit } = scope, plain = (value) => structuredClone(value);
   assert.deepEqual(["#fff", "#11223380", "rgb(1, 2, 3)", "rgba(1 2 3 / 50%)"].map((color) => plain(kit.rgbaOf(color))), [[255, 255, 255, 255], [17, 34, 51, 128], [1, 2, 3, 255], [1, 2, 3, 128]]);
   assert.deepEqual(plain(kit.rampAt(["#000", "#ffffff"])(0.5)).map(Math.round), [128, 128, 128, 255]);
@@ -110,6 +110,11 @@ test("colors, scales and moments are read however they are written", async () =>
   assert.equal(kit.momentOf({ time: "2026-12-25T00:00:00Z" }), Date.UTC(2026, 11, 25));
   assert.equal(kit.momentOf({ observed_time: 1766620800 }), 1766620800000);
   assert.ok(Number.isNaN(kit.momentOf({ time: 12 })));
+  // A field the code names that holds whole years is read as those years; a year is never guessed from an unnamed field.
+  assert.equal(kit.momentOf({ year: 1998 }, "year", kit.yearsIn([{ year: 1998 }, { year: 2004 }, {}], "year")), Date.UTC(1998, 0, 1));
+  assert.ok(Number.isNaN(kit.momentOf({ year: 1998 })) && Number.isNaN(kit.momentOf({ count: 12 }, "count", true)) && Number.isNaN(kit.momentOf({ year: 1998.5 }, "year", true)));
+  // Times of day such as 1200 are not years: not every row of a track holds one from 1000 to 3000.
+  assert.ok(!kit.yearsIn([{ time: 600 }, { time: 1200 }, { time: 1800 }], "time") && !kit.yearsIn([{ year: 1998 }], null));
   assert.deepEqual([999, 12345, 2.5e6, 0.123].map(kit.numberText), ["999", "12k", "2.5M", "0.12"]);
   assert.ok(Math.abs(kit.kmApart({ lon: 10, lat: 60 }, kit.away({ lon: 10, lat: 60 }, 45, 500)) - 500) < 0.01);
   assert.equal(viewOver(0, 0).matrix.length, 16);

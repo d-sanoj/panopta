@@ -17,10 +17,14 @@ from app.services.jobs import Desk
 
 LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # none that look alike
 CODE_SECONDS, HANDLE_SECONDS = 300, 1800
-WAIT_SECONDS = 25     # one long poll by the page
+WAIT_SECONDS = 15     # one long poll by the page; with LOST_SECONDS, a tab that crashed is noticed within one answer time
 GONE_SECONDS = 40     # a page that has not asked for this long is closed or asleep
+LOST_SECONDS = 20     # a page asks again at once after each answer, so this long without asking in the middle of a command means it is gone
 ANSWER_SECONDS = 45   # less than the minute many clients wait, so they hear that it needs longer and not nothing
-STOPPED = {"ok": False, "code": "unavailable", "note": "The map stopped sharing before it answered."}
+STOPPED = {"ok": False, "code": "unavailable", "note": "The map stopped sharing before it answered: the person closed or reloaded it, or pressed Stop. Ask them to share it again."}
+LOST = {"ok": False, "code": "unavailable", "note": ("The map stopped answering in the middle of this: its tab was closed, reloaded or put to sleep, "
+                                                      "or the page ran out of memory, which code that keeps adding to a list without end can do. "
+                                                      "Ask the person to open the map and share it again before trying anything else.")}
 MOST_SESSIONS, MOST_WAITING, MOST_KEPT, MOST_GUESSES, MOST_PICTURES = 8, 24, 80, 10, 6
 
 
@@ -37,7 +41,7 @@ class Session:
     pictures: OrderedDict = field(default_factory=OrderedDict)  # id -> JPEG, the last few
     handle: str | None = None
     until: float = 0
-    waiting: bool = False  # the page is asking for its next command now
+    waiting: int = 0  # how many of the page's asks for its next command are open now
 
 
 class Live:
@@ -107,8 +111,8 @@ class Live:
             if asked != command:
                 raise CapabilityError("invalid_arguments", "That request_id was already used for something else.")
         else:
-            if monotonic() - session.seen > GONE_SECONDS:
-                raise CapabilityError("unavailable", "The map is not answering. Its tab may be closed.")
+            if self.lost(session):
+                raise CapabilityError("unavailable", "The map is not answering. Its tab may be closed, reloaded or asleep: ask the person to open it and share it again.")
             if sum(not one.done() for _, one in session.answers.values()) >= MOST_WAITING:
                 raise CapabilityError("busy", "The map is still working on earlier commands. Wait for some of them.")
             trips = 0
@@ -122,7 +126,16 @@ class Live:
             session.answers[request_id] = (command, answer)
             for key in [key for key, (_, one) in session.answers.items() if one.done()][:max(0, len(session.answers) - MOST_KEPT)]:
                 del session.answers[key]
-        done, _ = await asyncio.wait({answer}, timeout=ANSWER_SECONDS)
+        until = monotonic() + ANSWER_SECONDS
+        while True:
+            done, _ = await asyncio.wait({answer}, timeout=max(0, min(1, until - monotonic())))
+            if done or monotonic() >= until:
+                break
+            if self.lost(session):
+                # What it waits for will not come. The sharing ends too, so a page that was only frozen cannot run these
+                # commands later, after the app heard that they failed: "it will not run twice" holds.
+                self._settle(session, LOST)
+                self.close(session.key)
         if not done:
             return {"ok": False, "code": "still_working", "request_id": request_id,
                     "note": f'This needs longer. Nothing failed: send the same calls with request_id "{request_id}" again to hear the result. It will not run twice.'}
@@ -144,6 +157,17 @@ class Live:
             session.awaited.pop(trip, None)
 
     @staticmethod
+    def lost(session):
+        """Whether the page has stopped asking for commands: it asks again as soon as one answer comes, unless it is gone."""
+        return not session.waiting and monotonic() - session.seen > LOST_SECONDS
+
+    @staticmethod
+    def _settle(session, result):
+        for answer in session.awaited.values():
+            if not answer.done():
+                answer.set_result(dict(result))
+
+    @staticmethod
     def _job(session):
         job = session.desk.job(needed=False) if session.desk.jobs else None
         return {**job.status(), "news": session.desk.news[-6:]} if job else None
@@ -162,15 +186,16 @@ class Live:
         return job.pack()
 
     async def next(self, key):
-        """The page's next command, or nothing after a while."""
+        """The page's next command, or nothing after a while. A wait the page gave up (its tab went away) is cancelled, and
+        then nothing was taken from the queue."""
         session = self._session(key)
-        session.waiting = True
+        session.waiting += 1
         try:
             return await asyncio.wait_for(session.queue.get(), WAIT_SECONDS)
         except TimeoutError:
             return None
         finally:
-            session.waiting, session.seen = False, monotonic()
+            session.waiting, session.seen = session.waiting - 1, monotonic()
 
     def report(self, key, request_id, result):
         session = self._session(key)

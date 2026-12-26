@@ -7,6 +7,20 @@ Ordered by value to the owner. Each task says what "done" means; prove it with a
 this up next (Claude or Codex) knows exactly where things stand. Rules: `AGENTS.md`. Context:
 `docs/HANDOFF.md`.
 
+## Connected apps: what the December 25 stress test left open
+
+- [ ] Run the whole job process with a real AI app connected over MCP, on a computer that reaches the live sources (flights,
+      air quality, clouds, CelesTrak). It was played by hand over the live connection, with fixed and made-up data.
+- [ ] Measure frames a second of the blocks with 25,000 rows on a real graphics card. In software WebGL the measurement timed out.
+- [ ] See each block over light imagery and tilted, with real data, and drag the timeline, swipe, front and the panel of below.
+- [ ] A main thread that is busy all the time keeps a drawing's heartbeat alive (late ticks are forgiven), so an endless loop in
+      such a drawing may not be stopped. Rare; look again if it is seen.
+- [ ] When the query process runs out of memory, a query running beside the guilty one fails too. It is told to run again.
+- [ ] Smoke checks that fail for reasons other than blocked hosts (see the plan, step 5): `reference_markers_and_standard_map`,
+      `fleet_models`, `boxes_hold_what_is_in_them`, `new_sidebar_and_styles`, and `boot_sequence` on a slow graphics card.
+      Run the 27 building, camera and imagery checks on a machine that reaches their sources.
+- [ ] The review gate does not ask that an answer says where a drawing is when it lies outside the person's view.
+
 ## Parity brief (December 2026)
 
 Tiers 1, 2 and 3 are done (see HANDOFF "Parity"). Tier 3:

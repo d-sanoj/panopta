@@ -186,6 +186,9 @@ export function createConnect({ tools, visuals, globe, placemarks }, { api, eart
       end(t("The MCP client can no longer control this map."));
     }
   } });
+  // A tab that closes or reloads ends its sharing, so the app hears at once that the map is gone. A tab the browser only
+  // puts away for later (persisted) keeps it.
+  addEventListener("pagehide", (event) => { if (!event.persisted) live.close(); });
 
   // --- What the app does -----------------------------------------------------------------------------
   const requests = new Set(); // the AbortControllers of the commands under way: several specialists may work at once

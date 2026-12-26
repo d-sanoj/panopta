@@ -50,6 +50,20 @@ class Place(ClosedModel):
     view: Literal[True] | None = None
     result: Id | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def plainly(cls, given):
+        """"world", "view", a name or a list of names, as people write them, mean what they say: no round for the form."""
+        if isinstance(given, list) and len(given) == 1 and isinstance(given[0], str):
+            given = given[0]
+        if isinstance(given, str):
+            said = " ".join(given.split())
+            plain = said.lower().removeprefix("the ").removeprefix("my ").removeprefix("current ").removeprefix("this ")
+            return {"world": True} if plain in ("world", "whole world", "globe") else {"view": True} if plain in ("view", "map view", "current view") else {"names": [said]}
+        if isinstance(given, list) and given and all(isinstance(one, str) for one in given):
+            return {"names": [" ".join(one.split()) for one in given]}
+        return given
+
     @model_validator(mode="after")
     def one_way(self):
         spot = self.lat is not None or self.lon is not None

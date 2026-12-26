@@ -379,7 +379,8 @@ rebuilt("rings", async (what, { parts, names = null, colors = "kinds", size = 23
 {
   const KINDS = ["aircraft", "helicopter", "ship", "satellite", "vehicle"], models = thing("models", async (spec) => ({ args: { models: spec.models ?? Object.values(spec) }, transfer: [] }));
   const kindOf = (row) => {
-    if (row.norad_id != null) return "satellite";
+    // A satellite that code put somewhere of its own keeps its number as satellite_number, so that the globe does not move it.
+    if (row.norad_id != null || row.satellite_number != null) return "satellite";
     if (row.icao_address != null || row.registration != null) return "aircraft";
     if (row.mmsi != null) return "ship";
     const layer = String(row.layer ?? "");

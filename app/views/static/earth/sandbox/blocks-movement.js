@@ -123,8 +123,8 @@ async function mvEnds(rows, { from, to }) {
   return { ends, missing: rows.length - ends.length };
 }
 
-/** What a row is by the ids it carries. */
-const mvKind = (row) => (row.norad_id != null ? "satellite" : row.mmsi != null || row.imo != null || /ship|vessel/.test(row.layer ?? "") ? "ship" : "aircraft");
+/** What a row is by the ids it carries. A satellite that code placed itself carries its number as satellite_number. */
+const mvKind = (row) => (row.norad_id != null || row.satellite_number != null ? "satellite" : row.mmsi != null || row.imo != null || /ship|vessel/.test(row.layer ?? "") ? "ship" : "aircraft");
 const mvCourse = (row) => { for (const key of ["track", "course", "heading", "track_deg", "course_deg", "heading_deg"]) if (typeof row[key] === "number" && Number.isFinite(row[key])) return row[key]; return NaN; };
 /** The compass heading from one place toward another. */
 const mvBearing = (a, b) => { const p = a.lat * RAD, q = b.lat * RAD, d = (b.lon - a.lon) * RAD; return (Math.atan2(Math.sin(d) * Math.cos(q), Math.cos(p) * Math.sin(q) - Math.sin(p) * Math.cos(q) * Math.cos(d)) / RAD + 360) % 360; };
@@ -353,20 +353,34 @@ rebuilt("routes", async (what, { from, to, value, color, height, live, group, st
   if (rest.length) parts.push(await map.lines(rest.map((one) => ({ points: raised(one, Math.round(clamp(kmApart({ lon: one.line[0][0], lat: one.line[0][1] }, { lon: one.line.at(-1)[0], lat: one.line.at(-1)[1] }) / 500, 6, 30)), 500), color: fade(quietPaint ?? paint.of(one.row), 0.16), width: 1 }))));
   if (crafts.length) {
     const crowd = crafts.length > 400, swarm = crafts.length > 1200, kinds = crafts.map(mvKind), before = new Map();
+    const quiets = crafts.map((row) => parted && typeof row.part === "string" && !/^direct/i.test(row.part)), courses = crafts.map(mvCourse); // a move changes only where it is
+    // Each craft's place and the way it heads, in metres from the centre of the Earth, worked out again only when it
+    // moves: a frame of 25,000 aircraft then only puts points on the screen.
+    const known = new Float64Array(crafts.length * 4).fill(NaN), spots = new Float64Array(crafts.length * 6);
     parts.push(onCanvas("things", ({ ctx, touch, selected }) => {
-      const lens = mvLens(), darts = [new Path2D(), new Path2D()];
+      const lens = mvLens(), darts = [new Path2D(), new Path2D()], ahead = Math.min(0.3, Math.max(1e-4, view.altitude / 6e7)) * RAD * RADII[0]; // as far as mvTurn looks
       for (let index = 0; index < crafts.length; index++) {
         const row = crafts[index], kind = kinds[index];
         if (!Number.isFinite(row.lon) || !Number.isFinite(row.lat) || mvGone(row)) continue;
-        const up = kind === "ship" ? 0 : row.height || 0, quiet = parted && typeof row.part === "string" && !/^direct/i.test(row.part);
-        let course = mvCourse(row);
+        const up = kind === "ship" ? 0 : row.height || 0, quiet = quiets[index];
+        let course = courses[index];
         if (!Number.isFinite(course)) { // from where it was before, and until it has moved toward where it goes
           const was = before.get(row) ?? before.set(row, { lon: row.lon, lat: row.lat, course: Number.isFinite(row.to_lon) && Number.isFinite(row.to_lat) ? mvBearing(row, { lon: row.to_lon, lat: row.to_lat }) : NaN }).get(row);
           if (was.lon !== row.lon || was.lat !== row.lat) { was.course = mvBearing(was, row); was.lon = row.lon; was.lat = row.lat; }
           course = was.course;
         }
-        if (!lens.at(row.lon, row.lat, up) || !lens.inside(20)) continue;
-        const angle = mvTurn(lens, row.lon, row.lat, up, Number.isFinite(course) ? course : 0);
+        const heading = Number.isFinite(course) ? course : 0, at = index * 4, spot = index * 6;
+        if (known[at] !== row.lon || known[at + 1] !== row.lat || known[at + 2] !== up || known[at + 3] !== heading) {
+          known[at] = row.lon; known[at + 1] = row.lat; known[at + 2] = up; known[at + 3] = heading;
+          const [x, y, z] = xyz(row.lon, row.lat, up), lon = row.lon * RAD, lat = row.lat * RAD, a = heading * RAD;
+          const east = Math.sin(a), north = Math.cos(a), sinLat = Math.sin(lat);
+          spots.set([x, y, z, -east * Math.sin(lon) - north * sinLat * Math.cos(lon), east * Math.cos(lon) - north * sinLat * Math.sin(lon), north * Math.cos(lat)], spot);
+        }
+        if (!lens.put(spots[spot], spots[spot + 1], spots[spot + 2]) || !lens.inside(20)) continue;
+        const atX = lens.x, atY = lens.y; // its nose points at a spot a little way along its course
+        lens.put(spots[spot] + spots[spot + 3] * ahead, spots[spot + 1] + spots[spot + 4] * ahead, spots[spot + 2] + spots[spot + 5] * ahead);
+        const angle = Math.atan2(lens.x - atX, atY - lens.y);
+        lens.x = atX; lens.y = atY;
         const { x, y } = lens, chosen = selected && row.card === selected, size = (quiet ? (crowd ? 9 : 13) : crowd ? 13 : 26) + (chosen ? 6 : 0);
         if (chosen) mvDot(ctx, x, y, size * 0.7, fade(MV_YELLOW, 0.35));
         if (swarm && !chosen) { // so many that only a dart can be told apart, and all are painted in two strokes

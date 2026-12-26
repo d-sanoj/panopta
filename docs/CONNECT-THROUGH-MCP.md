@@ -118,7 +118,8 @@ never promises that two flights meet. `weather_field.py` cuts its grids from the
 The sources of one subject, such as the three aircraft feeds, are read at the same time (`_in_time` in `workspace.py`). One that
 takes more than 18 seconds is named as missing and the rest is answered; it goes on loading for the next question. A command
 that needs more than 45 seconds answers `still_working` with its `request_id`. Sending the same `request_id` again waits for that
-answer; nothing runs twice.
+answer; nothing runs twice. If the map stops answering in the middle (its tab closed, reloaded or put to sleep, or out of
+memory), the app hears so within about 20 to 40 seconds, the sharing ends, and the note asks it to have the person share the map again.
 
 The page keeps the results (r1, r2, …) and the drawings (d1, …) until it closes. A result holds all its rows there, and the
 app sees the count and the first ten.
@@ -141,6 +142,10 @@ It runs in a worker (`visual-sandbox.js`) apart from the page. The worker file i
 and what could reach the network, storage or other workers is removed before the code starts. Code can use the finding tools and
 no other: not the camera, switches, settings or keys. Each drawing it asks for is checked in the page (`visuals.js`) before
 Cesium sees it, and one the globe cannot draw stops that visual only.
+
+Queries (`run_query`) run the same way in `query-sandbox.js`, but in a hidden page on the server's other local name, so the
+browser gives them a process of their own: a query that uses up its memory stops there, with a note saying so, and the map stays.
+A drawing the map had to stop, or one the person cleaned away while it was made, is told as such and never as empty.
 
 Limits: 100,000 characters of code, 6 visuals at a time, 200 three-dimensional things and 400,000 corners each, 45 seconds to
 set up, and code that does not answer for 8 seconds is stopped. A mistake comes back with its line number, and the app is told
@@ -208,5 +213,7 @@ The registry refuses to start with a duplicate name or an input that accepts unk
 | `scripts/smoke.py --only mcp_pill connected_app two_countries strongest_two satellites_mean wrong_requests search_finds` | The same in a real browser, with fixed data (`scripts/fixed_globe.py`) |
 | `uv run python scripts/mcp_check.py` | A real MCP client over stdio and HTTP, with live data |
 | `scripts/smoke.py --only prompt_works_without` | The copied prompt, followed with terminal commands only, draws on the map |
+| `scripts/smoke.py --only a_job_goes a_drawing_moves_the_view` | A whole job from the words to the answer; a drawing that moves the view only after a press, handles that hold the globe, ships and satellites as 3D models |
+| `uv run pytest -q tests/test_stress_fixes.py tests/test_live_routes.py` | A map lost in the middle of a command, slow pages waited for, one command over several trips, gates that cost no extra round |
 | `uv run pytest -q tests/test_mcp_*.py` | The MCP server under attack, offline: every tool with hostile, wrong and huge arguments against a fake globe and the real app; raw and broken JSON-RPC over HTTP and stdio; only this computer and no web page may connect; every way Panopta and its upstreams can fail, and that a failure is never reported as none found; hundreds of calls at once; and pairing with an open map end to end (codes, guessing, expiry, a closed tab, a slow map, repeated requests) |
 | `uv run python scripts/source_health.py` | Which sources answer right now; writes [SOURCE-HEALTH.md](SOURCE-HEALTH.md) |

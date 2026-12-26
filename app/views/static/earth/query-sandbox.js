@@ -52,7 +52,7 @@ function show(value, list = 50, depth = 0) {
   if (Array.isArray(value.coordinates) && value.type && value.type !== "Point") return `(${value.type})`;
   if (value.values && value.width && value.height) return `(a grid of ${value.width} x ${value.height})`;
   const out = {};
-  for (const key of Object.keys(value)) if (key !== "_row") out[key] = key === "rows" && value.rows?.length === value.count ? `(${many(value.count)} rows)` : show(value[key], list, depth + 1);
+  for (const key of Object.keys(value)) if (key !== "_row") out[key] = key === "rows" && Array.isArray(value.rows) && value.rows.length === value.count ? `(${many(value.count)} rows)` : show(value[key], list, depth + 1);
   return out;
 }
 /** What the code returned, with its lists shortened until it fits into the answer. */

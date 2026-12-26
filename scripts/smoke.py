@@ -25,10 +25,12 @@ from playwright.sync_api import sync_playwright
 
 OUT = Path(__file__).parent / "out"
 # macOS draws WebGL on the GPU through Metal; a Linux CI runner has no GPU, so SwiftShader renders in software
-# (SMOKE_GPU=software tries that on a Mac).
+# (SMOKE_GPU=software tries that on a Mac). There the drawings' 2D canvases are drawn by the processor too: through
+# SwiftShader each of them would wait behind the globe's own frames, seconds at a time. Every desktop Chrome keeps
+# another site's frames in a process of their own; the headless shell is told to.
 SOFTWARE_GL = not (sys.platform == "darwin" and os.environ.get("SMOKE_GPU") != "software")
 ARGS = (["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
-        if not SOFTWARE_GL else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        if not SOFTWARE_GL else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-accelerated-2d-canvas", "--site-per-process"])
 
 
 # Software rendering starts the globe several times slower: every wait stretches by this factor there
@@ -54,6 +56,9 @@ def stretch_timeouts(scale):
 
 
 def chromium():
+    # A Chromium that Playwright did not download (a Linux box that cannot reach its download host) is named here.
+    if os.environ.get("SMOKE_CHROMIUM"):
+        return os.environ["SMOKE_CHROMIUM"]
     found = glob.glob(os.path.expanduser("~/Library/Caches/ms-playwright/chromium-*/chrome-*/*.app/Contents/MacOS/*"))
     return found[0] if found else None
 
@@ -4679,7 +4684,9 @@ return groups.map(([rows]) => rows.map((row) => row.title).sort());"""
         tell(page, ("remove", {"what": "last_change"}))
         page.wait_for_function("() => window.earth.control.visuals.list().some((one) => one.title === 'India and Japan')", timeout=10000)
         page.wait_for_timeout(600)
-        assert page.evaluate(STATE)["marks"] == ["India and Japan"] and page.evaluate(painted)["blue"] == seen["blue"]
+        # Drawn again from the result, whose aircraft have flown on meanwhile: the same dots, a few pixels apart where they overlap.
+        back = page.evaluate(painted)
+        assert page.evaluate(STATE)["marks"] == ["India and Japan"] and abs(back["blue"] - seen["blue"]) <= seen["blue"] * 0.05, (back, seen)
         # A search inside an earlier result.
         high = sorted(one["properties"]["title"] for one in ROWS["flights"] if one["properties"]["title"] in india and one["properties"]["Barometric altitude (ft)"] > 30000)
         _, drawn = tell(page, ("query_data", {"layer": "flights", "inside_result": in_india["result"], "filters": [{"field": "barometric_altitude_ft", "op": ">", "value": 30000}]}), dots("$1", "High over India"))
@@ -4906,30 +4913,55 @@ def search_finds_places_and_works_one_switch(base, page, ctx):
 
 @check
 def the_prompt_works_without_mcp_tools(base, page, ctx):
-    """An AI app that has nothing but a terminal: it runs the command in the copied prompt, follows the answer, and the
-    marks are on the map. Nothing was installed or set up."""
+    """An AI app that has nothing but a terminal: it runs the command in the copied prompt, follows the answer, opens a job
+    and takes it as far as a drawing, and the marks are on the map. Nothing was installed or set up."""
+    import tempfile
+
+    from fixed_globe import FixedGlobe
+
     def terminal(command):
         job = subprocess.Popen(["/bin/sh", "-c", command], stdout=subprocess.PIPE, text=True)
         while job.poll() is None:
             page.wait_for_timeout(50)  # the page has to go on answering meanwhile
         return json.loads(job.stdout.read())
 
-    page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=40000)
-    page.locator("#connect-button").click()
-    page.wait_for_function("() => window.earth.connect.state === 'ready'")
-    held = terminal(page.evaluate("() => window.earth.connect.prompt").splitlines()[-1])
-    command = next(line for line in held["use_the_tools"].splitlines() if line.startswith("curl"))
-    looked = terminal(command)
-    assert looked["ok"] and looked["calls"][0]["result"]["camera"], looked
-    code = "map.frame(({ctx, project}) => { ctx.fillStyle = 'red'; for (const [lon, lat] of [[2.35, 48.86], [12.5, 41.9]]) { const at = project(lon, lat); if (at.front) ctx.fillRect(at.x - 9, at.y - 9, 18, 18); } });"
-    calls = [{"tool": "run_code", "arguments": {"title": "Two cities", "code": code, "legend": [{"meaning": "Capitals", "color": "red"}]}}]
-    drawn = terminal(re.sub(r'"calls":\[.*\]\}', lambda _: f'"calls":{json.dumps(calls)}}}'.replace("'", "'\\''"), command).replace("request-0001", "request-0002"))
-    assert drawn["ok"], drawn
-    page.locator(".connect-drawing").filter(has_text="Two cities").wait_for(timeout=5000)
-    page.wait_for_timeout(500)
-    page.screenshot(path=str(OUT / "connect-terminal.jpg"), type="jpeg", quality=85)
-    return "a terminal connected with the copied prompt, looked at the map and drew on it"
+    with FixedGlobe(page), tempfile.TemporaryDirectory() as folder:
+        page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        page.evaluate("() => window.earth.earth.flyTo({ lon: 138, lat: 36, range: 2500000, pitch: -90, heading: 0, duration: 0 })")
+        page.locator("#connect-button").click()
+        page.wait_for_function("() => window.earth.connect.state === 'ready'")
+        held = terminal(page.evaluate("() => window.earth.connect.prompt").splitlines()[-1])
+        command = next(line for line in held["use_the_tools"].splitlines() if line.startswith("curl"))
+        looked = terminal(command)
+        assert looked["ok"] and looked["calls"][0]["result"]["camera"], looked
+        connection = re.search(r'"connection":"([^"]+)"', command)[1]
+
+        # As the prompt says: longer text goes in a file sent with -d @file, and each command has its own request_id.
+        def send(number, *calls):
+            path = Path(folder) / f"request-{number}.json"
+            path.write_text(json.dumps({"connection": connection, "request_id": f"request-{number:04}", "calls": [{"tool": tool, "arguments": arguments} for tool, arguments in calls]}))
+            done = terminal(re.sub(r"-d '.*'$", f"-d @{path}", command))
+            assert done["ok"], [one for one in done["calls"] if not one.get("ok")]
+            return done["calls"]
+
+        say = lambda step, record: ("submit", {"step": step, "record": record})
+        send(2, ("open_job", {"asked": "mark where the ground shook near Japan", "parts": [{"kind": "show", "because": "mark where the ground shook", "slots": {
+                 "subject": {"value": "earthquakes", "from": "inferred", "because": "the ground shook"}, "place": {"value": "Japan", "from": "said", "because": "near Japan"},
+                 "limit": {"value": "only where", "from": "said", "because": "where"}}}]}),
+             say("question", {"subject": ["earthquakes"], "place": "Japan", "time": {"last_hours": 168}, "must_show": ["quakes"]}),
+             say("plan", {"tasks": [{"id": "t1", "agent": "hazards", "tool": "run_query", "goal": "Quakes near Japan", "covers": ["quakes"], "done_when": "saved"}]}))
+        (found,) = send(3, ("run_query", {"title": "Quakes near Japan", "code": 'return await q.save(await q.layer("earthquakes", {areas: [{place: "Japan"}], last_hours: 168}), {name: "Quakes near Japan"});'}))
+        result = found["result"]["returned"]
+        code = f"""const rows = await map.rows("{result}");
+map.frame(({{ctx, project, touch}}) => {{ ctx.fillStyle = "red"; for (const row of rows) {{ const at = project(row.lon, row.lat); if (!at.front) continue; ctx.fillRect(at.x - 9, at.y - 9, 18, 18); touch(row, {{x: at.x, y: at.y, radius: 12}}); }} }});"""
+        _, drawn = send(4, say("design", {"id": "d1", "claim": "Quakes near Japan", "form": "own", "shows": [result], "ramp": "heat", "layers": [{"role": "things", "block": "own", "what": "each quake", "result": result}]}),
+                    ("run_code", {"title": "Quakes", "code": code, "legend": [{"meaning": "Quake", "color": "red"}]}))
+        assert drawn["result"].get("measured", {}).get("drawn", {}).get(result, {}).get("drawn"), drawn
+        page.locator(".connect-drawing").filter(has_text="Quakes").wait_for(timeout=5000)
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(OUT / "connect-terminal.jpg"), type="jpeg", quality=85)
+    return "a terminal connected with the copied prompt, looked at the map, opened a job and drew on it"
 
 
 @check
@@ -5238,6 +5270,62 @@ def every_building_block_draws(base, page, ctx):
     left = page.evaluate("() => document.querySelectorAll('.visual-canvas').length")
     assert not wrong and not slow and not left, (wrong, slow, left)
     return f"{len(only) or len(EXAMPLES)} blocks drawn, each at 30 frames a second or more"
+
+
+@check
+def a_drawing_moves_the_view_only_after_a_press_and_shows_ships_and_satellites_as_models(base, page, ctx):
+    """A tour leaves the view where the person has it until they press its button, and then flies. A handle that is dragged
+    keeps the globe still and hears start, move and end. A ship and a satellite of a result stand as their 3D models."""
+    page.goto(f"{base}/?buildings=0&c=35.68,139.69,3000,0,0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.wait_for_function("() => window.earth?.control && window.earth.connect")
+    was = center(page)
+    tour = 'return (await map.tour([{ lon: 2.35, lat: 48.86, height_km: 2000, title: "Paris" }, { lon: 12.5, lat: 41.9, height_km: 2000, title: "Rome" }])).steps;'
+    (made,) = tell(page, ("run_code", {"title": "A tour", "code": tour, "legend": [{"meaning": "Stops of the tour", "color": "#f2c14d"}]}))
+    assert made.get("returned") == 2, made
+    page.wait_for_function("(id) => window.earth.control.visuals.get(id)?.grips?.some(({ id }) => id.endsWith('next'))", arg=made["drawing"], timeout=20000)
+    page.wait_for_timeout(800)
+    assert near(center(page), *was, 5), "drawing a tour moved the view before any press"
+    page.screenshot(path=str(OUT / "tour-before-press.jpg"), type="jpeg", quality=82)
+    left, top, right, bottom = page.evaluate("(id) => window.earth.control.visuals.get(id).grips.find(({ id }) => id.endsWith('next')).box", made["drawing"])
+    page.mouse.click((left + right) / 2, (top + bottom) / 2)
+    page.wait_for_function("() => Math.abs(window.earth.earth.center().lat - 48.86) < 2 && Math.abs(window.earth.earth.center().lon - 2.35) < 2", timeout=20000)
+    page.wait_for_timeout(600)
+    page.screenshot(path=str(OUT / "tour-after-press.jpg"), type="jpeg", quality=82)
+    tell(page, ("remove", {"what": "drawings"}))
+    # A handle of the code's own: dragging it holds the globe still and the code hears every phase.
+    button = """map.frame(({ ctx, width, height, grip }) => {
+  const left = width / 2 - 70, top = height / 2 - 28;
+  ctx.fillStyle = "#f2c14d"; ctx.fillRect(left, top, 140, 56); ctx.fillStyle = "#111"; ctx.font = "600 15px sans-serif"; ctx.fillText("Drag me", left + 36, top + 33);
+  grip("drag", { left, top, width: 140, height: 56 }, ({ phase }) => { if (phase !== "move") console.log(phase); }, "grab");
+});"""
+    (made,) = tell(page, ("run_code", {"title": "A handle", "code": button, "legend": [{"meaning": "A handle", "color": "#f2c14d"}]}))
+    drawing = made["drawing"]
+    page.wait_for_function("(id) => window.earth.control.visuals.get(id)?.grips?.length > 0", arg=drawing, timeout=20000)
+    width, height = page.viewport_size["width"], page.viewport_size["height"]
+    was = center(page)
+    page.mouse.move(width / 2, height / 2)
+    page.mouse.down()
+    for step in range(1, 8):
+        page.mouse.move(width / 2 + step * 25, height / 2 + step * 12)
+        page.wait_for_timeout(60)
+    page.mouse.up()
+    page.wait_for_timeout(800)
+    assert near(center(page), *was, 5), "dragging a handle moved the globe"
+    logs = page.evaluate("(id) => window.earth.control.visuals.get(id).logs", drawing)
+    assert logs[:2] == ["start", "end"] and "press" not in logs, logs
+    tell(page, ("remove", {"what": "drawings"}))
+    # Far enough back to see the satellite, 420 km up, beside the ship.
+    page.evaluate("() => window.earth.earth.flyTo({ lon: 2.4, lat: 48.9, range: 1800000, pitch: -25, heading: 0, duration: 0 })")
+    rows = """return await q.save([{ title: "Ever Given", lon: 2.6, lat: 49.2, mmsi: 353136000, ship_type: "Cargo", course: 40 }, { title: "ISS (ZARYA)", lon: 2.2, lat: 48.6, height: 420000, norad_id: 25544 }], { name: "A ship and a satellite" });"""
+    (saved,) = tell(page, ("run_query", {"title": "Models", "code": rows}))
+    (shown,) = tell(page, ("run_code", {"title": "Models", "code": f'await map.model("{saved["returned"]}"); return 2;', "legend": [{"meaning": "A ship and a satellite", "color": "#f2c14d"}]}))
+    assert shown.get("returned") == 2 and "failed" not in shown, shown
+    page.wait_for_function("(id) => [...window.earth.control.visuals.get(id).things.values()].reduce((n, one) => n + (one.models?.length ?? 0), 0) === 2", arg=shown["drawing"], timeout=30000)
+    page.wait_for_timeout(2500)
+    page.screenshot(path=str(OUT / "models-ship-satellite.jpg"), type="jpeg", quality=82)
+    tell(page, ("remove", {"what": "drawings"}))
+    return "a tour flew only after its button was pressed; a dragged handle held the globe; a ship and a satellite stood as models"
 
 
 @check

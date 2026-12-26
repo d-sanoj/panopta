@@ -411,6 +411,14 @@ function paint(data) {
   } catch (error) { failed(error); }
 }
 
+/**
+ * Say that the map itself now reads the canvas back. That waits for the graphics card, which a busy globe or a computer
+ * without one can hold up for seconds; the page then does not take the silence for an endless loop in the app's code.
+ */
+function reading() { send({ type: "reading" }); }
+/** The reading back is over: the app's own code runs again, under the usual watch. */
+function heard() { send({ type: "pong" }); }
+
 /** Wait until what was drawn is really on the canvas: reading one spot of a small copy makes the browser finish it. */
 function flush() { probe ??= new OffscreenCanvas(17, 17).getContext("2d", { willReadFrequently: true }); probe.drawImage(canvas, 0, 0, 1, 1); probe.getImageData(0, 0, 1, 1); }
 
@@ -438,10 +446,10 @@ function measure({ now, around, turn, results }) {
   try {
     paint(now);
     hidden = labels;
-    if (context) { try { part = painted(); } catch { part = null; } }
+    if (context) { reading(); try { part = painted(); } catch { part = null; } heard(); }
     for (const one of around) paint(one);
     counting = null;
-    if (context) for (const one of turn) { const from = performance.now(); paint(one); flush(); times.push(performance.now() - from); }
+    if (context) for (const one of turn) { const from = performance.now(); paint(one); reading(); flush(); heard(); times.push(performance.now() - from); }
   } finally { counting = null; paint(now); }
   const add = (rows) => { for (const row of rows ?? []) if (row?.card) cards.add(row.card); };
   for (const card of cardsOnGlobe()) cards.add(card);
@@ -455,7 +463,7 @@ function measure({ now, around, turn, results }) {
 function frame(data) {
   paint(data);
   let part = null;
-  if (painters.length && data.measure) { try { part = painted(); } catch { part = null; } }
+  if (painters.length && data.measure) { reading(); try { part = painted(); } catch { part = null; } }
   const ask = [...missing.values()], held = grips.map(({ id, box, cursor }) => ({ id, box, cursor })), words = JSON.stringify(held);
   missing.clear();
   send({ type: "drawn", part, ask, ...(words !== gripsSaid ? { grips: held } : {}) });
@@ -474,12 +482,12 @@ self.addEventListener("message", async (event) => {
   } else if (data.type === "frame") frame(data);
   else if (data.type === "snapshot") {
     let image = null;
-    if (context) { paint(data); try { const copy = new OffscreenCanvas(canvas.width, canvas.height); copy.getContext("2d").drawImage(canvas, 0, 0); image = copy.transferToImageBitmap(); } catch { /* nothing on it yet */ } }
+    if (context) { paint(data); reading(); try { const copy = new OffscreenCanvas(canvas.width, canvas.height); copy.getContext("2d").drawImage(canvas, 0, 0); image = copy.transferToImageBitmap(); } catch { /* nothing on it yet */ } }
     send({ type: "snapshot", image }, image ? [image] : []);
   }
   else if (data.type === "pick") {
     let found = {};
-    try { found = { ...touched(data.x, data.y), ink: inked(data.x, data.y), chosen: touchable.length > 0 }; } catch { /* nothing there */ }
+    try { reading(); found = { ...touched(data.x, data.y), ink: inked(data.x, data.y), chosen: touchable.length > 0 }; } catch { /* nothing there */ }
     send({ type: "picked", id: data.id, found });
   } else if (data.type === "ping") send({ type: "pong" });
   else if (data.type === "heights") {
