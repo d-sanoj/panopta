@@ -4707,6 +4707,8 @@ return groups.map(([rows]) => rows.map((row) => row.title).sort());"""
     painted = """() => { const canvas = document.querySelector(".visual-canvas"), copy = new OffscreenCanvas(canvas.width, canvas.height), ctx = copy.getContext("2d"); ctx.drawImage(canvas, 0, 0);
       const { data } = ctx.getImageData(0, 0, copy.width, copy.height), seen = { green: 0, blue: 0 };
       for (let i = 0; i < data.length; i += 4) { if (data[i + 3] < 250) continue; if (data[i] === 46 && data[i + 1] === 204) seen.green++; if (data[i] === 59 && data[i + 1] === 130) seen.blue++; } return seen; }"""
+    # A drawing is listed as soon as it is asked for. On a slow computer it is painted seconds later.
+    on_canvas = f"() => {{ if (!document.querySelector('.visual-canvas')) return false; const {{ green, blue }} = ({painted})(); return green > 500 && blue > 100; }}"
     with FixedGlobe(page) as fixed:
         page.goto(f"{base}/?buildings=0&c=28,105,2,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
@@ -4720,6 +4722,7 @@ return groups.map(([rows]) => rows.map((row) => row.title).sort());"""
         in_india, in_japan, drawn = tell(page, one("India"), one("Japan"), ("run_code", {"title": "India and Japan", "code": code, "legend": legend}))
         state = page.evaluate(STATE)
         assert drawn["returned"] == [india, japan] and not state["on"] and not state["peak"], (drawn, state["peak"])
+        page.wait_for_function(on_canvas, timeout=10000)
         page.wait_for_timeout(600)
         page.screenshot(path=str(OUT / "two-countries.jpg"), type="jpeg", quality=85)
         seen = page.evaluate(painted)
@@ -4730,6 +4733,7 @@ return groups.map(([rows]) => rows.map((row) => row.title).sort());"""
         assert page.evaluate(STATE)["marks"] == ["India alone"] and page.evaluate(painted)["blue"] == 0
         tell(page, ("remove", {"what": "last_change"}))
         page.wait_for_function("() => window.earth.control.visuals.list().some((one) => one.title === 'India and Japan')", timeout=10000)
+        page.wait_for_function(on_canvas, timeout=10000)
         page.wait_for_timeout(600)
         # Drawn again from the result, whose aircraft have flown on meanwhile: the same dots, a few pixels apart where they overlap.
         back = page.evaluate(painted)
