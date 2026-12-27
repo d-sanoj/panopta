@@ -1,13 +1,13 @@
-# Every push and pull request to main: lint, the Python and browser-module unit tests (no network: upstreams
-# are mocked), a core set of end-to-end checks in headless Chromium against a live server, and a Docker build
-# that must report healthy. release.yml runs this same workflow before it publishes anything.
+# Every push to main and duetedits_feature, and every pull request to them. Nothing here needs a key. release.yml runs this
+# same workflow before it publishes anything. Known vulnerabilities are not looked for here: security.yml does, and mails
+# them instead of failing.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, duetedits_feature]
   pull_request:
-    branches: [main]
+    branches: [main, duetedits_feature]
   workflow_dispatch:
   workflow_call:
 
@@ -20,9 +20,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PYTHON_VERSION: "3.13"
   NODE_VERSION: "24"
   RUFF_VERSION: "0.17.7"
+  ZIZMOR_VERSION: "1.33.1"
   PLAYWRIGHT_VERSION: "1.58.0"
 
 jobs:
@@ -32,35 +32,80 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version: "3.13"
       - name: Ruff (rules in pyproject.toml)
         run: uvx "ruff@${RUFF_VERSION}" check --output-format github app tests scripts
       - name: Lock file matches pyproject.toml
+        if: always()
         run: uv lock --check
-      - name: Workflow files
+      - name: Workflow files are valid
+        if: always()
         run: uvx --from actionlint-py actionlint -color
+      - name: Workflow files are safe
+        if: always()
+        run: uvx "zizmor@${ZIZMOR_VERSION}" --no-online-audits --min-severity medium .github
 
-  python:
-    name: Python tests
+  generated:
+    name: Translations and generated files
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Every language has every word of the interface
+        run: uv run --no-project python scripts/extract_strings.py --check
+      - name: The list of controls is up to date
+        if: always()
+        run: node scripts/controls_report.mjs
+      - name: What the scripts write is what is committed
+        if: always()
+        run: |
+          git diff --stat --exit-code || {
+            echo "::error::Run scripts/extract_strings.py and scripts/controls_report.mjs, and commit what they change."
+            exit 1
+          }
+
+  python:
+    name: Python tests (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]  # the one the Docker image runs, and the next
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python }}
       - name: Install
         run: uv sync --locked
       - name: The app imports
         run: uv run python -c "import app.main"
-      - name: Unit tests with coverage
-        run: uv run --with pytest-cov pytest -q --cov=app --cov-report=xml --cov-report=term:skip-covered
+      - name: Unit tests, no network, at least 85% of the code run
+        run: >-
+          uv run --with pytest-xdist --with pytest-cov pytest -q -n auto --durations=10
+          --cov=app --cov-report=xml --cov-report=term:skip-covered --cov-fail-under=85
       - name: Coverage report
-        if: always()
+        if: always() && matrix.python == '3.13'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-xml
@@ -72,60 +117,66 @@ jobs:
     name: Browser modules
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # The speed tests are written for a desktop computer; a shared one is allowed four times as long.
+      TEST_SLOWER: "4"
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Every module parses
         run: |
           status=0
-          for f in app/views/static/earth/*.js; do node --check "$f" || status=1; done
+          while IFS= read -r file; do node --check "$file" || status=1; done < <(find app/views/static/earth scripts tests/js -name '*.js' -o -name '*.mjs')
           exit "$status"
       - name: Unit tests (Cesium and scene.js stubbed)
-        run: node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'
+        run: node --import ./tests/js/setup.mjs --experimental-test-coverage --test-coverage-include='app/views/static/earth/**' --test 'tests/js/*.test.mjs'
+
+  mcp:
+    name: MCP connection
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/serve
+      - name: A real client connects over stdio and over HTTP
+        run: uv run python scripts/mcp_check.py http://127.0.0.1:4173
+      - name: Server log
+        if: failure()
+        run: tail -n 200 server.log
 
   smoke:
-    name: End-to-end (core)
+    name: Browser checks (${{ matrix.part }} of 6)
     needs: [python, js]
     # Playwright 1.58 installs Chromium's system libraries only on Ubuntu 24.04 and older (not 26.04).
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      # Checks that rely on this server and its bundled data, not on third-party services being up.
-      # The full suite runs nightly (nightly-smoke.yml).
-      CORE_CHECKS: >-
-        page_loads places_api landmark_search sky_api share_current_view shortcuts world_clock languages
-        interface_language keys_panel search_finds_places star_button geo_import ais_replay boot_sequence
-        annotation_shapes google_3d_tiles_budget device_budget what_an_app_adds_comes_off_again
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
         with:
-          enable-cache: true
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install
-        run: uv sync --locked
-      - name: Install Chromium
-        run: uv run --with "playwright==${PLAYWRIGHT_VERSION}" playwright install --with-deps chromium
-      - name: Start the server (no keys, like a fresh install)
-        run: |
-          nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 4173 > server.log 2>&1 &
-          for _ in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:4173/healthz > /dev/null; then echo "server up"; exit 0; fi
-            sleep 1
-          done
-          cat server.log
-          exit 1
-      - name: Smoke checks
-        run: |
-          # shellcheck disable=SC2086 # CORE_CHECKS is a space-separated list: word splitting is intended
-          uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173 --only $CORE_CHECKS
+          persist-credentials: false
+      - uses: ./.github/actions/serve
+        with:
+          playwright: ${{ env.PLAYWRIGHT_VERSION }}
+      - name: The core checks (CORE in scripts/smoke.py)
+        env:
+          PART: ${{ matrix.part }}
+        # Some of them load a picture or a tile from outside, so one that fails is tried once more.
+        run: uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173 --core --shard "${PART}/6" --retry 1
       - name: Screenshots and server log
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: smoke-core-output
+          name: browser-checks-${{ matrix.part }}
           path: |
             scripts/out/
             server.log
@@ -137,6 +188,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@v4
       - name: Build
         uses: docker/build-push-action@v7
@@ -146,16 +199,21 @@ jobs:
           tags: panopta:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: The container becomes healthy
+      - name: The container becomes healthy and serves the globe
         run: |
           docker run -d --name panopta -p 127.0.0.1:4173:4173 panopta:ci
           for _ in $(seq 1 45); do
             health=$(docker inspect --format '{{.State.Health.Status}}' panopta)
-            if [ "$health" = "healthy" ] && curl -fsS http://127.0.0.1:4173/healthz; then echo; exit 0; fi
+            if [ "$health" = "healthy" ] && curl -fsS http://127.0.0.1:4173/healthz && curl -fsS -o /dev/null http://127.0.0.1:4173/; then echo; exit 0; fi
             sleep 2
           done
           docker logs panopta
           exit 1
+      - name: It runs without administrator rights and holds nothing private
+        run: |
+          test "$(docker exec panopta id -u)" != 0
+          docker exec panopta sh -c 'for name in .env .git .mcp.json tests; do test ! -e "/srv/$name" || { echo "$name is in the image"; exit 1; }; done'
+          docker image inspect panopta:ci --format 'Size: {{.Size}} bytes' >> "$GITHUB_STEP_SUMMARY"
       - name: Stop the container
         if: always()
         run: docker rm -f panopta || true

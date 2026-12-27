@@ -6,6 +6,9 @@ __pycache__/
 .env
 .cache/
 scripts/out/
+.coverage
+coverage.xml
+server.log
 
 # Your own Data Library entries (MAP_LIBRARY_DIR)
 /library/
