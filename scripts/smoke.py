@@ -3479,8 +3479,9 @@ def boot_sequence(base, page, ctx):
     assert stages == ["settings", "engine", "layers", "view", "ready", "done"], log
     assert [e["now"] for e in log] == ["0", "1", "2", "3", "4", "5"] and log[-1]["progress"] == "1", log
     # It opens finished: the opening imagery was loaded when the loading screen went. (Read at that moment:
-    # right after, the opening camera move may already be asking for new tiles.)
-    assert log[-1]["tiles"] is True, ("the loading screen lifted before the view was drawn", log[-1])
+    # right after, the opening camera move may already be asking for new tiles.) It never waits longer than twelve seconds
+    # for that (main.js), and without a graphics card those can run out: then it has to have waited them all.
+    assert log[-1]["tiles"] is True or (SOFTWARE_GL and timings["ready"] >= 11900), ("the loading screen lifted before the view was drawn", log[-1])
     assert all(k in timings for k in ("settings", "engine", "layers", "view", "ready", "total")), timings
     home = page.get_by_role("link", name="Panopta home")
     assert home.inner_text() == "" and home.get_attribute("href") == "/"
