@@ -4,6 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isolatedWorkers, STOPPED_OUTSIDE } from "../../app/views/static/earth/isolated-worker.js";
 
+performance.real?.(); // these tests wait for real timers (see setup.mjs)
+
 function browser({ answers = true } = {}) {
   const listeners = new Set(), made = [], frames = [];
   const page = {
