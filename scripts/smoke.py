@@ -486,8 +486,9 @@ def dots(result, title, color="orange", **more):
     return "run_code", {"title": title, "code": DOTS % (result, color), "legend": [{"meaning": title, "color": color, "result": result}], **more}
 
 
+# Between two slow frames a flying camera stands still too, so on a slow computer it has to rest for longer.
 STILL = """() => { const c = window.earth.earth.viewer.camera.positionWC, now = [c.x, c.y, c.z].map(Math.round).join(), t = performance.now();
-  if (window.stillAt !== now) { window.stillAt = now; window.stillSince = t; return false; } return t - window.stillSince > 500; }"""
+  if (window.stillAt !== now) { window.stillAt = now; window.stillSince = t; return false; } return t - window.stillSince > REST; }""".replace("REST", str(500 * TIMEOUT_SCALE))
 
 
 class Keyless:
@@ -5521,7 +5522,7 @@ def the_strongest_two_are_marked(base, page, ctx):
         assert page.evaluate(IN_VIEW, places) == [False, False]
         entries.nth(2).focus()
         page.keyboard.press("Enter")
-        page.wait_for_timeout(500)
+        page.wait_for_function(f"(places) => ({IN_VIEW})(places).every(Boolean)", arg=places, timeout=15000)
         still(page)
         assert page.evaluate(IN_VIEW, places) == [True, True]
         page.screenshot(path=str(OUT / "fly-to-drawing.jpg"), type="jpeg", quality=88)
