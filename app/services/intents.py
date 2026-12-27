@@ -69,9 +69,34 @@ def check(intent):
     return wrong
 
 
+ACTS, LOOKS = {"control", "follow", "refine"}, {"find", "show", "compare", "relate", "explain"}
+
+
+def _side(kind):
+    return "changes the map" if kind in ACTS else "looks something up" if kind in LOOKS else "says that Panopta has nothing"
+
+
+def doubts(intent, two_ways):
+    """Two readings that would give different answers, with nothing that settles it: rows for the app, and a question that is
+    ready to be asked. `two_ways`: what a word could mean (meanings.two_ways), or None. The app settles it with the
+    person's own words or what is on their map, or it asks; Panopta never picks."""
+    if intent.ask or intent.settled:
+        return [], None
+    how = "If their words or their map decide it, say so in settled; otherwise ask the person with ask."
+    seen = any(part.slots["subject"].source == "seen" for part in intent.parts if "subject" in part.slots)
+    if two_ways and not seen and {part.kind for part in intent.parts} - {"refine", "outside"}:
+        means = [one["means"] for one in two_ways["means"]]
+        listed = f"{', '.join(means[:-1])} or {means[-1]}"
+        return [("intent.two_ways", "subject", f'"{two_ways["word"]}" could mean {listed}, and nothing else in the request says which. {how}')], f"Do you mean {listed}?"
+    first = intent.parts[0].kind
+    if intent.second_choice and _side(intent.second_choice) != _side(first):
+        return [("intent.two_ways", "second_choice", f"You read it as {first}, which {_side(first)}, and also as {intent.second_choice}, which {_side(intent.second_choice)}. {how}")], None
+    return [], None
+
+
 def told(intent):
     """What was not said but worked out, for the answer to mention."""
-    return [f"{name.replace('_', ' ')}: {', '.join(slot.values)}" for part in intent.parts for name, slot in part.slots.items() if slot.source in ("inferred", "assumed")]
+    return [*([f"read this way because: {intent.settled}"] if intent.settled else []), *(f"{name.replace('_', ' ')}: {', '.join(slot.values)}" for part in intent.parts for name, slot in part.slots.items() if slot.source in ("inferred", "assumed"))]
 
 
 def guide():

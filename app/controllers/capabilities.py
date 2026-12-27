@@ -92,6 +92,10 @@ async def run_capability(request: Request, name: str, arguments: dict[str, Any],
 
 # --- Controlling one open map ----------------------------------------------------------------------------
 
+class Opened(ClosedModel):
+    before: Annotated[str, Field(max_length=64)] | None = None  # the key of this page's last sharing, to go on with its jobs
+
+
 class SessionKey(ClosedModel):
     session: Annotated[str, Field(max_length=64)]
 
@@ -153,10 +157,10 @@ def _page(request):
 
 
 @router.post("/live/open", summary="Start sharing control of this map and get a code to read out")
-async def open_live(request: Request) -> dict:
+async def open_live(request: Request, body: Opened | None = None) -> dict:
     _page(request)
     try:
-        return LIVE.open()
+        return LIVE.open(body.before if body else None)
     except CapabilityError as error:
         raise refuse(error) from error
 

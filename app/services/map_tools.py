@@ -34,7 +34,7 @@ _AREA = _object({
 
 _RULE = {
     "field": _TEXT, "op": {**_TEXT, "enum": ["=", "!=", ">", ">=", "<", "<=", "contains", "starts", "in", "between", "exists", "missing"]},
-    "value": {"description": "A number, text or true/false; a list for in and between."}, "unit": {**_TEXT, "description": "The unit of value, when it is not the field's own."},
+    "value": {"description": "A number, text or true/false; a list for in and between. For a time a moment such as 2026-12-26T18:00Z, or \"now\"."}, "unit": {**_TEXT, "description": "The unit of value, when it is not the field's own."},
 }
 _FILTER = _object({**_RULE, "any": _list(_object(_RULE, ["field", "op"]), description="Instead of field and op: at least one of these holds.")})
 
@@ -52,11 +52,12 @@ TOOLS = {
                                                   "slots": _object({name: _SLOT for name in ("subject", "place", "time", "limit", "refers_to")}, description="What they said about each. A list where there are several, such as both places of a comparison. "
                                                                    "refers_to is an earlier job, for a change or a follow-up.")}, ["kind", "because"]), description="One, or up to four when they ask for several things."),
                           "second_choice": {**_TEXT, "description": "The other kind it could be, if any."},
-                          "ask": {**_TEXT, "description": "One short question for the person, only when two readings would give different answers and nothing they said or see settles it."}}, ["asked", "parts"]), False),
+                          "ask": {**_TEXT, "description": "One short question for the person, only when two readings would give different answers and nothing they said or see settles it."},
+                          "settled": {**_TEXT, "description": "When a request can be read in two ways: what decides it, from their words, the talk before it or their map. The answer tells it."}}, ["asked", "parts"]), False),
     "submit": ("Hand in the record of a step. It is checked, and the next step opens when it holds; otherwise problems say what to change.",
                _object({"step": {**_TEXT, "enum": ["question", "plan", "design", "review", "answer"]}, "record": {"type": "object", "additionalProperties": True, "description": "As how_to_work shows it for that step."}}, ["step", "record"]), False),
-    "pad": ("The job's scratchpad: every record, query, drawing and result profile as a file. list; read path; write path text; edit path edits; copy path to edits; diff path to; promote path (which older drawing to run again).",
-            _object({"action": {**_TEXT, "enum": ["list", "read", "write", "copy", "edit", "diff", "promote"]}, "path": {**_TEXT, "description": "Such as queries/q1.js, code/d1.v2.js or notes/idea.md."}, "to": _TEXT, "text": _TEXT, "edits": _EDITS}, ["action"]), False),
+    "pad": ("The job's scratchpad: every record, query, drawing and result profile as a file. list; read path (lines: only its first ones); write path text; edit path edits; copy path to edits; diff path to; run path (a query or a drawing); promote path (put an older version of a drawing back on the map). Each agent reads and writes only the files of its own work.",
+            _object({"action": {**_TEXT, "enum": ["list", "read", "write", "copy", "edit", "diff", "run", "promote"]}, "path": {**_TEXT, "description": "Such as queries/q1.js, code/d1.v2.js or notes/idea.md."}, "to": _TEXT, "text": _TEXT, "edits": _EDITS, "lines": {"type": "integer"}, "task": _TASK}, ["action"]), False),
     "look_at_map": ("What is on the map now: the camera, layers that are on, results and drawings with their ids (and why one stopped), the selected thing, the pointer and what is followed.",
                     _object({}), False),
     "find_capability": ("Search everything Panopta has, by meaning: about 400 data layers, every button, switch and setting, well-known places, and every action (weather, routes, satellite passes, "
@@ -93,14 +94,15 @@ TOOLS = {
     "read_rows": ("More rows or fields of a result.", _object({"result": _TEXT, "first_row": {"type": "integer", "description": "Counted from 1: the third thing is 3."}, "count": {"type": "integer"}, "fields": _list(_TEXT)}, ["result"]), False),
     "run_code": ("Show something on the map with JavaScript you write yourself. This is the only way answers are drawn: Panopta has no ready-made markers, colors or styles, so you decide every pixel. "
                  "The code runs in a sandbox with a canvas over the whole map, real 3D geometry on the globe, every row of your results, live positions and the pointer. It has no network, page, keys or files. "
-                 "how_to_work says what it can call and what makes a visual good. Things you pass to touch open their detail card when clicked. The camera stays where it is. Returns a drawing id, what the code returned and logged, and how much it drew, or the error with its line.",
+                 "how_to_work says what it can call and what makes a visual good. Things you pass to touch open their detail card when clicked. The camera stays where it is, unless the person would see nothing of the drawing: then the map flies there, once. Returns a drawing id, what the code returned and logged, and how much it drew, or the error with its line.",
                  _object({"title": {**_TEXT, "description": "What the person sees, in a few words."},
                           "code": {**_TEXT, "description": "The body of an async function that is given map and console. It may use await and return a value."},
                           "legend": _list(_object({"meaning": {**_TEXT, "description": "What this color or shape stands for."}, "color": {**_TEXT, "description": "The CSS color your code uses for it."},
                                                    "result": {**_TEXT, "description": "The result it shows. Its things are listed for the keyboard and screen readers, when they are few."}}, ["meaning"]),
                                           description="Listed beside the map and read out to people who cannot see it."),
                           "file": _FILE, "edits": _EDITS, "design": {**_TEXT, "description": "The id of the design this draws, the latest one when left out. A new version takes the place of the last."},
-                          "replace": {**_TEXT, "description": "Another drawing id this takes the place of. It goes only when the new one works."}}, ["title", "legend"]), True),
+                          "replace": {**_TEXT, "description": "Another drawing id this takes the place of. It goes only when the new one works."},
+                          "keep_view": {**_YES, "description": "True only when the person said that their view must stay where it is."}}, ["title", "legend"]), True),
     "take_picture": ("A picture of the map as the person sees it now, with your drawings, so that you can judge them. With Panopta's MCP tools use see_globe instead, which shows it to you at once.", _object({}), False),
     "move_camera": ("Take the person somewhere else, when they ask to go, zoom, look closer or see a place: to a place, to things of a result, to a spot, or a motion.",
                     _object({"place": _TEXT, "view": {**_TEXT, "enum": ["overview", "city", "street"], "description": "How close to come to the place."},
@@ -247,7 +249,7 @@ Nothing else works before it. Copy what the person wrote into asked and choose t
 {intents.guide()}
 - People are vague, and mean more than they say. "Show me flights from India to Japan" wants the ways to fly there, the aircraft flying them now, the airports and the airlines. So answer short requests completely: open_job says what a complete answer holds.
 - because is their own words, copied. If you cannot quote anything for a kind, it is the wrong kind.
-- What you add yourself is inferred or assumed, and the answer says so. Take the likely reading and go on. Ask one short question only when two readings would give different answers and nothing they said or see on the map settles it.
+- What you add yourself is inferred or assumed, and the answer says so. Take the likely reading and go on. When two readings would give different answers ("show me the stations": trains, weather, radio?), what they said before or see on the map settles it (settled), or you ask one short question (ask). Panopta holds a job back when a word has several meanings and neither is given.
 - An indirect request is still a request: "is it safe to breathe outside" asks for air quality. open_job names the layers that fit by meaning.
 - Several wishes in one message are several parts. "And in Chile?", "only the big ones", "make it blue" change an earlier job: refine.
 Example: open_job {{"asked": "show me flights from india to japan", "parts": [{{"kind": "show", "because": "show me", "slots": {{"subject": {{"value": "flights", "from": "said", "because": "flights"}}, "place": {{"value": ["India", "Japan"], "from": "said", "because": "from india to japan"}}, "time": {{"value": "now", "from": "assumed"}}}}}}]}}
@@ -269,7 +271,7 @@ Do small things yourself, such as one switch, a camera move or a single query. I
 4. Showing things
 - What is seen is always code the visuals specialist or you write, made for this request. There are no ready-made markers or styles: building blocks give shape and motion, and the look is yours.
 - set_layer only switches Panopta's own layers, for a person who asks for a whole layer. It is not a way to show an answer.
-- The camera belongs to the person. "Show", "mark", "highlight" and "find" change the map, not their view. Move it when they ask to go, zoom, look at or follow something. When what you made lies outside their view, say where it is and offer to take them.
+- The camera belongs to the person. "Show", "mark", "highlight" and "find" change the map, so never call move_camera for them. When nothing of a drawing would be in view, the map flies there by itself, once a job, and run_code says so; keep_view stops that for a person who wants to stay. When only a part is in view, say where the rest is and that "Fly there" beside its name in the MCP card on the map takes them. Move the camera yourself when they ask to go, zoom, look at or follow something.
 - Leave what they already have on the map alone unless they ask to replace or remove it. "Only" means the rest should go.
 
 5. Being right
@@ -392,4 +394,8 @@ def by_terminal(base, connection):
             f"""-d '{{"connection":"{connection}","request_id":"request-0001","calls":[{{"tool":"look_at_map","arguments":{{}}}}]}}'\n"""
             "Code and other long text goes in a JSON file you write to a temporary folder and send with -d @file. The answer says what each call really did, and why one failed. "
             "still_working means it needs longer: send the same request_id again, nothing runs twice. "
+            "Two more fields go beside calls: \"role\" says who is asking (lead when left out; take_picture and run_code need \"visuals\" or \"critic\"), and \"job\" names the job when several are open.\n"
+            f"take_picture gives a picture id. Fetch it and look at it: curl -s -X POST {base}/api/v1/live/see -H 'Content-Type: application/json' "
+            f"""-d '{{"connection":"{connection}","picture":"PICTURE_ID"}}' -o picture.jpg \n"""
+            "Where a brief says control_globe, it means the first command; see_globe means take_picture and then the second.\n"
             f"Where how_to_work says get_specialist, run: curl -s {base}/api/v1/live/specialists/ID. Give each sub-agent these lines too.  Now tell the person you are connected and ask what they would like, unless they already said.")

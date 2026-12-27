@@ -25,7 +25,7 @@ class Map:
     def __init__(self):
         self.sent, self.profiles, self.drawn, self.pictures = [], {"r1": ROUTES}, 0, 0
         self.measured = {"drawn": {"r1": {"rows": 6, "drawn": 6}}, "labels": {"asked": 2, "hidden": []}, "fps": 60, "contrast": [{"color": "gold", "ratio": 6}]}
-        self.failing, self.wrong = set(), None
+        self.failing, self.wrong, self.flight = set(), None, {"stayed": "following"}
 
     async def send(self, calls):
         self.sent.append(copy.deepcopy(calls))
@@ -45,6 +45,10 @@ class Map:
             return {"tool": tool, "ok": True, "result": {"picture": f"p{self.pictures}"}}
         if tool == "measure":
             return {"tool": tool, "ok": True, "result": self.measured}
+        if tool == "go_to_drawing":
+            if self.flight.get("went"):
+                self.measured = {**self.measured, "in_view": 1.0}
+            return {"tool": tool, "ok": True, "result": self.flight}
         if tool == "trace":
             return {"tool": tool, "ok": True, "result": {"wrong": [self.wrong] * len(given["numbers"])}}
         return {"tool": tool, "ok": True, "result": {}}
@@ -286,6 +290,72 @@ async def test_a_change_keeps_what_was_found(desk):
     assert "code/d1.v2.js" in desk.job.files and "code/d1.v2.js" not in first.files
 
 
+async def test_a_drawing_out_of_view_is_not_called_seen(desk):
+    desk.map.measured = {**desk.map.measured, "in_view": 0.0}
+    made = await drawn(desk)
+    assert "Nothing of this drawing is in the person's view" in made["result"]["measured"]["not_in_view"]
+    assert "without it" in made["result"]["measured"]["not_in_view"]
+    desk.map.measured = {**desk.map.measured, "in_view": 0.4}
+    again = await desk.one("run_code", {"title": "Flights", "code": "again()", "legend": []}, role="visuals")
+    assert "shows the part that is" in again["result"]["measured"]["not_in_view"]
+    desk.job.step = "answer"
+    assert "Fly there" in (await desk.step("answer", {"text": "Here they are."}))["result"]["tell_the_person"]["where_it_is"]
+    desk.job.measured["in_view"] = 0.9
+    assert "where_it_is" not in (await desk.step("answer", {"text": "Here they are."}))["result"]["tell_the_person"]
+
+
+async def test_a_drawing_nobody_sees_is_flown_to_once(desk):
+    unseen = {**desk.map.measured, "in_view": 0.0}
+    desk.map.measured, desk.map.flight = unseen, {"went": True}
+    made = (await drawn(desk))["result"]
+    assert "flew there" in made["camera"] and made["measured"]["in_view"] == 1 and "not_in_view" not in made["measured"]
+    assert desk.map.tools[-3:] == ["measure", "go_to_drawing", "measure"]  # judged by what the person sees now
+    desk.map.measured = unseen  # they looked elsewhere since, and are left there
+    again = await desk.one("run_code", {"title": "Flights", "code": "again()", "legend": []}, role="visuals")
+    assert "camera" not in again["result"] and desk.map.tools.count("go_to_drawing") == 1
+
+
+async def test_the_view_stays_when_it_should(desk):
+    desk.map.flight = {"went": True}
+    desk.map.measured = {**desk.map.measured, "in_view": 0.1}
+    assert "camera" not in (await drawn(desk))["result"]  # a part of it is seen
+    desk.map.measured = {**desk.map.measured, "in_view": 0.0}
+    kept = await desk.one("run_code", {"title": "Flights", "code": "again()", "legend": [], "keep_view": True}, role="visuals")
+    assert "not_in_view" in kept["result"]["measured"] and "go_to_drawing" not in desk.map.tools
+    assert not any("keep_view" in call["arguments"] for calls in desk.map.sent for call in calls)
+    desk.job.step, first = "done", desk.job
+    change = {"asked": "make it blue", "parts": [{"kind": "refine", "because": "make it blue", "slots": {"refers_to": {"value": first.id, "from": "seen"}}}]}
+    await desk(("open_job", change), ("run_code", {"title": "Flights", "code": "blue()", "legend": []}))
+    assert "go_to_drawing" not in desk.map.tools
+
+
+async def test_two_things_that_belong_together_are_two_subjects():
+    desk = Desk()
+    words = "which nuclear power plants are close to recent earthquakes"
+    opened = await desk(("open_job", {"asked": words, "parts": [{"kind": "relate", "because": words, "slots": {"subject": {"value": ["nuclear power plants", "earthquakes"], "from": "said", "because": words}}}]}))
+    whole = opened["calls"][0]["result"]["a_complete_answer"]
+    assert whole["for_subject"] == ["power-plants", "earthquakes"] and [one["id"] for one in whole["always"]] == ["plants", "quakes", "pairs", "closest"]
+
+
+async def test_the_review_may_name_the_drawing_by_the_id_the_map_gave_it(desk):
+    made = await drawn(desk)
+    await desk.one("take_picture", role="critic")
+    assert made["result"]["version"] == "d1.v1" and next(iter(desk.job.drawings.values()))["drawing"] == "d1"
+    assert (await desk.step("review", {"drawing": "d1", "picture": "p1", "must_show": {"ways": True}, "verdict": "pass"}, role="critic"))["ok"]
+
+
+async def test_a_change_says_to_make_it_first(desk):
+    await drawn(desk)
+    await desk.one("take_picture", role="critic")
+    assert (await desk.step("review", {"drawing": "d1.v1", "picture": "p1", "must_show": {"ways": True}, "verdict": "pass"}, role="critic"))["ok"]
+    assert (await desk.step("answer", {"text": "Here they are."}))["ok"]
+    change = {"asked": "make it blue", "parts": [{"kind": "refine", "because": "make it blue", "slots": {"refers_to": {"value": desk.job.id, "from": "seen"}}}]}
+    opened = await desk(("open_job", change))
+    assert opened["calls"][0]["result"]["next"].startswith("Make the change first") and opened["job"]["next"].startswith("Make the change first")
+    await desk.one("run_code", {"title": "Flights", "code": "blue()", "legend": []}, role="visuals")
+    assert "take_picture" in desk.job.next()
+
+
 async def test_nothing_to_change_yet(desk):
     change = {"asked": "make it blue", "parts": [{"kind": "refine", "because": "make it blue", "slots": {"refers_to": {"value": "it", "from": "seen"}}}]}
     assert "no earlier job" in (await desk.one("open_job", change))["error"]
@@ -298,10 +368,11 @@ async def test_the_scratchpad(desk):
     assert (await desk.one("pad", {"action": "copy", "path": "code/d1.v1.js", "to": "code/idea.js", "edits": [{"find": "draw()", "replace": "sing()"}]}))["ok"]
     assert (await desk.one("pad", {"action": "read", "path": "code/idea.js"}))["result"]["text"] == "sing()"
     assert "+sing()" in (await desk.one("pad", {"action": "diff", "path": "code/d1.v1.js", "to": "code/idea.js"}))["result"]["changes"]
-    assert "code/d1.v1.js" in (await desk.one("pad", {"action": "promote", "path": "code/d1.v1.js"}))["result"]["now"]
-    for given, says in (({"action": "read", "path": "code/d1.v9.js"}, "Close: code/d1.v1.js"), ({"action": "write", "path": "question.json", "text": "{}"}, "written with submit"),
+    again = await desk.one("pad", {"action": "promote", "path": "code/d1.v1.js"}, role="visuals")
+    assert again["ok"] and again["tool"] == "run_code" and again["result"]["version"] == "d1.v2" and desk.job.files["code/d1.v2.js"] == desk.job.files["code/d1.v1.js"]
+    for given, says in (({"action": "read", "path": "code/d1.v9.js"}, "Close: code/d1.v"), ({"action": "write", "path": "question.json", "text": "{}"}, "written with submit"),
                         ({"action": "write", "path": "code/../../x.js", "text": ""}, "Write into"), ({"action": "edit", "path": "code/idea.js", "edits": [{"find": "none", "replace": ""}]}, "0 times"),
-                        ({"action": "read"}, "needs path"), ({"action": "promote", "path": "code/idea.js"}, "promote takes")):
+                        ({"action": "read"}, "needs path"), ({"action": "promote", "path": "queries/none.js"}, "promote takes")):
         answer = await desk.one("pad", given)
         assert not answer["ok"] and says in answer["error"], given
 
@@ -370,7 +441,7 @@ def test_the_picture_suits_the_data(profile, layer, says):
 def test_movement_comparisons_and_the_camera():
     design = Design.model_validate({**DESIGN, "motion": "none", "camera": "go", "camera_because": "zoom in"})
     told = " ".join(one[2] for one in rules.design(design, {"r1": ROUTES}, {"compare"}, lambda words: words in ASKED))
-    assert "Something here moves" in told and "one scale" in told and "belongs to the person" in told
+    assert "moves by itself" in told and "one scale" in told and "belongs to the person" in told
 
 
 def test_every_form_has_a_shape_it_suits():
@@ -388,3 +459,138 @@ def test_the_records_refuse_what_they_do_not_know():
     for model, given in ((Question, {**QUESTION, "extra": 1}), (Plan, {"tasks": []}), (Design, {**DESIGN, "ramp": "rainbow"}), (Answer, {"text": ""})):
         with pytest.raises(ValueError):
             model.model_validate(given)
+
+
+# --- As the architecture says: reading, running, two readings and going on ---------------------------------------
+
+async def test_each_agent_reads_and_writes_only_its_own_files(desk):
+    await drawn(desk)
+    listed = {role: set((await desk.one("pad", {"action": "list"}, role=role))["result"]["files"]) for role in ("lead", "data", "visuals", "critic", "controls")}
+    assert listed["lead"] == set(desk.job.files)
+    assert {"question.json", "plan.json", "results/r1.profile.json"} <= listed["data"] and not any(name.startswith(("code/", "design/")) for name in listed["data"])
+    assert {"results/r1.profile.json", "code/d1.v1.js", "design/d1.json"} <= listed["visuals"] and "question.json" not in listed["visuals"]
+    assert {"question.json", "design/d1.json"} <= listed["critic"] and not any(name.startswith("code/") for name in listed["critic"])
+    refused = await desk.one("pad", {"action": "read", "path": "code/d1.v1.js"}, role="critic")
+    assert not refused["ok"] and "critic does not read code/d1.v1.js" in refused["error"] and "question.json" in refused["error"]
+    assert not (await desk.one("pad", {"action": "write", "path": "queries/x.js", "text": "1"}, role="visuals"))["ok"]
+    assert (await desk.one("pad", {"action": "write", "path": "code/x.js", "text": "a\nb\nc"}, role="visuals"))["ok"]
+    assert (await desk.one("pad", {"action": "read", "path": "code/x.js", "lines": 2}))["result"]["text"] == "a\nb"
+
+
+async def test_pad_runs_a_query_and_a_drawing(desk):
+    await desk.one("open_job", INTENT)
+    await desk.step("question", QUESTION)
+    await desk.step("plan", PLAN)
+    wrote, ran = (await desk(("pad", {"action": "write", "path": "queries/mine.js", "text": "return 1"}), ("pad", {"action": "run", "path": "queries/mine.js", "task": "t1"}), role="data"))["calls"]
+    assert wrote["ok"] and ran["ok"] and ran["tool"] == "run_query" and desk.job.runs[-1]["code"] == "queries/mine.js" and desk.job.runs[-1]["task"] == "t1"
+    assert "comes after" in (await desk.one("pad", {"action": "write", "path": "code/d1.js", "text": "draw()"}, role="visuals") and await desk.one("pad", {"action": "run", "path": "code/d1.js"}, role="visuals"))["error"]
+    assert "may not use run_code" in (await desk.one("pad", {"action": "run", "path": "code/d1.js"}, role="data"))["error"]
+    assert "takes a file" in (await desk.one("pad", {"action": "run", "path": "question.json"}))["error"]
+
+
+async def test_a_word_with_two_meanings_is_asked_about_or_settled(desk):
+    vague = {"asked": "show me the stations", "parts": [{"kind": "show", "because": "show me", "slots": {"subject": {"value": "weather stations", "from": "inferred", "because": "stations"}}}]}
+    held = await desk.one("open_job", vague)
+    assert not held["ok"] and held["problems"][0]["rule"] == "intent.two_ways" and "radio stations" in held["ask_for_example"] and not desk.desk.jobs
+    assert (await desk.one("open_job", {**vague, "ask": "Which stations?"}))["result"]["next"].startswith("Ask the person: Which stations?")
+    assert (await desk.one("open_job", {**vague, "settled": "the weather stations layer is on"}))["ok"]
+    seen = copy.deepcopy(vague)
+    seen["parts"][0]["slots"]["subject"] = {"value": "weather stations", "from": "seen"}
+    assert (await desk.one("open_job", seen))["ok"]
+
+
+def test_a_second_reading_that_would_do_something_else_is_settled_first():
+    part = {"kind": "control", "because": "clear", "slots": {"subject": {"value": "fires", "from": "said", "because": "fires"}}}
+    given = {"asked": "clear the fires", "parts": [part], "second_choice": "find"}
+    assert intents.doubts(Intent.model_validate(given), None)[0][0][0] == "intent.two_ways"
+    assert not intents.doubts(Intent.model_validate({**given, "second_choice": "refine"}), None)[0]
+    assert not intents.doubts(Intent.model_validate({**given, "settled": "fires are on"}), None)[0]
+
+
+@pytest.mark.parametrize("shape, block, refused", [("grid", "beams", True), ("grid", "contours", False), ("areas", "reach", True), ("areas", "raise", False), ("areas", "rings", False),
+                                                   ("lines", "columns", True), ("lines", "routes", False), ("points", "reach", False), ("mixed", "clusters", False), ("table", "beams", True)])
+def test_the_form_table(shape, block, refused):
+    design = Design.model_validate({**DESIGN, "form": block, "layers": [{"role": "things", "block": block, "what": "it", "result": "r1"}]})
+    wrong = rules.design(design, {"r1": {"count": 60, "shape": shape}})
+    assert any(rule == "design.fits" for rule, *_ in wrong) == refused, wrong
+
+
+def test_events_say_when_they_were_if_that_was_asked():
+    events = {"r1": {"count": 60, "shape": "points", "timed": True, "fields": {"time": {"min": "2026-12-19 04:10", "max": "2026-12-26 04:10"}, "magnitude": {"min": 2, "max": 6}}}}
+    draw = lambda **layer: Design.model_validate({**DESIGN, "form": "reach", "layers": [{"role": "things", "block": "reach", "what": "quakes", "result": "r1", **layer}]})  # noqa: E731
+    assert any("says when" in change for _, _, change in rules.design(draw(value="magnitude"), events, must_show=["when"]))
+    assert not rules.design(draw(value="time"), events, must_show=["when"]) and not rules.design(draw(), events, must_show=["count"])
+
+
+def test_a_label_on_each_of_many_is_refused_in_own_code_too():
+    own = Design.model_validate({**DESIGN, "form": "own", "layers": [{"role": "words", "block": "own", "what": "names", "result": "r1"}]})
+    assert any("8 names" in change for _, _, change in rules.design(own, {"r1": {"count": 60, "shape": "points"}}))
+    own.layers[0].most = 6
+    assert not rules.design(own, {"r1": {"count": 60, "shape": "points"}})
+
+
+@pytest.mark.parametrize("ramp, ratios, named", [("kinds", [9, 2, 6], 1), ("heat", [1.4, 2.7, 5, 9, 13], 0), ("heat", [1.1, 1.4, 2.1, 2.5, 2.9], 3), ("split", [4, 8, 1.2, 6, 4], 0), ("split", [2, 8, 11, 6, 4], 1), ("kinds", [], 0)])
+def test_every_color_that_must_be_seen_is_checked(ramp, ratios, named):
+    wrong = rules.readable({"contrast": [{"color": f"c{at}", "ratio": ratio} for at, ratio in enumerate(ratios)]}, ramp)
+    assert len(wrong[0][1].split(", ")) == named if named else not wrong
+
+
+async def test_a_job_with_nothing_to_draw_is_answered_at_once(desk):
+    begin = lambda plan=PLAN: desk(("open_job", INTENT), ("submit", {"step": "question", "record": QUESTION}), ("submit", {"step": "plan", "record": plan}))  # noqa: E731
+    say = lambda: desk.step("answer", {"text": "Nothing is there right now."})  # noqa: E731
+    # Nothing was found.
+    await begin()
+    await desk.one("flight_paths")
+    assert "design" in desk.job.next() and not (await say())["ok"]
+    for profile in desk.job.profiles.values():
+        profile["count"] = 0
+    assert "nothing to draw" in desk.job.next() and (await say())["ok"] and desk.job.step == "done"
+    # No source answered, three times.
+    await begin()
+    desk.map.failing = {"flight_paths"}
+    for _ in range(3):
+        await desk.one("flight_paths")
+    assert (await say())["result"]["tell_the_person"]["limits"] == ["Every way to fly: could not be found"]
+    # The answer is a layer of the map's own: it has to be on first.
+    await begin({"tasks": [{"id": "t1", "agent": "controls", "tool": "set_layer", "goal": "Show how deep the sea is", "covers": ["ways"], "done_when": "on"}]})
+    assert "Do the tasks" in desk.job.next() and not (await say())["ok"]
+    await desk.one("set_layer", {"layer": "ocean-floor", "on": True}, role="controls")
+    assert (await say())["ok"]
+    # Code that ran and forgot to save is no reason to leave the drawing out.
+    desk.map.profiles = {}
+    await begin({"tasks": [{"id": "t1", "agent": "lead", "tool": "run_query", "goal": "Every way to fly", "covers": ["ways"], "done_when": "saved"}]})
+    await desk.one("run_query", {"title": "Ways", "code": "return 1"})
+    assert "q.save" in desk.job.next() and not (await say())["ok"]
+
+
+async def test_a_change_to_an_answered_question_is_only_a_new_query(desk):
+    asked = "where is my train"
+    await desk.one("open_job", {"asked": asked, "parts": [{"kind": "find", "because": asked, "slots": {"subject": {"value": "train", "from": "said", "because": "my train"}}}]})
+    await desk.one("query_data", {"layer": "rail"})
+    told = await desk.step("answer", {"text": "There are 6.", "numbers": [{"value": 6, "from": "r1", "field": "count"}]})
+    assert told["ok"], told
+    words = "only the late ones"
+    change = await desk.one("open_job", {"asked": words, "parts": [{"kind": "refine", "because": words, "slots": {"refers_to": {"value": desk.job.id, "from": "seen"}}}]})
+    assert change["result"]["lane"] == "short" and "Query what changes" in change["result"]["next"]
+    assert (await desk.one("query_data", {"layer": "rail"}))["ok"] and (await desk.step("answer", {"text": "There are 6 late ones.", "numbers": [{"value": 6, "from": "r1", "field": "count"}]}))["ok"]
+
+
+def test_one_field_of_several_is_a_whole_picture():
+    design = Design.model_validate({**DESIGN, "form": "contours", "shows": ["r1"], "layers": [{"role": "things", "block": "contours", "what": "wind", "result": "r1"}]})
+    seen = lambda drawn, shape: rules.drawing(design, {"drawn": {"r1": {"rows": 3, "drawn": drawn}}, "fps": 60}, {"r1": {"shape": shape, "count": 3}})  # noqa: E731
+    assert not seen(1, "grid") and seen(0, "grid") and seen(1, "points")
+
+
+async def test_a_few_of_thousands_may_lack_a_height_and_the_answer_says_so(desk):
+    await drawn(desk)
+    design = desk.job.records["design"]
+    count = lambda drawn: rules.drawing(design, {"drawn": {"r1": {"rows": 16024, "drawn": drawn}}, "fps": 60}, {"r1": {"shape": "points", "count": 16024}})  # noqa: E731
+    assert not count(16017) and count(15000)
+    desk.job.measured = {"drawn": {"r1": {"rows": 16024, "drawn": 16017}}}
+    assert jobs.Desk._few_missing(desk.job) == ["7 of 16,024 have no position or height to draw them at"]
+
+
+def test_a_drawing_without_a_legend_is_still_judged_by_its_paint():
+    found = rules.readable({"painted": 1.1, "contrast": []})
+    assert found[0][0] == "review.contrast" and "1.1 to 1" in found[0][2]
+    assert not rules.readable({"painted": 5.0, "contrast": []}) and not rules.readable({"contrast": []})

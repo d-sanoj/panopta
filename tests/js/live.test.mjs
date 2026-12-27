@@ -162,3 +162,14 @@ test("specialists look at the same time, and what changes the map waits its turn
   assert.equal(heard.ran.length, 6);
   live.close();
 });
+
+test("a new prompt names the page's last sharing, so its job goes on", async () => {
+  const sent = server({ "/live/open": [{ json: { session: "s1", code: "ABCD-EFGH", code_seconds: 300 } }, { json: { session: "s2", code: "JKLM-NPQR", code_seconds: 300 } }],
+    "/live/next": [{ status: 410 }, { status: 410 }], "/live/close": [{ json: { closed: true } }] });
+  const { live, heard } = link();
+  await live.open();
+  await until(() => heard.ends.length); // the connection is lost, and with it the session
+  await live.open();
+  assert.deepEqual(sent.filter((one) => one.path === "/live/open").map((one) => one.body), [{}, { before: "s1" }]);
+  await until(() => heard.ends.length > 1);
+});

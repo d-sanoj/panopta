@@ -26,6 +26,7 @@ LOST = {"ok": False, "code": "unavailable", "note": ("The map stopped answering 
                                                       "or the page ran out of memory, which code that keeps adding to a list without end can do. "
                                                       "Ask the person to open the map and share it again before trying anything else.")}
 MOST_SESSIONS, MOST_WAITING, MOST_KEPT, MOST_GUESSES, MOST_PICTURES = 8, 24, 80, 10, 6
+LEFT_SECONDS = 1800  # how long the jobs of a map wait for its next prompt, as long as a job lives
 
 
 @dataclass
@@ -47,15 +48,22 @@ class Session:
 class Live:
     def __init__(self):
         self.sessions, self.codes, self.guesses = {}, {}, []
+        self.left = OrderedDict()  # key of a sharing that ended -> (when, its jobs, its pictures)
 
-    def open(self):
-        """A map starts sharing. Returns its own key and the code to read out."""
+    def open(self, before=None):
+        """A map starts sharing. Returns its own key and the code to read out. `before` is the key of the page's last
+        sharing: only that page knows it, and with it the jobs of the lost connection go on under the new code."""
         now = monotonic()
+        if before in self.sessions:
+            self.close(before)  # its own message that it closed may still be on the way
         for session in [one for one in self.sessions.values() if now - one.seen > GONE_SECONDS]:
             self.close(session.key)
         if len(self.sessions) >= MOST_SESSIONS:
             raise CapabilityError("busy", "Too many maps are being shared. Stop sharing one first.")
         session = Session(token_urlsafe(24), now, now)
+        self._tidy_left(now)
+        if held := self.left.pop(before, None):
+            _, session.desk, session.pictures = held
         self.sessions[session.key] = session
         code = "".join(choice(LETTERS) for _ in range(8))
         self.codes[code] = (now + CODE_SECONDS, session.key)
@@ -64,10 +72,17 @@ class Live:
     def close(self, key):
         session = self.sessions.pop(key, None)
         self.codes = {code: entry for code, entry in self.codes.items() if entry[1] != key}
+        if session and session.desk.jobs:
+            self.left[key] = (monotonic(), session.desk, session.pictures)
+            self._tidy_left(monotonic())
         for answer in (session.awaited.values() if session else ()):
             if not answer.done():
                 answer.set_result(dict(STOPPED))
         return bool(session)
+
+    def _tidy_left(self, now):
+        while self.left and (len(self.left) > MOST_SESSIONS or now - next(iter(self.left.values()))[0] > LEFT_SECONDS):
+            self.left.popitem(last=False)
 
     def claim(self, code):
         """Exchange a code for a handle. Each code works once, and guessing is stopped."""
@@ -82,7 +97,8 @@ class Live:
             raise CapabilityError("expired", "That code is not valid. Ask the person at the map to share it again for a new one.")
         session.handle, session.until = token_urlsafe(24), now + HANDLE_SECONDS
         self._wake(session)
-        return {"connection": session.handle, "seconds": HANDLE_SECONDS}
+        going_on = session.desk.going_on()
+        return {"connection": session.handle, "seconds": HANDLE_SECONDS, **({"going_on": going_on} if going_on else {})}
 
     def _held(self, handle):
         session = next((one for one in self.sessions.values() if handle and one.handle == handle), None)

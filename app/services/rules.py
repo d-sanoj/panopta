@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import re
 
 FEW, LABELS, LEAST_FPS, LEAST_CONTRAST = 200, 8, 30, 3.0
+LEAST_PAINT = 1.8  # see-through domes and thin links that are plain to see reach 2.3; gray on gray stays at 1.5 or less
 
 # The 36 building blocks: how high each lies, whether it moves, and what it shows.
 BLOCKS = {
@@ -34,6 +35,9 @@ BLOCKS = {
 GROUND_ONLY = {"heat", "columns", "nearest", "clusters", "contours", "landscape"}  # these flatten what flies
 IN_THE_AIR = {"shells", "orbit", "routes", "trails", "model", "beams", "own", "timeline"}
 GRID = {"contours", "landscape"}
+DOTS = {"beams", "reach", "clusters", "columns", "heat", "below", "nearest"}  # these stand for things that are at one spot each
+IN_ORDER = {"timeline", "trails", "front", "storm", "chart", "cone", "swipe", "wave", "strikes", "tour", "own"}  # these say when something was
+WHEN = {"when", "period", "week"}  # what a complete answer calls it when the time of each matters
 TIMED = {"timeline": "events with a time", "front": "areas with a time"}
 
 
@@ -53,7 +57,7 @@ def fits(profile):
     elif count >= FEW:
         found = ["heat", "columns", "clusters", "beams", "labels"]
     else:
-        found = ["reach", "beams", "labels", "links", "chart"]
+        found = ["beams", "labels", "reach", "links", "chart"]
     return [*(["timeline"] if timed and shape != "grid" and not profile.get("moving") else []), *found]
 
 
@@ -122,7 +126,12 @@ def data(tasks, runs):
     return wrong
 
 
-def design(record, profiles, kinds=(), quoted=lambda words: False):
+def _dates(profile):
+    """The fields of a result that hold a time."""
+    return {name for name, about in (profile.get("fields") or {}).items() if isinstance(about, dict) and isinstance(about.get("min"), str) and MOMENT.match(about["min"])}
+
+
+def design(record, profiles, kinds=(), quoted=lambda words: False, must_show=()):
     """Gate 4. The picture suits the data it shows."""
     wrong = []
     for name in record.shows:
@@ -131,7 +140,7 @@ def design(record, profiles, kinds=(), quoted=lambda words: False):
     shown = {name: profiles[name] for name in record.shows if name in profiles}
     blocks = [layer.block for layer in record.layers]
     if record.form not in blocks:
-        wrong.append(("design.fits", "form", f"form is the block that carries the picture, so it must be one of its layers: {', '.join(blocks)}."))
+        wrong.append(("design.fits", "form", f"form names the block that carries the picture, and no layer here uses {record.form}. Set form to one of these: {', '.join(dict.fromkeys(blocks))}; or use the block {record.form} in a layer."))
     for at, layer in enumerate(record.layers, 1):
         where = f"layer {at} ({layer.block})"
         if layer.block != "own" and layer.block not in BLOCKS:
@@ -140,8 +149,9 @@ def design(record, profiles, kinds=(), quoted=lambda words: False):
         if layer.result and layer.result not in record.shows:
             wrong.append(("design.fits", where, f"It shows {layer.result}, which is not in shows."))
         about = [shown[layer.result]] if layer.result in shown else list(shown.values()) if len(shown) == 1 else []
-        if layer.block == "labels" and (layer.most or LABELS) > LABELS:
-            wrong.append(("design.fits", where, f"At most {LABELS} names can be read at once. Name the ones that matter most."))
+        named = layer.block == "labels" or (layer.role == "words" and layer.block == "own")
+        if named and (layer.most or (max((profile.get("count") or 0 for profile in about), default=0) if layer.block == "own" else 0)) > LABELS:
+            wrong.append(("design.fits", where, f"At most {LABELS} names can be read at once. Name the ones that matter most, and set most."))
         for profile in about:
             better = f"What fits: {', '.join(fits(profile))}."
             if profile.get("above_ground") and layer.block in GROUND_ONLY:
@@ -152,6 +162,12 @@ def design(record, profiles, kinds=(), quoted=lambda words: False):
                 wrong.append(("design.fits", where, f"Lines are not points to count. {better}"))
             elif layer.block in GRID and profile.get("shape") != "grid" and (profile.get("shape") != "points" or (profile.get("count") or 0) < FEW):
                 wrong.append(("design.fits", where, f"{layer.block} needs a grid of values, such as weather_field or shaking_field give. {better}"))
+            elif layer.block in DOTS and profile.get("shape") == "grid":
+                wrong.append(("design.fits", where, f"This is a value for every spot of an area, and {layer.block} would make it look like things at single spots. {better}"))
+            elif layer.block in DOTS and profile.get("shape") in ("areas", "table"):
+                wrong.append(("design.fits", where, f"These are whole areas, and {layer.block} would put a mark in the middle of each. Fill or raise the areas themselves. {better}"))
+            elif layer.block in DOTS and profile.get("shape") == "lines":
+                wrong.append(("design.fits", where, f"These are ways from one place to another, and {layer.block} is for things at one spot. {better}"))
             elif layer.block in TIMED and not profile.get("timed"):
                 wrong.append(("design.fits", where, f"{layer.block} needs {TIMED[layer.block]}, and this result has no time field. {better}"))
             if layer.value and profile.get("fields") and layer.value not in profile["fields"]:
@@ -159,8 +175,13 @@ def design(record, profiles, kinds=(), quoted=lambda words: False):
     flying = [name for name, profile in shown.items() if profile.get("above_ground")]
     if flying and not IN_THE_AIR & set(blocks):
         wrong.append(("design.fits", ", ".join(flying), f"Things in the air or in orbit belong at their real height. Use one of: {', '.join(sorted(IN_THE_AIR))}."))
-    if any(BLOCKS.get(block, ("", False))[1] for block in blocks) and record.motion == "none":
-        wrong.append(("design.means", "motion", "Something here moves. Say what the motion means, such as {\"means\": \"the order the quakes came in\"}."))
+    asked_when = WHEN & set(must_show)
+    for name, profile in shown.items():
+        if asked_when and profile.get("timed") and (profile.get("count") or 0) > LABELS and not IN_ORDER & set(blocks) and not any(layer.value in _dates(profile) for layer in record.layers):
+            wrong.append(("design.fits", name, f"{profile['count']:,} events would all be there at once, with nothing that says when each was, and the answer must show that. Use timeline, trails, front or chart, or color them by {next(iter(sorted(_dates(profile))), 'their time field')} (value)."))
+    moving = [block for block in dict.fromkeys(blocks) if BLOCKS.get(block, ("", False))[1]]
+    if moving and record.motion == "none":
+        wrong.append(("design.means", "motion", f"{', '.join(moving)} moves by itself. Say what the motion means, such as {{\"means\": \"the order the quakes came in\"}}."))
     if "compare" in kinds and not record.same_scale:
         wrong.append(("design.fits", "same_scale", "A comparison needs one scale for both sides. Set same_scale to true and give both the same low and high."))
     if record.camera == "go" and not (record.camera_because and quoted(record.camera_because)):
@@ -182,21 +203,35 @@ def drawing(record, measured, profiles):
             wrong.append(("draw.count", name, f"The code never read {name}. Use await map.rows(\"{name}\")."))
             continue
         wanted = min(found["rows"], enough[name] or found["rows"])
-        if found["drawn"] < wanted:
-            wrong.append(("draw.count", name, f"{found['drawn']:,} of {wanted:,} are shown. Give every one its touch, or call map.shows(rows) for a field or mesh that stands for them; if only the strongest are meant, set most in the design."))
+        if (profiles.get(name) or {}).get("shape") == "grid":  # each row is a field of its own, such as wind and rain: one is a whole picture
+            wanted = min(wanted, 1)
+        # A few of thousands that have no position or height to draw at do not make a drawing wrong; the answer says so.
+        if found["drawn"] < wanted - (wanted // 100 if wanted > LABELS else 0):
+            whole = f"{wanted:,}" if wanted == found["rows"] else f"the {wanted:,} your design asks for (of {found['rows']:,} rows)"
+            wrong.append(("draw.count", name, f"{found['drawn']:,} of {whole} are shown. Give every one its touch, or call map.shows(rows) for a field or mesh that stands for them; if only the strongest are meant, set most in the design."))
     if measured.get("fps") is not None and measured["fps"] < LEAST_FPS:
         wrong.append(("draw.smooth", measured.get("drawing", "drawing"), f"It draws {measured['fps']:.0f} frames a second; {LEAST_FPS} is the least. Work outside the frame, draw fewer or simpler shapes, or use map.sprites, map.lines or a block."))
     return wrong
 
 
-def readable(measured):
-    """Gate 6, the part that is measured: words with room, and colors that stand out from this map."""
+def readable(measured, ramp="kinds"):
+    """Gate 6, the part that is measured: words with room, and colors that stand out from this map. On a ramp the weak end
+    may fade, for there is little there, and so may the middle of a split; every other color has to be seen."""
     wrong = []
     if hidden := measured.get("labels", {}).get("hidden"):
         wrong.append(("review.labels", ", ".join(one or "a label" for one in hidden[:6]), f"{len(hidden)} names found no room. Name fewer, or shorten them."))
-    pale = [one for one in measured.get("contrast", []) if one["ratio"] < LEAST_CONTRAST]
-    if pale and len(pale) == len(measured["contrast"]):
-        wrong.append(("review.contrast", ", ".join(one["color"] for one in pale[:4]), f"No color stands out from the map here: the best has {max(one['ratio'] for one in pale):.1f} to 1, and {LEAST_CONTRAST:.0f} to 1 is the least. Give them an outline or a stronger color."))
+    colors = measured.get("contrast") or []
+    if ramp in ("heat", "cool"):
+        must = sorted(colors, key=lambda one: -one["ratio"])[:(len(colors) + 1) // 2]
+    elif ramp == "split" and len(colors) > 2:
+        must = [colors[0], colors[-1]]
+    else:
+        must = colors
+    if pale := [one for one in must if one["ratio"] < LEAST_CONTRAST]:
+        said = ", ".join(f"{one['color']} is {one['ratio']:.1f} to 1" for one in pale[:5])
+        wrong.append(("review.contrast", ", ".join(one["color"] for one in pale[:5]), f"{said}. {'This color does' if len(pale) == 1 else 'These colors do'} not stand out from the map here; {LEAST_CONTRAST:.0f} to 1 is the least. Use {'a lighter or stronger one' if len(pale) == 1 else 'lighter or stronger ones'}, in the drawing and in its legend."))
+    elif (measured.get("painted") or LEAST_PAINT) < LEAST_PAINT:  # what is really painted, whether or not the legend names it
+        wrong.append(("review.contrast", "the drawing", f"Even its clearest parts reach only {measured['painted']:.1f} to 1 against the map under them. Use a lighter or stronger color, and name every color in the legend."))
     return wrong
 
 

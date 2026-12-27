@@ -37,6 +37,7 @@ class Intent(ClosedModel):
     parts: Annotated[list[Part], Field(min_length=1, max_length=4)]
     second_choice: Kind | None = None
     ask: Words | None = None  # one question, only when two readings would give different answers
+    settled: Words | None = None  # what decides between two readings: the person's words, or what is on their map
 
 
 class Place(ClosedModel):
@@ -178,11 +179,13 @@ RECORDS = {"question": Question, "plan": Plan, "design": Design, "review": Revie
 
 
 class PadUse(ClosedModel):
-    action: Literal["list", "read", "write", "copy", "edit", "diff", "promote"]
+    action: Literal["list", "read", "write", "copy", "edit", "diff", "run", "promote"]
     path: Annotated[str, Field(max_length=80)] | None = None
     to: Annotated[str, Field(max_length=80)] | None = None
     text: Annotated[str, Field(max_length=100_000)] | None = None
     edits: Annotated[list[dict[Literal["find", "replace"], str]], Field(max_length=40)] | None = None
+    lines: Annotated[int, Field(ge=1, le=2000)] | None = None  # of a file, when its first ones are enough
+    task: Id | None = None  # the task of the plan a run is for
 
 
 class Submitted(ClosedModel):

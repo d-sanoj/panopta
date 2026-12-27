@@ -29,7 +29,7 @@ const AT_ONCE = 3;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, onJob = () => {}, pause = wait }) {
-  let session = null;
+  let session = null, last = null; // `last`: the key of this page's last sharing, so its unfinished job goes on under a new prompt
   /** `onConnected(on)` hears when an app has used the code, and when its half hour is over or it left. `onJob(job)` hears
    * how far the app's present job is, whenever that changes. */
 
@@ -100,7 +100,8 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, o
     get on() { return Boolean(session); },
     async open() {
       this.close();
-      const made = await getJSON(`${api}/live/open`, body({}));
+      const made = await getJSON(`${api}/live/open`, body(last ? { before: last } : {}));
+      last = made.session;
       const mine = session = { key: made.session, stop: new AbortController(), connected: false, turn: Promise.resolve(), waiting: [], looking: 0, job: "" };
       void listen(mine);
       return made;

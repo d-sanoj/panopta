@@ -24,6 +24,7 @@ KEPT_SECONDS, MOST_JOBS, MOST_FILES, MOST_TEXT, ROUNDS, REUSED_SECONDS = 1800, 2
 HERE = ("open_job", "submit", "pad")  # answered here; every other tool is the map's
 LOOKING = {"look_at_map", "find_capability", "describe_layer", "read_rows"}  # part of understanding, so open at any time
 FINDING = {"query_data", "run_query", "flight_paths", "earthquake", "disaster", "weather_field"}
+SEEN = {"show", "compare", "relate", "explain"}  # what is drawn for these is asked for to be looked at
 MOVING = {"move_camera", "follow", "set_layer", "use_capability", "remove"}
 
 # Which agent may use what. It keeps each to its own work; it is no protection, since the app says itself who is asking.
@@ -35,6 +36,12 @@ MAY = {
     "controls": {*LOOKING, *MOVING, "pad"},
 }
 WRITES = {"question": ("lead",), "plan": ("lead",), "design": ("visuals", "lead"), "review": ("critic", "lead"), "answer": ("lead",)}
+# What each agent reads in the scratchpad (the lead reads everything) and where it writes files of its own. The critic does not see the code: it judges
+# what the person sees. A lead without sub-agents sends the role it takes at the moment.
+READS = {"data": ("question.json", "plan.json", "queries/", "results/", "notes/"), "visuals": ("results/", "design/", "code/", "reviews/", "pictures/", "notes/"),
+         "critic": ("question.json", "design/", "pictures/", "reviews/"), "controls": ("intent.json", "notes/")}
+FOLDERS = {"lead": ("queries", "code", "notes"), "data": ("queries", "notes"), "visuals": ("code", "notes"), "controls": ("notes",)}
+RUNS = {"queries": "run_query", "code": "run_code"}
 STEPS = ("question", "plan", "query", "design", "draw", "review", "answer", "done")
 FILES = {"question": "question.json", "plan": "plan.json", "answer": "answer.json"}
 
@@ -79,10 +86,13 @@ class Job:
     profiles: dict = field(default_factory=dict)  # result id -> profile, measured by the map
     drawings: dict = field(default_factory=dict)  # design id -> what is on the map for it
     pictures: dict = field(default_factory=dict)  # picture -> the version it shows
+    unchanged: bool = False  # a refinement whose change has not been made yet
     measured: dict = field(default_factory=dict)
     warned: set = field(default_factory=set)  # layers it was told of once
     refined: str | None = None
     rounds: int = 0
+    switched: bool = False  # a layer, a switch or the camera was changed for it
+    flown: bool = False  # the view went to its drawing, or the person wants it to stay: it moves once a job at most
     unmeasured: int = 0  # drawings in a row that the map could not measure
     open_problems: list = field(default_factory=list)
     asking: str | None = None
@@ -106,6 +116,19 @@ class Job:
     def status(self):
         return {"id": self.id, "lane": self.lane, "step": self.step, "next": self.next()}
 
+    @property
+    def bare(self):
+        """Whether the plan is carried out and left nothing to draw: nothing was found, no source answered, or what was asked
+        for is a layer or a switch of the map's own, which shows itself."""
+        if self.step != "design" or "design" in self.records or any(profile.get("count") != 0 for profile in self.profiles.values()):
+            return False
+        return self.switched if not self.runs else not self.unsaved
+
+    @property
+    def unsaved(self):
+        """Whether code of a query ran well and kept nothing that could be drawn."""
+        return not self.profiles and any(run["tool"] == "run_query" and run["status"] == "ok" and not run["empty"] for run in self.runs)
+
     def next(self):
         if self.asking:
             return f"Ask the person: {self.asking} Then open_job again with their answer."
@@ -113,8 +136,18 @@ class Job:
             return "Finished. A new request needs a new open_job; a change to this one is kind refine."
         if self.lane == "fast":
             return "Say you cannot, and name the closest thing Panopta has." if self.kinds == {"outside"} else "Do it now."
+        if self.unchanged and self.step == "answer":
+            return "Make the change first: run_code for its look, submit design for another form, a query for other data. If only words are asked for, submit the answer."
+        if self.lane == "short" and self.unchanged:
+            return "Query what changes, then submit the answer."
         if self.lane == "short":
             return "submit the answer, with where each number comes from." if self.profiles else "Query, then submit the answer."
+        if self.bare:
+            return "There is nothing to draw. Submit the answer: say what is on the map now, or that nothing was found and what was looked at."
+        if self.step == "design" and self.unsaved:
+            return "Your query kept no result. Save what is to be drawn with q.save and run it again. When it found nothing, q.save of the empty list says so."
+        if self.step == "design" and not self.profiles:
+            return "Do the tasks of the plan, then submit the answer."
         return {"question": "submit the question.", "plan": "submit the plan.", "query": "Run the queries of the plan, those that need nothing first and at the same time.",
                 "design": "submit the design.", "draw": "Write the drawing with run_code.", "review": "take_picture, look at it as the critic, and submit the review.",
                 "answer": "submit the answer, with where each number comes from."}[self.step]
@@ -168,6 +201,14 @@ class Desk:
         while len(self.jobs) > MOST_JOBS:
             self.jobs.popitem(last=False)
 
+    def going_on(self):
+        """The latest job, for an app that connects after another connection to this map ended."""
+        job = self.job(needed=False)
+        if not job:
+            return None
+        return {"job": job.id, "asked": job.intent.asked, "step": job.step, "files": list(job.files), "next": job.next(),
+                "note": "This job was left by an earlier connection to the same map, and everything of it is still here: send its id as job and go on where it stands, unless the person now asks for something else. A finished one can be changed with a job of kind refine."}
+
     def job(self, name=None, needed=True):
         self.tidy()
         found = self.jobs.get(name) if name else next(reversed(self.jobs.values()), None)
@@ -185,9 +226,12 @@ class Desk:
         intent = _shape(Intent, given)
         if wrong := intents.check(intent):
             raise Refused("Classify it again.", wrong, kinds={name: about[0] for name, about in intents.KINDS.items()})
+        unclear, question = intents.doubts(intent, meanings.two_ways(intent.asked))
+        if unclear:
+            raise Refused("This can be read in two ways.", unclear, **({"ask_for_example": question} if question else {}))
         changes = all(part.kind == "refine" for part in intent.parts)
         earlier = self._earlier(intent) if any(part.kind == "refine" or "refers_to" in part.slots for part in intent.parts) else None
-        lane = intents.lane(intent, earlier.lane if earlier and earlier.lane == "full" else None)
+        lane = intents.lane(intent, earlier.lane if earlier and earlier.lane != "fast" else None)
         job = Job("job_" + "".join(choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(4)), intent, lane)
         if earlier:  # what it found stays at hand
             job.refined, job.files = earlier.id, OrderedDict((path, text) for path, text in earlier.files.items() if changes or "/" in path)
@@ -196,6 +240,7 @@ class Desk:
             job.records, job.drawings, job.pictures, job.measured = dict(earlier.records), dict(earlier.drawings), dict(earlier.pictures), dict(earlier.measured)
             job.records.pop("answer", None)
             job.step = "answer" if "review" in job.records else next((step for step in ("question", "plan", "design") if step not in job.records), "draw")
+            job.unchanged = True
         job.asking = intent.ask
         job.keep("intent.json", {**intent.model_dump(mode="json", by_alias=True, exclude_none=True), "lane": lane})
         self.jobs[job.id] = job
@@ -205,10 +250,20 @@ class Desk:
         # A change to an earlier job ("make it blue") is about that job's layers: its words would only match others by chance.
         # One that names a subject of its own ("add ships too") does bring new layers.
         found = [] if job.kinds <= {"control", "refine"} and not subjects.strip() else meanings.rank(f"{subjects} {intent.asked}", most=8)
-        whole = meanings.complete([one["layer"] for one in found[:2]], next(iter(job.kinds))) if found and lane == "full" and not earlier else {}
-        return {"job": job.id, "lane": lane, "means": intents.LANES[lane], **({"refines": earlier.id, "kept": list(job.files)} if earlier else {}),
+        about = [one["layer"] for one in found[:2]]
+        if "relate" in job.kinds:  # two things that belong together are two subjects, not two layers of the first
+            named = [value for part in intent.parts if "subject" in part.slots for value in part.slots["subject"].values]
+            best = [one["layer"] for value in named for one in meanings.rank(value, most=1)] if len(named) > 1 else [one["layer"] for one in found]
+            first = {}
+            for layer in best:
+                first.setdefault(meanings.card(layer)["subject"], layer)
+            about = list(first.values())[:2]
+        if about and meanings.card(about[0])["subject"] == "flights" and any(len(part.slots["place"].values) > 1 for part in intent.parts if "place" in part.slots):
+            about = ["flight_paths"]  # flights between two places are the ways to fly, not only the aircraft in the air
+        whole = meanings.complete(about, next(iter(job.kinds))) if found and lane == "full" and not earlier else {}
+        return {"job": job.id, "lane": lane, "means": "Only what changes is done again: the change, then the picture and the review if the drawing changed, then the answer." if job.unchanged else intents.LANES[lane], **({"refines": earlier.id, "kept": list(job.files)} if earlier else {}),
                 "next": job.next(), **({"layers_that_fit": [{key: one[key] for key in ("layer", "name", "about")} for one in found]} if found else {}),
-                **({"a_complete_answer": whole} if whole else {})}
+                **({"a_complete_answer": {"for_subject": about, **whole}} if whole else {})}
 
     def _earlier(self, intent):
         named = next((value for part in intent.parts if "refers_to" in part.slots for value in part.slots["refers_to"].values if value in self.jobs), None)
@@ -228,6 +283,7 @@ class Desk:
             raise Refused(f"The {step} is written by: {', '.join(WRITES[step])}. You are {role}.")
         self._in_turn(job, step)
         record = _shape(RECORDS[step], asked.record)
+        job.unchanged = False
         done = await getattr(self, f"_{step}")(job, record, inner, real_place)
         job.records[step] = record
         return {"passed": True, **(done or {}), "step": job.step, "next": job.next()}
@@ -238,7 +294,7 @@ class Desk:
             raise Refused("This request needs no records. Do it at once.")
         if job.lane == "short":
             if step != "answer":
-                raise Refused("A question that a sentence answers needs only query and answer. If the person wants to see it, open a job of kind show, or refine this one.")
+                raise Refused("A question that a sentence answers needs only query and answer. If the person wants to see it, open a job of kind show.")
             if not job.profiles and not job.runs:
                 raise Refused("Nothing was looked up yet. Query first.")
             return
@@ -247,7 +303,7 @@ class Desk:
             raise Refused(f"First: {', '.join(lacking)}. {job.next()}")
         if step == "review" and not job.drawings:
             raise Refused("Nothing is drawn yet. Write it with run_code first.")
-        if step == "answer" and job.step not in ("answer", "done"):
+        if step == "answer" and job.step not in ("answer", "done") and not job.bare:
             raise Refused(f"The answer comes last. {job.next()}")
 
     def _from(self, job, step, *undone):
@@ -294,7 +350,7 @@ class Desk:
     async def _design(self, job, record, *_):
         if left := self._to_query(job, job.tasks):
             raise Refused("The data is not complete yet.", left)
-        if wrong := rules.design(record, job.profiles, job.kinds, partial(intents.quoted, asked=job.intent.asked)):
+        if wrong := rules.design(record, job.profiles, job.kinds, partial(intents.quoted, asked=job.intent.asked), job.must_show):
             raise Refused("The design does not suit the data yet.", wrong)
         job.keep(f"design/{record.id}.json", record.model_dump(mode="json", exclude_none=True))
         self._from(job, "draw", "review")
@@ -303,7 +359,9 @@ class Desk:
 
     async def _review(self, job, record, *_):
         current = job.version()
-        measured = [*rules.drawing(job.records["design"], job.measured, job.profiles), *rules.readable(job.measured)]
+        if record.drawing == next((one["drawing"] for one in job.drawings.values() if one["version"] == current), None):
+            record = record.model_copy(update={"drawing": current})  # the map's own id of the same drawing
+        measured = [*rules.drawing(job.records["design"], job.measured, job.profiles), *rules.readable(job.measured, job.records["design"].ramp)]
         if wrong := rules.review(record, job.must_show, measured, current, job.pictures):
             raise Refused("The review does not hold.", wrong)
         job.keep(f"reviews/{current}.json", {**record.model_dump(mode="json"), "measured": job.measured})
@@ -312,6 +370,22 @@ class Desk:
             self.tell("Checked: it is right")
             return {}
         return self._again(job, [one.model_dump() for one in record.problems])
+
+    @staticmethod
+    def _few_missing(job):
+        """The handful of a large result that is not in the drawing (rules.drawing lets it pass), so that the count is honest."""
+        if not job.drawings or "design" not in job.records or any(layer.most for layer in job.records["design"].layers):
+            return []
+        shown = [one for name, one in (job.measured.get("drawn") or {}).items() if (job.profiles.get(name) or {}).get("shape") != "grid"]
+        return [f"{one['rows'] - one['drawn']:,} of {one['rows']:,} have no position or height to draw them at" for one in shown if 0 < one["rows"] - one["drawn"] <= one["rows"] // 100]
+
+    @staticmethod
+    def _away(job):
+        """What to say when most of the drawing lies outside what the person sees, or nothing."""
+        part = job.measured.get("in_view")
+        if not job.drawings or part is None or part >= 0.5:
+            return None
+        return "Nothing of this drawing is in the person's view." if not part else f"Only {part:.0%} of the things in this drawing are in the person's view."
 
     def _again(self, job, problems):
         """A drawing that did not hold: back to the code, three times at most. Then the best one stays, and the answer names what is wrong with it."""
@@ -336,8 +410,10 @@ class Desk:
             raise Refused("The answer is held back.", wrong)
         warnings = list(dict.fromkeys(warning for run in job.runs for name in run["results"] for warning in job.profiles.get(name, {}).get("warnings", ())))
         given_up = [f"{task.goal}: could not be found" for task in job.tasks if task.tool in FINDING and not any(run["task"] == task.id and run["status"] == "ok" for run in job.runs)]
-        also = {"assumed": list(dict.fromkeys([*(question.assumed if question else intents.told(job.intent)), *record.assumed])),
-                "limits": list(dict.fromkeys([*record.limits, *warnings[:6], *given_up])), "not_right_yet": job.open_problems}
+        also = {"assumed": list(dict.fromkeys([*(question.assumed if question else intents.told(job.intent)), *([f"read this way because: {job.intent.settled}"] if question and job.intent.settled else []), *record.assumed])),
+                "limits": list(dict.fromkeys([*record.limits, *warnings[:6], *given_up, *self._few_missing(job)])), "not_right_yet": job.open_problems}
+        if away := self._away(job):
+            also["where_it_is"] = f"{away} Say where on the Earth it is, and that Fly there beside its name on the map takes them, or offer to go."
         job.keep(FILES["answer"], {"job": job.id, **record.model_dump(mode="json", by_alias=True, exclude_none=True), **also, "drawing": job.version()})
         job.step = "done"
         self.tell("Answered")
@@ -354,25 +430,43 @@ class Desk:
     # --- pad ------------------------------------------------------------------------------------------------
 
     @staticmethod
-    def pad(job, given):
+    def may_read(role, path):
+        return role not in READS or any(path == one or (one.endswith("/") and path.startswith(one)) for one in READS[role])
+
+    @staticmethod
+    def to_run(job, given):
+        """pad run and pad promote as the tool that carries them out. Promote takes a drawing back to one of its versions."""
         use = _shape(PadUse, given)
+        path = use.path or _missing("path", use.action)
+        if use.action == "promote" and path.removeprefix("code/") + ".js" in (name.removeprefix("code/") for name in job.files):
+            path = f"code/{path.removeprefix('code/')}.js"  # named as the version, d1.v1
+        folder = path.split("/", 1)[0]
+        if path not in job.files or folder not in (("code",) if use.action == "promote" else RUNS) or not path.endswith(".js"):
+            raise Refused(f"{use.action} takes a file of the scratchpad, such as {next((one for one in job.files if one.startswith('code/') and one.endswith('.js')), 'code/d1.v1.js')}{'' if use.action == 'promote' else ' or queries/q1.js'}. pad with action list names them.")
+        design = path.removeprefix("code/").removesuffix(".js").rpartition(".v")[0] if folder == "code" else ""
+        return RUNS[folder], {"file": path, **({"design": design} if design and design in job.drawings else {}), **({"edits": use.edits} if use.edits else {})}, use.task
+
+    @classmethod
+    def pad(cls, job, given, role="lead"):
+        use = _shape(PadUse, given)
+        for path in (use.path, use.to if use.action == "diff" else None):
+            if path and use.action in ("read", "diff", "copy", "edit") and not cls.may_read(role, path):
+                raise Refused(f"{role} does not read {path}. It reads: {', '.join(READS[role])}. Ask the lead for what you need from it.")
         need = lambda name: getattr(use, name) or _missing(name, use.action)  # noqa: E731 - read four times just below
         if use.action == "list":
-            return {"files": {path: len(text) for path, text in job.files.items()}}
+            return {"files": {path: len(text) for path, text in job.files.items() if cls.may_read(role, path)}}
         if use.action == "read":
-            return {"path": use.path, "text": job.text(need("path"))}
+            text = job.text(need("path"))
+            return {"path": use.path, "text": "\n".join(text.splitlines()[:use.lines]) if use.lines else text}
         if use.action == "diff":
             a, b = job.text(need("path")), job.text(need("to"))
             return {"changes": "\n".join(unified_diff(a.splitlines(), b.splitlines(), use.path, use.to, lineterm="", n=1))[:12_000] or "They are the same."}
         path = need("to") if use.action == "copy" else need("path")
-        if use.action == "promote":
-            design, _, version = path.removeprefix("code/").removesuffix(".js").rpartition(".v")
-            if not version.isdigit() or f"code/{design}.v{version}.js" not in job.files:
-                raise Refused(f"promote takes the file of a drawing, such as {next((one for one in job.files if one.startswith('code/')), 'code/d1.v1.js')}.")
-            return {"run": f"code/{design}.v{version}.js", "now": f'Run it again: run_code with file "code/{design}.v{version}.js". It takes the place of the one on the map.'}
         folder, name = path.split("/", 1) if "/" in path else ("", path)
         if folder not in ("queries", "code", "notes") or not name or "/" in name or ".." in name or not name.endswith((".js", ".md", ".txt", ".json")):
             raise Refused("Write into queries/, code/ or notes/, such as queries/q2.js. The records are written with submit.")
+        if folder not in FOLDERS.get(role, ()):
+            raise Refused(f"{role} does not write into {folder}/. {'It writes into: ' + ', '.join(one + '/' for one in FOLDERS[role]) + '.' if role in FOLDERS else 'It hands in its record with submit.'}")
         if use.action == "copy":
             job.write(path, job.edited(need("path"), use.edits))
         elif use.action == "edit":
@@ -389,7 +483,7 @@ class Desk:
     def own_work(role, tool):
         if tool not in MAY[role]:
             who = ", ".join(name for name, own in MAY.items() if tool in own)
-            raise Refused(f"{role} may not use {tool}. That is for: {who}. Send role with the call to say who is asking.")
+            raise Refused(f"{role} may not use {tool}. That is for: {who}. Say who is asking with \"role\", beside \"calls\" in the request, such as \"role\": \"{who.split(', ')[0]}\".")
 
     def allow(self, job, role, tool):
         """Whether the job has come far enough for this tool and the agent may use it."""
@@ -412,7 +506,7 @@ class Desk:
             raise Refused(f"{job.id} is finished. {job.next()}")
         if job.lane == "short":
             if tool == "run_code":
-                raise Refused("The person asked a question, not for a picture. Answer it and offer to show it; when they say yes, open a job of kind refine or show.")
+                raise Refused("The person asked a question, not for a picture. Answer it and offer to show it; when they say yes, open a job of kind show.")
             return
         needs = "plan" if tool in FINDING else "design"
         if needs not in job.records and not (tool == "take_picture" and job.drawings):
@@ -423,6 +517,7 @@ class Desk:
         tool, given = call["tool"], dict(call["arguments"])
         if tool not in ("run_code", "run_query") or not job:
             return given
+        job.unchanged = False
         path, edits = given.pop("file", None), given.pop("edits", None)
         if path and not given.get("code"):
             given["code"] = job.edited(path, edits)
@@ -430,6 +525,7 @@ class Desk:
             raise Refused("Send code, or file with the path of code in the scratchpad.")
         if tool == "run_code":
             design = given.pop("design", None) or job.records["design"].id
+            job.flown = bool(given.pop("keep_view", None)) or job.flown
             there = job.drawings.get(design)
             if there and not given.get("replace"):
                 given["replace"] = there["drawing"]
@@ -457,7 +553,7 @@ class Desk:
             ok = ok and result.get("status", "ok") == "ok"
         found = list(answer.get("profiles") or {})
         error = answer.get("error") or (result.get("error") or {}).get("message")
-        run = {"id": f"run_{len(job.runs) + 1:02}", "task": self._task(job, call, ok), "tool": call["tool"], "status": "ok" if ok else result.get("status", "failed"), "results": found, "error": error, "at": time(),
+        run = {"id": f"run_{len(job.runs) + 1:02}", "task": self._task(job, call, ok), "tool": call["tool"], "status": "ok" if ok else result.get("status", "failed"), "results": found, "error": error, "at": time(), "empty": "there was nothing to save" in json.dumps(result),
                "numbers": set(rules.numbers_in(json.dumps(result))), **({"code": call["path"], "code_hash": call["hash"], "answer": result} if "hash" in call else {})}
         job.runs.append(run)
         if "path" in call:
@@ -485,7 +581,20 @@ class Desk:
         job.drawings.pop(call["design"], None)
         job.drawings[call["design"]] = {"drawing": result["drawing"], "version": call["version"]}
         job.records.pop("review", None)
-        job.measured = {"drawing": call["version"], **await inner("measure", {"drawings": [one["drawing"] for one in job.drawings.values()], "results": design.shows})}
+        there = [one["drawing"] for one in job.drawings.values()]
+
+        async def measure():
+            job.measured = {"drawing": call["version"], **await inner("measure", {"drawings": there, "results": design.shows})}
+        await measure()
+        # "Show me ..." is no answer when nothing of it can be seen, so the view goes there, and what is judged is what the
+        # person then sees. Once a job: after that they may have looked elsewhere on purpose. A change (refine) never moves it.
+        moved = {}
+        if job.kinds & SEEN and not job.flown and job.measured.get("in_view") == 0 and not job.measured.get("error") and not rules.drawing(design, job.measured, job.profiles):
+            went = await inner("go_to_drawing", {"drawings": there})
+            if went.get("went"):
+                job.flown = True
+                moved = {"camera": "Nothing of it was in the person's view, so the map flew there. Say so in a word; remove \"last_change\" takes them back."}
+                await measure()
         self.tell(f"Drawn: {call['version']}")
         if job.measured.get("removed"):
             job.step = "draw"
@@ -501,13 +610,16 @@ class Desk:
             told = self._again(job, [{"rule": "draw.unmeasured", "where": "the drawing", "change": change}])
             return {"version": call["version"], **told, "next": job.next()}
         job.unmeasured = 0
-        wrong = [*rules.drawing(design, job.measured, job.profiles), *rules.readable(job.measured)]
-        shown = {key: job.measured[key] for key in ("drawn", "fps", "labels", "off_view") if job.measured.get(key) not in (None, {})}
+        wrong = [*rules.drawing(design, job.measured, job.profiles), *rules.readable(job.measured, design.ramp)]
+        shown = {key: job.measured[key] for key in ("drawn", "fps", "labels", "off_view", "in_view") if job.measured.get(key) not in (None, {})}
+        if away := self._away(job):
+            shown["not_in_view"] = away + (" A picture shows the part that is; judge the rest by what was measured." if job.measured["in_view"] else
+                                           " A picture shows the map without it. Take one all the same, and pass or fix by what was measured. Do not say it was seen.")
         if not wrong:
             job.step = "review"
-            return {"version": call["version"], "measured": shown, "next": job.next()}
+            return {"version": call["version"], **moved, "measured": shown, "next": job.next()}
         told = self._again(job, [dict(zip(("rule", "where", "change"), one)) for one in wrong])
-        return {"version": call["version"], "measured": shown, **told, "next": job.next()}
+        return {"version": call["version"], **moved, "measured": shown, **told, "next": job.next()}
 
 
 def _missing(name, action):
@@ -574,9 +686,14 @@ async def carry(desk, command, send, real_place):
             if trouble and tool not in LOOKING:
                 raise trouble
             desk.allow(job, role, tool)
+            if tool == "pad" and call["arguments"].get("action") in ("run", "promote"):
+                await flush()  # what it runs may have been written just before
+                tool, arguments, task = desk.to_run(job, call["arguments"])
+                call = {**call, "tool": tool, "arguments": arguments, **({"task": task} if task else {})}
+                desk.allow(job, role, tool)
             if tool in ("submit", "pad"):
                 await flush()
-                done = desk.pad(job, call["arguments"]) if tool == "pad" else await desk.submit(job, role, call["arguments"], inner, real_place)
+                done = desk.pad(job, call["arguments"], role) if tool == "pad" else await desk.submit(job, role, call["arguments"], inner, real_place)
                 out[at] = {"tool": tool, "ok": True, "result": done}
                 continue
             call["sent"] = desk.prepare(job, call)
@@ -592,6 +709,8 @@ async def carry(desk, command, send, real_place):
     await flush()
     if not calls:
         report = await send([])
+    if job and any(one and one["ok"] and one["tool"] in MOVING for one in out):
+        job.switched = True
     if job and job.lane == "fast" and job.step != "done" and job.kinds != {"outside"} and any(one and one["ok"] and one["tool"] in MOVING for one in out):
         job.step = "done"
     status = {"job": job.status()} if job else {}
