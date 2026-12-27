@@ -112,6 +112,7 @@ def test_a_complete_answer():
     assert {"flight_number", "aircraft", "height_speed"} <= {row["id"] for row in between["on_click"]} and "Timetables" in between["say"][0]
     two = meanings.complete(["earthquakes", "submarine-cables"], "relate")
     assert {"quakes", "lines"} <= {row["id"] for row in two["always"]} and len(two["always"]) <= 5 and len(two["say"]) == 2
+    assert [row["id"] for row in meanings.complete(["earthquakes", "power-plants"], "relate")["always"]] == ["quakes", "plants", "pairs", "closest"]  # not how much power each source gives
     assert meanings.complete("earthquakes", "find")["also"] == [] and meanings.complete(["earthquakes"], "control")["always"] == []
     with pytest.raises(ValueError, match="show"):
         meanings.complete(["earthquakes"], "dance")
@@ -134,3 +135,16 @@ def test_it_is_quick():
     for _ in range(50):
         meanings.rank("which planes fly close to the big storm over the Atlantic tonight")
     assert (perf_counter() - started) / 50 < 0.005
+
+
+@pytest.mark.parametrize("says, word", [("show me the stations", "station"), ("stations in Berlin", "station"), ("where are the lines", "line"), ("any strikes today", "strike"), ("turn on the stations", "station"),
+                                        ("weather stations in Peru", None), ("which power lines cross the river", None), ("show me the ships", None), ("plants that make electricity", None)])
+def test_a_word_with_several_meanings_is_noticed_only_when_nothing_decides_it(says, word):
+    found = meanings.two_ways(says)
+    assert (found["word"] if found else None) == word
+    assert not found or len(found["means"]) > 1
+
+
+def test_every_meaning_leads_to_a_layer():
+    held = meanings._written()
+    assert all(one["layer"] in held["cards"] for means in held["either"].values() for one in means)

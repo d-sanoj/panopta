@@ -199,6 +199,11 @@ class _Index:
                     self.pieces.setdefault(piece, []).append(stem)
         self.after = [(self.at[name], self.at[one["after"]]) for name, one in zip(self.names, self.cards) if one.get("after") in self.at]
         self.first = dict(self.after)
+        self.often = np.where(self.many >= 10, 1.1, 1.0).astype(np.float32)
+        groups = {}
+        for n, one in enumerate(self.cards):
+            groups.setdefault(held["lists"].get(one["subject"], one["subject"]), []).append(n)
+        self.alike = [np.array(rows) for rows in groups.values() if len(rows) > 1]
 
     def spelled(self, word):
         """The known word somebody most likely meant with a typing mistake, or None."""
@@ -240,7 +245,7 @@ class _Index:
             if not word.isdigit() and self.telling.get(word, 0) >= 2.4:
                 yield row, np.bincount(self.owner, says, len(self.names)) / np.maximum(1, self.many)
 
-    def scores(self, text):
+    def scores(self, text, ranked=False):
         """(a score for every layer, about 1 for a perfect fit, the way of asking that came closest for each, whether its place was named)."""
         size = len(self.names)
         stems, places, names = _read(text)
@@ -287,7 +292,7 @@ class _Index:
             if not own:
                 continue
             if not places:
-                score[n] *= 0.88  # a layer of one country is a guess when no country was named
+                score[n] *= 0.75 if ranked else 0.88  # a layer of one country is a guess when no country was named
             elif own & around:
                 score[n] *= 1.3
                 here[n] = True
@@ -295,6 +300,16 @@ class _Index:
                 here[n] = True  # it covers a part of what was named
             else:
                 score[n] *= 0.4
+        # The layers people ask for most have the most ways of asking; between two that fit alike, one of those is meant. And
+        # when other layers of the same subject fit as well, the subject is more likely right than one stray word.
+        # Only for the order: how sure a match is, which `missed` goes by, stays as it was.
+        if ranked and score.max() > 0:
+            score = score * np.where(here, 1.1, self.often)  # one that covers the very place named is meant just as surely
+            for rows in self.alike:
+                own = score[rows]
+                if len(own) > 1 and own.max() > 0.3 * score.max():
+                    others = np.sort(own)[::-1][1:3]
+                    score[rows] = own * (1 + 0.15 * others.sum() / 2)
         for n, first in self.after:
             if score[n] > 0:
                 score[first] = max(score[first], score[n])
@@ -327,7 +342,7 @@ def _index():
 def rank(words, most=8, modes=("data",)):
     """The layers that fit a sentence, best first, each with why. Empty when nothing here is about it."""
     index = _index()
-    score, closest, here = index.scores(words)
+    score, closest, here = index.scores(words, ranked=True)
     allowed = np.isin(index.modes, list(modes))
     order = sorted(np.flatnonzero(allowed & (score >= 0.16)), key=lambda n: (-round(float(score[n]), 4), index.names[n]))[:max(0, int(most))]
     floor = 0.4 * float(score[order[0]]) if order else 0
@@ -345,6 +360,19 @@ def _row(index, n, score, closest, here):
         because.append("the whole subject, from every source")
     return {"layer": name, "name": lookup.DATASET_NAMES.get(name, layer.name).capitalize() if name in lookup.DATASETS else layer.name, "score": round(min(1.0, float(score[n])), 3), "because": because, "about": one["about"],
             "needs_place": bool(layer.local) and name not in lookup.DATASETS, "kind": layer.mode}
+
+
+def two_ways(words):
+    """What a sentence could mean when all it says about its subject is one word with several meanings: "show me the
+    stations" fits trains, weather, radio and space. Empty as soon as another word is there to decide, for most sentences."""
+    known, weak = {_stem(word): (word, means) for word, means in _written()["either"].items()}, {_stem(word) for word in _WEAK}
+    weak |= {"turn", "switch", "display", "add"}
+    stems = [one for one in dict.fromkeys(_read(words)[0]) if one in known or not (one in weak or one.isdigit())]
+    if len(stems) != 1 or stems[0] not in known:
+        return None
+    word, means = known[stems[0]]
+    there = [one for one in means if one["layer"] in _index().at]
+    return {"word": word, "means": there} if len(there) > 1 else None
 
 
 def _group(name):
@@ -410,6 +438,14 @@ def complete(layer_ids, kind="show"):
                 continue
         keys.append(held["lists"].get(name))
     keys = list(dict.fromkeys(keys))
+    if kind == "relate" and len(keys) > 1:
+        # What belongs together is the answer; how many of each there are, or which is the largest, was not asked.
+        sides = [held["answers"][key] if key else {"always": {"things": "every thing that fits, at its place"}, "on_click": {}, "say": []} for key in keys[:3]]
+        firsts = [next(iter(side["always"].items())) for side in sides]
+        return {"always": [{"id": id_, "what": what} for id_, what in dict(firsts).items()][:3] + [{"id": "pairs", "what": "which of them belong together, and how far apart or how they are linked"}, {"id": "closest", "what": "the closest or strongest pair, by name"}],
+                "also": [{"id": "pair_count", "what": "how many pairs there are"}],
+                "on_click": [{"id": id_, "what": what} for id_, what in {id_: what for side in sides for id_, what in list(side["on_click"].items())[:3]}.items()],
+                "say": list(dict.fromkeys(line for side in sides for line in side["say"][:1]))}
     for n, key in enumerate(keys):
         one = held["answers"][key] if key else {"always": {"things": "every thing that fits, at its place", "count": "how many there are", "strongest": "the one that matters most, by name"}, "also": {},
                                                "on_click": {"details": "every detail the source gives"}, "say": []}
