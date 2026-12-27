@@ -3,7 +3,7 @@
 // Everything that comes back is checked here as data. Nothing from the code is ever run in the page.
 
 import { Cesium } from "./scene.js";
-import { around, contrast, together, turning, under } from "./visual-check.js";
+import { around, contrast, overTheEarth, partInView, standsOut, together, turning, under } from "./visual-check.js";
 
 export const LIMITS = { code: 100000, start: 45000, quiet: 8000, first: 1500, visuals: 6, things: 200, vertices: 400000, lines: 20000, sprites: 20000, calls: 2000, logs: 60 };
 
@@ -77,6 +77,29 @@ const pictureOf = (bitmap) => {
  * `ask(name, args, signal)` answers "place", "border" and the finding tools. `onChange` hears about every visual that
  * appears or goes.
  */
+const MOST_PLACES = 4000; // enough to frame a drawing; more would only take longer
+
+/** The places of what a drawing read, spread evenly over all of it when it is much. */
+export function placesIn(read) {
+  const all = [];
+  for (const { items, rows } of read) items.forEach((item, at) => {
+    const geometry = item.feature?.geometry, grid = item.feature?.properties?._grid;
+    if (grid && Number.isFinite(grid.west)) {
+      // A field such as the wind has no place of its own: the box it covers, by its corners and middle lines.
+      const { west, south, north } = grid, east = grid.east < west ? grid.east + 360 : grid.east;
+      for (const x of [0, 0.5, 1]) for (const y of [0, 0.5, 1]) all.push([((west + (east - west) * x + 540) % 360) - 180, south + (north - south) * y]);
+    } else if (geometry && geometry.type !== "Point" && geometry.coordinates) {
+      const flat = geometry.coordinates.flat(Infinity), size = Array.isArray(flat) && deepest(geometry.coordinates) >= 3 ? 3 : 2, points = flat.length / size, step = Math.max(1, Math.floor(points / 24));
+      for (let one = 0; one < points; one += step) all.push([flat[one * size], flat[one * size + 1]]);
+      all.push([flat[(points - 1) * size], flat[(points - 1) * size + 1]]);
+    } else if (rows[at]) all.push([rows[at].lon, rows[at].lat]);
+  });
+  const valid = all.filter(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat)), step = Math.ceil(valid.length / MOST_PLACES);
+  return step > 1 ? valid.filter((_, at) => at % step === 0) : valid;
+}
+/** How many numbers one position of these coordinates has. */
+const deepest = (list) => { while (Array.isArray(list[0])) list = list[0]; return list.length; };
+
 export function createVisuals(earth, { url, rows, watch, ask, riding = () => "", ridden = () => false, fly = () => {}, onChange = () => {}, limits = LIMITS, makeWorker = (address) => new Worker(address, { name: "AI visual" }) }) {
   const { viewer, scene } = earth;
   const visuals = new Map();
@@ -125,7 +148,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     if (!all.some((line) => line.points.length >= 6)) throw new Error("A line needs at least two points.");
     for (const line of all) {
       if (line.points.length < 6) continue; // a way with nothing in it, such as the past of something that just started
-      const { points } = line, color = colorOf(line.color), width = within(line.width, 1, 64, 3), raisedLine = Number.isFinite(points[2]);
+      const raisedLine = Number.isFinite(line.points[2]), points = raisedLine && line.points.every(Number.isFinite) ? overTheEarth(line.points) : line.points, color = colorOf(line.color), width = within(line.width, 1, 64, 3);
       const positions = [];
       for (let at = 0; at < points.length; at += 3) {
         const spot = spotOn(points[at], points[at + 1], raisedLine ? points[at + 2] : 0, "A line");
@@ -446,6 +469,14 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
   // --- Handles --------------------------------------------------------------------------------------------
   // A drawing may have something to drag or press: the bar of a timeline, the line between two dates, the button of a
   // step. While it is held the globe stays still.
+  /** The bars and cards of the drawings, for the place names, which stand above the canvas and would run across them. */
+  function covered() {
+    const panels = [...visuals.values()].flatMap((visual) => visual.grips.filter((grip) => grip.covers).map((grip) => grip.box));
+    if (JSON.stringify(panels) === JSON.stringify(earth.drawnPanels ?? [])) return;
+    earth.drawnPanels = panels;
+    earth.labels?.refresh();
+  }
+
   const gripAt = (x, y) => {
     for (const visual of [...visuals.values()].reverse()) {
       const grip = visual.over ? null : visual.grips.findLast(({ box: [left, top, right, bottom] }) => x >= left && x <= right && y >= top && y <= bottom);
@@ -515,14 +546,14 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
       const fail = (message) => {
         if (visual.over) return undefined;
         visual.error = message;
-        if (!settled) { visuals.delete(id); stop(visual); return settle(reject, Object.assign(new Error(`${message}${visual.logs.length ? ` It had logged: ${visual.logs.slice(-5).join(" | ")}` : ""}`), { visual })); }
+        if (!settled) { visuals.delete(id); stop(visual); covered(); return settle(reject, Object.assign(new Error(`${message}${visual.logs.length ? ` It had logged: ${visual.logs.slice(-5).join(" | ")}` : ""}`), { visual })); }
         // It was running: what it drew last would no longer be true, so it goes, and look_at_map says why.
         stop(visual);
         onChange({ removed: visual });
         return undefined;
       };
       visual.fail = fail;
-      const aborted = () => { visuals.delete(id); stop(visual); settle(reject, signal.reason); };
+      const aborted = () => { visuals.delete(id); stop(visual); covered(); settle(reject, signal.reason); };
       const slow = setTimeout(() => fail(`The code had not finished setting up after ${limits.start / 1000} seconds and was stopped.`), limits.start);
       signal?.addEventListener("abort", aborted, { once: true });
       const report = (value) => settle(resolve, { visual, value });
@@ -559,12 +590,13 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
         } else if (data.type === "redraw") push(visual);
         else if (data.type === "snapshot") { if (visual.shown) visual.shown(data.image); else data.image?.close(); }
         else if (data.type === "picked") { visual.picking.get(data.id)?.(data.found); visual.picking.delete(data.id); }
+        else if (data.type === "paced") { visual.measuring.get(data.id)?.(data.ms); visual.measuring.delete(data.id); }
         else if (data.type === "measured") { visual.measuring.get(data.id)?.(data.found); visual.measuring.delete(data.id); }
         else if (data.type === "listening") visual.listening.add(data.what);
         else if (data.type === "drawn") {
           visual.drawing = false;
           if (data.part != null) visual.part = data.part;
-          if (data.grips) visual.grips = data.grips;
+          if (data.grips) { visual.grips = data.grips; covered(); }
           if (data.ask.length) { visual.worker.postMessage({ type: "heights", tiles, points: data.ask, heights: data.ask.map(([lon, lat]) => groundHeight(lon, lat) ?? null) }); visual.again = true; }
           if (visual.finished && data.part != null) report(visual.value);
           if (visual.again) { visual.again = false; push(visual); }
@@ -612,7 +644,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     if (!asked.length) return stopped ? { stopped: stopped.error, drawn: {}, labels: { asked: 0, hidden: [] } } : named.length && named.every((one) => !one) ? { removed: true, drawn: {}, labels: { asked: 0, hidden: [] } } : { blank: true, drawn: {}, labels: { asked: 0, hidden: [] } };
     for (let turn = 0; turn < 12 && asked.some((visual) => visual.drawing || visual.again); turn++) await new Promise((resolve) => setTimeout(resolve, 100));
     signal?.throwIfAborted();
-    const view = viewNow(), projection = Cesium.Matrix4.toArray(viewer.camera.frustum.projectionMatrix), sides = around(view, projection), turns = turning(view);
+    const view = viewNow(), projection = Cesium.Matrix4.toArray(viewer.camera.frustum.projectionMatrix), sides = around(view, projection), turns = document.hidden ? turning(view) : [];
     const told = await Promise.all(asked.map((visual) => new Promise((resolve) => {
       const id = ++measures, late = setTimeout(() => { visual.measuring.delete(id); resolve({ error: "It could not be measured in time." }); }, Math.min(limits.quiet - 1000, 7000));
       visual.measuring.set(id, (found) => { clearTimeout(late); resolve(found); });
@@ -624,25 +656,46 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     const halted = named.find((one) => one?.over && one.error);
     const all = together(told), solid = asked.flatMap((visual) => [...visual.things.values()]);
     const drawnAny = Object.values(all.drawn).some((one) => one.drawn);
-    const extra = document.hidden ? 0 : costOf(solid), slowest = Math.max(all.frame_ms, extra, 1000 / 60);
-    return { drawn: all.drawn, labels: all.labels, fps: Math.round(1000 / slowest), ...(all.error ? { error: all.error } : {}), ...(halted ? { stopped: halted.error } : {}),
+    const run = document.hidden ? null : await twoSeconds(asked, solid, turning(view, 60), signal);
+    const slowest = Math.max(run ? run.frame_ms : all.frame_ms, run?.globe_ms ?? 0, 1000 / 60);
+    const seen = partInView(placesIn(asked.flatMap((visual) => [...visual.read.values()])), view);
+    return { drawn: all.drawn, labels: all.labels, fps: Math.round(1000 / slowest), ...(seen == null ? {} : { in_view: +seen.toFixed(2) }), ...(all.error ? { error: all.error } : {}), ...(halted ? { stopped: halted.error } : {}),
       // A drawing that could not be measured in time, or was stopped, is not known to be empty.
       ...(!all.error && !halted && !solid.length && !all.part && !drawnAny ? { blank: true } : {}), ...(!solid.length && all.part === 0 && drawnAny ? { off_view: true } : {}),
-      ...(document.hidden ? {} : { contrast: await colorsOver(asked, view) }) };
+      ...(document.hidden ? {} : await colorsOver(asked, view)) };
   }
 
-  /** What 3D things add to a frame of the globe, in ms: drawn with and without them. */
-  function costOf(things) {
-    if (!things.length) return 0;
-    const time = () => { const from = performance.now(); for (let at = 0; at < 4; at++) scene.render(); scene.context._gl?.finish?.(); return (performance.now() - from) / 4; };
+  /**
+   * Two seconds of the drawing as it really runs: at the pace of the screen, with its own movement going on, while the view
+   * turns. The turn happens inside the drawings only and each is set right again within the same frame, so the person's map
+   * stands still. Gives the slow frames (nine of ten were faster), in ms: `frame_ms` of the slowest drawing, `globe_ms` what
+   * its 3D things add to the globe. A globe that is slow by itself is not the drawing's fault.
+   */
+  async function twoSeconds(asked, things, turns, signal) {
+    const next = () => new Promise((resolve) => { const late = setTimeout(resolve, 250); requestAnimationFrame(() => { clearTimeout(late); resolve(); }); });
+    const slow = (list) => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.floor(sorted.length * 0.9)] ?? 0; };
+    const usual = (list) => { const sorted = [...list].sort((a, b) => a - b); return sorted[sorted.length >> 1] ?? 0; };
     const show = (on) => { for (const one of things) one.show = on; };
-    scene.render(); // whatever is new is made ready first, and that is not what a frame costs
-    const whole = time();
-    show(false);
-    const without = time();
-    show(true);
+    const render = () => { const from = performance.now(); scene.render(); scene.context._gl?.finish?.(); return performance.now() - from; };
+    const times = new Map(asked.map((visual) => [visual, []])), whole = [], without = [], busy = new Set();
+    if (things.length) render(); // whatever is new is made ready first, and that is not what a frame costs
+    for (let at = 0, until = performance.now() + 2000; performance.now() < until && asked.some((visual) => !visual.over); at++) {
+      await next();
+      signal?.throwIfAborted();
+      if (document.hidden) break;
+      for (const visual of asked) {
+        if (visual.over || busy.has(visual)) continue; // still at the last one, which its time will show
+        busy.add(visual);
+        const id = ++measures;
+        visual.measuring.set(id, (ms) => { busy.delete(visual); if (Number.isFinite(ms)) times.get(visual).push(ms); });
+        visual.worker.postMessage({ type: "pace", id, now: frameOf(visual, viewNow()), turned: frameOf(visual, turns[at % turns.length]) });
+      }
+      if (!things.length) continue;
+      if (at % 4 === 3) { show(false); try { without.push(render()); } finally { show(true); } render(); } else whole.push(render());
+    }
     scene.requestRender();
-    return Math.max(0, whole - without);
+    const seen = [...times.values()].filter((list) => list.length);
+    return { frame_ms: Math.max(0, ...seen.map(slow)), globe_ms: whole.length && without.length ? Math.max(0, slow(whole) - usual(without)) : 0 };
   }
 
   /** How far each color of the legends stands out from the map under the drawing, 1 to 21. */
@@ -652,12 +705,13 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     scene.render();
     map.getContext("2d", options).drawImage(scene.canvas, 0, 0, map.width, map.height);
     for (const image of inks) { ink.getContext("2d", options).drawImage(image, 0, 0, ink.width, ink.height); image.close(); }
-    const bytes = (canvas) => canvas.getContext("2d", options).getImageData(0, 0, canvas.width, canvas.height).data, below = under(bytes(map), inks.length ? bytes(ink) : null), out = [];
+    const bytes = (canvas) => canvas.getContext("2d", options).getImageData(0, 0, canvas.width, canvas.height).data, ground = bytes(map), painted = inks.length ? bytes(ink) : null, below = under(ground, painted), out = [];
     for (const { color } of asked.flatMap((visual) => visual.legend)) {
       const paint = color && Cesium.Color.fromCssColorString(String(color));
       if (paint) out.push({ color: String(color).slice(0, 40), ratio: Math.round(contrast(paint.toBytes().slice(0, 3), below) * 10) / 10 });
     }
-    return out.slice(0, 24);
+    const whole = painted && standsOut(ground, painted);
+    return { contrast: out.slice(0, 24), ...(whole ? { painted: Math.round(whole * 10) / 10 } : {}) };
   }
 
   /**
@@ -696,6 +750,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     if (!visual) return false;
     visuals.delete(id);
     stop(visual);
+    covered();
     onChange({ removed: visual });
     return true;
   }
@@ -706,6 +761,8 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     select(card) { if (selected === card) return; selected = card; for (const visual of visuals.values()) push(visual); },
     has: (id) => visuals.has(id),
     get: (id) => visuals.get(id) ?? null,
+    /** Where the things a drawing was made from are, as [lon, lat], for a flight to it. Shapes and lines count to their ends. */
+    places: (id) => placesIn([...(visuals.get(id)?.read.values() ?? [])]),
     /** Run one again that was taken off, for undo. */
     restore: (visual) => (visuals.has(visual.id) ? false : run(visual)),
     list: () => [...visuals.values()].map(({ id, title, error, part, kinds }) => ({ id, title, made_with: "run_code", ...(error ? { stopped: error } : { ...(part != null ? { canvas_covered: part && part < 0.001 ? "less than 0.1%" : `${+(part * 100).toFixed(1)}%` } : {}), ...(Object.keys(kinds).length ? { on_globe: { ...kinds } } : {}) }) })),

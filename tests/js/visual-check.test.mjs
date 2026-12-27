@@ -1,7 +1,7 @@
 // How a drawing is measured without moving the person's map (visual-check.js).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { around, contrast, lookIn, times, together, turning, under } from "../../app/views/static/earth/visual-check.js";
+import { around, contrast, lookIn, overTheEarth, times, together, turning, under } from "../../app/views/static/earth/visual-check.js";
 
 const R = 6378137, WIDE = 1, near = 1, far = 1e9;
 const projection = [1 / WIDE, 0, 0, 0, 0, 1 / WIDE, 0, 0, 0, 0, -(far + near) / (far - near), -1, 0, 0, (-2 * far * near) / (far - near), 0];
@@ -49,4 +49,44 @@ test("several drawings of one design count together", () => {
   const all = together([{ drawn: { r1: { rows: 5, drawn: 2 }, r2: { rows: null, drawn: 0 } }, labels: { asked: 2, hidden: ["A"] }, part: 0.1, frame_ms: 4 }, { drawn: { r1: { rows: 5, drawn: 5 } }, labels: { asked: 1, hidden: [] }, part: 0.3, frame_ms: 9 }, null]);
   assert.deepEqual(all, { drawn: { r1: { rows: 5, drawn: 5 } }, labels: { asked: 3, hidden: ["A"] }, part: 0.3, frame_ms: 9 });
   assert.equal(together([{ error: "late" }]).error, "late");
+});
+
+test("how much of a drawing the person sees: not what is behind the Earth or off the edge", async () => {
+  const { partInView } = await import("../../app/views/static/earth/visual-check.js");
+  const eye = [3 * 6378137, 0, 0]; // above 0, 0
+  const lens = [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, -1, -1, 0, 0, -1, 0], view = { matrix: times(lens, lookIn(eye)), eye };
+  assert.equal(partInView([], view), null);
+  assert.equal(partInView([[0, 0], [10, 10]], view), 1);
+  assert.equal(partInView([[180, 0], [140, 35]], view), 0); // the far side
+  assert.equal(partInView([[0, 0], [180, 0]], view), 0.5);
+  assert.equal(partInView([[60, 0]], { ...view, matrix: times([9, 0, 0, 0, 0, 9, 0, 0, 0, 0, -1, -1, 0, 0, -1, 0], lookIn(eye)) }), 0); // zoomed in: off the edge
+});
+
+test("a raised line never goes through the Earth, and a line of sight stays straight", () => {
+  const far = overTheEarth([78, 20, 10000, 139, 36, 10000]);
+  assert.ok(far.length > 90 && far.slice(0, 3).join() === "78,20,10000" && far.slice(-3).join() === "139,36,10000");
+  assert.ok(far.filter((_, at) => at % 3 === 2).every((height) => Math.abs(height - 10000) < 1e-6));
+  const middle = far.slice(3 * Math.floor(far.length / 6), 3 * Math.floor(far.length / 6) + 2);
+  assert.ok(middle[0] > 95 && middle[0] < 120 && middle[1] > 28, `${middle}`); // the great circle bends north
+  assert.equal(overTheEarth([0, 0, 0, 10, 0, 420000]).length, 6); // up to a satellite in view
+  assert.equal(overTheEarth([0, 0, 0, 0.5, 0, 0]).length, 6); // too short to matter
+  assert.equal(overTheEarth([0, 0, -50000, 40, 0, -50000]).length, 6); // meant to lie below
+});
+
+test("a drawing is judged by its paint, also without a legend", async () => {
+  const { standsOut } = await import("../../app/views/static/earth/visual-check.js");
+  const sheet = (color, many, alpha = 255) => Uint8ClampedArray.from({ length: 400 * 4 }, (_, at) => (at < many * 4 ? [...color, alpha][at % 4] : 0)), map = sheet([100, 102, 100], 400);
+  assert.ok(standsOut(map, sheet([242, 193, 77], 60)) > 3);
+  assert.ok(standsOut(map, sheet([104, 106, 104], 60)) < 1.2);
+  assert.equal(standsOut(map, sheet([255, 255, 255], 5)), null); // a few specks say nothing
+  const outlined = sheet([20, 20, 20], 100); outlined.set(sheet([242, 193, 77], 20).slice(0, 80));
+  assert.ok(standsOut(map, outlined) > 3); // gold dots with a dark rim
+});
+
+test("a field has places too, so the person can be taken to it", async () => {
+  const { placesIn } = await import("../../app/views/static/earth/visuals.js");
+  const over = (west, east) => placesIn([{ items: [{ title: "Wind", feature: { geometry: null, properties: { _grid: { west, east, south: 30, north: 60 } } } }], rows: [{}] }]);
+  assert.equal(over(-10, 30).length, 9);
+  assert.deepEqual([Math.min(...over(-10, 30).map(([lon]) => lon)), Math.max(...over(-10, 30).map(([lon]) => lon))], [-10, 30]);
+  assert.ok(over(170, -170).every(([lon]) => Math.abs(lon) >= 170)); // over the date line, not around the Earth
 });

@@ -35,6 +35,22 @@ export function around(view, projection) {
   });
 }
 
+/** Which part (0 to 1) of these [lon, lat] places the person sees in this view: on the near side, and not off the edge. Null for none. */
+export function partInView(places, { matrix, eye }) {
+  if (!places.length) return null;
+  const far = Math.hypot(...eye);
+  let seen = 0;
+  for (const [lon, lat] of places) {
+    const flat = Math.cos((lat * Math.PI) / 180), at = [flat * Math.cos((lon * Math.PI) / 180), flat * Math.sin((lon * Math.PI) / 180), Math.sin((lat * Math.PI) / 180)].map((part) => part * EARTH);
+    if (dot(at, eye) / far < EARTH * (EARTH / far)) continue; // behind the horizon
+    const w = matrix[3] * at[0] + matrix[7] * at[1] + matrix[11] * at[2] + matrix[15];
+    if (w <= 0) continue;
+    const x = (matrix[0] * at[0] + matrix[4] * at[1] + matrix[8] * at[2] + matrix[12]) / w, y = (matrix[1] * at[0] + matrix[5] * at[1] + matrix[9] * at[2] + matrix[13]) / w;
+    if (Math.abs(x) <= 1 && Math.abs(y) <= 1) seen += 1;
+  }
+  return seen / places.length;
+}
+
 /** The person's own view as the Earth turns under it: `count` steps of a turn of `degrees` about the poles. */
 export function turning(view, count = 24, degrees = 40) {
   return Array.from({ length: count }, (_, at) => {
@@ -43,6 +59,29 @@ export function turning(view, count = 24, degrees = 40) {
     // Turning the camera one way about the pole is turning the world the other way.
     return { ...view, matrix: times(view.matrix, [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), eye, ...place(eye), altitude: view.altitude };
   });
+}
+
+/** A raised line's points (longitude, latitude, height, flat), with more of them wherever the straight way between two would
+ * go through the Earth. A line of sight above the ground stays straight, and so does one that is meant to lie below it. */
+export function overTheEarth(points) {
+  const out = [], rad = Math.PI / 180;
+  const unit = (at) => { const lon = points[at] * rad, lat = points[at + 1] * rad; return [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)]; };
+  for (let at = 0; at < points.length; at += 3) {
+    if (at) {
+      const a = unit(at - 3), b = unit(at), from = points[at - 1], to = points[at + 2], turn = Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+      // How deep the middle of the straight way lies, from the two heights and the angle between them.
+      const middle = Math.hypot(...a.map((part, n) => (part * (EARTH + from) + b[n] * (EARTH + to)) / 2)) - EARTH;
+      if (turn > 0.02 && turn < Math.PI - 1e-3 && from > -1000 && to > -1000 && middle < Math.min(from, to, 0) - 500) {
+        const steps = Math.min(180, Math.ceil(turn / 0.0175));
+        for (let step = 1; step < steps; step++) {
+          const part = step / steps, p = Math.sin((1 - part) * turn) / Math.sin(turn), q = Math.sin(part * turn) / Math.sin(turn), [x, y, z] = a.map((one, n) => one * p + b[n] * q);
+          out.push(Math.atan2(y, x) / rad, Math.asin(Math.min(1, Math.max(-1, z))) / rad, from + (to - from) * part);
+        }
+      }
+    }
+    out.push(points[at], points[at + 1], points[at + 2]);
+  }
+  return out;
 }
 
 const luminance = ([r, g, b]) => [r, g, b].map((part) => { const x = part / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }).reduce((sum, part, at) => sum + part * [0.2126, 0.7152, 0.0722][at], 0);
@@ -62,6 +101,17 @@ export function under(map, ink) {
     if (count) break;
   }
   return count ? sum.map((part) => part / count) : [0, 0, 0];
+}
+
+/**
+ * How well the drawing stands out by what is really painted, whatever its legend says: the contrast that its clearest tenth
+ * reaches against the map right under it. A dark outline or a faint edge does not count against it. Null when there is
+ * hardly any ink, or none (3D things on the globe). Both are RGBA bytes of the same size.
+ */
+export function standsOut(map, ink) {
+  const found = [];
+  for (let at = 0; at < map.length; at += 4) if (ink[at + 3] > 40) found.push(contrast([ink[at], ink[at + 1], ink[at + 2]], [map[at], map[at + 1], map[at + 2]]));
+  return found.length < 12 ? null : found.sort((a, b) => b - a)[Math.floor(found.length / 10)];
 }
 
 /** What several drawings of one design measured, as one: a result counts as shown where any of them shows it. */
