@@ -4857,7 +4857,9 @@ return rows.length;"""
     away = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
     page.goto(f"{base}/?buildings=0&c=48,10,4.5,0,0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
-    found, drawn = tell(page, ("query_data", {"layer": "flights", "rank": {"by": "ground_speed_kt", "top": 1}, "areas": [{"place": "Europe"}]}), ("run_code", {"title": "One flight", "code": code, "legend": []}))
+    found, drawn = tell(page, ("query_data", {"layer": "flights", "rank": {"by": "ground_speed_kt", "top": 1}, "areas": [{"place": "Europe"}],
+        # Now and then an aircraft reports thousands of knots. It would be somewhere else before it is clicked.
+        "filters": [{"field": "ground_speed_kt", "op": "<", "value": 620}, {"field": "barometric_altitude_ft", "op": ">", "value": 20000}]}), ("run_code", {"title": "One flight", "code": code, "legend": []}))
     assert drawn.get("returned") == 1, (found, drawn)
     page.evaluate("""(id) => { const { control, air, earth, Cesium: C } = window.earth, now = air.reckon(control.tools.rowsOf(id).items[0].feature)();
       earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(now.lon, now.lat, 1.5e6) }); }""", found["result"])
