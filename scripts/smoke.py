@@ -4309,24 +4309,32 @@ def moving_selection(base, page, ctx):
           window.earth.space.ride(window.earth.ring.target.feature);
         }""")
         page.wait_for_function("window.earth.space.selectedModel?.shown", timeout=12000)
-        def view():
-            return page.evaluate("""() => {
+        look = """() => {
               const {earth,space,ring,Cesium:C} = window.earth;
               const cam = earth.viewer.camera;
               const point = ring.billboard.computeScreenSpacePosition(earth.scene);
               return [C.Cartesian3.magnitude(cam.position), Math.atan2(cam.position.x,cam.position.y),
                 Math.hypot(point.x-earth.scene.canvas.clientWidth/2, point.y-earth.scene.canvas.clientHeight/2), !!space.riding];
-            }""")
+            }"""
+
+        def view():
+            return page.evaluate(look)
+
+        def until(so, *given):
+            # A press moves the camera with the next frame, and on a slow computer that frame may be half a second away.
+            page.wait_for_function(f"(given) => {{ const [distance, turn, off] = ({look})(), pitch = window.earth.earth.viewer.camera.pitch; return {so}; }}", arg=list(given), timeout=8000)
         assert page.evaluate("altitudeLine.show && altitudeLine.buffer.count === 2")
         initial = view()
         page.mouse.move(810, 430)
         page.mouse.wheel(0, -400)
+        until("distance < given[0] && off < 1", initial[0])
         page.wait_for_timeout(700)
         closer = view()
         assert closer[0] < initial[0] and closer[2] < 1, (initial, closer)
         page.mouse.down()
         page.mouse.move(970, 490, steps=12)
         page.mouse.up()
+        until("Math.abs(turn - given[0]) > .01 && off < 1", closer[1])
         page.wait_for_timeout(500)
         rotated = view()
         assert abs(rotated[1]-closer[1]) > .01 and rotated[2] < 1 and rotated[3], rotated
@@ -4336,22 +4344,24 @@ def moving_selection(base, page, ctx):
         page.screenshot(path=str(OUT / "moving-ride.png"))
         page.locator('[data-control="view.zoom-out"]:visible').first.click()
         page.wait_for_timeout(800)
-        assert view()[0] > rotated[0]
+        until("distance > given[0]", rotated[0])
         page.locator('[data-view="ground"]:visible').first.click()
         page.wait_for_timeout(300)
-        assert page.evaluate("window.earth.earth.viewer.camera.pitch < -1.5")
+        until("pitch < -1.5")
         check_endpoint()
         page.screenshot(path=str(OUT / "satellite-ground.png"))
         page.locator('[data-control="view.tilt-3d"]:visible').first.click()
         page.wait_for_timeout(300)
-        assert page.evaluate("window.earth.earth.viewer.camera.pitch > -1")
+        until("pitch > -1")
         check_endpoint()
         page.screenshot(path=str(OUT / "satellite-ground-angled.png"))
         page.locator('[data-view="orbit"]:visible').first.click()
         page.wait_for_timeout(300)
+        until("off < 1")
         page.mouse.move(800, 420)
         page.mouse.wheel(130, 0)
         page.wait_for_timeout(300)
+        until("Math.abs(turn) > .1 && off < 1")
         assert abs(view()[1]) > .1 and view()[2] < 1
         page.keyboard.press("Escape")
         assert not page.evaluate("window.earth.space.riding")
@@ -4366,11 +4376,12 @@ def moving_selection(base, page, ctx):
         }""")
         page.wait_for_function("!!window.earth.earth.viewer.trackedEntity")
         page.wait_for_timeout(900)
+        until("off < 1")  # the camera has caught up with the aircraft; from here on it has to stay with it
         assert not page.evaluate("altitudeLine.show")
         assert page.locator(".satellite-subpoint").is_hidden()
         gaps = []
         for _ in range(12):
-            page.wait_for_timeout(45)
+            page.wait_for_timeout(45 * TIMEOUT_SCALE)
             gaps.append(view()[2])
         page.screenshot(path=str(OUT / "moving-flight.png"))
         assert max(gaps) < 1, gaps
