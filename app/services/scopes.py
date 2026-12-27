@@ -50,7 +50,7 @@ class Scope:
         if self.kind == "any":
             return [spot for part in self.parts for spot in part.spots()]
         if self.kind == "all":
-            return min((part.spots() for part in self.parts if part.boxes()), key=lambda spots: len(spots), default=[]) if not any(part.centres for part in self.parts) \
+            return min((part.spots() for part in self.parts if part.boxes()), key=len, default=[]) if not any(part.centres for part in self.parts) \
                 else next(part.spots() for part in self.parts if part.centres)
         if self.areas:
             return [area.centre for area in self.areas]

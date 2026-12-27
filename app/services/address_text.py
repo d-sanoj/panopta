@@ -121,11 +121,12 @@ def _chome(number):
 
 def town_blocks(town, numbers):
     """Where Japan's "4-2-8" can be: block 2 of the 4th chome of the town. Of two numbers the first may be either."""
-    if len(numbers) >= 3:
-        return ((town + _chome(numbers[0]), numbers[1]),)
-    if len(numbers) == 2:
-        return ((town + _chome(numbers[0]), numbers[1]), (town, numbers[0]))
-    return ((town, numbers[0]),)
+    blocks = []
+    if len(numbers) >= 2:
+        blocks.append((town + _chome(numbers[0]), numbers[1]))
+    if len(numbers) <= 2:
+        blocks.append((town, numbers[0]))
+    return tuple(blocks)
 
 
 def _parts(areas, ending):

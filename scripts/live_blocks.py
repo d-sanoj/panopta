@@ -112,7 +112,8 @@ return [row.lon ?? flat[0], row.lat ?? flat[1]];"""}))
     tell(page, ("remove", {"what": "drawings"}))
     if "failed" in got:
         raise LookupError(f"nothing to look at in {of}: {got['failed'][:120]}")
-    return *got["returned"], high
+    lon, lat = got["returned"]
+    return lon, lat, high
 
 
 def draw(page, names, folder, tell):

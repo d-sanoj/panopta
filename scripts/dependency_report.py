@@ -59,14 +59,15 @@ def run(command, cwd=ROOT, tries=3):
 
 def fetch(url):
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "dependency-report"})
-    for attempt in range(3):
+    said = ""
+    for wait in (0, 2, 5):
+        time.sleep(wait)
         try:
             with urlopen(request, timeout=30) as answer:
                 return json.load(answer)
         except (OSError, ValueError) as error:
-            if attempt == 2:
-                raise NotChecked(str(error)[:200]) from error
-            time.sleep(2 + 3 * attempt)
+            said = str(error)[:200]
+    raise NotChecked(said)
 
 
 # --- Vulnerabilities: each finding is {id, where, package, version, severity, what, fixed, link} ---

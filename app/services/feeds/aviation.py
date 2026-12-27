@@ -1,5 +1,4 @@
 import asyncio
-from asyncio import gather
 import math
 from datetime import UTC, datetime
 import json
@@ -107,27 +106,28 @@ async def opensky_states(client):
     except (OSError, ValueError, KeyError):
         cached = None
 
+    async def fetch_once(headers):
+        async with client.http.stream("GET", OPENSKY_URL, headers=headers, timeout=httpx.Timeout(25, connect=6)) as response:
+            if response.status_code == 429:
+                _opensky["cooldown_until"] = time() + opensky_cooldown(response)
+                raise FeedError("OpenSky is rate limiting this server; worldwide positions resume after its cooldown.")
+            response.raise_for_status()
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > 40_000_000:
+                    raise FeedError("OpenSky's answer exceeded its size limit.")
+            remaining = response.headers.get("x-rate-limit-remaining")
+            if remaining and remaining.isdigit():
+                _opensky["remaining"] = int(remaining)
+            return bytes(body)
+
     async def fetch(headers):
         # One retry when an attempt times out or the connection drops (the snapshot normally takes ~1.5 s).
-        for attempt in (1, 2):
-            try:
-                async with client.http.stream("GET", OPENSKY_URL, headers=headers, timeout=httpx.Timeout(25, connect=6)) as response:
-                    if response.status_code == 429:
-                        _opensky["cooldown_until"] = time() + opensky_cooldown(response)
-                        raise FeedError("OpenSky is rate limiting this server; worldwide positions resume after its cooldown.")
-                    response.raise_for_status()
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        body.extend(chunk)
-                        if len(body) > 40_000_000:
-                            raise FeedError("OpenSky's answer exceeded its size limit.")
-                    remaining = response.headers.get("x-rate-limit-remaining")
-                    if remaining and remaining.isdigit():
-                        _opensky["remaining"] = int(remaining)
-                    return bytes(body)
-            except (httpx.TimeoutException, httpx.TransportError):
-                if attempt == 2:
-                    raise
+        try:
+            return await fetch_once(headers)
+        except (httpx.TimeoutException, httpx.TransportError):
+            return await fetch_once(headers)
 
     async def load():
         headers = await opensky_headers(client)
@@ -226,7 +226,7 @@ async def regional_rows(client, lat, lon, nm=REGIONAL_NM):
 async def flights(client, lat, lon):
     """Every airborne aircraft OpenSky tracks, plus live adsb.lol positions around the map center."""
     url = f"https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{REGIONAL_NM}"
-    worldwide, regional = await gather(opensky_states(client), json_data(client, url), return_exceptions=True)
+    worldwide, regional = await asyncio.gather(opensky_states(client), json_data(client, url), return_exceptions=True)
     regional_source = "adsb.lol"
     if not isinstance(regional, dict):
         # adsb.lol is down or slow: the adsb.fi community network publishes the same format (max 250 nm).
@@ -349,7 +349,7 @@ async def find_aircraft(client, query):
     if "-" not in text:
         lookups.append(("callsign", text))
     lookups.append(("reg", text))
-    answers = await gather(*(json_data(client, f"https://api.adsb.lol/v2/{kind}/{value}") for kind, value in lookups),
+    answers = await asyncio.gather(*(json_data(client, f"https://api.adsb.lol/v2/{kind}/{value}") for kind, value in lookups),
                            return_exceptions=True)
     failures = 0
     for answer in answers:

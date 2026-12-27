@@ -83,7 +83,7 @@ async def meteorites(client, *_):
         features = await asyncio.to_thread(meteorite_features, text)
         if features:
             return features, note
-    error = None
+    error = FeedError("The meteorite table did not answer.")
     for url in METEORITE_SOURCES:
         try:
             features = await asyncio.to_thread(meteorite_features, await read_text(client, url, max_bytes=20_000_000))
