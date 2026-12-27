@@ -272,7 +272,7 @@ export function createDesignedLandmarks(earth, api, lighting, {
 
   function select() {
     if (!currentView || !active) return;
-    const { lon, lat, height, flying } = currentView;
+    const { height, flying } = currentView;
     // A view being prepared for a flight is seen from where the flight ends, not from where the camera is.
     const live = viewer.camera.positionCartographic;
     const camera = currentView.eye ?? { height: live.height };

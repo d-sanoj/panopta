@@ -189,12 +189,12 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
   }
   const flyToBox = (box, pad = 0.15) => flyToPoints(edgeOf(padded(box, pad)));
 
-  async function searchSnapshot(st, centre, region) {
-    if (!centre && !region && st.features && !st.filter && !results.current?.pins?.[st.layer.id]) {
+  async function searchSnapshot(st, region) {
+    if (!region && st.features && !st.filter && !results.current?.pins?.[st.layer.id]) {
       return { features: st.features, fetched_at: st.fetchedAt, stale: st.status === "stale", note: st.note };
     }
     const [west, south, east, north] = region?.bbox ?? [];
-    const place = centre ?? (region ? { lat: (north + south) / 2, lon: (west + east) / 2 } : earth.center());
+    const place = region ? { lat: (north + south) / 2, lon: (west + east) / 2 } : earth.center();
     const params = new URLSearchParams();
     if (st.layer.local) { params.set("lat", place.lat); params.set("lon", place.lon); }
     if (st.layer.id === "meteor-archive" && layers.archiveDay) params.set("day", layers.archiveDay);
@@ -206,7 +206,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
     if (!st || st.layer.mode === "reference") throw new Error(`There is no layer called ${id}.`);
     if (st.layer.mode !== "data") throw new Error(`${st.layer.name} is an image layer, so it cannot be searched or listed. It is on now.`);
     const region = regionName ? await regionOf(regionName, hintOf(region_lat, region_lon)) : null;
-    const snapshot = await searchSnapshot(st, null, region);
+    const snapshot = await searchSnapshot(st, region);
     const inside = region ? regionTest(region) : null;
     const words = String(match ?? "").toLowerCase().split(/\s+/).filter((word) => word.length > 1);
     const floor = Number.isFinite(Number(minimum)) ? Number(minimum) : null;
@@ -561,7 +561,6 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
     show_sky_body: async ({ body }) => {
       await sky.ready(); // the sky is off by default, so its positions may not be loaded yet
       const found = sky.lookAt(body);
-      const feature = { type: "Feature", geometry: null, properties: {}, sky: found.id };
       const item = sky.data.bodies.find((b) => b.id === found.id);
       setTimeout(() => select({ kind: "sky", layer: { id: "sky", name: "Sun, Moon and planets", category: "Flights & space", color: "#ffd26a" }, feature: sky.featureOf(item), key: found.id }), 400);
       const far = item.distance_au > 0.1 ? `${item.distance_au.toFixed(2)} AU (${Math.round(item.distance_km / 1e6)} million km)` : `${item.distance_km.toLocaleString()} km`;

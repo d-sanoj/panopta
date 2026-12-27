@@ -5,7 +5,6 @@
 // The dial model (a virtual tape of ticks around a continuous coordinate, the needle snapping to the
 // nearest station on release) and the synthesized tuning static follow MIT-licensed prior work (THIRD_PARTY_NOTICES.md). Placeholder look; the owner decides the design.
 
-import { Cesium } from "./scene.js";
 
 const LAYER = "live-radio";   // the Live radio layer: streams that play in the page
 const LIMIT = 240;          // stations on one dial, nearest the view centre first

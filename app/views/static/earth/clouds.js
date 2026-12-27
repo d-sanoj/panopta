@@ -37,7 +37,7 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
 }`;
 
 export function createClouds(earth, { api, layers, weather, say = () => {} }) {
-  const { viewer, scene } = earth;
+  const { scene } = earth;
   let st = null; // the clouds layer's state while it is on
   let listing = null;
   let listTimer = 0;

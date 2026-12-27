@@ -280,7 +280,7 @@ export function createBubbles(earth, { viewRect }) {
     waiting.sort((a, b) => b.item.radius - a.item.radius || b.item.cell.n - a.item.cell.n);
     const cell = 96, near = new Map(), boxes = [];
     for (const one of waiting) {
-      const { item, x, y, r, size } = one, { label, text } = item;
+      const { item, x, y, size } = one, { label, text } = item;
       const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
       if (label) {
         // A number on show gives way a little later than a hidden one comes back, so none flickers.

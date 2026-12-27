@@ -8,7 +8,6 @@
 // count, the first few and an id, so a question about 16,000 satellites costs no more than one about two earthquakes.
 
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
-import { rowKey } from "./globe-results.js";
 import { BY_ID, CONTROLS } from "./control-catalog.js";
 import { profileOf } from "./profile.js";
 import { createQueries } from "./queries.js";

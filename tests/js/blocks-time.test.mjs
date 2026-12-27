@@ -129,7 +129,7 @@ test("swipe lays each picture exactly on its place, cut at the line, which can b
   assert.ok(Math.abs(sheets.at(-1).width - reach) < 4, `${sheets.at(-1).width} for ${reach}`);
   const [line] = grips(one);
   await hold(one, line.id, { phase: "move", x: 600 - reach / 2 });
-  calls = one.frame(0.2);
+  one.frame(0.2);
   assert.ok(Math.abs(grips(one)[0].box[0] + 16 - (600 - reach / 2)) < 2);
 });
 

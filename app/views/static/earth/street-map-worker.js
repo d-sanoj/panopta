@@ -215,7 +215,7 @@ async function namesOf({ url, source: { x, y, z }, language }) {
 }
 
 function paint({ groups }, { layers, land }, job) {
-  const { z, theme, span, column, row, top: worldTop, bottom: worldBottom } = job;
+  const { z, span, column, row, top: worldTop, bottom: worldBottom } = job;
   const zoom = z - 1; // the style counts zooms for 512 px tiles, Cesium for 256 px ones
   const left = column * SIZE, top = row * SIZE;
   // Cesium expects ImageBitmap imagery south edge first.
