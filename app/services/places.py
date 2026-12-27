@@ -269,7 +269,8 @@ def coordinate_match(query, near):
                 reference = (lat, lon)
             else:
                 raise CoordinateError("The locality next to the plus code could not be found in the bundled places.")
-        return *plus_code(code, reference), "Plus code"
+        lat, lon = plus_code(code, reference)
+        return lat, lon, "Plus code"
     return grid_reference(query)
 
 
