@@ -5111,7 +5111,7 @@ def a_connected_app_controls_one_map(base, page, ctx):
         names = {tool["name"] for tool in held["tools"]}
         assert {"query_data", "run_code", "move_camera"} <= names and not names & {"draw", "show_results"}, names
         # Nothing is done before the request is understood, and a job is opened with the person's own words.
-        (early,), state = do(("query_data", {"layer": "flights"}), ok=False)
+        (early,), _ = do(("query_data", {"layer": "flights"}), ok=False)
         assert "open_job" in early and not fixed.seen, early
         words = "show me flights over Texas"
         do(("open_job", {"asked": words, "parts": [{"kind": "show", "because": "show me", "slots": {"subject": {"value": "flights", "from": "said", "because": "flights"},

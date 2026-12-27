@@ -248,7 +248,7 @@ async def test_partitioned_geoparquet(feed, tmp_path, monkeypatch):
         return ranged(files[request.url.path])(request)
 
     source = {"format": "geoparquet", "url": "https://bucket.example/data/", "partitions": {"listUrl": "https://bucket.example/", "keyBase": "https://bucket.example/data/"}}
-    (features, _), calls = await run(load, feed, entry(id="parts", source=source), 50.0, 10.0, routes=[("GET", r"bucket\.example", bucket)])
+    (features, _), _ = await run(load, feed, entry(id="parts", source=source), 50.0, 10.0, routes=[("GET", r"bucket\.example", bucket)])
     assert [f.properties["title"] for f in features] == ["west"]
     index = json.loads((tmp_path / "parts-index.json").read_text())["partitions"]
     assert sorted(p["url"].rsplit("/", 1)[1] for p in index) == ["a.parquet", "b.parquet"]

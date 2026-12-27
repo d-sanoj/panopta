@@ -69,8 +69,6 @@ class FlakyClient:
 
 
 def test_query_retries_arcgis_error_answers(monkeypatch):
-    import asyncio
-
     import pytest
 
     from app.services.feeds.http import FeedError

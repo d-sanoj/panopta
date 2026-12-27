@@ -168,7 +168,7 @@ async def test_wind_grid_draws_downwind_arrows(feed):
     points = [f for f in features if f.geometry["type"] == "Point"]
     arrows = [f for f in features if f.geometry["type"] == "MultiLineString"]
     assert len(points) == 24 and len(arrows) == 23
-    (start, tip), _wings = arrows[0].geometry["coordinates"]
+    (start, tip), _ = arrows[0].geometry["coordinates"]
     assert tip[0] > start[0] and tip[1] == pytest.approx(start[1])  # wind from the west blows east
 
 

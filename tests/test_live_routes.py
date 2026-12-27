@@ -84,14 +84,18 @@ async def test_a_new_prompt_goes_on_with_the_job_of_the_lost_connection():
     made = board.sessions[first["session"]].desk.open({"asked": "how many ships are near Dubai", "parts": [{"kind": "find", "because": "how many", "slots": {"subject": {"value": "ships", "from": "said", "because": "ships"}}}]})
     board.keep_picture(first["session"], b"\xff\xd8\xff")
     board.close(first["session"])
-    assert "going_on" not in board.claim(board.open("someone-elses-key")["code"]) and "going_on" not in board.claim(board.open()["code"])
+    strangers = [board.claim(board.open(key)["code"]) for key in ("someone-elses-key", None)]
+    assert all("going_on" not in claimed for claimed in strangers)
     second = board.open(first["session"])
     held = board.claim(second["code"])
     assert held["going_on"]["job"] == made["job"] and held["going_on"]["asked"] == "how many ships are near Dubai" and "intent.json" in held["going_on"]["files"]
     assert len(board.sessions[second["session"]].pictures) == 1 and not board.left
     # The page's own word that it closed may come after it opened again: the jobs move on all the same.
     third = board.open(second["session"])
-    assert not board.close(second["session"]) and board.claim(third["code"])["going_on"]["job"] == made["job"]
+    closed = board.close(second["session"])
+    held = board.claim(third["code"])
+    assert not closed and held["going_on"]["job"] == made["job"]
     board.close(third["session"])
     board.left[third["session"]] = (board.left[third["session"]][0] - live.LEFT_SECONDS - 1, *board.left[third["session"]][1:])
-    assert "going_on" not in board.claim(board.open(third["session"])["code"])
+    late = board.claim(board.open(third["session"])["code"])
+    assert "going_on" not in late
