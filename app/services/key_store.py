@@ -64,7 +64,7 @@ def _probe(name, value):
     if name == "YOUTUBE_API_KEY":
         return "GET", "https://www.googleapis.com/youtube/v3/i18nLanguages", {"X-Goog-Api-Key": value}, {"part": "snippet", "hl": "en"}
     if name == "FIRMS_MAP_KEY":
-        return "GET", f"https://firms.modaps.eosdis.nasa.gov/mapserver/mapkey_status/?MAP_KEY={value}", {}, None
+        return "GET", "https://firms.modaps.eosdis.nasa.gov/mapserver/mapkey_status/", {}, {"MAP_KEY": value}
     if name == "TOMTOM_API_KEY":
         return "GET", "https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json", {}, {"point": "52.41,4.84", "key": value}
     if name == "WINDY_API_KEY":

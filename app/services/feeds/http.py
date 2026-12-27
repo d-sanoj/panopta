@@ -180,10 +180,12 @@ class FeedClient:
                 kind, message = "outage", str(error)
             else:
                 kind, message = describe_failure(error)
+                # Parts of the key come from the request: on one line, they cannot pass for a log entry of their own.
+                name = repr(key).replace("\r", " ").replace("\n", " ")
                 if kind == "bug":
-                    log.exception("Refreshing %r failed inside Panopta", key)
+                    log.exception("Refreshing %s failed inside Panopta", name)
                 else:
-                    log.warning("Refreshing %r failed: %s (%s)", key, message, type(error).__name__)
+                    log.warning("Refreshing %s failed: %s (%s)", name, message.replace("\r", " ").replace("\n", " "), type(error).__name__)
             if hold_failures:
                 hold = (_retry_after(error) if kind == "limited" else None) or FAILURE_HOLD[kind]
                 self._remember(key, monotonic() + hold, monotonic() + hold, _Failed(message))
