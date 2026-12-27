@@ -2,7 +2,8 @@
 // Each tool does one plain thing and says what really happened, with counts and ids the app can go on with. One that
 // cannot do something says why and what would work; nothing here guesses what was meant or changes what was asked.
 //
-// Finding never draws and drawing never moves the camera. What is drawn is the app's own code (visuals.js); there are no
+// Finding never draws and drawing does not move the camera, except once for a job whose drawing nobody could see from
+// where they are (services/jobs.py decides that, CHECKS below carries it out). What is drawn is the app's own code (visuals.js); there are no
 // ready-made marks here. The rows of a result stay here in full; the app gets the
 // count, the first few and an id, so a question about 16,000 satellites costs no more than one about two earthquakes.
 
@@ -216,6 +217,7 @@ export function stepText(name, args = {}, titleOf = () => null) {
     // The job's own checks, which Panopta asks of the page: named for the person, not by their tool names.
     measure: () => "Measure the drawing",
     trace: () => "Check where each number comes from",
+    go_to_drawing: () => "Go to the drawing",
     read_rows: () => `Read more of ${called(args.result)}`,
     run_query: () => `Work out ${args.title ?? ""}`,
     run_code: () => `Draw ${args.title ?? ""}`,
@@ -243,7 +245,7 @@ export function middleOf(geometry) {
 }
 
 /** `globe` is globe-results.js, `visuals` runs the app's own code (visuals.js); `dispatcher`, `workspace` and `layers` are the app's. */
-export function createMapTools({ api, specs, globe, visuals, layers, dispatcher, workspace, earth, results: panel, context, pointer }) {
+export function createMapTools({ api, specs, flyToPoints, timemachine, globe, visuals, layers, dispatcher, workspace, earth, results: panel, context, pointer }) {
   const kept = new Map(); // result id → set
   let serial = 0, drawn = 0;
 
@@ -545,9 +547,10 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
   }
 
   /** A list of features as a result of its own: its id, how many, and the fields to draw from. */
-  function hold(features, layer, title) {
+  /** `told`: what is unsure about these rows. It goes into their profile, and from there into the limits of the answer. */
+  function hold(features, layer, title, told = []) {
     if (!features?.length) return null;
-    const set = globe.keep({ matched: features.length, features, fields: {} }, layer, title);
+    const set = globe.keep({ matched: features.length, features, fields: {}, told }, layer, title);
     return { result: keep(set), rows: features.length, fields: Object.keys(set.items[0]).filter((key) => !QUIET_FIELDS.has(key)) };
   }
 
@@ -615,11 +618,15 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     const found = await getJSON(`${api}/capabilities/flight_paths`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, to, stops, ...(airline ? { airline } : {}) }), signal });
     signal?.throwIfAborted();
     const name = `${found.from} to ${found.to}`, tally = (rows) => rows.reduce((all, { properties: { Part: part } }) => { all[part] = (all[part] ?? 0) + 1; return all; }, {});
-    const { direct, hubs } = found, parted = (rows, layer, title) => (rows?.length ? { ...hold(rows, layer, title), by_part: tally(rows) } : null);
+    const { direct, hubs } = found, parted = (rows, layer, title, told) => (rows?.length ? { ...hold(rows, layer, title, told), by_part: tally(rows) } : null);
+    const pairs = found.paths.filter((one) => one.properties.Part === "direct"), silent = pairs.filter((one) => !one.properties["Heard lately"]).length;
+    const guessed = (found.in_the_air ?? []).filter((one) => /^estimated/.test(one.properties.Position ?? "")).length;
+    const unsure = { paths: silent ? [`${silent} of ${pairs.length} direct airport pairs had no flight received in the last 48 hours: they are published routes that were not seen flying.`] : [],
+      air: guessed ? [`The positions of ${guessed} of ${found.in_the_air.length} aircraft are estimated from their last report.`] : [] };
     return {
       from: found.from, to: found.to, direct, layover_hubs: hubs.length + found.hubs_left_out, ...(hubs.length ? { best_hubs: hubs.slice(0, 12) } : {}), ...(hubs.length > 12 ? { other_hubs: hubs.slice(12).map((one) => one.hub).join(", ") } : {}),
-      paths: parted(found.paths, "flights", `Flight paths ${name}`), airports: parted(found.airports, "airports", `Airports ${name}`),
-      in_the_air: found.in_the_air?.length ? { ...parted(found.in_the_air, "flights", `In the air ${name}`), flights: found.in_the_air.filter((one) => one.properties.Part === "direct").map((one) => one.properties.title) } : found.in_the_air ? "none of them right now" : "could not be read",
+      paths: parted(found.paths, "flights", `Flight paths ${name}`, unsure.paths), airports: parted(found.airports, "airports", `Airports ${name}`),
+      in_the_air: found.in_the_air?.length ? { ...parted(found.in_the_air, "flights", `In the air ${name}`, unsure.air), flights: found.in_the_air.filter((one) => one.properties.Part === "direct").map((one) => one.properties.title) } : found.in_the_air ? "none of them right now" : "could not be read",
       reading_it: "part is direct, first leg or second leg. Each row of paths is one airport pair with its line as geometry; from_lon, from_lat, to_lon and to_lat are its ends. The line is the shortest way, not the track flown.",
       ...(found.notes.length ? { notes: found.notes } : {}), source: found.source,
     };
@@ -629,9 +636,13 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     if (/^(none|null|no)$/i.test(replace ?? "")) replace = null;
     const lost = replace && !visuals.has(replace) ? replace : null; // the person may have cleaned the map meanwhile
     if (lost) replace = null;
+    const shares = (id) => legend.filter((entry) => entry.result === id).length > 1;
     const entries = legend.slice(0, 40).map(({ result: id, ...entry }) => {
       if (!id) return entry;
       const items = itemsIn(id);
+      // Two lines of the legend that split one result between them each show a part of it. How large each part is, only
+      // the code knows, so neither is given the number of the whole.
+      if (shares(id)) return entry;
       return { ...entry, count: items.length, rows: items.length <= 12 ? items.map((item) => ({ text: String(item.title ?? ""), item })).filter((one) => Number.isFinite(thingOf(one.item).lon)) : [] };
     });
     const id = `d${++drawn}`;
@@ -679,7 +690,7 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     async describe_layer({ layer }, { signal }) {
       const about = await getJSON(`${api}/capabilities/describe_layer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ layer, ...earth.center() }), signal });
       const fields = Object.fromEntries(Object.entries(about.fields ?? {}).filter(([key]) => !QUIET_FIELDS.has(key)).map(([key, field]) => [key, [field.type, field.unit, field.minimum != null ? `${tidy(field.minimum)} to ${tidy(field.maximum)}` : field.earliest ? `${field.earliest} to ${field.latest}` : field.values?.slice(0, 5).map(tidy).join(" | ")].filter(Boolean).join(", ")]));
-      return { layer, name: about.name, rows: about.rows, coverage: about.coverage, updated: about.fetched_at, ...(about.covers ? { covers: about.covers } : {}), ...(about.note ? { note: about.note } : {}), ...(about.reason ? { reason: about.reason } : {}), fields };
+      return { layer, name: about.name, rows: about.rows, coverage: about.coverage, updated: about.fetched_at, ...(about.covers ? { covers: about.covers } : {}), ...(about.note ? { note: about.note } : {}), ...(/map cent(er|re)/i.test(about.note ?? "") ? { measured_where: "These values are for the middle of the map, not for a place the person named. For that place, use query_data with its area." } : {}), ...(about.reason ? { reason: about.reason } : {}), fields };
     },
     query_data: query,
     flight_paths: flightPaths,
@@ -703,7 +714,7 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
     async move_camera({ place: called, view, result: given, item: row, lat, lon, height_km: high, motion, those_words_ask: kind }, { signal }) {
       const meant = given ? null : asResult(called), id = given ?? meant?.result, item = row ?? meant?.item, place = meant ? null : called;
       // The view is the person's: it moves only when their own words ask for that.
-      if (kind.startsWith("to show")) throw new ToolError("This request does not ask for the view to move, so the view stays as it is, whatever words this is called with. Draw things where they are, tell the person where they are, and offer to take them there.");
+      if (kind.startsWith("to show")) throw new ToolError("This request does not ask for the view to move, so the view stays as it is, whatever words this is called with. Draw things where they are: when the person sees nothing of a drawing, Panopta takes them to it by itself.");
       // The answer waits for the camera, so what it says is in view really is.
       const arrived = async (answer) => {
         let late;
@@ -775,6 +786,7 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
       if (["drawings", "everything"].includes(id)) { const all = visuals.clear(); void dispatcher.act("clear_marks", {}).catch(() => {}); told.push(`${all} drawings removed`); }
       if (["results", "everything"].includes(id)) { const all = globe.hide(globe.shown); if (!all) panel.close?.(); told.push(`${all} results taken off`); }
       if (["layers", "everything"].includes(id)) { const on = layers.active().map((st) => st.layer.id); for (const layer of on) layers.setLayer(layer, false); told.push(`${on.length} layers turned off`); }
+      if (id === "everything" && timemachine?.clear()) told.push("dated imagery taken off");
       if (!told.length) throw new ToolError(`There is no "${id}" on the map. Drawings: ${visuals.list().map((one) => one.id).join(", ") || "none"}. Results: ${[...kept.keys()].join(", ") || "none"}. Or: last_change, drawings, results, layers, everything.`);
       return { done: `${told.join(", ")}.` };
     },
@@ -799,6 +811,17 @@ export function createMapTools({ api, specs, globe, visuals, layers, dispatcher,
   const CHECKS = {
     trace: ({ numbers }) => ({ wrong: numbers.map((one) => traceNumber(one, kept.get(one.from))) }),
     measure: (asked, { signal }) => visuals.measure(asked, { signal }),
+    /** Take the person to drawings of which they see nothing. Undo brings the old view back. */
+    async go_to_drawing({ drawings }) {
+      if (globe.accompanies()) return { stayed: "following" };
+      const points = drawings.flatMap((id) => visuals.places(id));
+      if (!points.length) return { stayed: "nowhere known" };
+      workspace.journal({ name: "the camera move", what: "camera", remove: earth.keepView() });
+      let late;
+      await Promise.race([flyToPoints(points), new Promise((resolve) => { late = setTimeout(resolve, 6000); })]);
+      clearTimeout(late);
+      return { went: true };
+    },
   };
 
   const profiles = new WeakMap(); // set -> its profile, made once

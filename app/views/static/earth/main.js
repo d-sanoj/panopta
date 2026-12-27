@@ -685,7 +685,7 @@ async function boot() {
   const clockUI = createClockUI(earth, clock, { weather, space, history: flightHistory });
   control.attach({ clock, clockUI });
   const shortcuts = createShortcuts({ earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
-  createClear({ control, layers, nav, info, workspace: control.workspace });
+  createClear({ control, layers, nav, info, timemachine, workspace: control.workspace });
   // Handy from the browser console while developing.
   window.earth = { get ring() { return ring; }, earth, layers, whereabouts, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }

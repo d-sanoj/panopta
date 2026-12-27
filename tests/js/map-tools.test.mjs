@@ -93,6 +93,9 @@ test("the app's own code gets the rows, says what it did, and the camera stays",
   assert.deepEqual([ran[0].code, ran[0].legend[0].count, ran[0].legend[0].rows.map((row) => row.text)], ["return 1", 2, ["Kamchatka", "Hokkaido"]]);
   assert.match(made.camera, /left where the person has it/);
   assert.equal(flown.length, 0);
+  // Two lines of the legend that share one result each show a part of it: neither may claim the number of the whole.
+  await tools.call("run_code", { title: "Two", code: "return 1", legend: [{ meaning: "Direct", color: "red", result: "r1" }, { meaning: "One stop", color: "blue", result: "r1" }] });
+  assert.deepEqual(ran[1].legend, [{ meaning: "Direct", color: "red" }, { meaning: "One stop", color: "blue" }]);
   const { rows, items } = tools.rowsOf("r1");
   assert.deepEqual(rows.map((row) => [row.title, row.magnitude, row.lon, row.lat, row.layer]), [["Kamchatka", 7.2, 158, 53, "earthquakes"], ["Hokkaido", 7.1, 144, 42, "earthquakes"]]);
   assert.equal(items.length, 2);
@@ -272,4 +275,15 @@ test("a query that breaks after it saved says which results it saved and can sti
   assert.ok(failed instanceof Error, "it failed");
   assert.match(failed.message, /These were already saved and can be used: r\d+ \(All quakes\)/);
   assert.match(failed.message, /line 1/);
+});
+
+test("the view goes to a drawing nobody sees, but not while the person follows something", async () => {
+  const went = [], undo = [];
+  let following = true;
+  const tools = createMapTools({ api: "/api/v1", specs: async () => ({ tools: {} }), flyToPoints: async (points) => { went.push(points); }, globe: { accompanies: () => following },
+    visuals: { places: (id) => (id === "d1" ? [{ lon: 1, lat: 2 }] : []) }, workspace: { journal: (entry) => undo.push(entry.what) }, earth: { keepView: () => () => {} } });
+  assert.deepEqual([await tools.call("go_to_drawing", { drawings: ["d1"] }), went.length], [{ stayed: "following" }, 0]);
+  following = false;
+  assert.deepEqual([await tools.call("go_to_drawing", { drawings: ["d2"] }), went.length], [{ stayed: "nowhere known" }, 0]);
+  assert.deepEqual([await tools.call("go_to_drawing", { drawings: ["d1", "d2"] }), went, undo], [{ went: true }, [[{ lon: 1, lat: 2 }]], ["camera"]]);
 });

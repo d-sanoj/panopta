@@ -1,7 +1,7 @@
 // The box the camera frames for a set of matches.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boundsOf, edgeOf, padded, viewOf } from "../../app/views/static/earth/bounds.js";
+import { bestView, boundsOf, edgeOf, padded, viewOf } from "../../app/views/static/earth/bounds.js";
 
 test("a box around points, with room around a single one", () => {
   assert.deepEqual(boundsOf([[10, 20], [14, 26]]), [10, 20, 14, 26]);
@@ -48,4 +48,15 @@ test("a small area comes closer, one across the date line stays whole, and a wor
   assert.equal(viewOf(edgeOf([-120, -40, 140, 60]), SCREEN), null);
   const open = viewOf(edgeOf([0, 0, 10, 10]), { ...SCREEN, panels: [] });
   assert.ok(Math.abs(open.lon - 5) < 0.1 && Math.abs(open.lat - 5) < 0.2, "with nothing in the way it is centred");
+});
+
+test("things all over the world show the side where most of them are, not the empty middle", () => {
+  const japan = [[139, 35], [141, 38], [135, 34], [131, 32], [143, 42]], chile = [[-71, -30], [-72, -35]];
+  const view = bestView([...japan, ...chile], SCREEN);
+  for (const place of japan) { const [x, y] = pixel(place, view); assert.ok(x > 0 && x < 1440 && y > 0 && y < 900); }
+  assert.ok(view.clear > 0.6);
+  const north = bestView(Array.from({ length: 36 }, (_, at) => [at * 10 - 180, 68]), SCREEN);
+  assert.ok(north.lat > 20, "a ring around the pole is seen from the north");
+  assert.deepEqual(bestView(edgeOf([0, 0, 10, 10]), SCREEN), viewOf(edgeOf([0, 0, 10, 10]), SCREEN)); // what fits is shown as before
+  assert.equal(bestView([], SCREEN), null);
 });

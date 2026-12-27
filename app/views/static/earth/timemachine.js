@@ -456,6 +456,14 @@ export function createTimeMachine(earth, { api, say }) {
     compareRecent,
     get recent() { return recent; },
     viewBox,
+    /** Take the dated imagery off the globe. Gives the way back, or null when there was none. */
+    clear() {
+      if (!active) return null;
+      const was = compare;
+      active = false; compare = false;
+      void apply();
+      return () => { active = true; compare = was; void apply(); };
+    },
     async compareYears(before, after) {
       await loadReleases();
       const pick = (year) => (releases.find((item) => item.date.startsWith(String(year))) ?? releases.at(-1))?.id;

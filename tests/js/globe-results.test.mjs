@@ -1,7 +1,7 @@
 // Exact results on the globe: the rows asked for and no others, in one go, and every change taken back one at a time.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGlobeResults, exactKey, itemsOf, rowKey } from "../../app/views/static/earth/globe-results.js";
+import { createGlobeResults, exactKey, itemsOf, moves, movingAgain, rowKey } from "../../app/views/static/earth/globe-results.js";
 
 const plane = (title, icao, lon = 0) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lon, 0] }, properties: { title, "ICAO address": icao } });
 const answer = (features, more = {}) => ({ matched: features.length, features, fields: {}, coverage: { complete: true }, ...more });
@@ -91,4 +91,16 @@ test("a layer's switch and strength come back with undo", async () => {
   assert.equal(state("world-radar").selected, false);
   assert.match(await made.setLayer({ layer: "airports", name: "Airports", set: "on" }, signal), /Turned Airports on/);
   assert.match(await made.setLayer({ layer: "airports", name: "Airports", set: "on" }, signal), /already on/);
+});
+
+test("what says how it moves can be followed, by its number or by a name only it has", () => {
+  const [ferry] = itemsOf({ features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-122.9, 48.6] }, properties: { title: "MV Chelan", MMSI: 366709770 } }] }, "wa-ferries");
+  const [balloon] = itemsOf({ features: [{ type: "Feature", geometry: { type: "Point", coordinates: [3, 50] }, properties: { title: "Radiosonde Y1", "Track (°)": 64, "Ground speed (m/s)": 7 } }] }, "sondes");
+  const [quake] = itemsOf({ features: [{ type: "Feature", geometry: { type: "Point", coordinates: [3, 50] }, properties: { title: "Quake", Magnitude: 5 } }] }, "earthquakes");
+  assert.deepEqual([ferry, balloon, quake].map(moves), [true, true, false]);
+  const later = (title, lon, more = {}) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lon, 50] }, properties: { title, ...more } });
+  assert.equal(movingAgain(ferry, [later("Another", 1, { MMSI: 5 }), later("Renamed", 2, { MMSI: 366709770 })]).geometry.coordinates[0], 2);
+  assert.equal(movingAgain(balloon, [later("Radiosonde Y1", 4), later("Radiosonde Y2", 5)]).geometry.coordinates[0], 4);
+  assert.equal(movingAgain(balloon, [later("Radiosonde Y1", 4), later("Radiosonde Y1", 5)]), null);
+  assert.equal(movingAgain(balloon, []), null);
 });

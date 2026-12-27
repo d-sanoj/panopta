@@ -4,7 +4,7 @@
 
 import { Cesium } from "./scene.js";
 import { AIR_LAYERS } from "./air.js";
-import { boundsOf, edgeOf, padded, viewOf } from "./bounds.js";
+import { bestView, boundsOf, edgeOf, padded } from "./bounds.js";
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { createPlacemarks, meansLastMark } from "./placemark.js";
 import { t, tf } from "./i18n.js";
@@ -181,10 +181,10 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
   /** Show these points between the panels. Resolves when the camera gets there, or when something else takes it over. */
   function flyToPoints(points) {
     const { clientWidth: width, clientHeight: height } = earth.scene.canvas;
-    const view = viewOf(points, { width, height, focal: Math.max(width, height) / 2 / Math.tan((earth.viewer.camera.frustum.fov || 1) / 2), panels: covered() });
+    const view = bestView(points, { width, height, focal: Math.max(width, height) / 2 / Math.tan((earth.viewer.camera.frustum.fov || 1) / 2), panels: covered() });
     return new Promise((resolve) => {
       earth.viewer.camera.flyTo({ destination: view ? Cesium.Cartesian3.fromDegrees(view.lon, view.lat, view.height) : Cesium.Rectangle.fromDegrees(...padded(boundsOf(points), 0.1)),
-        complete: resolve, cancel: resolve, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 2.5 });
+        complete: resolve, cancel: resolve, duration: document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 2.5 }); // a hidden tab draws no frames to fly in
     });
   }
   const flyToBox = (box, pad = 0.15) => flyToPoints(edgeOf(padded(box, pad)));
@@ -625,7 +625,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
         return "Showing OpenStreetMap 3D buildings. Photoreal 3D (the full textured city) needs GOOGLE_MAPS_API_KEY or CESIUM_ION_TOKEN in .env.";
       }
     },
-    compare_imagery: ({ before_year, after_year }) => { timemachine.compareYears(before_year, after_year); ui.show("imagery"); },
+    compare_imagery: async ({ before_year, after_year }) => { await timemachine.compareYears(before_year, after_year); ui.show("imagery"); },
     newest_imagery: () => recentImagery({}),
     recent_imagery: (args) => recentImagery(args),
     open_panel: ({ panel }) => {
@@ -722,7 +722,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
   // globe-results.js keeps exact results; visuals.js runs the code an app writes to show them.
   const globe = createGlobeResults({ api, earth, layers, air, space, info, results, workspace, showSets, frame: (points) => flyToPoints(points) });
   const visuals = createVisuals(earth, { url: `${api}/live/sandbox.js`, onChange: onDrawing, rows: (id) => tools.rowsOf(id), watch: globe.watch, riding: globe.riding, ridden: globe.ridden, fly: (to) => { workspace.journal({ name: "the camera move", what: "camera", remove: earth.keepView() }); return earth.flyTo(to); }, ask: (...asked) => tools.answerCode(...asked) });
-  const tools = createMapTools({ api, specs: toolSpecs, globe, visuals, layers, workspace, earth, results, context, pointer: pointerSpot, dispatcher });
+  const tools = createMapTools({ api, specs: toolSpecs, flyToPoints, timemachine, globe, visuals, layers, workspace, earth, results, context, pointer: pointerSpot, dispatcher });
 
   /** Re-run a saved search (from a shared link) without moving the camera the link already placed. */
   async function restoreFilter({ id, match, minimum, region, region_lat, region_lon }) {
@@ -737,7 +737,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
     workspace.openSnapshot(await getJSON(`${api}/selections/${key}`, { signal: AbortSignal.timeout(12000) }));
   }
 
-  return { actions: ACTIONS, tools, visuals, globe, placemarks, workspace, restoreFilter, openSelection,
+  return { actions: ACTIONS, tools, visuals, globe, placemarks, workspace, restoreFilter, openSelection, flyToPoints,
     /** Actions from parts of the page that are made later (military context, drone check, clock). */
     extend: (more) => Object.assign(ACTIONS, more),
     /** The clock and its timeline, made later too. */

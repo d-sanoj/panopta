@@ -23,6 +23,16 @@ export function rowKey(item) {
   return `${item.title}|${item.lon}|${item.lat}|${item.detected ?? item.time ?? ""}`;
 }
 
+/** Whether a thing reports that it is on its way: a ship's number, or both how fast and where to. */
+export const moves = (item) => Number.isFinite(item.lon) && (item.mmsi != null || (["speed", "ground_speed"].some((word) => reports(item, word)) && ["track", "course", "heading"].some((word) => reports(item, word))));
+const reports = (item, word) => Object.keys(item).some((name) => (name === word || name.startsWith(`${word}_`)) && Number.isFinite(item[name]));
+
+/** The same thing in a newer reading of its layer: by its own number, or by a name that only it has. */
+export function movingAgain(item, features) {
+  const key = exactKey(item), same = features.filter(({ geometry, properties: p }) => geometry?.type === "Point" && (key ? String(p[key.key] ?? "").toLowerCase() === key.value : p.title === item.title));
+  return key || same.length === 1 ? same[0] ?? null : null;
+}
+
 /** The exact property to match on the globe, for rows whose source gives them an ID. */
 export function exactKey(item) {
   for (const [field, key] of Object.entries(IDS)) if (item[field] != null && String(item[field]).trim()) return { key, value: String(item[field]).toLowerCase() };
@@ -269,6 +279,7 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     const one = places.length === 1 ? places[0] : null;
     if (air.following) air.stop({ quiet: false });
     space.stopRide();
+    leave();
     earth.leaveStreetView?.();
     let destination = null;
     if (frame && !one) {
@@ -298,7 +309,32 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
     return `Flew to ${name}${one ? `, at ${one.lat.toFixed(2)}, ${one.lon.toFixed(2)}` : ""}.`;
   }
 
+  // Ships, trains, balloons: whatever reports where it is and how it moves. The view goes along by as much as the thing
+  // moved, so the person can still turn and zoom. Aircraft and satellites have views of their own.
+  let along = null;
+  function leave() { clearInterval(along?.timer); along = null; }
+  async function goAlong(item, set, signal) {
+    ensureDrawn(item, set);
+    const find = () => movingAgain(item, layers.state(item.layer)?.features ?? []);
+    if (!find()) throw new Error(`${item.title} is no longer in the live data.`);
+    const camera = view();
+    await flyTo([item], signal, 30000);
+    let at = find()?.geometry.coordinates ?? [item.lon, item.lat];
+    along = { title: item.title, timer: setInterval(() => {
+      if (!layers.state(item.layer)?.selected) { leave(); return; } // taken off the map: nothing to go along with
+      const now = find()?.geometry.coordinates;
+      if (!now || (now[0] === at[0] && now[1] === at[1])) return;
+      const eye = viewer.camera.positionCartographic, { heading, pitch, roll } = viewer.camera;
+      const lon = Cesium.Math.toDegrees(eye.longitude) + now[0] - at[0], lat = Math.max(-89.9, Math.min(89.9, Cesium.Math.toDegrees(eye.latitude) + now[1] - at[1]));
+      at = now;
+      viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, eye.height), orientation: { heading, pitch, roll }, duration: still() ? 0 : 1.2 });
+    }, 2000) };
+    workspace.journal({ name: `following ${item.title}`, what: "follow", remove({ still: stay = false } = {}) { leave(); if (!stay) viewer.camera.setView(camera); } });
+    return `Following ${item.title}. The view goes along each time its source reports a new position.`;
+  }
+
   function stopFollowing() {
+    if (along) { const { title } = along; leave(); workspace.forget("follow"); return `Stopped following ${title}.`; }
     const was = air.following ? String(air.findByKey?.(air.following.key)?.properties?.title ?? air.following.key) : space.riding?.title ?? null;
     if (!was) return "Nothing was being followed.";
     air.stop();
@@ -310,7 +346,11 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
 
   async function follow({ items: [item], set }, signal) {
     const key = exactKey(item);
-    if (!key || !["ICAO address", "NORAD ID"].includes(key.key)) throw new Error(`${item.title} does not move, or its source gives it no number to follow it by. I can fly to it instead.`);
+    if (!key || !["ICAO address", "NORAD ID"].includes(key.key)) {
+      if (moves(item)) return goAlong(item, set, signal);
+      throw new Error(`${item.title} does not move, or its source does not say how. I can fly to it instead.`);
+    }
+    leave();
     const camera = view();
     ensureDrawn(item, set);
     const find = () => (layers.state(item.layer).features ?? []).find((feature) => String(feature.properties[key.key] ?? "").toLowerCase() === key.value);
@@ -376,7 +416,10 @@ export function createGlobeResults({ earth, layers, air, space, info, results, w
   });
 
   return {
-    viewArea, spot, watch, riding, ridden, flyTo, follow, stopFollowing, setLayer,
+    viewArea, spot, watch, riding, ridden, flyTo,
+    /** Whether the view goes along with something, which nothing but the person ends. */
+    accompanies: () => Boolean(along || riding()),
+    follow, stopFollowing, setLayer,
     /** What a query returned, as a set that can be shown, pointed at and measured from. Nothing on the globe changes. */
     keep: (result, layer, name, items = itemsOf(result, layer)) => ({ name, layer, result, items, shown: false, groups: groupsOf(result, items, name) }),
     /** Take sets off the globe. Those beside them stay. */

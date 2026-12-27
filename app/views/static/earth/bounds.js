@@ -123,3 +123,27 @@ export function viewOf(points, { width, height, focal, panels = [] }) {
   }
   return { lon: ((best.lon / RAD + 540) % 360) - 180, lat: best.lat / RAD, height: best.up, clear: best.clear };
 }
+
+/**
+ * The view that shows the most of these points. Things all over the world have no middle worth looking at (halfway between
+ * Japan and Chile is empty sea), so when no view holds them all, it is the side of the Earth where the most of them are.
+ */
+export function bestView(points, screen) {
+  const whole = viewOf(points, screen);
+  if (whole?.clear >= 0.9) return whole;
+  const valid = points.filter((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1])), every = Math.max(1, Math.floor(valid.length / 300));
+  const spots = valid.filter((_, at) => at % every === 0).map((point) => {
+    const lon = point[0] * RAD, lat = point[1] * RAD;
+    return { point, way: [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)] };
+  });
+  if (!spots.length) return whole;
+  const cos = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], NEAR = Math.cos(48 * RAD);
+  let most = [], close = -Infinity, middle = null;
+  for (const { way } of spots) {
+    const near = spots.filter((one) => cos(one.way, way) > NEAR), sum = near.reduce((all, one) => all + cos(one.way, way), 0) / near.length;
+    if (near.length > most.length || (near.length === most.length && sum > close)) { most = near; close = sum; middle = way; }
+  }
+  const crowd = viewOf(most.map(({ point }) => point), screen) ?? { lon: Math.atan2(middle[1], middle[0]) / RAD, lat: Math.asin(middle[2]) / RAD, height: 1.2e7, clear: 0.9 };
+  const clear = (crowd.clear * most.length) / spots.length;
+  return !whole || clear > whole.clear + 0.05 ? { ...crowd, clear } : whole;
+}

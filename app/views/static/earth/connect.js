@@ -17,7 +17,7 @@ const LEAVE_MS = 160; // the words fade first; the liquid takes longer
 const MOST_STEPS = 40, MOST_RESULT = 24000;
 
 /** `tools`, `visuals`, `globe` and `placemarks` are map-control.js's. */
-export function createConnect({ tools, visuals, globe, placemarks }, { api, earth }) {
+export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }, { api, earth }) {
   const button = document.querySelector("#connect-button");
   const panel = document.querySelector("#connect");
   const make = (tag, className = "", textContent = "") => Object.assign(document.createElement(tag), { className, textContent });
@@ -113,9 +113,6 @@ export function createConnect({ tools, visuals, globe, placemarks }, { api, eart
       try {
         const { code, code_seconds: seconds } = await live.open();
         text.textContent = connectPrompt(code, location.origin);
-        steps.replaceChildren();
-        heard = 0;
-        saveJob.hidden = true;
         const minutes = Math.round(seconds / 60);
         copy.title = `${tf("Paste this prompt into your MCP client. It works once, within {minutes} minutes.", { minutes })} ${t("The client can then control this map for half an hour.")}`;
         show("ready", copy.title);
@@ -270,11 +267,13 @@ export function createConnect({ tools, visuals, globe, placemarks }, { api, eart
       }
       list.append(row);
     }
-    details.append(summary, list, press("connect.drawing-remove", "connect-link", "Remove from the map", () => visuals.remove(added.id)));
+    // The view goes to a drawing by itself only once, when none of it is seen. This is the way back to it later.
+    const there = visuals.places(added.id).length ? [press("connect.drawing-fly", "connect-link", "Fly there", () => { void flyToPoints(visuals.places(added.id)); }), " "] : [];
+    details.append(summary, list, ...there, press("connect.drawing-remove", "connect-link", "Remove from the map", () => visuals.remove(added.id)));
     lists.set(added.id, details);
     drawings.append(details);
     fit();
-    spoken.textContent = `${t("Drawn on the map")}: ${added.title}. ${added.groups.slice(0, 8).map((group) => `${group.meaning}, ${group.count}`).join(". ")}`;
+    spoken.textContent = `${t("Drawn on the map")}: ${added.title}. ${added.groups.slice(0, 8).map((group) => (group.count > 1 ? `${group.meaning}, ${group.count}` : group.meaning)).join(". ")}`;
   }
 
   // --- The panel ---------------------------------------------------------------------------------------

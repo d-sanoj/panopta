@@ -245,6 +245,7 @@ export const CONTROLS = [
     { id: "connect.stop", input: "press", does: "Disconnect the MCP client", self: true },
     { id: "connect.drawing", input: "press", does: "Show or hide the list of what the MCP client drew", self: true },
     { id: "connect.drawing-go", input: "press", does: "Fly to a thing the MCP client marked", self: true },
+    { id: "connect.drawing-fly", input: "press", does: "Fly to one of the MCP client's drawings", self: true },
     { id: "connect.drawing-remove", input: "press", does: "Remove one of the MCP client's drawings", self: true },
     { id: "connect.clear-pins", input: "press", does: "Remove every pin" },
   ]),

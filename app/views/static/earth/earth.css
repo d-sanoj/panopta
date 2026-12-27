@@ -453,6 +453,7 @@ html[dir="rtl"] .connect { left: 0; margin-left: 0; justify-items: end; }
 .connect-drawing img { vertical-align: -4px; }
 .connect-link { padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .connect-link:hover { color: var(--accent); }
+.connect-drawing > .connect-link { margin: 4px 14px 0 0; }
 
 .label-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); background: color-mix(in srgb, var(--shadow) 25%, transparent); outline: none; }
 .label-input:focus { border-color: var(--accent); }
