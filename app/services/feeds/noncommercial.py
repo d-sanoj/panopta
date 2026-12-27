@@ -268,7 +268,7 @@ async def neutron_monitors(client, *_):
                                                                         (start.year, start.month, start.day, start.hour, 0), strict=True)],
               *[(f"end_{part}", f"{value:02d}") for part, value in zip(("year", "month", "day", "hour", "min"),
                                                                       (end.year, end.month, end.day, end.hour, 59), strict=True)]]
-    error = None
+    error = FeedError("NMDB did not answer.")
     for url in (NMDB, NMDB_MIRROR):
         try:
             body = await client.read(url, params, max_bytes=3_000_000, timeout=40)
@@ -463,7 +463,7 @@ async def whale_buoys(client, *_):
         raise FeedError("No whale-listening buoy or glider has reported in the last three days.")
     note = ("Buoys and gliders listening for whales off the North American coasts, with what their analysts confirmed in the last three days. "
             "Red marks North Atlantic right whales. From WHOI's Robots4Whales, via the MARACOOS data server (CC0).")
-    return (features, note) if finished else (features, note, 30)
+    return features, note, None if finished else 30
 
 
 # --- FEWS NET: food insecurity (IPC phases) ------------------------------------------------------------------------
@@ -659,4 +659,4 @@ async def gravitational_waves(client, *_):
         raise FeedError("GraceDB's sky maps could not be read.")
     note = ("Significant gravitational-wave alerts from LIGO, Virgo and KAGRA, newest first. A wave comes from the sky, not from a place on Earth, "
             "so each event is drawn where its most likely sky position was straight overhead when it arrived. Public alerts from GraceDB.")
-    return (features, note) if finished else (features, note, 30)
+    return features, note, None if finished else 30

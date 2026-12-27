@@ -278,7 +278,7 @@ async def telemetry_layer(client, *_):
                                "Telemetry status": snap["status"], **readings})
     note = ("NASA's public ISSLive telemetry (solar array and radiator joints, the Ku-band dish, Canadarm2 and cabin readings), "
             "relayed by this server from one shared feed session. ISSLive publishes no terms of use; shown for personal, non-commercial use.")
-    return ([station], note) if readings and snap["status"] in ("live", "no-signal") else ([station], note, 10)
+    return [station], note, None if readings and snap["status"] in ("live", "no-signal") else 10
 
 
 STATUS_LINE = {"live": "Live: the station has signal", "no-signal": "Loss of signal: values are the last received",

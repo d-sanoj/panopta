@@ -56,13 +56,13 @@ async def test_ocean_gliders_follow_each_deployment(feed):
                                {"name": "../../etc", "completed": False}, {"name": "done-1", "completed": True}]}
     table = {"table": {"columnNames": ["time", "latitude", "longitude"],
                        "rows": [["2026-12-12T10:00:00Z", 39.0, -72.0], ["2026-12-13T08:00:00Z", 39.1, -72.2]]}}
-    (features, _), router = await run(seas.ocean_gliders, feed, routes=[
+    (features, _, retry), router = await run(seas.ocean_gliders, feed, routes=[
         ("GET", r"gliders\.ioos\.us/providers/api/deployment", answer(deployments)),
         ("GET", r"gliders\.ioos\.us/erddap/tabledap/ru29-20261101T1500\.json", answer(table))])
     props = valid(features)[0].properties
     assert len(features) == 1 and features[0].geometry["coordinates"] == [-72.2, 39.1]
     assert props["Last fix (UTC)"] == "2026-12-13T08:00:00Z" and props["Operator"] == "Rutgers"
-    assert len(router.calls) == 2  # the odd and finished deployments are never asked about
+    assert len(router.calls) == 2 and retry is None  # the odd and finished deployments are never asked about
 
 
 async def test_ocean_gliders_with_no_fixes_is_an_error(feed):

@@ -193,8 +193,8 @@ async def test_autobahn_answers_partially_when_roads_are_slow(feed, monkeypatch)
 
     result, _ = await run(extra.autobahn, feed, routes=[
         ("GET", r"verkehr\.autobahn\.de/o/autobahn/$", answer({"roads": ["A1"]})), ("GET", r"/services/", service)])
-    features, note, retry = result
-    assert features == [] and "Still loading 2 of 2" in note and retry == 20
+    features, note, retry, partial = result
+    assert features == [] and "Still loading 2 of 2" in note and retry == 20 and partial
 
 
 # --- Tor relays ---------------------------------------------------------------------------------------------------

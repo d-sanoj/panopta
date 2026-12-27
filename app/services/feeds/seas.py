@@ -152,11 +152,13 @@ async def ocean_gliders(client, *_):
             **{"Operator": item.get("operator"), "Deployed": iso(parse_time(item.get("deployment_date"))), "Last fix (UTC)": iso(moment),
                "WMO id": item.get("wmo_id")}))
     note = "Underwater gliders now at sea, at their latest surfacing, from the US IOOS Glider Data Assembly Center."
+    ask_again = None
     if missing and not complete:
-        return collect(features), note + f" Still loading {missing} of {len(active)} gliders; they appear in a moment.", 20
-    if len(active) and not features:
+        note += f" Still loading {missing} of {len(active)} gliders; they appear in a moment."
+        ask_again = 20
+    elif len(active) and not features:
         raise FeedError("No glider reported a position in the last three days.")
-    return collect(features), note
+    return collect(features), note, ask_again
 
 
 # --- OBIS marine species sightings ------------------------------------------------------------------------------------

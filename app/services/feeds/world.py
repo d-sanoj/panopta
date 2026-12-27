@@ -291,7 +291,7 @@ async def bikeshare(client, lat, lon):
                                      "E-bikes": extra.get("ebikes"), "Network": network.get("name"),
                                      "Operator": ", ".join(network.get("company") or []) or None, "Updated": station.get("timestamp")}))
     names = " and ".join(item["name"] for _d, item in nearby)
-    return collect(features), f"Station availability for {names}, via CityBikes."
+    return collect(features), f"Station availability for {names}, via CityBikes.", None, False
 
 
 # Conflict events (GDELT 2.0 event export) -----------------------------------------------------

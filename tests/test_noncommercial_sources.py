@@ -206,14 +206,14 @@ async def test_whale_buoys_show_what_each_active_platform_heard(feed):
                "allDatasets,Everything,\n")
     rows = ("time,latitude,longitude,sei,fin,right,humpback,mission_name\nUTC,degrees_north,degrees_east,,,,,\n"
             f"2026-12-21T10:00:00Z,40.3,-73.3,0,1,0,2,nybse2608\n{recent},40.31,-73.31,0,0,1,0,nybse2608\n")
-    (features, note), router = await run(nc.whale_buoys, feed, routes=[
+    (features, note, retry), router = await run(nc.whale_buoys, feed, routes=[
         ("GET", r"erddap\.maracoos\.org/erddap/tabledap/allDatasets\.csv", answer(listing)),
         ("GET", r"erddap\.maracoos\.org/erddap/tabledap/New_York_Bight_SE_buoy_dmon\.csv", answer(rows))])
     props = valid(features)[0].properties
     assert len(features) == 1 and props["title"] == "New York Bight SE Buoy" and props["_tint"] == "#e03131"
     assert props["Whales heard (3 days)"] == "North Atlantic right whale, Fin whale" and props["Possibly heard"] == "Humpback whale"
     assert features[0].geometry["coordinates"] == [-73.31, 40.31]
-    assert len(router.calls) == 2 and "time%3E=now-3days" in str(router.calls[1].request.url) and "CC0" in note
+    assert len(router.calls) == 2 and "time%3E=now-3days" in str(router.calls[1].request.url) and "CC0" in note and retry is None
 
 
 # --- FEWS NET -------------------------------------------------------------------------------------------------------------
@@ -271,7 +271,7 @@ async def test_gravitational_waves_place_significant_events_under_their_sky_posi
     ]}
     files = {"bayestar.multiorder.fits": "https://gracedb.ligo.org/api/superevents/S250101a/files/bayestar.multiorder.fits",
              "p_astro.json": "https://gracedb.ligo.org/api/superevents/S250101a/files/p_astro.json"}
-    (features, note), router = await run(nc.gravitational_waves, feed, routes=[
+    (features, note, retry), router = await run(nc.gravitational_waves, feed, routes=[
         ("GET", r"/superevents/\?", answer(events)),
         ("GET", r"/S250101a/files/\?", answer(files)),
         ("GET", r"/files/bayestar\.multiorder\.fits", answer(multiorder_fits([(4 + 4, 1.0)]))),
@@ -299,9 +299,9 @@ async def test_iss_telemetry_layer_puts_readings_in_the_station_card(feed, monke
     monkeypatch.setattr(iss_telemetry.RELAY, "demand", lambda: None)
     monkeypatch.setattr(iss_telemetry.RELAY, "snapshot", lambda: {"status": "live", "groups": {
         "Solar arrays": [{"label": "Port solar alpha joint", "unit": "°", "value": 358.71234}]}})
-    features, note = await iss_telemetry.telemetry_layer(feed)
+    features, note, retry = await iss_telemetry.telemetry_layer(feed)
     props = features[0].properties
-    assert props["Port solar alpha joint (°)"] == 358.71 and props["Telemetry status"] == "live" and "personal" in note
+    assert props["Port solar alpha joint (°)"] == 358.71 and props["Telemetry status"] == "live" and "personal" in note and retry is None
     assert "Port solar alpha joint (°)" not in station.properties  # the shared ISS feature is not changed
 
     monkeypatch.setattr(iss_telemetry.RELAY, "snapshot", lambda: {"status": "connecting", "groups": {}})

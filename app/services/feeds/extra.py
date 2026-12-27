@@ -261,7 +261,7 @@ async def autobahn(client, *_):
     if missing == len(keys) and complete:
         raise FeedError("The Autobahn API did not answer for any motorway.")
     if missing and not complete:
-        return collect(features), note + f" Still loading {missing} of {len(keys)} road lists; they appear in a moment.", 20
+        return collect(features), note + f" Still loading {missing} of {len(keys)} road lists; they appear in a moment.", 20, True
     if missing:
         note += f" {missing} of {len(keys)} road lists did not answer."
     return collect(features), note, None, bool(missing)

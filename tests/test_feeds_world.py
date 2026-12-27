@@ -62,7 +62,7 @@ async def test_gnss_interference(feed):
     manifest = gzip.compress(b"date,suspect\n2026-12-08,1\n2026-12-09,1\n")
     body = (f"hex,count_good_aircraft,count_bad_aircraft\n{hot},40,20\n{quiet},100,1\n"
             f"{h3.latlng_to_cell(0, 0, 4)},1,1\n").encode()
-    (features, note), calls = await run(world.gnss_interference, feed, routes=[
+    (features, note), _ = await run(world.gnss_interference, feed, routes=[
         ("GET", r"manifest\.csv$", answer(manifest)), ("GET", r"2026-12-09-h3_4\.csv$", answer(gzip.compress(body)))])
     [cell] = valid(features)
     assert cell.properties["Level"] == "High" and cell.properties["Share low"] == 0.333 and "2026-12-09" in note
@@ -87,7 +87,7 @@ async def test_launches(feed, monkeypatch):
                          "image": {"image_url": "https://img.example/f9.jpg"}}]}
     (features, _), calls = await run(world.launches, feed, routes=[("GET", r"thespacedevs\.com", answer(data))])
     [launch] = valid(features)
-    assert launch.properties["subtitle"] == "Go · 2026-12-11 03:00 UTC" and launch.properties["url"].startswith("https://www.youtube.com")
+    assert launch.properties["subtitle"] == "Go · 2026-12-11 03:00 UTC" and launch.properties["url"] == "https://www.youtube.com/watch?v=x"
     assert launch.properties["photo"] == "https://img.example/f9.jpg" and launch.properties["Orbit"] == "LEO"
     assert calls.calls[0].request.headers["Authorization"] == "Token ll2-test"
 
@@ -136,7 +136,7 @@ async def test_bikeshare(feed):
                              {"id": "velib", "name": "Vélib'", "location": {"latitude": 48.86, "longitude": 2.35}}, {"id": "nowhere"}]}
     stations = {"network": {"stations": [{"name": "Waterloo", "latitude": 51.503, "longitude": -0.113, "free_bikes": 5, "empty_slots": 20,
                                           "extra": {"ebikes": 2}}]}}
-    (features, note), calls = await run(world.bikeshare, feed, 51.5, -0.12, routes=[
+    (features, note, *_), _ = await run(world.bikeshare, feed, 51.5, -0.12, routes=[
         ("GET", r"networks\?fields", answer(networks)), ("GET", r"networks/santander$", answer(stations))])
     [station] = valid(features)
     assert station.properties["E-bikes"] == 2 and station.properties["Operator"] == "Serco" and "Santander" in note
