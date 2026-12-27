@@ -4071,6 +4071,15 @@ def glass_workspace(base, page, ctx):
 
 @check
 def visualization_detail(base, page, ctx):
+    # The layer reads its feed again after a while. That feed knows nothing of the aircraft made up here, and would take it off.
+    page.route("**/api/v1/layers/flights/features*", lambda route: route.abort())
+    try:
+        return _visualization_detail(base, page)
+    finally:
+        page.unroute("**/api/v1/layers/flights/features*")
+
+
+def _visualization_detail(base, page):
     page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     page.evaluate("""() => {
@@ -4833,11 +4842,15 @@ def a_drawn_flight_is_one_with_its_flight_view(base, page, ctx):
 map.frame(({ ctx, project, touch }) => { for (const row of rows) { const p = project(row.lon, row.lat, row.height); if (!p.front) continue;
   ctx.fillStyle = "#f0f"; ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, 7); ctx.fill(); touch(row, { x: p.x, y: p.y, radius: 9 }); } }, { fps: 20 });
 return rows.length;"""
-    dot = """async () => { const { blob } = await window.earth.control.visuals.picture(), image = await createImageBitmap(blob), sheet = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    # The dot in a picture of the map, and the mark in the very frame that picture was taken of: the aircraft flies on meanwhile.
+    # The map's own loop hands its render the time; the picture asks for one more without it.
+    look = """async () => { const { Cesium: C, earth: { scene }, control } = window.earth, render = scene.render; let mark = null;
+      scene.render = function (...given) { render.apply(scene, given); if (given.length) return; const { ring } = window.earth, p = ring?.billboard.show && C.SceneTransforms.worldToWindowCoordinates(scene, ring.billboard.position); mark = p ? [p.x, p.y] : null; };
+      let blob; try { ({ blob } = await control.visuals.picture()); } finally { delete scene.render; }
+      const image = await createImageBitmap(blob), sheet = new OffscreenCanvas(image.width, image.height).getContext("2d");
       sheet.drawImage(image, 0, 0); const { data } = sheet.getImageData(0, 0, image.width, image.height); let n = 0, x = 0, y = 0;
       for (let at = 0; at < data.length; at += 4) if (data[at] > 200 && data[at + 1] < 80 && data[at + 2] > 200) { n++; x += (at / 4) % image.width; y += Math.floor(at / 4 / image.width); }
-      const scale = innerWidth / image.width; return n > 20 ? [x / n * scale, y / n * scale] : null; }"""
-    mark = "() => { const { Cesium: C, earth, ring } = window.earth, p = ring?.billboard.show && C.SceneTransforms.worldToWindowCoordinates(earth.scene, ring.billboard.position); return p ? [p.x, p.y] : null; }"
+      const scale = innerWidth / image.width; return [n > 20 ? [x / n * scale, y / n * scale] : null, mark]; }"""
     away = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
     page.goto(f"{base}/?buildings=0&c=48,10,4.5,0,0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
@@ -4846,22 +4859,24 @@ return rows.length;"""
     page.evaluate("""(id) => { const { control, air, earth, Cesium: C } = window.earth, now = air.reckon(control.tools.rowsOf(id).items[0].feature)();
       earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(now.lon, now.lat, 1.5e6) }); }""", found["result"])
     page.wait_for_timeout(1200)
-    page.mouse.click(*page.evaluate(dot))
+    page.mouse.click(*page.evaluate(look)[0])
     page.get_by_role("button", name="Flight view").wait_for(timeout=8000)
     for _ in range(3):
         page.mouse.wheel(0, -300)
-        page.wait_for_timeout(700)
-        gap = away(page.evaluate(dot), page.evaluate(mark))
+        page.wait_for_timeout(200)
+        still(page)
+        gap = away(*page.evaluate(look))
         assert gap < 7, f"the mark is {gap:.0f} px from the dot"
     page.screenshot(path=str(OUT / "drawn-flight-selected.png"))
     page.get_by_role("button", name="Flight view").click()
     page.wait_for_function("() => window.earth.air.following && window.earth.earth.viewer.trackedEntity", timeout=15000)
     page.wait_for_timeout(800)
     page.screenshot(path=str(OUT / "drawn-flight-followed.png"))
-    assert page.evaluate(dot) is None and page.evaluate(mark) is None, "the followed flight has a second mark"
+    assert page.evaluate(look) == [None, None], "the followed flight has a second mark"
     page.get_by_role("button", name="Leave flight view").click()
-    page.wait_for_timeout(1200)
-    gap = away(page.evaluate(dot), page.evaluate(mark))
+    page.wait_for_timeout(700)
+    still(page)
+    gap = away(*page.evaluate(look))
     assert gap < 12, f"after leaving, the mark is {gap:.0f} px from the dot"
     tell(page, ("remove", {"what": "drawings"}))
     # Clusters of several kinds, opened from far to near, and one of their points selected.
