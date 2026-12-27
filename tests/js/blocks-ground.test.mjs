@@ -115,6 +115,7 @@ test("raised areas take names, rows and numbers, and count rows that only name t
   assert.deepEqual(counted.value.map((area) => area.value), [12500, 12500]);
   assert.equal(counted.measure({ results: ["r1"] }).drawn.r1.drawn, 25000);
   await assert.rejects(go(`await map.raise([{ name: "Nowhere", value: 1 }])`), /no place called Nowhere/);
+  await assert.rejects(go(`await map.raise([{ name: "Boxland", value: 1 }, ...["Nowhere", "Nowhere 2", "Nowhere 3"].map((name) => ({ name, value: 1 }))])`), /Only 1 of 4 names are regions/);
   await assert.rejects(go(`await map.raise([])`), /no areas to show/);
   await assert.rejects(go(`await map.raise(["Boxland"], { value: "gdp" })`), /has a number in "gdp"/);
 });

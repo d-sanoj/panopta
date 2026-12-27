@@ -12,7 +12,9 @@ const sound = (calls) => { for (const [name, ...args] of [...calls, ...paths(cal
 const words = (calls) => calls.filter(([name]) => name === "fillText").map(([, text]) => text);
 const play = (one, seconds, from = 0, view = undefined) => { let calls; for (let time = from; time <= from + seconds + 1e-6; time += 0.1) calls = one.frame(time, view); return sound(calls); };
 const pace = (one) => one.messages.findLast((message) => message.type === "framing")?.fps;
-const grips = (one) => structuredClone(one.messages.findLast((message) => message.grips).grips);
+const boxes = (one) => structuredClone(one.messages.findLast((message) => message.grips).grips);
+const grips = (one) => boxes(one).filter((grip) => !grip.covers); // what can be held; a cover only keeps place names off
+
 const hold = async (one, id, at) => { one.send({ type: "held", id, at }); await new Promise((resolve) => setTimeout(resolve)); };
 const many = (count, more = () => ({})) => Array.from({ length: count }, (_, at) => ({ title: `Row ${at}`, lon: ((at * 137.508) % 360) - 180, lat: Math.asin(((at * 0.61803) % 1) * 2 - 1) * 57.29578, ...more(at) }));
 const quick = (one, limit = 20) => { one.frame(3); const from = performance.now(); for (let at = 0; at < 10; at++) one.frame(3 + at / 30); const took = (performance.now() - from) / 10; assert.ok(took < limit, `a frame took ${took.toFixed(1)} ms`); };
@@ -184,4 +186,40 @@ test("bars of several blocks stand above one another", async () => {
   one.frame(0);
   const [first, second] = grips(one).filter(({ id }) => id.endsWith("line")).map(({ box }) => box);
   assert.ok(second[3] < first[1], `${first} and ${second}`);
+});
+
+test("a timeline finds the time under any name a source gives it, and never takes a number for one", async () => {
+  const rows = (name, value) => ({ r1: many(3, (at) => ({ [name]: value(at) })) }), day = (at) => `2026-12-2${at + 1}`;
+  for (const [name, value] of [["peak_utc", (at) => `${day(at)}T10:00:00Z`], ["raised", (at) => `${day(at)}T10:00:00`], ["valid_from", day]]) {
+    const one = await draw('await map.timeline("r1", {})', rows(name, value));
+    play(one, 13);
+    assert.equal(one.measure({ results: ["r1"] }).drawn.r1.drawn, 3, name);
+  }
+  await assert.rejects(draw('await map.timeline("r1", {})', rows("depth_km", (at) => at + 5)), /Name the field that holds the time/);
+  await assert.rejects(draw('await map.timeline("r1", {})', rows("code", (at) => `A-${at}`)), /Name the field that holds the time/);
+});
+
+test("place names are told to keep off the timeline's bar", async () => {
+  const one = await draw('await map.timeline("r1", {})', { r1: quakes });
+  one.frame(1);
+  const [cover, ...more] = boxes(one).filter((grip) => grip.covers), line = grips(one).at(-1);
+  assert.equal(more.length, 0);
+  assert.ok(cover.box[0] <= line.box[0] && cover.box[2] >= line.box[2] && cover.box[3] > cover.box[1]);
+});
+
+test("swipe leaves the map clear where a count is nothing", async () => {
+  // What was painted at the four corners of the first side is read from the sheets the block makes.
+  const seen = async (then) => {
+    const sheets = [];
+    class Sheet {
+      constructor(width, height) { Object.assign(this, { width, height }); }
+      getContext() { const ink = new Proxy({}, { get: (_, name) => (name === "createImageData" ? (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) : name === "putImageData" ? (sheet) => sheets.push(sheet) : name === "measureText" ? () => ({ width: 10 }) : name === "canvas" ? this : () => ({ addColorStop() {} })), set: () => true }); return ink; }
+    }
+    const grid = (values) => `{ west: -1, south: -1, east: 1, north: 1, width: 3, height: 3, values: ${JSON.stringify(values)} }`;
+    await start(`await map.swipe(${grid(then)}, ${grid([0, 8, 8, 8, 8, 8, 8, 8, 8])})`, { view: viewOver(0, 0, 5e5), lent: { OffscreenCanvas: Sheet } });
+    return sheets.slice(0, 2).map(({ width, height, data }) => data[(Math.floor(height / 2) * width + Math.floor(width / 2)) * 4 + 3]);
+  };
+  const [none, some] = await seen(Array(9).fill(0)), [below] = await seen([-3, -3, -3, -3, 0, -3, -3, -3, -3]);
+  assert.equal(none, 0);
+  assert.ok(some > 100 && below > 100, `${some}, ${below}`); // where values go below nothing, 0 is a reading like any other
 });

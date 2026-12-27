@@ -193,6 +193,7 @@ rebuilt("flow", async (what, { speed = "true", count, ramp = ["#4a9fb5", "#9cd8d
   const own = what?.u ? { grid: what } : (await rowsFrom(what)).find((one) => one?.grid?.u || one?.u), grid = own?.grid ?? own;
   if (!grid?.u || !grid.v) throw new Error("map.flow needs a grid with u and v, in metres a second to the east and to the north. The wind row of weather_field has one: (await map.rows(id)).find((row) => row.grid?.u).");
   checkGrid({ ...grid, values: grid.values ?? grid.u });
+  standField(grid);
   if (grid.u.length !== grid.width * grid.height || grid.v.length !== grid.u.length) throw new Error("u and v must hold one number for every cell of the grid.");
   if (!["true", "even"].includes(speed) && !(Number(speed) > 0 && Number(speed) <= 20)) throw new Error('speed is "true" (fast air moves faster), "even", or a number such as 2 for twice as quick.');
   mvNumber("count", count, 1, 6000, 1200); mvNumber("width", width, 0.3, 12, 1.5); mvNumber("life", life, 0.5, 20, 2.8);

@@ -188,7 +188,8 @@ export function profileOf({ items, rows = items ?? [], name = null, layer = null
   const when = kept.filter(({ about }) => about.type === "time").map(({ code }) => ({ code, rank: TIME_WORDS.findIndex((word) => code.includes(word)) })).sort((a, b) => (a.rank < 0 ? 99 : a.rank) - (b.rank < 0 ? 99 : b.rank))[0]?.code;
   const many = (number) => number.toLocaleString("en-US"), percent = (part) => `${Math.round(part * 100)}%`, warnings = [];
   if (result.stale) warnings.push(`The source did not answer, so this is its last good reading${result.fetched_at ? `, from ${result.fetched_at}` : ""}.`);
-  if (result.coverage?.complete === false) warnings.push(`This does not cover everything asked about.${result.coverage.reason ? ` ${String(result.coverage.reason).slice(0, 300)}` : ""}`);
+  if (result.coverage?.complete === false) warnings.push(result.coverage.reason ? `This does not cover everything asked about. ${String(result.coverage.reason).slice(0, 300)}` : "The source does not promise that this is all there is.");
+  warnings.push(...(result.told ?? [])); // what the tool that found it knows about how sure it is
   if (result.matched > count) warnings.push(`${many(result.matched - count)} of ${many(result.matched)} matches are not in this result.`);
   if (placed && shapes.table) warnings.push(`${many(shapes.table)} of ${many(count)} rows have no place and cannot be drawn.`);
   gaps.sort((a, b) => a[1] - b[1]);

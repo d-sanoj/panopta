@@ -178,3 +178,25 @@ test("every block can be changed and taken away, and is finished at once in calm
     assert.equal(gone.calls.filter(([name]) => name === "take").length, gone.calls.filter(([name]) => name === "add").length, make);
   }
 });
+
+test("areas of a cloud that overlap make one cloud, and ones far apart keep a picture of their own", async () => {
+  const box = (west, south, size) => ({ type: "Polygon", coordinates: [[[west, south], [west + size, south], [west + size, south + size], [west, south + size], [west, south]]] });
+  const strongest = async (...areas) => {
+    const one = await start('await map.cloud("r1", { from_m: 3000, to_m: 9000 })', { answer: page({ r1: cards(areas.map((geometry, at) => ({ title: `Ash ${at}`, geometry }))) }) });
+    sound(one.frame(1));
+    assert.equal(drawnOf(one), areas.length);
+    return added(one, "mesh");
+  };
+  const [alone] = await strongest(box(0, 0, 4)), [twice] = await strongest(box(0, 0, 4), box(0, 0, 4));
+  assert.equal(twice.positions.length, alone.positions.length); // two warnings for the same ash do not cancel each other out
+  const apart = await strongest(box(0, 0, 4), box(120, 40, 4)), lons = apart.flatMap((mesh) => Array.from(mesh.positions).filter((_, at) => at % 3 === 0));
+  assert.ok(lons.some((lon) => lon < 6) && lons.some((lon) => lon > 118) && !lons.some((lon) => lon > 10 && lon < 110));
+});
+
+test("a cloud too small to see from far away gets a ring, and loses it up close", async () => {
+  const small = { type: "Polygon", coordinates: [[[0, 0], [0.4, 0], [0.4, 0.4], [0, 0.4], [0, 0]]] }, rings = async (altitude) => {
+    const view = viewOver(0.2, 0.2, altitude), one = await start('await map.cloud("r1", { from_m: 3000, to_m: 9000 })', { answer: page({ r1: cards([{ title: "Ash", geometry: small }]) }), view });
+    return sound(one.frame(1, view)).filter(([name, shape]) => name === "stroke" && shape?.steps?.[0]?.[0] === "arc").length;
+  };
+  assert.deepEqual([await rings(6e6), await rings(1e5)], [2, 0]);
+});

@@ -16,6 +16,7 @@ async function landGrid(what, name = "values") {
   const rows = typeof what === "string" ? await map.rows(what) : Array.isArray(what) ? what : [], row = rows.find((one) => one?.grid) ?? (what?.grid ? what : null), grid = row?.grid ?? what;
   if (!row && rows.length) throw new Error("These rows have no field in them. Give a grid, or make one of points with map.density(rows, { radius_km }).");
   checkGrid(grid);
+  standField(grid);
   if (!(grid.north > grid.south) || ![grid.west, grid.south, grid.east, grid.north].every(Number.isFinite)) throw new Error("A grid needs west, south, east and north in degrees, with its rows from south to north.");
   const raw = name === "speed" && !grid.speed && grid.u && grid.v ? Array.from(grid.u, (u, at) => (u == null || grid.v[at] == null ? null : Math.hypot(u, grid.v[at]))) : grid[name];
   if (raw?.length !== grid.width * grid.height) throw new Error(`This grid has no "${name}". It has: ${Object.keys(grid).filter((key) => grid[key]?.length === grid.width * grid.height).join(", ")}.`);
@@ -91,6 +92,8 @@ async function landAreas(what, amount = () => 1, most = 150) {
   await Promise.all(Array.from({ length: 6 }, look));
   const areas = found.filter(Boolean);
   if (!areas.length) throw wrong;
+  // One region out of eight names is not a drawing of the eight: titles of quakes or fires are not names of regions.
+  if (missing.length >= 3 && missing.length > areas.length) throw new Error(`Only ${areas.length} of ${areas.length + missing.length} names are regions. Not found: ${missing.slice(0, 5).join("; ")}. Give the names of countries, states or cities, and count or add up what lies in each first, such as [{ name: "Japan", value: 2 }].`);
   return { areas, missing, left_out: Math.max(0, wanted.length - most) };
 }
 /** The polygons of an area, each a list of rings, and whether a spot is inside. */

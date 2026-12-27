@@ -4,7 +4,7 @@
 
 // More is brighter: the most stands out on dark imagery, and has a dark rim on a light map.
 const RAMPS = { heat: ["#7d2618", "#b9441f", "#e78a2f", "#f8cd68", "#fff3cf"], cool: ["#1d4070", "#28628c", "#4a9fb5", "#9cd8d6", "#e4f5f3"],
-  split: ["#1f5f99", "#86b9d8", "#ece9e2", "#e69a72", "#a8321f"], kinds: ["#f2c14d", "#4aa3c7", "#d65f4a", "#6d9c57", "#9a78bf"] };
+  split: ["#3a80bd", "#86b9d8", "#ece9e2", "#e69a72", "#d1492f"], kinds: ["#f2c14d", "#4aa3c7", "#d65f4a", "#6d9c57", "#9a78bf"] };
 const WIDTHS = { thin: 1, normal: 2, strong: 4 }, FAINT = 0.15, HALF = 0.45, APPEAR = 0.3, LETTERS = "system-ui, sans-serif";
 const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -114,8 +114,11 @@ const isYear = (value) => Number.isInteger(value) && value >= 1000 && value <= 3
 const yearsIn = (rows, field) => Boolean(field) && rows.some((row) => row[field] != null) && rows.every((row) => row[field] == null || isYear(row[field]));
 /** A moment of a row in milliseconds, from the named field or the first that holds one. */
 const MOMENTS = ["time", "observed_at", "detected", "started", "updated", "date", "when", "published", "issued"];
+// Sources name their times in many ways (peak_utc, raised, measured), so after the usual names any field written like a date
+// counts, a day with or without its hour.
+const TIMELY = /time|date|_utc$/, STAMPED = /^\d{4}-\d\d-\d\d([T ]\d\d:\d\d|$)/;
 function momentOf(row, field, years = false) {
-  for (const key of field ? [field] : [...MOMENTS, ...Object.keys(row).filter((one) => /time|date/.test(one))]) {
+  for (const key of field ? [field] : [...MOMENTS, ...Object.keys(row).filter((one) => TIMELY.test(one)), ...Object.keys(row).filter((one) => STAMPED.test(row[one]))]) {
     const value = row[key], at = typeof value === "number" ? (value > 1e11 ? value : value * 1000) : typeof value === "string" ? Date.parse(value) : NaN;
     if (Number.isFinite(at) && (typeof value === "string" || value > 1e8)) return at;
     // A field the code named that holds whole years in every row, such as the year a plant opened, is read as those years

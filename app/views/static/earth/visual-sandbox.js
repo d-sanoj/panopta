@@ -50,12 +50,19 @@ const standing = new Set(), placed = new Map(); // 3D things by their number, wi
 const owners = new WeakMap(); // the shape of a row, or its coordinates → the row's card
 let counting = null, labels = { asked: 0, hidden: [] };
 /** Say that something other than the canvas (a mesh, a field) stands for these rows. Gives a function that takes it back. */
+/** A block draws this field: the row it came from is on the map, though no single spot of it can be clicked. */
+function standField(grid) {
+  const card = [grid, grid?.values, grid?.u].map((one) => (one && typeof one === "object" ? owners.get(one) : null)).find(Boolean);
+  if (card) stand([{ card }]);
+}
 function stand(rows) { const one = { rows }; standing.add(one); return () => standing.delete(one); }
 
 // Parts of the canvas the person can take hold of or press, such as the line of a comparison. Told anew by every frame.
 let grips = [], gripsSaid = "";
 /** Within a frame: a box that can be dragged or pressed. `listen({ phase, x, y, lon, lat })` hears "start", "move", "end" and "press". */
 function grip(id, { left, top, width, height }, listen, cursor = "grab") { grips.push({ id: String(id), box: [left, top, left + width, top + height], listen, cursor }); }
+/** Within a frame: a box that lies over the map like a panel. Place names keep off it, and a press on it stays there. */
+function cover(id, box) { grips.push({ id: String(id), box: box.map(Math.round), listen: () => {}, cursor: "default", covers: true }); }
 
 /** Something the page does or knows. */
 function call(name, args, transfer = []) {
@@ -300,7 +307,10 @@ const map = {
   async rows(result, { live = false } = {}) {
     const rows = await call("rows", { result, live });
     if (live) tracked.set(result, rows);
-    for (const { geometry, card } of rows) if (geometry && typeof card === "string") { owners.set(geometry, card); if (geometry.coordinates) owners.set(geometry.coordinates, card); }
+    for (const { geometry, grid, card } of rows) if (typeof card === "string") {
+      if (geometry) { owners.set(geometry, card); if (geometry.coordinates) owners.set(geometry.coordinates, card); }
+      if (grid) for (const field of [grid, grid.values, grid.u]) if (field && typeof field === "object") owners.set(field, card);
+    }
     (given.get(result) ?? given.set(result, []).get(result)).push({ rows, first: rows.map(({ lon, lat }) => [lon, lat]) });
     return rows;
   },
@@ -449,7 +459,7 @@ function measure({ now, around, turn, results }) {
     if (context) { reading(); try { part = painted(); } catch { part = null; } heard(); }
     for (const one of around) paint(one);
     counting = null;
-    if (context) for (const one of turn) { const from = performance.now(); paint(one); reading(); flush(); heard(); times.push(performance.now() - from); }
+    if (context) for (const one of turn) { const from = performance.now(); paint(one); reading(); flush(); heard(); times.push(performance.now() - from); } // for a page nobody looks at, which has no frames of its own
   } finally { counting = null; paint(now); }
   const add = (rows) => { for (const row of rows ?? []) if (row?.card) cards.add(row.card); };
   for (const card of cardsOnGlobe()) cards.add(card);
@@ -464,7 +474,7 @@ function frame(data) {
   paint(data);
   let part = null;
   if (painters.length && data.measure) { reading(); try { part = painted(); } catch { part = null; } }
-  const ask = [...missing.values()], held = grips.map(({ id, box, cursor }) => ({ id, box, cursor })), words = JSON.stringify(held);
+  const ask = [...missing.values()], held = grips.map(({ id, box, cursor, covers }) => ({ id, box, cursor, ...(covers ? { covers } : {}) })), words = JSON.stringify(held);
   missing.clear();
   send({ type: "drawn", part, ask, ...(words !== gripsSaid ? { grips: held } : {}) });
   gripsSaid = words;
@@ -500,6 +510,12 @@ self.addEventListener("message", async (event) => {
     for (const listener of handlers[data.what]) { try { await listener(data.at); } catch (error) { failed(error); } }
   } else if (data.type === "held") {
     try { await grips.find((one) => one.id === data.id)?.listen(data.at); send({ type: "redraw" }); } catch (error) { failed(error); }
+  } else if (data.type === "pace") {
+    // One frame of the two seconds a drawing runs before it is judged (visuals.js): the turned view is timed, and what the
+    // person sees is painted again before anything reaches the screen.
+    let ms = null;
+    if (context && painters.length) { const from = performance.now(); paint(data.turned); reading(); try { flush(); } catch { /* nothing on it yet */ } ms = performance.now() - from; heard(); paint(data.now); }
+    send({ type: "paced", id: data.id, ms });
   } else if (data.type === "measure") {
     let found = null;
     try { found = measure(data); } catch (error) { found = { error: explain(error) }; }

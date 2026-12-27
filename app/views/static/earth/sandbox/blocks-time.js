@@ -144,8 +144,9 @@ const timeShelf = [];
  * Room for a bar or a card at the bottom of the free part of the map. Those of several blocks stand above one another and
  * beside Panopta's panels, and names keep off them.
  */
+let timeRooms = 0;
 function timeRoom(most, height) {
-  const one = { height, box: timeBox() };
+  const one = { height, box: timeBox() }, id = `room-${++timeRooms}`;
   timeShelf.push(one);
   const painter = onCanvas("field", () => {
     const { left, right, bottom } = view.free;
@@ -156,6 +157,7 @@ function timeRoom(most, height) {
     const width = Math.max(120, Math.min(most, to - from)), start = Math.max(from, Math.min((left + right - width) / 2, to - width));
     one.box[0] = start; one.box[1] = low - one.height; one.box[2] = start + width; one.box[3] = low;
     if (!view.panels.includes(one.box)) view.panels.push(one.box);
+    cover(id, one.box);
   });
   return { get box() { return one.box; }, set height(value) { one.height = value; }, remove() { timeShelf.splice(timeShelf.indexOf(one), 1); painter.remove(); } };
 }
@@ -476,7 +478,7 @@ rebuilt("timeline", async (what, { field, seconds = 12, loop = true, keep = "fad
     if (typeof what === "string") what = await map.rows(what);
     if (what?.image && what.bbox) return { image: what.image, bbox: what.bbox, numbers: [] };
     const grid = !Array.isArray(what) && what?.values ? what : what?.grid ?? (Array.isArray(what) ? what.find((row) => row?.grid)?.grid : null);
-    if (grid) { checkGrid(grid); return { grid, bbox: [grid.west, grid.south, grid.east, grid.north], numbers: grid.values.filter(Number.isFinite) }; }
+    if (grid) { checkGrid(grid); standField(grid); return { grid, bbox: [grid.west, grid.south, grid.east, grid.north], numbers: grid.values.filter(Number.isFinite) }; }
     const rows = (Array.isArray(what) ? what : [what]).filter((row) => /Polygon$/.test((row?.geometry ?? row)?.type ?? ""));
     if (!rows.length) throw new Error(`The ${name} side of swipe is none of these: { image, bbox } from map.shade, a grid, rows with an area as geometry, or a function that draws on ctx.`);
     const read = valueOf(value), areas = rows.slice(0, 1500).map((row, at) => ({ row, ways: timeWays(row.geometry ?? row), value: read(row, at) }));
@@ -558,8 +560,10 @@ rebuilt("timeline", async (what, { field, seconds = 12, loop = true, keep = "fad
     let line = timeWithin("at", at, 0, 1), left = 0, right = 1, chosen = null;
     timeWithin("opacity", opacity, 0, 1);
     const sides = [await readSide(then, "first", value), await readSide(now, "second", value)], scale = scaleOf(sides.flatMap((side) => [side.numbers.reduce((a, b) => Math.min(a, b), Infinity), side.numbers.reduce((a, b) => Math.max(a, b), -Infinity)]).filter(Number.isFinite), { low, high }), tint = rampAt(ramp);
+    // Counts and densities start at nothing: where there is nothing the map stays as it is, on both sides.
+    const counted = sides.flatMap((side) => (side.grid ? [side.numbers] : [])), most = counted.reduce((all, some) => some.reduce((a, b) => Math.max(a, b), all), 0), empty = counted.length && counted.every((some) => some.every((one) => !(one < 0)) && some.some((one) => one === 0)) ? most * 0.06 : 0;
     for (const side of sides) {
-      if (side.grid) Object.assign(side, shade(side.grid, (number, { edge }) => { const [r, g, b] = tint(scale(number)); return [r, g, b, 255 * opacity * edge]; }));
+      if (side.grid) Object.assign(side, shade(side.grid, (number, { edge }) => { const [r, g, b] = tint(scale(number)); return [r, g, b, 255 * opacity * edge * (empty ? clamp(number / empty) : 1)]; }));
       if (side.image) side.warp = warper({ image: side.image, box: checkBox(side.bbox) });
     }
     const boxes = sides.filter((side) => side.bbox).map((side) => side.bbox), box = bbox ? checkBox(bbox) : boxes.length ? checkBox(boxes.reduce((all, one) => { const shift = 360 * Math.round((all[0] - one[0]) / 360), end = one[2] + (one[2] <= one[0] ? 360 : 0); return [Math.min(all[0], one[0] + shift), Math.min(all[1], one[1]), Math.max(all[2] + (all[2] <= all[0] ? 360 : 0), end + shift), Math.max(all[3], one[3])]; })) : null;

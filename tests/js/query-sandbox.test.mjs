@@ -278,3 +278,10 @@ test("a number the code returns under the name rows stays that number", async ()
   // It was shown as "(NaN rows)": only a list of rows that says its count is shortened.
   assert.deepEqual(await valueOf("return { rows: 25000, sats: 3 };"), { rows: 25000, sats: 3 });
 });
+
+test("a warning that is only a spot is left out of an overlap, and an answer without any outline is refused", async () => {
+  const area = (title, w) => ({ title, geometry: { type: "Polygon", coordinates: [[[w, 0], [w + 10, 0], [w + 10, 10], [w, 10], [w, 0]]] } }), spot = { title: "Spot", lon: 1, lat: 1 };
+  const lists = { a: [area("A", 0), spot], b: [area("B", 5)], spots: [spot] };
+  assert.deepEqual(await valueOf('return q.overlap(await q.layer("a"), await q.layer("b")).map((one) => one.a.title)', lists), ["A"]);
+  assert.match((await wrong('return q.overlap(await q.layer("spots"), await q.layer("b"))', lists)).message ?? "", /no outline/);
+});

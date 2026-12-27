@@ -393,6 +393,9 @@ function holding(p, q) {
 function areasIn(value, who) {
   const list = (typeof value === "string" ? [value] : rowsIn(value, who, "the areas")).map((one) => ({ one, shape: shapeOf(one) }));
   const wrong = list.find(({ shape }) => !shape || !partsOf(shape).polygons.length);
+  // Some warnings are published as a spot. Beside others with an outline they are left out, and the code is told.
+  const outlined = wrong && typeof wrong.one !== "string" ? list.filter(({ shape }) => shape && partsOf(shape).polygons.length) : [];
+  if (outlined.length) { note(`${who}: ${many(list.length - outlined.length)} of ${many(list.length)} areas have no outline and were left out.`); return outlined; }
   if (wrong) throw new Wrong(`${who}: ${typeof wrong.one === "string" ? `"${wrong.one}" is a name, not an area` : "one of the areas has no outline"}.`, `Get it first: const area = await q.area("${typeof wrong.one === "string" ? wrong.one : "Japan"}"). For distances around a spot use q.within.`);
   return list;
 }

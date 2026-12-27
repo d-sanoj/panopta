@@ -253,6 +253,7 @@ rebuilt("below", async (what, { depth = "depth_km", scale, ramp = ["#fbe3a2", "#
     }
     mvLine(ctx, trace(ground).edge, MV_WHITE, 2, { strength: 0.95 * come });
     ctx.globalAlpha = come;
+    cover(`${holdId} card`, [left, up, left + w, up + h]);
     ctx.beginPath(); ctx.roundRect(left, up, w, h, 9); ctx.fillStyle = "rgba(16, 18, 22, 0.9)"; ctx.fill(); ctx.strokeStyle = "rgba(243, 242, 238, 0.16)"; ctx.lineWidth = 1; ctx.stroke();
     const earth = ctx.createLinearGradient(0, y0, 0, y0 + room); earth.addColorStop(0, "rgba(120, 98, 76, 0.34)"); earth.addColorStop(1, "rgba(60, 34, 34, 0.12)"); ctx.fillStyle = earth; ctx.fillRect(x0, y0, x1 - x0, room);
     ctx.textBaseline = "middle"; ctx.textAlign = "right"; ctx.font = `500 11px ${LETTERS}`;
@@ -282,24 +283,47 @@ rebuilt("below", async (what, { depth = "depth_km", scale, ramp = ["#fbe3a2", "#
 
 // --- Smoke, ash and dust -----------------------------------------------------------------------------------
 
+/**
+ * Areas that lie together, as groups. One picture over areas far apart would be too coarse to show any of them: the ash of
+ * two volcanoes on two sides of the Earth would be less than a cell each. At most 30 groups, by joining the nearest.
+ */
+function hdNear(geometries) {
+  const one = geometries.map((geometry) => {
+    let from = null, west = Infinity, east = -Infinity, south = 90, north = -90;
+    for (const [lon, lat] of geometry.coordinates.flat(geometry.type === "Polygon" ? 1 : 2)) { from = from == null ? lon : from + wrap(lon - from); west = Math.min(west, from); east = Math.max(east, from); south = Math.min(south, lat); north = Math.max(north, lat); }
+    return { geometry, lon: wrap((west + east) / 2), lat: (south + north) / 2, wide: Math.max(east - west, north - south, 0.01) * 111 };
+  }).sort((a, b) => b.wide - a.wide);
+  for (let reach = 1.5; ; reach *= 2) {
+    const groups = [];
+    for (const area of one) {
+      const near = groups.filter((group) => group.some((other) => kmApart(area, other) < reach * (area.wide + other.wide)));
+      if (near.length) { near[0].push(area, ...near.slice(1).flat()); for (const gone of near.slice(1)) groups.splice(groups.indexOf(gone), 1); } else groups.push([area]);
+    }
+    if (groups.length <= 30 || reach > 1e5) return groups.map((group) => group.map(({ geometry }) => geometry));
+  }
+}
+
 /** Where an area is, as a grid from 0 outside to 1 inside, with an edge that fades. */
 function hdMask(geometries, cells = 96) {
-  const rings = [];
+  const shapes = []; // the rings of each area by itself: a hole is cut out of its own area, never out of another that lies over it
   let start = null;
-  for (const geometry of geometries) for (const part of geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates) for (const ring of part) {
+  for (const geometry of geometries) for (const part of geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates) { const rings = []; shapes.push(rings); for (const ring of part) {
     // Each ring goes on past the date line rather than jumping back, and all lie on the same turn of the Earth.
     let before = start ?? ring[0][0], out = [];
     for (const [lon, lat] of ring) { before += wrap(lon - before); start ??= before; out.push([before, lat]); }
     rings.push(out);
-  }
-  const all = rings.flat(), [w, s, e, n] = all.reduce((box, [lon, lat]) => [Math.min(box[0], lon), Math.min(box[1], lat), Math.max(box[2], lon), Math.max(box[3], lat)], [Infinity, Infinity, -Infinity, -Infinity]), pad = Math.max(e - w, n - s) * 0.12 || 0.05;
+  } }
+  const all = shapes.flat(2), [w, s, e, n] = all.reduce((box, [lon, lat]) => [Math.min(box[0], lon), Math.min(box[1], lat), Math.max(box[2], lon), Math.max(box[3], lat)], [Infinity, Infinity, -Infinity, -Infinity]), pad = Math.max(e - w, n - s) * 0.12 || 0.05;
   const west = w - pad, east = Math.min(west + 360, e + pad), south = Math.max(-89.9, s - pad), north = Math.min(89.9, n + pad), width = cells, height = cells;
   let values = new Float64Array(width * height);
   for (let row = 0; row < height; row++) {
-    const lat = south + (row + 0.5) / height * (north - south), cuts = [];
-    for (const ring of rings) for (let at = 0, last = ring.length - 1; at < ring.length; last = at++) { const [ax, ay] = ring[at], [bx, by] = ring[last]; if (ay > lat !== by > lat) cuts.push(ax + (lat - ay) / (by - ay) * (bx - ax)); }
-    cuts.sort((x, y) => x - y);
-    for (let at = 0; at + 1 < cuts.length; at += 2) for (let column = Math.max(0, Math.ceil((cuts[at] - west) / (east - west) * width - 0.5)); column < width && west + (column + 0.5) / width * (east - west) <= cuts[at + 1]; column++) values[row * width + column] = 1;
+    const lat = south + (row + 0.5) / height * (north - south);
+    for (const rings of shapes) {
+      const cuts = [];
+      for (const ring of rings) for (let at = 0, last = ring.length - 1; at < ring.length; last = at++) { const [ax, ay] = ring[at], [bx, by] = ring[last]; if (ay > lat !== by > lat) cuts.push(ax + (lat - ay) / (by - ay) * (bx - ax)); }
+      cuts.sort((x, y) => x - y);
+      for (let at = 0; at + 1 < cuts.length; at += 2) for (let column = Math.max(0, Math.ceil((cuts[at] - west) / (east - west) * width - 0.5)); column < width && west + (column + 0.5) / width * (east - west) <= cuts[at + 1]; column++) values[row * width + column] = 1;
+    }
   }
   if (!values.some(Boolean)) values[Math.floor(height / 2) * width + Math.floor(width / 2)] = 1; // thinner than a cell
   for (let pass = 0; pass < 3; pass++) for (const [step, line] of [[1, width], [width, 1]]) { // three plain means are as good as a round blur
@@ -329,7 +353,7 @@ rebuilt("cloud", async (what, { from_ft, to_ft, from_m, to_m, color = "#b7afa4",
   if (clouds.size > 30) throw new Error(`These rows lie between ${clouds.size} different pairs of heights, and at most 30 clouds can be drawn. Give one from_ft and to_ft for all.`);
   const parts = [], all = [], soft = (x, y) => 0.5 + 0.22 * Math.sin(x * 5.1 + 1.7 * Math.sin(y * 3.3)) + 0.17 * Math.sin(y * 7.7 + 2.1 * Math.sin(x * 4.2)) + 0.11 * Math.sin((x + y) * 13.7);
   for (const cloud of clouds.values()) {
-    const masks = [...(cloud.areas.length ? [hdMask(cloud.areas.map((row) => row.geometry ?? row))] : []), ...(cloud.spots.length ? [density(hdHeaps(cloud.spots, around / 4), { radius_km: around, cells: 96, weight: (one) => one.count })] : []), ...cloud.grids.map((row) => { const grid = row.grid ?? row; checkGrid(grid); return grid; })];
+    const masks = [...hdNear(cloud.areas.map((row) => row.geometry ?? row)).map((some) => hdMask(some)), ...(cloud.spots.length ? [density(hdHeaps(cloud.spots, around / 4), { radius_km: around, cells: 96, weight: (one) => one.count })] : []), ...cloud.grids.map((row) => { const grid = row.grid ?? row; checkGrid(grid); return grid; })];
     for (const mask of masks) {
       const top = mask.most ?? mask.values.reduce((most, one) => (one > most ? one : most), 0), value = (one) => clamp((one ?? 0) / (top || 1) * 1.15), wide = eastOf(mask) - mask.west, tall = mask.north - mask.south, SHEETS = 7, columns = Math.min(140, Math.max(24, Math.ceil(wide / 2.5))), lines = Math.min(72, Math.max(24, Math.ceil(tall / 2.5)));
       if (!top) continue;
@@ -380,6 +404,14 @@ rebuilt("cloud", async (what, { from_ft, to_ft, from_m, to_m, color = "#b7afa4",
     for (const { areas, spots } of clouds.values()) {
       if (areas.length <= 400) for (const row of areas) if (row.card) touch(row, trace(row.geometry).area);
       if (spots.length <= 5000) for (const row of spots) { const at = project(row.lon, row.lat); if (at.visible && row.card) touch(row, { x: at.x, y: at.y, radius: 9 }); }
+    }
+    // The ash of one volcano is a speck from far away: a ring says where to look, and goes once the cloud itself can be seen.
+    for (const { mask } of all) {
+      const wide = eastOf(mask) - mask.west, lat = (mask.south + mask.north) / 2, at = project(wrap(mask.west + wide / 2), lat);
+      const across = Math.max(wide * Math.cos(lat * RAD), mask.north - mask.south) * 111320 * at.pixelsPerMetre;
+      if (!at.visible || !(across < 60)) continue;
+      const ring = new Path2D(); ring.arc(at.x, at.y, Math.max(11, across / 2 + 5), 0, 7);
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(8, 12, 16, 0.6)"; ctx.stroke(ring); ctx.lineWidth = 2; ctx.strokeStyle = "#f2c14d"; ctx.stroke(ring);
     }
     if (!label) return;
     const lens = mvLens();
