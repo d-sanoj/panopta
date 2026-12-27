@@ -24,7 +24,7 @@ def _local_only(self, address):
         if isinstance(host, str) and (host == "localhost" or ipaddress.ip_address(host).is_loopback):
             return _connect(self, address)
     except ValueError:
-        pass
+        pass  # a name, not an address: refused below
     raise ConnectionRefusedError(f"tests may not reach the network ({host})")
 
 

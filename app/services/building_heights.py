@@ -162,7 +162,7 @@ async def _heights(client, x, y):
         tmp.write_bytes(body)
         tmp.replace(path)
     except OSError:
-        pass
+        pass  # a read-only disk only costs the cache
     return body
 
 

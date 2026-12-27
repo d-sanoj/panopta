@@ -98,7 +98,7 @@ async def _end(client, path, ports, value):
     try:
         region = await geography.region(client, said)
     except FeedError:
-        pass
+        pass  # no such region: said below, together with the other ways to name a place
     found = [port for port in ports.values() if region and regions.contains(region, port.lon, port.lat)]
     if not found:
         raise NotFound(f"I know no airport in or called {said}. Name a country, a city, a region or an airport code.")

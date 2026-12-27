@@ -277,7 +277,7 @@ def airfields(fetch, log):
         if len(fields) < 0.85 * len(current["airports"]):
             raise RefreshError(f"Only {len(fields):,} airfields came back; keeping the current list.")
     except (OSError, ValueError, KeyError):
-        pass
+        pass  # no readable current list to compare with
     payload = {"meta": {"source": "OurAirports (https://ourairports.com/data/)", "license": "Public domain",
                         "built": datetime.now(UTC).isoformat(timespec="seconds"),
                         "airport_columns": AIRFIELD_COLUMNS, "runway_columns": RUNWAY_COLUMNS},

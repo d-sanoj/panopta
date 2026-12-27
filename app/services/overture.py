@@ -49,7 +49,7 @@ async def _releases(client):
                     if link.get("rel") == "child"]
         names += sorted((name for name in children if name and name[0].isdigit()), reverse=True)
     except (httpx.HTTPError, ValueError, AttributeError, IndexError):
-        pass
+        pass  # the catalog did not answer: the pinned release is used
     names.append(FALLBACK_RELEASE)
     return list(dict.fromkeys(names))
 
@@ -98,7 +98,7 @@ async def tile(client, x, y):
         if time.time() - path.stat().st_mtime < FRESH_SECONDS:
             return path.read_bytes()
     except OSError:
-        pass
+        pass  # not saved yet: it is made below
     key = (x, y)
     if key not in _pending:
         _pending[key] = asyncio.create_task(_fetch(client, x, y, path))
@@ -123,7 +123,7 @@ async def render_tile(client, x, y):
         if time.time() - path.stat().st_mtime < FRESH_SECONDS:
             return path.read_bytes()
     except OSError:
-        pass
+        pass  # not saved yet: it is made below
     key = (x, y)
     if key not in _compacting:
         async def prepare():

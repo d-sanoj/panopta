@@ -282,7 +282,7 @@ async def meteoalarm(client, *_):
                 if expires and datetime.fromisoformat(expires) < now:
                     continue
             except ValueError:
-                pass
+                pass  # a warning with an unreadable end is shown rather than dropped
             severity = entry.findtext(f"{CAP}severity") or ""
             rank = SEVERITY_RANK.get(severity, 0)
             if rank < 2:  # Minor ("green/yellow-ish") warnings are everywhere; show Moderate and up

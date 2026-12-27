@@ -403,7 +403,7 @@ async def partition_index(entry, client):
         if time.time() - saved["built"] < 7 * 86400 and saved["partitions"]:
             return saved["partitions"]
     except (OSError, ValueError, KeyError, TypeError):
-        pass
+        pass  # no usable index was saved: it is built below
 
     async def build():
         objects = await list_partitions(client, entry["source"])

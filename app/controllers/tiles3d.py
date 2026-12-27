@@ -54,7 +54,7 @@ def _saved_root() -> None:
         if time() - float(saved["at"]) < ROOT_REUSE_S:
             _root.update(body=saved["body"].encode(), type=saved.get("type"), at=float(saved["at"]))
     except (OSError, ValueError, KeyError, TypeError):
-        pass
+        pass  # nothing usable was saved: the root is fetched again
 
 
 def _save_root() -> None:
@@ -62,7 +62,7 @@ def _save_root() -> None:
         ROOT_FILE.parent.mkdir(parents=True, exist_ok=True)
         ROOT_FILE.write_text(json.dumps({"at": _root["at"], "type": _root["type"], "body": _root["body"].decode()}))
     except (OSError, UnicodeDecodeError):
-        pass
+        pass  # without the copy a restart only costs one more root request
 
 
 def direct_links(body: bytes, key: str) -> bytes:
@@ -105,7 +105,7 @@ def usage(now: float | None = None) -> dict:
         if saved.get("month") == month:
             return {"month": month, "roots": int(saved.get("roots", 0)), "limit": MONTHLY_ROOTS}
     except (OSError, ValueError, TypeError):
-        pass
+        pass  # no count yet, or an unreadable one: the month starts at zero
     return {"month": month, "roots": 0, "limit": MONTHLY_ROOTS}
 
 
@@ -116,7 +116,7 @@ def _count_root(now: float | None = None) -> dict:
         USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
         USAGE_FILE.write_text(json.dumps({"month": current["month"], "roots": current["roots"]}))
     except OSError:
-        pass
+        pass  # a read-only disk: the count then lasts until the restart
     return current
 
 

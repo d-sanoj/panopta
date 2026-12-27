@@ -368,7 +368,7 @@ class Clouds:
                 if old.stat().st_mtime < cutoff:
                     old.unlink()
             except OSError:
-                pass
+                pass  # someone else removed it, or it is in use: the next round tries again
 
     async def _image(self, name: str, url: str, params: dict, timeout_s: float, service: str = "gibs") -> bytes:
         """One upstream image, from disk when it was fetched before (observations never change)."""

@@ -137,7 +137,7 @@ async def _hls(client, bbox, start, product):
         try:
             entry["clouds"].append(float(attributes.get("CLOUD_COVERAGE")))
         except (TypeError, ValueError):
-            pass
+            pass  # a picture without a cloud figure is kept without one
     out = []
     for day, entry in days.items():
         clouds = entry["clouds"]

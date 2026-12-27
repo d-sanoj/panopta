@@ -368,7 +368,7 @@ async def schedule():
             if anything_due() and not running():
                 await _run_child()
         except TimeoutError:
-            pass
+            pass  # the refresh took too long and was stopped: it is due again next time
         except OSError as error:
             print(f"Data refresh could not start: {error}", file=sys.stderr)
         await asyncio.sleep(CHECK_EVERY)
