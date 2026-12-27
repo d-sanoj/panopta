@@ -9,17 +9,17 @@ this up next (Claude or Codex) knows exactly where things stand. Rules: `AGENTS.
 
 ## Connected apps: what the December 25 stress test left open
 
-- [ ] Run the whole job process with a real AI app connected over MCP, on a computer that reaches the live sources (flights,
-      air quality, clouds, CelesTrak). It was played by hand over the live connection, with fixed and made-up data.
-- [ ] Measure frames a second of the blocks with 25,000 rows on a real graphics card. In software WebGL the measurement timed out.
-- [ ] See each block over light imagery and tilted, with real data, and drag the timeline, swipe, front and the panel of below.
+- [x] All 36 blocks drawn with live data: `scripts/live_blocks.py` (December 26, each at 60 frames a second and looked at).
+- [ ] Understanding: Panopta's own first guess of the layer is right for 78% of the held-back wordings, the goal was 90%. Do not tune it
+      with `held_out` questions. The next step is new ones, written by somebody else, and a reading by an independent app
+      (`scripts/score.py my-readings.json`).
+- [x] A real AI app, 25,000 rows on a real graphics card and every drag: done December 26, see
+      "On a real computer" in `docs/AGENTIC_PLAN.md`.
+- [ ] The answer to connecting is long (30 KB, mostly the tools' schemas), too much for some terminals to show at once.
 - [ ] A main thread that is busy all the time keeps a drawing's heartbeat alive (late ticks are forgiven), so an endless loop in
       such a drawing may not be stopped. Rare; look again if it is seen.
 - [ ] When the query process runs out of memory, a query running beside the guilty one fails too. It is told to run again.
-- [ ] Smoke checks that fail for reasons other than blocked hosts (see the plan, step 5): `reference_markers_and_standard_map`,
-      `fleet_models`, `boxes_hold_what_is_in_them`, `new_sidebar_and_styles`, and `boot_sequence` on a slow graphics card.
-      Run the 27 building, camera and imagery checks on a machine that reaches their sources.
-- [ ] The review gate does not ask that an answer says where a drawing is when it lies outside the person's view.
+- [x] "Show me ..." flies to its drawing when none of it is in view (the owner's decision, December 26).
 
 ## Parity brief (December 2026)
 

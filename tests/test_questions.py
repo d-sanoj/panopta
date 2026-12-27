@@ -49,8 +49,8 @@ def test_all_twelve_categories_are_asked_about():
 def test_the_right_layer_comes_up(rows):
     seen, held = [row for row in rows if not row["question"]["held_out"]], [row for row in rows if row["question"]["held_out"]]
     print(f"open: first {score.share(seen, 1):.0%}, first five {score.share(seen, 5):.0%}. held out: first {score.share(held, 1):.0%}, first five {score.share(held, 5):.0%}")
-    assert score.share(rows, 5) >= 0.90 and score.share(rows, 1) >= 0.65
-    assert score.share(held, 5) >= 0.80
+    assert score.share(rows, 5) >= 0.95 and score.share(rows, 1) >= 0.82
+    assert score.share(held, 5) >= 0.90 and score.share(held, 1) >= 0.72
 
 
 def test_ten_phrasings_that_name_matching_got_wrong():
@@ -66,3 +66,18 @@ def test_a_good_choice_is_left_alone(rows):
 def test_the_score_script_runs(capsys):
     assert score.main() == 0
     assert "held out" in capsys.readouterr().out
+
+
+def test_the_reading_of_an_app_is_scored():
+    app = score.read_by()
+    assert app["wordings"] == 99 and app["layer"] >= 0.95 and app["side"] >= 0.95 and app["read_by"]
+
+
+def test_every_question_has_a_recipe_that_can_be_scored(monkeypatch):
+    spec = importlib.util.spec_from_file_location("score_live", Path(__file__).parent.parent / "scripts" / "score_live.py")
+    live = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(live)
+    outside = {one["id"] for one in score.questions() if one["kind"] == "outside"}
+    assert {*live.STEPS, *live.AFTER, *outside} == set(live.QUESTIONS) and len(live.QUESTIONS) == 100
+    tools = {*map_tools.TOOLS, "run_query"}
+    assert {step[0] for steps in live.STEPS.values() for step in steps if not isinstance(step, str)} <= tools

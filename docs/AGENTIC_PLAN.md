@@ -41,27 +41,61 @@ after that the answer must say what is not right.
 | Drawing sandbox and the 36 blocks | `visual-sandbox.js`, `sandbox/*.js` (order in `sandbox/parts.json`) |
 | Drawings on the globe, measuring, 3D models | `visuals.js`, `visual-check.js`, `visual-models.js`, `above-sea.js` |
 | Tools as the page runs them | `map-tools.js`, `live.js`, `connect.js` |
-| Everyday questions and their score | `tests/questions/questions.json`, `scripts/score.py` |
+| Everyday questions and their score | `tests/questions/questions.json`, `readings.json`, `scripts/score.py` (understanding), `scripts/score_live.py` (data, visual, answer on the live map) |
+| The 36 blocks on live data | `scripts/live_blocks.py` |
 
 Limits: a query has 20 s of its own time, 200,000 rows read, 25,000 rows in a result, 6 saved results, 3 queries at once. A
 job is kept 30 minutes after its last use, 24 jobs a connection, 120 files and 1.5 million characters each.
 
 ## What has been checked
 
-- JavaScript unit tests: 447 of 447 pass (December 25).
-- Python: the full suite passes, 3,222 and 3 skipped (December 25, before the last review fixes; the files they touch pass again).
-- In a real browser: 128 of 155 smoke checks run, every connected-app check passes; step 5 has the rest.
-- Layer search on questions written for it: the right layer is first for 76% and in the first five for 94% of wordings held
+- JavaScript unit tests: 460 of 460 pass (December 26).
+- Python: 3,270 pass, 3 skipped (December 26).
+- In a real browser: all 155 smoke checks, see below; after the last changes the ones that touch them ran again, not all.
+- Layer search on questions written for it: the right layer is first for 78% and in the first five for 95% of wordings held
   back from tuning. The same author wrote questions and cards, so real people will probably score lower.
 - Stress: every case of step 1 was run; what they found is there.
 - A second agent reviewed both batches of changes; its findings are fixed, except the rare one listed in `docs/TODO.md`.
 
+### On a real computer, December 26
+
+Apple M5, its own graphics card, live sources. This settles what step 1 to 5 below could not measure.
+
+- **All 155 smoke checks ran, and each passes** (in groups over the day, not in one last run). 13 failed at first: 12 were older than
+  the redesign (the globe opens on the dark street map, 2D and 3D are one button, "Tilt" is "Camera tilt") or expected a map
+  without a Cesium key, and were brought up to date. One was a real fault: the Dutch 3D buildings (3DBAG) had moved to an
+  archive by a redirect browsers refuse. Fixed. `fleet_models`, `boxes_hold_what_is_in_them` and `boot_sequence` pass here.
+- **25,000 rows:** clusters, heat, columns, timeline, labels and shells each drew in 0.1 to 0.2 s. The globe turned
+  at 60 frames a second with each of them, no frame longer than 17 ms (on a low battery the laptop caps every page at 30).
+- **Queries:** twelve at once in 5.4 s (16,024 satellites 0.8 s); endless and memory-filling code stopped in 8 s, the map alive.
+- **All 36 blocks** were drawn and looked at, on made-up rows and with live data (`scripts/live_blocks.py`), at 60 frames a second. Timeline, swipe, the front's slider and the panel of below were dragged; the globe held still.
+- **A real AI app** (a mid-sized model with nothing but the copied prompt, from a terminal) did flights India to Japan, reactors
+  near quakes, "make it blue" and the air in Delhi, twice: four answers in about two and a half minutes each time. What it
+  tripped over was fixed: it is told when a drawing is out of view, how to fetch pictures and where `role` goes, one list of
+  what a complete answer holds, and clearer refusals. The last few of these messages came after its second run.
+- A drawing has "Fly there" in the MCP card. The view goes to it by itself only when nothing of it is in view, once a job, and never while
+  the person follows something, for a change to an earlier drawing, or with `keep_view` (the owner's decision, December 26).
+
+### The 100 questions on the live map, December 26
+
+`scripts/score_live.py` takes each question through the real process with a recipe written by hand: it tests Panopta, not how
+well an AI thinks. The review step is passed by the script, so look at its pictures in `scripts/out/questions/`.
+
+- Data 92 of 92, visual 53 of 53, answer 85 of 85. Three sources had nothing to give (no whale heard, World Food Programme silent,
+  Energy-Charts not yet read), and each was told as that, never as zero.
+- After "Fly there", half of the drawing or more is in view for 46 of 52. The rest lie all around the Earth, or nearly.
+- Understanding: Panopta's first guess of the layer 78% (goal 90%, not met), first five 95%. The model that helped to build it read the
+  held-back wordings with only Panopta's suggestions: layer 99%, the exact kind 52% (show or find is often a matter of taste),
+  the way of working 99%. An independent app has not read them yet.
+- Found by looking and fixed: names of quakes given to `raise` as countries drew one of eight and passed; a cloud of ash too small
+  to see from afar (now ringed); faint paint without a legend was never judged; "Fly there" landing on empty sea; Clean map leaving the
+  dated imagery; and with the live aircraft source down, "none near here" was called complete from reports up to half an hour old.
+
 ## What is next, in this order
 
 Steps 1 to 6 were worked through on December 25, in a headless Chromium with software WebGL (SwiftShader) on a cloud machine
-that could not reach most live sources (flights, CelesTrak, USGS, air quality, imagery tiles). Data came from
-`scripts/fixed_globe.py` and 19,799 made-up satellites; frames a second there say little about a real graphics card. Nothing
-is committed yet. What each step found:
+that could not reach most live sources (flights, CelesTrak, USGS, air quality, imagery tiles); see above for the same on a real computer. Data came from
+`scripts/fixed_globe.py` and 19,799 made-up satellites; frames a second there say little about a real graphics card. What each step found:
 
 ### 1. Stress test over the live connection
 - [x] Endless loops: `while (true) {}` in a query stops by itself and the query beside it answers; the page's main thread
