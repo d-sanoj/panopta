@@ -5368,7 +5368,8 @@ def a_drawing_can_be_found_read_and_taken_over(base, page, ctx):
 @check
 def every_building_block_draws(base, page, ctx):
     """Each of the 36 blocks on data made here: it draws, says nothing is wrong, keeps up 30 frames a second, and leaves
-    nothing behind. Pictures in scripts/out/blocks."""
+    nothing behind. Pictures in scripts/out/blocks. Without a graphics card the speed says more about the computer than
+    about the block, so it is told and not asked for."""
     from block_examples import DATA, EXAMPLES, SAVED
     folder = OUT / "blocks"
     folder.mkdir(exist_ok=True)
@@ -5399,8 +5400,8 @@ def every_building_block_draws(base, page, ctx):
             slow.append(f"{name} {found['fps']}")
         tell(page, ("remove", {"what": "drawings"}))
     left = page.evaluate("() => document.querySelectorAll('.visual-canvas').length")
-    assert not wrong and not slow and not left, (wrong, slow, left)
-    return f"{len(only) or len(EXAMPLES)} blocks drawn, each at 30 frames a second or more"
+    assert not wrong and not left and (SOFTWARE_GL or not slow), (wrong, slow, left)
+    return f"{len(only) or len(EXAMPLES)} blocks drawn, " + (f"without a graphics card; below 30 frames a second: {slow or 'none'}" if SOFTWARE_GL else "each at 30 frames a second or more")
 
 
 @check
