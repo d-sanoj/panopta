@@ -1,0 +1,11 @@
+# False alarms in old commits, looked at one by one on December 26, 2026. Nothing else is ignored.
+# Made-up cache keys in a test:
+bb7259b0f607dff051e7865e77c8aa32de1c0208:tests/test_clouds_pipeline.py:generic-api-key:188
+bb7259b0f607dff051e7865e77c8aa32de1c0208:tests/test_clouds_pipeline.py:generic-api-key:198
+bb7259b0f607dff051e7865e77c8aa32de1c0208:tests/test_clouds_pipeline.py:generic-api-key:233
+# A setting without a value:
+431cb08dba66420f9b8ae8f9ea2e235dc8d733a4:.env.example:generic-api-key:28
+# The demo token that every copy of Cesium carries:
+431cb08dba66420f9b8ae8f9ea2e235dc8d733a4:app/views/static/vendor/cesium/Cesium.js:jwt:9926
+431cb08dba66420f9b8ae8f9ea2e235dc8d733a4:app/views/static/vendor/cesium/index.js:jwt:9926
+431cb08dba66420f9b8ae8f9ea2e235dc8d733a4:app/views/static/vendor/cesium/index.cjs:jwt:9926
