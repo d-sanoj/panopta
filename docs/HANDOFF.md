@@ -268,20 +268,28 @@ The job process for connected apps (`docs/AGENTIC_PLAN.md`) was run hard over th
 - Tests: `tests/test_stress_fixes.py`, `tests/test_live_routes.py`, `tests/js/isolated-worker.test.mjs`, and the smoke check
   `a_drawing_moves_the_view_only_after_a_press_and_shows_ships_and_satellites_as_models`.
 
-## CI/CD (December 11)
+## CI/CD (December 26)
 
 Workflows live in `.github/workflows/`; the README's "CI and releases" table says what runs where.
+- They run on pushes and pull requests to `main` and `duetedits_feature`. GitHub starts scheduled runs only from the files on
+  the default branch: the daily audit and the weekly full suite start once these files are on `main`. They then read
+  `SCHEDULED_BRANCH` (set at the top of `security.yml` and `nightly-smoke.yml`).
 - `ci.yml` is also a reusable workflow (`workflow_call`): `release.yml` runs it before publishing anything.
-- The end-to-end job runs only the checks in `CORE_CHECKS` (`ci.yml`): ones that depend on this server and
-  its bundled data. Add a new check there only if it needs no third-party service; everything else is
-  covered nightly. On Linux `scripts/smoke.py` renders with SwiftShader; `SMOKE_GPU=software` does the same
-  on a Mac (it is CPU-heavy: the Mac's fans spin up, so do not run the whole suite that way locally).
-- On GitHub Actions the smoke runner writes `::error` annotations and a results table to the job summary.
+- `.github/actions/serve` installs the app, starts it without keys and, when asked, installs Chromium.
+- The browser checks of every push are the names in `CORE` in `scripts/smoke.py`, in six parts, each failed one tried once
+  more. Add a check there when it does not depend on somebody else's service and passes without a graphics card. A name that
+  no longer exists stops the run. Everything else runs weekly with `--report-only`.
+- On Linux `scripts/smoke.py` renders with SwiftShader; `SMOKE_GPU=software` does the same on a Mac, where it takes every
+  processor core: do not run many checks that way there. `--keyless` shows the map as without a Cesium key.
+- `TEST_SLOWER=4` gives the speed tests of the browser modules four times as long (`tests/js/setup.mjs`).
+- `scripts/dependency_report.py` replaces Dependabot: vulnerabilities and newer versions become one GitHub issue each per
+  branch, assigned to the owner. A finding never fails the run; a source that could not be asked does. An issue closed by the
+  owner stays closed until something new is found.
+- When a file in `app/views/static/vendor/` changes, write its version in `.github/vendored-js/package.json` and run
+  `npm install --package-lock-only` there; `tests/test_project_rules.py` compares the two.
+- `.gitleaksignore` names seven false alarms in old commits. `.github/zizmor.yml` allows actions named by version tag.
 - Lint rules are in `pyproject.toml` `[tool.ruff]`: mistakes only (pyflakes, bugbear, syntax), not style.
 - The Dockerfile's uv must read `uv.lock` (format revision 5 needs uv 0.13 or later).
-- The workflows trigger only for `main` (push, pull request, schedule). Work on `duetedits_feature` is not
-  checked by them until it reaches `main`. On December 22 the latest nightly end-to-end and Security runs on
-  `main` had failed; their logs are on the repository's Actions page.
 
 ## Architecture
 

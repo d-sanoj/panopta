@@ -76,7 +76,7 @@ Follow-ups:
 - [x] DGT road cameras; NDW live speeds in the traffic simulation
 - [x] AccessAIS ship replay from a dropped file; NOAA transit counts
 - [x] GEBCO colour and sea floor in 3D; GloFAS floods; WorldPop and WorldCover
-- [x] CI: `.github/workflows/ci.yml` (lint, tests, smoke against a live server, Docker image)
+- [x] CI: `.github/workflows/` (lint, tests, MCP, browser checks against a live server, Docker image, library audit by mail)
 
 Follow-ups:
 - [ ] Sea floor in 3D uses Terrarium's bathymetry (ETOPO1, about 1.8 km). GEBCO's own 15" grid as terrain

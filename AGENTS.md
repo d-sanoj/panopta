@@ -23,6 +23,8 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
   Coverage: `uv run --with pytest-cov pytest -q --cov=app --cov-report=term-missing`.
 - Browser-module unit tests (pure functions; `scene.js` and Cesium are stubbed by the loader hook):
   `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'`. Add tests there for new pure logic.
+- What GitHub runs on every push: `.github/workflows/ci.yml` and `security.yml`. After changing an interface text or a
+  control, run `scripts/extract_strings.py` and `node scripts/controls_report.mjs`, and commit what they write.
 - End to end (server must be running): `uv run --with playwright==1.58.0 python scripts/smoke.py`
   (headless Chromium with GPU flags; prints one line per check and exits non-zero on failure). Add a check
   there for every feature you build. Look at the screenshots it writes to `scripts/out/` before saying a

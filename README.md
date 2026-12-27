@@ -101,17 +101,21 @@ The compose file publishes the app on `127.0.0.1:4173`, reads `.env` if present,
 
 ## CI and releases
 
-GitHub Actions (`.github/workflows/`) checks every push and pull request to `main`:
+GitHub Actions (`.github/workflows/`) checks every push and pull request to `main` and `duetedits_feature`:
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | push, pull request | Ruff, `uv lock --check`, actionlint; Python tests with coverage; browser-module tests; a core set of end-to-end checks in headless Chromium against a keyless server; the Docker image must report healthy. |
-| `nightly-smoke.yml` | nightly, on demand | The full end-to-end suite; screenshots kept 7 days. Never blocks a pull request. |
+| `ci.yml` | push, pull request | **Lint**: Ruff, `uv lock --check`, the workflow files (actionlint, zizmor). **Translations and generated files**: every language complete, generated files current. **Python tests** on 3.13 and 3.14, at least 85% of the code run. **Browser modules**: every module parses, unit tests. **MCP connection**: a real client over stdio and HTTP. **Browser checks**: 96 end-to-end checks in headless Chromium against a keyless server, in six parts. **Docker image**: builds, becomes healthy, runs without administrator rights, holds nothing private. |
+| `security.yml` | push, pull request, daily | **Library audit**: `uv audit` (Python), `npm audit` (the bundled JavaScript, listed in `.github/vendored-js/`), Grype (the image's system packages) and newer versions. What it finds is mailed and fails nothing. **Secret scan**: gitleaks; a committed key fails the run. |
 | `codeql.yml` | push, pull request, weekly | Code scanning for Python and JavaScript (public repositories only). |
-| `security.yml` | push, pull request, weekly | pip-audit over the locked dependencies; gitleaks over the history. |
+| `nightly-smoke.yml` | weekly, on demand | The full end-to-end suite and one question to every live source; the results are in the run's summary. Never blocks anything. |
 | `release.yml` | tag `v*`, on demand | Runs CI, then publishes `ghcr.io/<owner>/panopta` (amd64 and arm64, with provenance and an SBOM) and a GitHub release. |
 
-Dependabot (`.github/dependabot.yml`) opens weekly updates for Python, Actions and the Docker base image.
+The library audit opens a GitHub issue assigned to the repository's owner, and GitHub sends the mail to the address of that
+account: no address is written here. A new finding adds a comment (another mail), the same findings send nothing, and the
+issue closes when all is solved. See it without sending anything: `uv run python scripts/dependency_report.py --updates`.
+GitHub starts the daily and weekly runs only from the workflow files on the default branch.
+
 To release: `git tag v0.2.0 && git push origin v0.2.0`.
 
 Actions minutes are free and unlimited on public repositories (Settings → General → Danger Zone → Change

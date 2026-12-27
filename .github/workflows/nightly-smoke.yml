@@ -1,11 +1,11 @@
-# The full end-to-end suite, every night and on demand. Many checks read live public services (flights,
-# satellites, cameras, imagery), so a failure here can be an upstream outage: read the summary table and
-# the screenshots before blaming the code. It never blocks a pull request.
-name: Nightly end-to-end
+# The full end-to-end suite and every live source, once a week and on demand. Most of these read public services (flights,
+# satellites, cameras, imagery) on a computer without a graphics card, so a check that fails here is a line to read in the
+# summary, not a broken build: the run itself fails only when the suite could not run. What must hold is in ci.yml.
+name: Full end-to-end
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 3 * * 0"  # started from the default branch only; it reads SCHEDULED_BRANCH
   workflow_dispatch:
     inputs:
       only:
@@ -17,51 +17,60 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-smoke
+  group: full-smoke-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  PLAYWRIGHT_VERSION: "1.58.0"
+  SCHEDULED_BRANCH: duetedits_feature
 
 jobs:
   smoke:
-    name: Full smoke suite
+    name: Full suite (${{ matrix.part }} of 6)
     # Playwright 1.58 installs Chromium's system libraries only on Ubuntu 24.04 and older (not 26.04).
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    env:
-      PLAYWRIGHT_VERSION: "1.58.0"
-      ONLY: ${{ inputs.only }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
         with:
-          enable-cache: true
-          python-version: "3.13"
-      - name: Install
-        run: uv sync --locked
-      - name: Install Chromium
-        run: uv run --with "playwright==${PLAYWRIGHT_VERSION}" playwright install --with-deps chromium
-      - name: Start the server
-        run: |
-          nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 4173 > server.log 2>&1 &
-          for _ in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:4173/healthz > /dev/null; then echo "server up"; exit 0; fi
-            sleep 1
-          done
-          cat server.log
-          exit 1
+          persist-credentials: false
+          ref: ${{ github.event_name == 'schedule' && env.SCHEDULED_BRANCH || '' }}
+      - uses: ./.github/actions/serve
+        with:
+          playwright: ${{ env.PLAYWRIGHT_VERSION }}
       - name: Smoke checks
+        env:
+          ONLY: ${{ inputs.only }}
+          PART: ${{ matrix.part }}
         run: |
-          if [ -n "$ONLY" ]; then
-            # shellcheck disable=SC2086 # a space-separated list of names
-            uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173 --only $ONLY
-          else
-            uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173
-          fi
+          options=(--base http://127.0.0.1:4173 --shard "${PART}/6" --retry 1 --report-only)
+          if [ -n "$ONLY" ]; then read -ra names <<< "$ONLY"; options+=(--only "${names[@]}"); fi
+          uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py "${options[@]}"
       - name: Screenshots and server log
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: smoke-full-output
+          name: full-suite-${{ matrix.part }}
           path: |
             scripts/out/
             server.log
           retention-days: 7
+
+  sources:
+    name: Live sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'schedule' && env.SCHEDULED_BRANCH || '' }}
+      - uses: ./.github/actions/serve
+      - name: Ask every layer once
+        run: |
+          uv run python scripts/source_health.py http://127.0.0.1:4173 --out health.md
+          cat health.md >> "$GITHUB_STEP_SUMMARY"
