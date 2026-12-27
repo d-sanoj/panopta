@@ -44,13 +44,15 @@ export function rankOf(position, total) {
 export const hasArchiveDate = (layer) => layer?.id === "meteor-archive" ||
   (layer?.tiles ?? []).some((url) => url.includes("{archive-date}") || url.includes("{archive-year}"));
 
-export const isTimed = (layer) => layer?.mode === "tiles" && (layer.tiles ?? []).some((url) => url.includes("nowcoast.noaa.gov"));
+const fromNowCoast = (url) => url.startsWith("https://nowcoast.noaa.gov/");
+
+export const isTimed = (layer) => layer?.mode === "tiles" && (layer.tiles ?? []).some(fromNowCoast);
 
 /** Whether a tile layer's pictures change while it is on. Our own tile proxies (radar, traffic, fishing)
  * and nowCOAST do; a fixed map overlay (sea marks, pistes, the seafloor) does not and is never refetched. */
 export function isLive(layer, template = layer?.tiles?.[0] ?? "") {
   if (!layer || layer.mode !== "tiles") return false;
-  if (template.includes("nowcoast.noaa.gov")) return true;
+  if (fromNowCoast(template)) return true;
   return template.startsWith("/api/") && (layer.refresh ?? 86400) < 86400;
 }
 
@@ -72,7 +74,7 @@ export function tileUrl(layer, template, { now = Date.now(), tileTime = null, ar
     .replace("{bbox-epsg-4326}", "{westDegrees},{southDegrees},{eastDegrees},{northDegrees}")
     .replace("{-y}", "{reverseY}");
   const period = Math.floor(now / (Math.max(60, layer.refresh ?? 300) * 1000));
-  if (template.includes("nowcoast.noaa.gov")) {
+  if (fromNowCoast(template)) {
     url += tileTime ? `&TIME=${encodeURIComponent(tileTime)}` : `&_refresh=${period}`;
   } else if (isLive(layer, template)) {
     url += `${url.includes("?") ? "&" : "?"}_v=${period}`;

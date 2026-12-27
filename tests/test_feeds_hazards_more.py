@@ -316,7 +316,7 @@ async def test_airports(feed):
     (features, _), _ = await run(more.airports, feed, routes=[("GET", r"ourairports-data", answer(csv_text))])
     titles = by_title(valid(features, 2))
     assert set(titles) == {"Heathrow", "Biggin Hill"}
-    assert titles["Heathrow"].properties["url"].startswith("https://en.wikipedia.org")  # http link refused
+    assert titles["Heathrow"].properties["url"].startswith("https://en.wikipedia.org/")  # http link refused
     assert titles["Biggin Hill"].properties["url"] == "https://ourairports.com/airports/EGKB/"
     assert titles["Heathrow"].properties["Scheduled service"] is True
 
