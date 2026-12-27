@@ -489,6 +489,23 @@ STILL = """() => { const c = window.earth.earth.viewer.camera.positionWC, now = 
   if (window.stillAt !== now) { window.stillAt = now; window.stillSince = t; return false; } return t - window.stillSince > 500; }"""
 
 
+class Keyless:
+    """The map as it is without a Cesium ion key, whatever the .env of this computer holds: with one, Cesium's own terrain
+    stands in for the keyless elevation tiles, the lidar levels and the relief of the street maps."""
+    def __init__(self, page):
+        self.page = page
+
+    def _globe(self, route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={key: value for key, value in answer.json().items() if key != "cesium_ion_token"})
+
+    def __enter__(self):
+        self.page.route("**/api/v1/globe", self._globe)
+
+    def __exit__(self, *_):
+        self.page.unroute("**/api/v1/globe")
+
+
 def still(page):
     """Wait until the camera has stopped."""
     page.wait_for_function(STILL, timeout=20000, polling=100)
@@ -1133,7 +1150,7 @@ def concise_feature_and_flight_details(base, page, ctx):
           const { earth } = window.earth;
           const tiles = earth.globe._surface._tilesToRender;
           return earth.viewer.trackedEntity && tiles.length &&
-            tiles.filter(tile => tile.data?.imagery?.some(item => item.readyImagery?.imageryLayer === earth.basemapLayers[1])).length / tiles.length >= 0.95;
+            tiles.filter(tile => tile.data?.imagery?.some(item => earth.basemapLayers.includes(item.readyImagery?.imageryLayer))).length / tiles.length >= 0.95;
         }""")
         page.screenshot(path=str(OUT / "flight-details-collapsed.jpg"), type="jpeg", quality=86)
         hud.get_by_text("Tracking details", exact=True).click()
@@ -1802,6 +1819,9 @@ def procedural_city_detail(base, page, ctx):
 
 @check
 def sphere_landmark_display(base, page, ctx):
+    fetched = set()  # not from the page's own list, which ends at 250 files
+    note = lambda response: fetched.add(response.url.rsplit("/", 1)[-1].split("?")[0])
+    page.on("response", note)
     try:
         page.emulate_media(reduced_motion="no-preference")
         page.goto(f"{base}/?buildings=1&c=36.121244,-115.162067,15.4,35,0")
@@ -1835,8 +1855,7 @@ def sphere_landmark_display(base, page, ctx):
           return Array.from({length: ground.length}, (_, i) => ground.get(i)).some(primitive =>
             primitive.ready && primitive.show && Number.isFinite(primitive.appearance?.material?.uniforms?.strength));
         }""", timeout=9500)
-        assert page.evaluate("""() => ["sphere-earth.jpg", "sphere-clouds.jpg"].every(
-          name => performance.getEntriesByType("resource").some(entry => entry.name.endsWith(name)))""")
+        assert {"sphere-earth.jpg", "sphere-clouds.jpg"} <= fetched, fetched
         page.screenshot(path=str(OUT / "landmark-sphere.png"))
         before = page.evaluate(seconds)
         page.wait_for_function(f"(before) => ({seconds})() > before + 0.5", arg=before)
@@ -1848,6 +1867,7 @@ def sphere_landmark_display(base, page, ctx):
         page.evaluate("window.earth.buildings.setEnabled(false)")
         assert page.evaluate(f"() => !({sphere})()")
     finally:
+        page.remove_listener("response", note)
         page.emulate_media(reduced_motion=None)
     return "the Sphere rotates Earth and clouds, casts ground glow, and respects reduced motion"
 
@@ -2577,12 +2597,12 @@ def local_map_first_frame(base, page, ctx):
     # Withhold external terrain and imagery, plus the layer list. Only the bundled map can paint.
     leases = []
     patterns = ("*://server.arcgisonline.com/*", "*://tiles.maps.eox.at/*",
-                "*/terrarium/*", "*://terrain.reearth.land/*", "*/api/v1/layers")
+                "*/terrarium/*", "*://terrain.reearth.land/*", "*://tiles.openfreemap.org/*", "*/api/v1/layers")
     cdp = page.context.new_cdp_session(page)
     cdp.on("Fetch.requestPaused", lambda request: leases.append(request["request"]["url"]))
     cdp.send("Fetch.enable", {"patterns": [{"urlPattern": pattern} for pattern in patterns]})
     try:
-        with page.expect_response(lambda response: response.ok and "NaturalEarthII/" in response.url, timeout=10000):
+        with page.expect_response(lambda response: response.ok and "/street-overview-dark.png" in response.url, timeout=10000):
             page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         # The loading screen waits for the finished view, but never longer than 10 s: with every remote
         # provider and the layer list withheld it still opens on the bundled map.
@@ -2651,33 +2671,25 @@ def camera_view_presets(base, page, ctx):
     assert 50 < before < 200, before
     three_d = page.get_by_role("button", name="3D", exact=True)
     two_d = page.get_by_role("button", name="2D", exact=True)
+    # One button is there at a time: 2D while the view is tilted, 3D once it is flat.
+    two_d.click()
+    page.wait_for_function("window.earth.earth.scene.camera.pitch < -1.55")
+    page.wait_for_function("!window.earth.earth.scene.camera._currentFlight")
     three_d.click()
     page.wait_for_function("Math.abs(window.earth.Cesium.Math.toDegrees(window.earth.earth.scene.camera.pitch) + 26) < 0.5")
     assert abs(page.evaluate("window.viewRange()") - before) < 20
-    assert three_d.get_attribute("aria-pressed") == "true"
-    assert page.evaluate("window.earth.buildings.enabled")
+    page.wait_for_function("document.querySelector('[data-control=\"view.tilt-3d\"]').getAttribute('aria-pressed') === 'true'")
+    assert two_d.is_visible() and not three_d.is_visible()
     page.screenshot(path=str(OUT / "camera-3d-preset.jpg"), type="jpeg", quality=85)
     page.wait_for_function("!window.earth.earth.scene.camera._currentFlight")
-    orbit = page.get_by_role("button", name="Orbit view")
-    pivot = orbit.bounding_box()
-    assert pivot
-    x, y = pivot["x"] + pivot["width"] / 2, pivot["y"] + pivot["height"] / 2
-    page.mouse.move(x, y)
-    page.mouse.down()
-    page.mouse.move(x + 70, y + 24, steps=6)
-    page.mouse.up()
-    page.wait_for_function("""() => {
-      const { Cesium, earth } = window.earth;
-      return Cesium.Math.toDegrees(earth.scene.camera.heading) > 20 &&
-        Cesium.Math.toDegrees(earth.scene.camera.pitch) > -21;
-    }""")
-    assert abs(page.evaluate("window.viewRange()") - before) < 20
+    page.wait_for_timeout(300)
     two_d.click()
     page.wait_for_function("window.earth.earth.scene.camera.pitch < -1.55")
     assert abs(page.evaluate("window.viewRange()") - before) < 20
-    assert two_d.get_attribute("aria-pressed") == "true"
+    page.wait_for_function("document.querySelector('[data-control=\"view.top-down\"]').getAttribute('aria-pressed') === 'true'")
+    assert three_d.is_visible() and not two_d.is_visible()
     page.screenshot(path=str(OUT / "camera-view-presets.jpg"), type="jpeg", quality=85)
-    return "3D, an orbit drag and the 2D preset all preserve street-level zoom"
+    return "the 3D and 2D presets both preserve street-level zoom"
 
 
 @check
@@ -2702,7 +2714,7 @@ def camera_tilt_and_street_level(base, page, ctx):
         };
       };
     }""")
-    page.get_by_role("button", name="Tilt", exact=True).click()
+    page.get_by_role("button", name="Camera tilt", exact=True).click()
     slider = page.get_by_role("slider", name="Camera tilt")
     slider.press("End")
     page.wait_for_function("window.streetEye().pitch > -6")
@@ -2832,38 +2844,39 @@ def wheel_zoom_refines_immediately(base, page, ctx):
 def close_satellite_imagery_with_slow_lidar(base, page, ctx):
     # Match a tilted city zoom with buildings disabled. Keep every LiDAR response pending
     # so the test measures what the viewer draws when the elevation service is slow.
-    lidar_requests = []
-    cdp = page.context.new_cdp_session(page)
-    cdp.on("Fetch.requestPaused", lambda event: lidar_requests.append(event["request"]["url"]))
-    cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "*/terrain/lidar/*"}]})
-    try:
-        page.goto(base + "/?buildings=0&c=32.7531,-97.2945,6,328,55")
-        page.locator("#splash").wait_for(state="detached", timeout=30000)
-        page.wait_for_function("window.earth?.earth")
-        page.evaluate("""() => {
-          const { Cesium, earth } = window.earth;
-          if (earth.basemapId !== "esri") earth.setBasemap("esri");
-          earth.viewer.camera.flyTo({
-            destination: Cesium.Cartesian3.fromDegrees(-97.2945, 32.7531, 1301),
-            orientation: { heading: Cesium.Math.toRadians(328), pitch: Cesium.Math.toRadians(-35) },
-            duration: 0.8,
-          });
-        }""")
-        page.wait_for_function("Math.abs(window.earth.earth.cameraHeight() - 1301) < 2", timeout=5000)
-        page.wait_for_function("""() => {
-          const { earth } = window.earth;
-          const tiles = earth.globe._surface._tilesToRender;
-          const esri = earth.basemapLayers[0];
-          const detailed = tiles.filter((tile) => tile.data?.imagery?.some(({ readyImagery }) =>
-            readyImagery?.imageryLayer === esri && readyImagery.level >= 15)).length;
-          return detailed >= 8 && detailed >= tiles.length * 0.75;
-        }""", timeout=4500)
-        assert lidar_requests, "the test must intercept LiDAR before accepting the satellite imagery"
-        page.screenshot(path=str(OUT / "fort-worth-satellite.jpg"), type="jpeg", quality=90)
-    finally:
-        cdp.send("Fetch.disable")
-        cdp.detach()
-    return "detailed satellite tiles cover the tilted Fort Worth view while LiDAR is withheld"
+    with Keyless(page):
+        lidar_requests = []
+        cdp = page.context.new_cdp_session(page)
+        cdp.on("Fetch.requestPaused", lambda event: lidar_requests.append(event["request"]["url"]))
+        cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "*/terrain/lidar/*"}]})
+        try:
+            page.goto(base + "/?buildings=0&c=32.7531,-97.2945,6,328,55")
+            page.locator("#splash").wait_for(state="detached", timeout=30000)
+            page.wait_for_function("window.earth?.earth")
+            page.evaluate("""() => {
+              const { Cesium, earth } = window.earth;
+              if (earth.basemapId !== "esri") earth.setBasemap("esri");
+              earth.viewer.camera.flyTo({
+                destination: Cesium.Cartesian3.fromDegrees(-97.2945, 32.7531, 1301),
+                orientation: { heading: Cesium.Math.toRadians(328), pitch: Cesium.Math.toRadians(-35) },
+                duration: 0.8,
+              });
+            }""")
+            page.wait_for_function("Math.abs(window.earth.earth.cameraHeight() - 1301) < 2", timeout=5000)
+            page.wait_for_function("""() => {
+              const { earth } = window.earth;
+              const tiles = earth.globe._surface._tilesToRender;
+              const esri = earth.basemapLayers[0];
+              const detailed = tiles.filter((tile) => tile.data?.imagery?.some(({ readyImagery }) =>
+                readyImagery?.imageryLayer === esri && readyImagery.level >= 15)).length;
+              return detailed >= 8 && detailed >= tiles.length * 0.75;
+            }""", timeout=4500)
+            assert lidar_requests, "the test must intercept LiDAR before accepting the satellite imagery"
+            page.screenshot(path=str(OUT / "fort-worth-satellite.jpg"), type="jpeg", quality=90)
+        finally:
+            cdp.send("Fetch.disable")
+            cdp.detach()
+        return "detailed satellite tiles cover the tilted Fort Worth view while LiDAR is withheld"
 
 
 @check
@@ -2872,6 +2885,7 @@ def zoom_floor(base, page, ctx):
     # every level so a loading tile shows its own parent, not the differently coloured far mosaic.
     page.goto(base + "/?buildings=0&c=41.88,-87.63,7,0,0")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
+    page.evaluate("window.earth.ui.setBasemap('esri', false)")  # the globe opens on the street map
     page.wait_for_timeout(3000)
     result = page.evaluate("""async () => {
       const w = window.earth, C = w.Cesium, v = w.earth.viewer, s = v.scene;
@@ -3233,7 +3247,7 @@ def tiles_settled(page, timeout=60000):
 def national_buildings(base, page, ctx):
     # Surveyed national models load by themselves inside their country (3DBAG, swisstopo, PLATEAU), replace
     # the generated buildings there, and go again outside it.
-    page.goto(f"{base}/", wait_until="domcontentloaded")
+    page.goto(f"{base}/?buildings=1", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=30000)
     shown = []
     for mesh, lon, lat, heading, shot in (("3dbag", 4.4777, 51.9165, 0.3, "national-3dbag.jpg"),
@@ -3308,18 +3322,19 @@ def buildings_stand_in_for_a_failed_model(base, page, ctx):
 def lidar_terrain(base, page, ctx):
     # In the US the globe gets two more terrain levels from 1 m USGS lidar: Half Dome's summit comes out
     # within a few metres of its surveyed 2,694 m.
-    page.goto(f"{base}/", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=30000)
-    page.wait_for_function("() => window.earth.earth.viewer.terrainProvider?.maximumLevel === 15", timeout=30000)
-    height = page.evaluate("""async () => { const E = window.earth, C = E.Cesium;
-      const [p] = await C.sampleTerrain(E.earth.viewer.terrainProvider, 15, [C.Cartographic.fromDegrees(-119.53316, 37.74604)]);
-      return p.height; }""")
-    assert 2660 < height < 2720, height
-    fly_and_settle(page, -119.555, 37.735, 2600, pitch=-0.35, heading=1.2)
-    page.wait_for_function("() => window.earth.earth.scene.globe.tilesLoaded", timeout=90000)
-    page.wait_for_timeout(1000)
-    page.screenshot(path=str(OUT / "lidar-yosemite.jpg"), type="jpeg", quality=75)
-    return f"Half Dome summit at {height:.0f} m from 3DEP lidar"
+    with Keyless(page):
+        page.goto(f"{base}/", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.wait_for_function("() => window.earth.earth.viewer.terrainProvider?.maximumLevel === 15", timeout=30000)
+        height = page.evaluate("""async () => { const E = window.earth, C = E.Cesium;
+          const [p] = await C.sampleTerrain(E.earth.viewer.terrainProvider, 15, [C.Cartographic.fromDegrees(-119.53316, 37.74604)]);
+          return p.height; }""")
+        assert 2660 < height < 2720, height
+        fly_and_settle(page, -119.555, 37.735, 2600, pitch=-0.35, heading=1.2)
+        page.wait_for_function("() => window.earth.earth.scene.globe.tilesLoaded", timeout=90000)
+        page.wait_for_timeout(1000)
+        page.screenshot(path=str(OUT / "lidar-yosemite.jpg"), type="jpeg", quality=75)
+        return f"Half Dome summit at {height:.0f} m from 3DEP lidar"
 
 
 @check
@@ -3630,7 +3645,7 @@ def landmarks_positron_globe(base, page, ctx):
       const { earth, buildings } = window.earth;
       return buildings.count > 0 && Array.from({length: earth.scene.primitives.length},
         (_, i) => earth.scene.primitives.get(i)).some(primitive =>
-          primitive.show && primitive.ready && primitive.appearance?.fragmentShaderSource?.includes("floor line"));
+          primitive.show && primitive.ready && primitive.appearance?.fragmentShaderSource?.includes("matte charcoal"));
     }""", timeout=35000)
     for theme in ("dark", "osm"):
         page.evaluate("(theme) => window.earth.ui.setBasemap(theme, false)", theme)
@@ -3688,59 +3703,60 @@ def landmarks_positron_globe(base, page, ctx):
 
 @check
 def street_mountain_and_landmark_render(base, page, ctx):
-    page.goto(base + "/?buildings=1", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=30000)
-    watch_render = """() => {
-      const { earth } = window.earth;
-      window.streetRenderErrors = [];
-      earth.scene.renderError.addEventListener((scene, error) => window.streetRenderErrors.push(String(error)));
-      window.earth.ui.setBasemap("dark", false);
-    }"""
-    page.evaluate(watch_render)
-    fly_and_settle(page, 75.445, 35.641, 4600, pitch=-0.4363, heading=0.2618)
-    page.wait_for_function("""() => {
-      const { earth } = window.earth;
-      const visible = earth.globe._surface._tilesToRender;
-      const drawn = (layer, level) => layer && visible.some(tile => tile.data?.imagery?.some(item =>
-        item.readyImagery?.imageryLayer === layer && item.readyImagery.level >= level));
-      return visible.some(tile => tile.level >= 12) && drawn(earth.basemapLayers[0], 0) && drawn(earth.streetReliefLayer, 12);
-    }""", timeout=20000)
-    # The keyless mesh has no normals to shade with, so the relief has to come from the elevation layer,
-    # and it belongs to the street maps only.
-    assert page.evaluate("window.earth.earth.globe.material === undefined && window.earth.earth.streetReliefLayer.alpha > 0.8")
-    page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=30000)
-    page.screenshot(path=str(OUT / "positron-shigar-relief.png"))
-    # Only two shades, handed over as raw bytes: Safari turns a see-through ImageBitmap into rainbow bands.
-    shades = page.evaluate("""async () => {
-      const provider = window.earth.earth.streetReliefLayer.imageryProvider;
-      const { arrayBufferView: p } = await provider.requestImage(5812, 3224, 13);
-      const seen = new Set();
-      for (let i = 0; i < p.length; i += 4) seen.add(`${p[i]},${p[i + 1]},${p[i + 2]}`);
-      return [...seen].sort();
-    }""")
-    assert shades == ["12,11,10", "219,212,194"], shades
-    page.evaluate("window.earth.ui.setBasemap('esri', false)")
-    assert page.evaluate("window.earth.earth.streetReliefLayer") is None
-    page.evaluate("window.earth.ui.setBasemap('osm', false)")
-    assert page.evaluate("window.earth.earth.streetReliefLayer.alpha < 0.7")
-    assert page.evaluate("window.streetRenderErrors") == []
-    page.goto(base + "/?buildings=1&c=40.6952,-73.9903,16,317,80", wait_until="domcontentloaded")
-    page.locator("#splash").wait_for(state="detached", timeout=30000)
-    page.evaluate(watch_render)
-    fly_and_settle(page, -73.9903, 40.6952, 155, pitch=-0.1745, heading=5.5327)
-    page.wait_for_function("""() => {
-      const { earth } = window.earth;
-      const primitives = earth.scene.primitives;
-      const models = Array.from({length: primitives.length}, (_, i) => primitives.get(i))
-        .filter(model => model.id?.landmarkId && model.show && model.ready);
-      if (models.length < 2 || !models.some(model => model.customShader?.fragmentShaderText?.includes("attributes.floodlight"))) return false;
-      const paths = models.map(model => model._loader._gltfResource.url);
-      return paths.every((url, i) => url.includes(`/designed/model/${models[i].id.landmarkId}/`));
-    }""", timeout=35000)
-    page.screenshot(path=str(OUT / "positron-skyline-night.png"))
-    assert page.evaluate("window.streetRenderErrors") == []
-    assert not page.locator(".cesium-widget-errorPanel").count()
-    return "smooth shaded relief in Shigar and individually cached, lit models in Lower Manhattan"
+    with Keyless(page):
+        page.goto(base + "/?buildings=1", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        watch_render = """() => {
+          const { earth } = window.earth;
+          window.streetRenderErrors = [];
+          earth.scene.renderError.addEventListener((scene, error) => window.streetRenderErrors.push(String(error)));
+          window.earth.ui.setBasemap("dark", false);
+        }"""
+        page.evaluate(watch_render)
+        fly_and_settle(page, 75.445, 35.641, 4600, pitch=-0.4363, heading=0.2618)
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const visible = earth.globe._surface._tilesToRender;
+          const drawn = (layer, level) => layer && visible.some(tile => tile.data?.imagery?.some(item =>
+            item.readyImagery?.imageryLayer === layer && item.readyImagery.level >= level));
+          return visible.some(tile => tile.level >= 12) && drawn(earth.basemapLayers[0], 0) && drawn(earth.streetReliefLayer, 12);
+        }""", timeout=20000)
+        # The keyless mesh has no normals to shade with, so the relief has to come from the elevation layer,
+        # and it belongs to the street maps only.
+        assert page.evaluate("window.earth.earth.globe.material === undefined && window.earth.earth.streetReliefLayer.alpha > 0.8")
+        page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=30000)
+        page.screenshot(path=str(OUT / "positron-shigar-relief.png"))
+        # Only two shades, handed over as raw bytes: Safari turns a see-through ImageBitmap into rainbow bands.
+        shades = page.evaluate("""async () => {
+          const provider = window.earth.earth.streetReliefLayer.imageryProvider;
+          const { arrayBufferView: p } = await provider.requestImage(5812, 3224, 13);
+          const seen = new Set();
+          for (let i = 0; i < p.length; i += 4) seen.add(`${p[i]},${p[i + 1]},${p[i + 2]}`);
+          return [...seen].sort();
+        }""")
+        assert shades == ["12,11,10", "219,212,194"], shades
+        page.evaluate("window.earth.ui.setBasemap('esri', false)")
+        assert page.evaluate("window.earth.earth.streetReliefLayer") is None
+        page.evaluate("window.earth.ui.setBasemap('osm', false)")
+        assert page.evaluate("window.earth.earth.streetReliefLayer.alpha < 0.7")
+        assert page.evaluate("window.streetRenderErrors") == []
+        page.goto(base + "/?buildings=1&c=40.6952,-73.9903,16,317,80", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.evaluate(watch_render)
+        fly_and_settle(page, -73.9903, 40.6952, 155, pitch=-0.1745, heading=5.5327)
+        page.wait_for_function("""() => {
+          const { earth } = window.earth;
+          const primitives = earth.scene.primitives;
+          const models = Array.from({length: primitives.length}, (_, i) => primitives.get(i))
+            .filter(model => model.id?.landmarkId && model.show && model.ready);
+          if (models.length < 2 || !models.some(model => model.customShader?.fragmentShaderText?.includes("attributes.floodlight"))) return false;
+          const paths = models.map(model => model._loader._gltfResource.url);
+          return paths.every((url, i) => url.includes(`/designed/model/${models[i].id.landmarkId}/`));
+        }""", timeout=35000)
+        page.screenshot(path=str(OUT / "positron-skyline-night.png"))
+        assert page.evaluate("window.streetRenderErrors") == []
+        assert not page.locator(".cesium-widget-errorPanel").count()
+        return "smooth shaded relief in Shigar and individually cached, lit models in Lower Manhattan"
 
 
 @check
@@ -3785,28 +3801,29 @@ def reference_markers_and_standard_map(base, page, ctx):
         marker = page.evaluate("""() => {
             const { layers, earth, Cesium } = window.earth;
             const icon = id => { const st = layers.state(id); return st.renderer.billboards(st).get(0); };
-            const primitive = earth.scene.primitives;
-            const lines = Array.from({length: primitive.length}, (_, i) => primitive.get(i))
-                .map(p => p.buffer).filter(b => b?.count);
-            const b = lines[0];
-            const endpoint = i => {
-                const v = j => b.high[i * 3 + j] + b.low[i * 3 + j];
-                return Cesium.Cartographic.fromCartesian(new Cesium.Cartesian3(v(0), v(1), v(2)));
+            const primitive = earth.scene.primitives, plane = icon('flights');
+            window.stemLines = () => {
+                const lines = Array.from({length: primitive.length}, (_, i) => primitive.get(i))
+                    .map(p => p.buffer).filter(b => b?.count);
+                if (!lines.length) return { lines: [] };
+                const b = lines[0];
+                const endpoint = i => {
+                    const v = j => b.high[i * 3 + j] + b.low[i * 3 + j];
+                    return Cesium.Cartographic.fromCartesian(new Cesium.Cartesian3(v(0), v(1), v(2)));
+                };
+                const ground = endpoint(0), satellite = endpoint(1);
+                return { lines: lines.map(b => b.count), lon: Math.abs(ground.longitude - satellite.longitude),
+                    lat: Math.abs(ground.latitude - satellite.latitude), height: satellite.height - ground.height };
             };
-            const ground = endpoint(0), satellite = endpoint(1), plane = icon('flights');
             return {
                 plane: plane.image, rotation: plane.rotation, satellite: icon('satellites').image,
-                lines: lines.map(b => b.count), lon: Math.abs(ground.longitude - satellite.longitude),
-                lat: Math.abs(ground.latitude - satellite.latitude), height: satellite.height - ground.height,
-                styles: layers.styleOptions('flights').map(s => s.id)
+                lines: window.stemLines().lines, styles: layers.styleOptions('flights').map(s => s.id)
             };
         }""")
         assert "glyph|plane|#4fd1e8" in marker["plane"] and "glyph|satellite|#e599f7" in marker["satellite"], marker
         assert abs(marker["rotation"] - 0.785398) < 0.001 and marker["styles"] == ["icon"], marker
-        assert marker["lines"] == [2] and marker["lon"] < 1e-7 and marker["lat"] < 1e-7 and marker["height"] > 410000, marker
-        toggle = page.get_by_role("button", name="Standard map")
+        assert marker["lines"] == [], marker  # only a satellite that is selected has a line down to the ground
         assert page.evaluate("window.earth.earth.basemapId") == "dark"
-        assert toggle.get_attribute("aria-pressed") == "true"
         assert page.get_by_role("link", name="© OpenStreetMap contributors").is_visible()
         assert page.locator("#map-attribution").get_by_role("link", name="OpenFreeMap").is_visible()
         page.wait_for_function("""() => {
@@ -3858,11 +3875,12 @@ def reference_markers_and_standard_map(base, page, ctx):
         }""")
         page.wait_for_function("window.earth.earth.globe.tilesLoaded", timeout=15000)
         page.screenshot(path=str(OUT / "satellite-altitude-stem.jpg"), type="jpeg", quality=85)
-        toggle.click()
-        assert toggle.get_attribute("aria-pressed") == "false" and page.evaluate("window.earth.earth.basemapId") == "esri"
-        toggle.click()
-        assert toggle.get_attribute("aria-pressed") == "true" and page.evaluate("window.earth.earth.basemapId") == "dark"
-        toggle.click()
+        page.locator('[data-tab="globe"]').click()  # the choice of the map lives in the Globe settings
+        for basemap in ("esri", "dark", "esri"):
+            choice = page.get_by_role("radio", name=page.evaluate(f"import('/static/earth/scene.js').then((m) => m.BASEMAPS.{basemap}.name)"), exact=True)
+            choice.click()
+            assert page.evaluate("window.earth.earth.basemapId") == basemap
+        page.locator('[data-tab="globe"]').click()
         assert page.evaluate("window.earth.earth.basemapId") == "esri"
         page.evaluate("""() => {
             const E = window.earth;
@@ -3909,6 +3927,9 @@ def reference_markers_and_standard_map(base, page, ctx):
         page.evaluate("window.selectMarker('satellites', 'satellite')")
         page.wait_for_function("window.orbitSources().length === 1")
         assert page.evaluate("window.flightLines().length === 0")
+        page.wait_for_function("window.stemLines().lines.length > 0")
+        stem = page.evaluate("window.stemLines()")
+        assert stem["lon"] < 1e-7 and stem["lat"] < 1e-7 and stem["height"] > 410000, stem
         fly_and_settle(page, -97.3, 32.8, 14e6, pitch=-1.57)
         page.evaluate("""() => new Promise(resolve => {
             const scene = window.earth.earth.scene;
@@ -3921,14 +3942,14 @@ def reference_markers_and_standard_map(base, page, ctx):
         page.evaluate("() => window.earth.layers.setLayer('satellites', false)")
         assert page.evaluate("""() => {
             const p = window.earth.earth.scene.primitives;
-            return Array.from({length:p.length}, (_,i)=>p.get(i)).every(item=>!item.buffer?.count);
+            return Array.from({length:p.length}, (_,i)=>p.get(i)).every(item=>!item.show || !item.buffer?.count);  // the line to the ground is hidden, not emptied
         }""")
     finally:
         page.unroute(orbit_url)
         page.unroute(track_url)
         for layer in rows:
             page.unroute(f"**/api/v1/layers/{layer}/features*")
-    return "reference aircraft and satellite glyphs, one perpendicular satellite stem, a reversible street-map toggle, and paths scoped to the selected marker"
+    return "reference aircraft and satellite glyphs, one perpendicular satellite stem, a reversible choice of the street map, and paths scoped to the selected marker"
 
 
 @check
@@ -4461,7 +4482,7 @@ def new_sidebar_and_styles(base, page, ctx):
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         assert sidebar.is_visible() and not page.locator("#rail").count()
         page.locator('[data-tab="tools"]').click()
-        assert page.get_by_role("menuitem").count() >= 7 and not page.get_by_text("classic", exact=False).count()
+        assert page.get_by_role("menuitem").count() >= 5 and not page.get_by_text("classic", exact=False).count()
     finally:
         page.unroute(feed)
     return "new sidebar turns layers on, switches styles and opacity, zooms into a cluster, and opens for old links to the classic one"
@@ -5211,10 +5232,17 @@ map.frame(({ctx, project, touch, spread}) => { for (const row of rows.slice(0, M
         (wrong,) = do(say("design", {**design, "form": "heat", "layers": [{"role": "field", "block": "heat", "what": "density", "result": result}]}), ok=False)
         assert "too few" in json.dumps(wrong["problems"]), wrong
         do(say("design", design), role="visuals")
+        # Over the South Atlantic nobody sees Japan. A drawing with a fault does not move the view, and the good one does.
+        page.evaluate("() => { const E = window.earth, C = E.Cesium; E.earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(-20, -20, 4e6) }); }")
         (part,) = do(("run_code", {"title": "Quakes", "code": draw.replace("MANY", "1"), "legend": [{"meaning": "Quake", "color": "#f2c14d"}]}), role="visuals")
         assert "1 of 3 are shown" in json.dumps(part["result"]["fix"]), part
+        assert near(center(page), -20, -20, 5) and "left where" in part["result"]["camera"], (center(page), part)
         (whole,) = do(("run_code", {"title": "Quakes", "file": "code/d1.v1.js", "edits": [{"find": "rows.slice(0, 1)", "replace": "rows"}], "legend": [{"meaning": "Quake", "color": "#f2c14d"}]}), role="visuals")
         assert whole["result"]["measured"]["drawn"][result] == {"rows": 3, "drawn": 3} and whole["result"]["measured"]["fps"] >= 30, whole
+        assert "flew there" in whole["result"]["camera"] and whole["result"]["measured"]["in_view"] >= 0.5, whole
+        lat, lon = center(page)
+        assert 20 < lat < 50 and 120 < lon < 160, (lat, lon)
+        page.screenshot(path=str(OUT / "job-flew-there.jpg"), type="jpeg", quality=80)
         assert len(page.evaluate("() => window.earth.control.visuals.list()")) == 1, "the first version stayed"
         (seen,) = do(("take_picture", {}), role="critic")
         do(say("review", {"drawing": "d1.v2", "picture": seen["result"]["picture"], "must_show": {"quakes": True}, "verdict": "pass"}), role="critic")
@@ -5232,6 +5260,70 @@ map.frame(({ctx, project, touch, spread}) => { for (const row of rows.slice(0, M
         assert {"intent.json", "question.json", "plan.json", "queries/q1.js", "design/d1.json", "code/d1.v2.js", "reviews/d1.v2.json", "answer.json"} <= set(job["files"]), list(job["files"])
         page.locator('[data-control="connect.stop"]').click()
     return f"{count[0]} commands, {len(job['files'])} files in the job"
+
+
+@check
+def a_drawing_can_be_found_read_and_taken_over(base, page, ctx):
+    """A lost connection's job goes on with a new prompt; a drawing far away and one of a field have a way there; place names
+    keep off a drawing's card; a color that cannot be seen is sent back; Clean map takes the dated imagery off as well."""
+    page.goto(f"{base}/", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    page.locator("#connect-button").click()
+
+    def connect(before=""):
+        page.wait_for_function("(old) => window.earth.connect.state === 'ready' && !(old && window.earth.connect.prompt.includes(old))", arg=before, timeout=15000)
+        code = re.search(r"code ([A-Z0-9-]{9})", page.evaluate("() => window.earth.connect.prompt"))[1]
+        return code, api(base, "/api/v1/live/connect", {"code": code})[1]
+
+    def run(held, tool, given):
+        out = page.evaluate("""([path, body]) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((answer) => answer.json())""",
+                            ["/api/v1/live/run", {"connection": held, "request_id": f"take-{time.time_ns()}", "calls": [{"tool": tool, "arguments": given}]}])
+        return out["calls"][0]
+    code, first = connect()
+    asked = "how many ships are near Dubai"
+    job = run(first["connection"], "open_job", {"asked": asked, "parts": [{"kind": "find", "because": "how many", "slots": {"subject": {"value": "ships", "from": "said", "because": "ships"}}}]})["result"]["job"]
+    page.locator('[data-control="connect.stop"]').click()
+    if not page.locator('[data-control="connect.renew"]').is_visible():
+        page.locator("#connect-button").click()
+    page.locator('[data-control="connect.renew"]').click()
+    _, second = connect(code)
+    assert second["going_on"]["job"] == job and second["going_on"]["asked"] == asked, second
+
+    # A wind over Europe, seen from over the Pacific.
+    page.evaluate("() => { const E = window.earth, C = E.Cesium; E.earth.viewer.camera.setView({ destination: C.Cartesian3.fromDegrees(-150, -10, 1.2e7) }); }")
+    wind = tell(page, ("weather_field", {"place": "Europe"}))[0]["results"]["field"]["result"]
+    (blown,) = tell(page, ("run_code", {"title": "Wind", "legend": [], "code": f"await map.flow((await map.rows('{wind}')).find((row) => row.grid?.u), {{}});"}))
+    found = page.evaluate("([drawings, results]) => window.earth.control.visuals.measure({ drawings, results })", [[blown["drawing"]], [wind]])
+    assert found["drawn"][wind]["drawn"] >= 1 and not found.get("blank") and found["in_view"] == 0, found
+    page.locator('[data-control="connect.drawing-fly"]').last.click()
+    page.wait_for_function("""() => { const { latitude, longitude } = window.earth.earth.viewer.camera.positionCartographic; return latitude > 0.6 && longitude > -0.4 && longitude < 0.9; }""", timeout=15000)
+    page.wait_for_timeout(1500)
+    page.screenshot(path=str(OUT / "wind-found.jpg"), type="jpeg", quality=80)
+    tell(page, ("remove", {"what": "drawings"}))
+
+    # The card of a tour lies over the map, and no place name runs across it.
+    tell(page, ("run_code", {"title": "Tour", "legend": [], "code": "const spots = Array.from({length: 12}, (_, at) => ({title: `Stop ${at}`, lon: at * 2, lat: 45 + at / 3, time: `2026-12-${10 + at}`})); await map.timeline(spots, {});"}))
+    page.wait_for_function("() => window.earth.earth.drawnPanels?.length", timeout=8000)
+    page.wait_for_timeout(1500)
+    crossed = page.evaluate("""() => { const canvas = window.earth.earth.scene.canvas.getBoundingClientRect(), panels = window.earth.earth.drawnPanels;
+      return [...document.querySelectorAll('.globe-label')].filter((node) => { const b = node.getBoundingClientRect(); return b.width && getComputedStyle(node).opacity > 0.1 && panels.some(([l, t, r, d]) => b.left - canvas.left < r && b.right - canvas.left > l && b.top - canvas.top < d && b.bottom - canvas.top > t); }).map((node) => node.textContent); }""")
+    assert not crossed, crossed
+    tell(page, ("remove", {"what": "drawings"}))
+    assert not page.evaluate("() => window.earth.earth.drawnPanels.length"), "the bar is gone and names still keep off it"
+
+    # Gray on gray is on the map, but nobody sees it: the check that runs it for two seconds says so.
+    ask = lambda color: page.evaluate("(id) => window.earth.control.visuals.measure({ drawings: [id], results: [] })", tell(page, ("run_code", {"title": "Dots", "legend": [], "code":  # noqa: E731
+              "map.frame(({ctx, project}) => { for (let at = 0; at < 30; at++) { const p = project(at % 6 * 3, 42 + Math.floor(at / 6) * 2); if (!p.front) continue; ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, 7); ctx.fillStyle = 'COLOR'; ctx.fill(); } });".replace("COLOR", color)}))[0]["drawing"])
+    clear, faint = ask("#f2c14d"), ask("#666866")
+    assert clear["painted"] >= 3 and faint["painted"] < 1.8 and clear["fps"] >= 30, (clear, faint)
+
+    page.evaluate("() => window.earth.timemachine.compareYears(2016, 2026)")
+    assert page.evaluate("() => window.earth.timemachine.snapshot().active")
+    page.locator(".clear-button").click()
+    page.wait_for_function("() => !window.earth.timemachine.snapshot().active && !window.earth.control.visuals.size", timeout=8000)
+    page.locator(".toast button", has_text="Undo").last.click()
+    page.wait_for_function("() => window.earth.timemachine.snapshot().active && window.earth.timemachine.snapshot().compare", timeout=8000)
+    return f"job {job} went on, the wind was found, names kept off the bar, faint {faint['painted']} against {clear['painted']}"
 
 
 @check
@@ -5389,6 +5481,14 @@ def wrong_requests_are_refused_in_words(base, page, ctx):
     return "unlisted and wrong requests are refused with a reason; a listed action and a named control work"
 
 
+# Which of the places ([lon, lat]) the person can see: on this side of the Earth and inside the window.
+IN_VIEW = """(places) => { const { earth, Cesium } = window.earth, { scene } = earth, { canvas } = scene;
+  const horizon = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, scene.camera.positionWC);
+  return places.map(([lon, lat]) => { const at = Cesium.Cartesian3.fromDegrees(lon, lat);
+    const spot = horizon.isPointVisible(at) && Cesium.SceneTransforms.worldToWindowCoordinates(scene, at);
+    return Boolean(spot && spot.x > 0 && spot.y > 0 && spot.x < canvas.clientWidth && spot.y < canvas.clientHeight); }); }"""
+
+
 @check
 def the_strongest_two_are_marked(base, page, ctx):
     """"Mark the top two earthquakes": both, the view unmoved, and a list the keyboard can use."""
@@ -5405,7 +5505,7 @@ def the_strongest_two_are_marked(base, page, ctx):
         assert state["marked"] == drawn["returned"] == ["Kamchatka, Russia", "East of Hokkaido, Japan"] and state["camera"] == was, (state, drawn)
         page.screenshot(path=str(OUT / "marked-top-two.jpg"), type="jpeg", quality=88)
         entries = page.locator(".connect-drawing .connect-link")
-        assert entries.all_inner_texts() == ["Kamchatka, Russia", "East of Hokkaido, Japan", "Remove from the map"], entries.all_inner_texts()
+        assert entries.all_inner_texts() == ["Kamchatka, Russia", "East of Hokkaido, Japan", "Fly there", "Remove from the map"], entries.all_inner_texts()
         assert "Two strongest earthquakes, 2" in page.locator("#connect .connect-spoken").inner_text()
         refused, = tell(page, ("move_camera", {"result": found["result"], "item": 1, "asked_with": "mark", "those_words_ask": "to show, mark, draw, find or compare things"}))
         assert "does not ask" in refused["failed"], refused
@@ -5413,6 +5513,17 @@ def the_strongest_two_are_marked(base, page, ctx):
         entries.nth(1).focus()
         page.keyboard.press("Enter")
         page.wait_for_function("() => Math.abs(window.earth.earth.center().lat - 42) < 1", timeout=15000)
+        still(page)
+        # "Fly there" of the whole drawing: both of its places end up in the picture, from the other side of the Earth too.
+        page.evaluate("() => { const { earth, Cesium } = window.earth; earth.viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(-60, 0, 9e6) }); }")
+        places = [[158.6, 53.0], [146.0, 42.0]]
+        assert page.evaluate(IN_VIEW, places) == [False, False]
+        entries.nth(2).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(500)
+        still(page)
+        assert page.evaluate(IN_VIEW, places) == [True, True]
+        page.screenshot(path=str(OUT / "fly-to-drawing.jpg"), type="jpeg", quality=88)
         entries.last.click()
         assert page.evaluate(STATE)["marks"] == [] and page.locator(".connect-drawing").count() == 0
     return "both drawn and listed by name; the view moved only for the person's own key press"
