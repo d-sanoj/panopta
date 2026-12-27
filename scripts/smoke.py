@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import traceback
 import urllib.parse
 import urllib.request
 import zipfile
@@ -6197,9 +6198,10 @@ def main():
             except Exception as error:  # noqa: BLE001 - report every failure and carry on
                 last = tries == options.retry
                 failures += last
-                print(f"{'FAIL' if last else 'AGAIN'}  {name}: {str(error)[:300]}", flush=True)
+                said = str(error)[:300] or "not so: " + " ".join((traceback.extract_tb(error.__traceback__)[-1].line or "").split())[:300]
+                print(f"{'FAIL' if last else 'AGAIN'}  {name}: {said}", flush=True)
                 if last:
-                    results.append((name, False, str(error)[:300], time.monotonic() - started))
+                    results.append((name, False, said, time.monotonic() - started))
                 with contextlib.suppress(Exception):  # what the page showed when it failed
                     page.screenshot(path=str(OUT / f"failed-{name}.jpg"), type="jpeg", quality=60, timeout=20000)
                 # A check that stopped halfway leaves a resized window, reduced motion or faked answers behind, and
