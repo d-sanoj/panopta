@@ -9,6 +9,7 @@ The checks of what a connected MCP client can do make its tool calls themselves,
 
 import argparse
 import base64
+import contextlib
 import glob
 import json
 import time
@@ -6087,12 +6088,63 @@ def far_layers_say_where_they_are(base, page, ctx):
     return "far layers mark their places, a name or Show me flies there, state photos show from space, and a dead source is named"
 
 
+# The checks that run on every push (.github/workflows/ci.yml): the ones that lean on this server and its own data, not on
+# somebody else's service answering, and that pass on a computer without a graphics card. The rest run in the weekly full run.
+CORE = """
+places_api sky_api page_loads day_night_shading_is_off_until_asked_for moon_matches_cesium camera_ring_and_outline
+selection_ring_stays_on_symbol camera_projection shared_annotation_board map_library library_formats
+added_transit_providers view_context analysis_workflows google_street_view_setup share_current_view
+aircraft_card_cockpit place_names_and_marks concise_feature_and_flight_details cockpit_instruments
+bridge_and_orbital_views king_county_cameras map_feature_brackets transit_vehicle_trail procedural_residential_roofs
+building_street_address fleet_models smart_layers geo_import landmark_roofs procedural_city_detail
+boxes_hold_what_is_in_them every_control_is_named satellite_swath iss_telemetry languages military_context
+sea_marks_and_pistes browser_sdr matching_glass_toolbars street_view imagery_compare traffic_vehicle_models
+buildings_stand_in_for_a_failed_model spain_dgt_cameras ais_replay seafloor_3d google_3d_tiles_budget boot_sequence
+vehicle_models device_budget interface_language keys_panel annotation_shapes share_link_restores_search
+cockpit_map_and_briefing reference_markers_and_standard_map glass_address_search
+addresses_land_in_the_middle_of_the_screen glass_workspace visualization_detail corner_mark_curls_while_loading
+opening_zoom moving_selection glass_point_labels new_sidebar_and_styles sidebar_layer_settings_expand_in_place
+sidebar_lists_every_layer sidebar_layer_info a_connected_apps_actions_leave_the_view what_an_app_adds_comes_off_again
+two_countries_are_one_answer an_app_draws_with_its_own_code one_event_is_drawn_in_layers_and_opens_cards
+a_drawn_flight_is_one_with_its_flight_view search_finds_places_and_works_one_switch the_prompt_works_without_mcp_tools
+the_mcp_pill_drops_copy_and_refresh a_connected_app_controls_one_map a_job_goes_from_the_words_to_a_checked_answer
+a_drawing_can_be_found_read_and_taken_over every_building_block_draws
+a_full_layer_comes_back_and_interruptions_are_told wrong_requests_are_refused_in_words the_strongest_two_are_marked
+satellites_mean_every_satellite every_visit_starts_with_nothing_on show_on_map_shows_only_what_was_asked
+sidebar_has_every_control far_side_stays_hidden sidebar_row_shortcuts sidebar_group_toggles
+measurement_averages_and_vehicle_counts bubbles_are_round_and_clusters_match
+bubbles_keep_their_size_when_the_globe_turns far_layers_say_where_they_are
+""".split()
+
+
+def chosen(options):
+    """The checks asked for. A name that fits nothing stops the run: a renamed check would otherwise be left out in silence."""
+    names = [fn.__name__ for fn in CHECKS]
+    unknown = [word for word in options.only or [] if not any(word in name for name in names)]
+    unknown += [name for name in [*CORE, *options.skip] if name not in names]
+    if unknown:
+        sys.exit(f"No check is called {', '.join(unknown)}. Look for its new name in scripts/smoke.py.")
+    checks = [fn for fn in CHECKS if fn.__name__ not in options.skip
+              and (not options.only or any(word in fn.__name__ for word in options.only))
+              and (not options.core or fn.__name__ in CORE)]
+    part, parts = (int(number) for number in options.shard.split("/"))
+    if not 1 <= part <= parts:
+        sys.exit("--shard is written like 2/4: the second of four parts")
+    return checks[part - 1::parts]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:4173")  # the dev server binds 127.0.0.1; "localhost" may resolve to ::1, another app
     parser.add_argument("--only", nargs="*", help="substrings of check names to run")
     parser.add_argument("--skip", nargs="*", default=[], help="exact check names to leave out")
+    parser.add_argument("--core", action="store_true", help="only the checks that run on every push")
+    parser.add_argument("--shard", default="1/1", help="one part of the checks, such as 2/4, to run the parts side by side")
+    parser.add_argument("--retry", type=int, default=0, help="how often a failed check is tried again; one that then passes is marked")
+    parser.add_argument("--keyless", action="store_true", help="show the map as without a Cesium key, whatever this computer's .env holds")
+    parser.add_argument("--report-only", action="store_true", help="exit zero even when checks fail; the summary says which")
     options = parser.parse_args()
+    checks = chosen(options)
     results = []
     OUT.mkdir(exist_ok=True)
     ctx = {}
@@ -6105,22 +6157,27 @@ def main():
         def fresh():
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.on("pageerror", lambda error: errors.append(str(error)))
+            if options.keyless:
+                Keyless(page).__enter__()
             return page
         page = fresh()
-        for fn in CHECKS:
-            if options.only and not any(word in fn.__name__ for word in options.only):
-                continue
-            if fn.__name__ in options.skip:
-                continue
+        for fn, tries in ((fn, tries) for fn in checks for tries in range(options.retry + 1)):
+            name = fn.__name__
+            if tries and results and results[-1][:2] == (name, True):
+                continue  # it passed already
             started = time.monotonic()
             try:
-                note = fn(options.base, page, ctx)
-                print(f"PASS  {fn.__name__}: {note}", flush=True)
-                results.append((fn.__name__, True, str(note), time.monotonic() - started))
+                note = f"{fn(options.base, page, ctx)}{f' (passed on try {tries + 1})' if tries else ''}"
+                print(f"PASS  {name}: {note}", flush=True)
+                results.append((name, True, note, time.monotonic() - started))
             except Exception as error:  # noqa: BLE001 - report every failure and carry on
-                failures += 1
-                print(f"FAIL  {fn.__name__}: {str(error)[:300]}", flush=True)
-                results.append((fn.__name__, False, str(error)[:300], time.monotonic() - started))
+                last = tries == options.retry
+                failures += last
+                print(f"{'FAIL' if last else 'AGAIN'}  {name}: {str(error)[:300]}", flush=True)
+                if last:
+                    results.append((name, False, str(error)[:300], time.monotonic() - started))
+                with contextlib.suppress(Exception):  # what the page showed when it failed
+                    page.screenshot(path=str(OUT / f"failed-{name}.jpg"), type="jpeg", quality=60, timeout=20000)
                 # A check that stopped halfway leaves a resized window, reduced motion or faked answers behind, and
                 # the checks after it would fail for that. They start again on a page like the first one.
                 page.close()
@@ -6132,18 +6189,18 @@ def main():
             print(f"FAIL  page errors: {errors[:3]}")
             results.append(("page errors", False, "; ".join(errors[:3])[:300], 0.0))
         browser.close()
-    report(results)
-    sys.exit(1 if failures else 0)
+    report(results, "warning" if options.report_only else "error")
+    sys.exit(1 if failures and not options.report_only else 0)
 
 
-def report(results):
+def report(results, level):
     """On GitHub Actions: an annotation per failure and a results table in the job summary."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
     one_line = lambda text: " ".join(text.split()).replace("|", "\\|")
     for name, ok, note, _ in results:
         if not ok:
-            print(f"::error title=Smoke check {name} failed::{one_line(note)}")
+            print(f"::{level} title=Smoke check {name} failed::{one_line(note)}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         passed = sum(ok for _, ok, _, _ in results)
