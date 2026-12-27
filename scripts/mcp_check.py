@@ -2,7 +2,8 @@
 
     uv run python scripts/mcp_check.py [http://localhost:4173]
 
-Prints one line per check and exits non-zero when one fails. Uses live data, so counts change from run to run.
+Prints one line per check and exits non-zero when one fails. Uses live data, so counts change from run to run; when no
+aircraft source answers, the checks that count aircraft say so and are left out, since that is not the connection's fault.
 """
 
 import asyncio
@@ -25,6 +26,10 @@ def say(name, ok, detail=""):
     print(f"{'ok  ' if ok else 'FAIL'} {name}{f': {detail}' if detail else ''}", flush=True)
 
 
+def left_out(name):
+    print(f"--   {name}: left out, no aircraft source answered", flush=True)
+
+
 async def ask(client, tool, **arguments):
     started = perf_counter()
     answer = await client.call_tool(tool, arguments)
@@ -34,7 +39,17 @@ async def ask(client, tool, **arguments):
 async def checks(client, how):
     tools = (await client.list_tools()).tools
     say(f"{how}: initialize and list tools", len(tools) > 50, f"{len(tools)} tools, {client.server_info.name}")
-    _, texas, ms = await ask(client, "query_layer", layer="flights", place="Texas")
+    refused, texas, ms = await ask(client, "query_layer", layer="flights", place="Texas")
+    flying = bool(texas and texas.get("examined"))
+    if flying:
+        await aircraft(client, how, texas, ms)
+    else:
+        left_out(f"{how}: aircraft over Texas, over India and near Dallas")
+        say(f"{how}: and that is said in words", bool(refused.content and refused.content[0].text), refused.content[0].text[:110])
+    await the_rest(client, how)
+
+
+async def aircraft(client, how, texas, ms):
     say(f"{how}: aircraft over Texas use its border", texas["place"]["kind"] == "region" and texas["matched"] > 0, f"{texas['matched']} matched of {texas['examined']}, {texas['returned']} returned, {ms} ms")
     if texas.get("result_id"):
         _, follow, ms = await ask(client, "query_layer", within=texas["result_id"], criteria={"sort": "ground_speed_kt", "limit": 1})
@@ -48,6 +63,9 @@ async def checks(client, how):
     _, dallas, ms = await ask(client, "query_layer", layer="flights", place="Dallas", radius_km=150, criteria={"sort": "ground_speed_kt", "limit": 5})
     speeds = [row["ground_speed_kt"] for row in dallas["items"]]
     say(f"{how}: five fastest within 150 km of Dallas", len(speeds) == 5 and speeds == sorted(speeds, reverse=True) and all(row["distance_km"] <= 150 for row in dallas["items"]), f"{speeds} of {dallas['matched']}, {ms} ms")
+
+
+async def the_rest(client, how):
     _, both, ms = await ask(client, "run_workflow", workflow="compare_areas", arguments={"layer": "earthquakes", "places": ["Japan", "Chile", "Indonesia"]})
     say(f"{how}: a workflow", both["status"] == "done", f"{both['summary']}, {ms} ms")
     for name, tool, arguments, said in (
