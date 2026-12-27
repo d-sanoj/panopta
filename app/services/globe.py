@@ -66,7 +66,9 @@ def get_globe_configuration(countries_url: str) -> GlobeConfiguration:
                      tileset="/api/v1/buildings/plateau/tileset.json", attribution=building_tilesets.PLATEAU_ATTRIBUTION,
                      terms="https://www.mlit.go.jp/plateau/site-policy/", area=JAPAN, range_m=1600),
             CityMesh(id="3dbag", name="Netherlands · 3DBAG (Rotterdam)", longitude=4.4777, latitude=51.9225, bearing=-20,
-                     tileset="https://data.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json",
+                     # The archive keeps each release at one address. The "data" address moves there with the next release,
+                     # by a redirect that browsers refuse.
+                     tileset="https://archive.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json",
                      attribution="3DBAG © 3D geoinformation group, TU Delft (CC BY 4.0)", terms="https://docs.3dbag.nl/en/copyright/",
                      area=NETHERLANDS, lit=True, range_m=1500),
             CityMesh(id="swissbuildings3d", name="Switzerland · swissBUILDINGS3D (Zürich)", longitude=8.5417, latitude=47.3769,

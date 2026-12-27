@@ -27,6 +27,14 @@ SATELLITES = {"iss": "25544", "international space station": "25544", "space sta
 MAP_ROWS = 25_000  # the most rows one map selection draws: about where a drawing of moving things starts to stutter
 
 
+def _sizes(value, *wanted):
+    """What a comparison compares: numbers, or moments when the rule names one ("2026-12-26T18:00Z")."""
+    numbers = [finite(one) for one in wanted]
+    if None not in numbers:
+        return finite(value), *numbers
+    return tuple(moment.timestamp() if (moment := fields.parse_time(one)) else None for one in (value, *wanted))
+
+
 def matches(value, rule):
     """Whether a value passes one rule, or None when the row does not say: unknown is neither yes nor no."""
     if rule.op in ("exists", "missing"):
@@ -34,11 +42,11 @@ def matches(value, rule):
     if value is None:
         return None
     if rule.op in COMPARISONS:
-        a, b = finite(value), finite(rule.value)
+        a, b = _sizes(value, rule.value)
         return None if a is None or b is None else COMPARISONS[rule.op](a, b)
     if rule.op == "between":
-        number, ends = finite(value), sorted(float(end) for end in rule.value)
-        return None if number is None else ends[0] <= number <= ends[1]
+        number, *ends = _sizes(value, *rule.value)
+        return None if number is None or None in ends else min(ends) <= number <= max(ends)
     if rule.op == "contains":
         return str(rule.value).casefold() in str(value).casefold()
     if rule.op == "starts":
@@ -208,7 +216,11 @@ def analyze(snapshot: LayerSnapshot, query: DataQuery, region=None, off_coast_km
             return rule.model_copy(update={"value": same, "unit": None, "op": "=" if rule.op in ("contains", "starts") and name == "airline" else rule.op})
         numbers = rule.value if rule.op == "between" else [rule.value]
         if rule.op in (*COMPARISONS, "between") and any(finite(one) is None for one in numbers):
-            raise ValueError(f"Use a number for {rule.field} {rule.op}.")
+            now = datetime.now(UTC).isoformat(timespec="seconds")
+            moments = [now if str(one).strip().lower() == "now" else one for one in numbers]
+            if any(fields.parse_time(one) is None for one in moments):
+                raise ValueError(f"Use a number for {rule.field} {rule.op}, or for a time a moment such as {now}, or \"now\".")
+            return rule.model_copy(update={"value": moments if rule.op == "between" else moments[0], "unit": None})
         if rule.unit and rows and all(finite(one) is not None for one in numbers) and rule.op not in ("exists", "missing"):
             own = "km" if rule.field == "distance_km" else fields.unit_of(names[column(rule.field)])
             turned = [fields.convert(float(one), rule.unit, own) for one in numbers]
@@ -682,6 +694,8 @@ def coverage(info, snapshot, region, query, window=None):
         reason = "One local snapshot centered on the first point. Coverage may be partial."
     elif snapshot.stale:
         reason = "The source did not answer, so this is its last good reading."
+    elif worldwide and "ive positions near the map center are unavailable" in note and (region or query.bbox or query.polygon or query.centers or query.lat is not None):
+        reason = "The live aircraft source did not answer, so these are older worldwide reports moved forward. An aircraft that took off since then is missing."
     if not reason and window and window["since"] and window["oldest"] and not query.until:
         if (window["oldest"] - window["since"]) > (datetime.now(UTC) - window["since"]) / 10:
             reason = f"The source's oldest record is from {window['oldest']:%d %b %H:%M} UTC, so it does not reach back over the whole period."

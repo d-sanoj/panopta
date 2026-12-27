@@ -213,3 +213,26 @@ async def test_nesting_is_bounded(context):
 async def test_the_answer_keeps_its_published_shape(context):
     for question in ({"areas": [{"region": "India"}, {"region": "Japan"}]}, {"region": "India"}, {}):
         cap.QueryAnswer.model_validate(await ask(context, **question))
+
+
+async def test_old_worldwide_reports_are_not_the_whole_answer_when_the_live_source_is_down(context):
+    """At night, half an hour after the last worldwide report, "none near Dallas" was called complete while nothing answered."""
+    read = context.read
+
+    async def down(layer_id, lat, lon, day=None):
+        return (await read(layer_id, lat, lon, day)).model_copy(update={"note": "Worldwide positions are OpenSky reports; live positions near the map center are unavailable right now."})
+    context.read = down
+    near = await ask(context, lat=32.78, lon=-96.8, radius_km=50)
+    assert near["matched"] == 0 and not near["coverage"]["complete"] and "took off" in near["coverage"]["reason"]
+    assert (await ask(context))["coverage"]["complete"]  # the whole world was never asked of the live source
+
+
+async def test_a_field_with_moments_is_compared_with_moments(context):
+    quakes = [Feature(geometry={"type": "Point", "coordinates": [at, 0]}, properties={"title": f"q{at}", "ICAO address": f"q{at}", "Seen": f"2026-12-{at}T12:00:00Z"}) for at in (10, 12, 14)]
+    context.data["flights"] = [*quakes, plane("none", 1, 1)]
+    seen = lambda op, value: ask(context, filters=[{"field": "Seen", "op": op, "value": value}], raw=True)  # noqa: E731
+    assert ids(await seen(">", "2026-12-12T00:00Z")) == {"q12", "q14"}
+    assert ids(await seen("between", ["2026-12-13", "2026-12-11"])) == {"q12"}
+    assert ids(await seen("<=", "now")) == {"q10", "q12", "q14"}
+    with pytest.raises(cap.CapabilityError, match="a moment such as"):
+        await seen(">", "lately")

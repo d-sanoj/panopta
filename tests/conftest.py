@@ -38,6 +38,11 @@ from app.services import aircraft_types  # noqa: E402
 
 aircraft_types.reset_for_tests(Path(tempfile.mkdtemp(prefix="panopta-types-")) / "aircraft-types.json")
 
+# So are the last worldwide aircraft positions: with them, a test's answer would depend on what flew here a moment ago.
+from app.services.feeds import aviation  # noqa: E402
+
+aviation.OPENSKY_CACHE = Path(tempfile.mkdtemp(prefix="panopta-opensky-")) / "opensky-states.json"
+
 
 @pytest.fixture(autouse=True)
 def fresh_aircraft_types(tmp_path):

@@ -181,7 +181,7 @@ async def us_drought(client, *_):
         if category is None or int(category) not in DROUGHT:
             continue
         name, tint = DROUGHT[int(category)]
-        features.append(shape(row.get("geometry"), name, f"Week of {props.get('ValidStart') or props.get('MapDate') or ''}".strip(),
+        features.append(shape(row.get("geometry"), name, f"Week of {_usdm_date(props.get('ValidStart') or props.get('MapDate')) or ''}".strip(),
             url="https://droughtmonitor.unl.edu/", _tint=tint, _fill=0.4,
             **{"Category": name, "Valid from": _usdm_date(props.get("ValidStart")), "Valid to": _usdm_date(props.get("ValidEnd"))}))
     return collect(features), "This week's US Drought Monitor (National Drought Mitigation Center, USDA and NOAA)." + note

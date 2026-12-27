@@ -116,6 +116,7 @@ async def test_us_drought_names_each_category(feed):
     (features, _), _ = await run(disasters.us_drought, feed, routes=[("GET", r"arcgis", answer(data))])
     assert len(valid(features)) == 1
     props = features[0].properties
+    assert "Week of 2026-12-06" in props.values()  # a day, not a count of milliseconds
     assert props["title"] == "D3 · Extreme drought" and props["Valid from"] == "2026-12-06" and props["Valid to"] == "2026-12-08"
 
 
