@@ -22,6 +22,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 OUT = Path(__file__).parent / "out"
@@ -1233,7 +1234,7 @@ def bridge_and_orbital_views(base, page, ctx):
             Cesium.Cartesian3.clone(next, previous);
             if (samples.length === 24) { stop(); resolve(samples); }
           });
-          setTimeout(() => { stop(); resolve(samples); }, 5000);
+          setTimeout(() => { stop(); resolve(samples); }, 60000); // as long as it takes: how fast the frames come is not the question
         })""")
         assert len(movements) == 24 and sum(step > 1 for step in movements[1:]) >= 20, movements
         page.get_by_role("button", name="Look down").click()
@@ -3281,9 +3282,10 @@ def buildings_stand_in_for_a_failed_model(base, page, ctx):
     page.route(swiss, lambda route: route.continue_() if route.request.url.endswith("/tileset.json") else refuse(route))
     try:
         page.goto(f"{base}/?buildings=0&mesh=hong-kong", wait_until="domcontentloaded")
+        # The message stays for four seconds, and the buildings may take longer to come: it is looked for first.
+        page.get_by_text("3D model not available right now: Hong Kong").first.wait_for(timeout=35000)
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         page.wait_for_function(stood_in, timeout=60000)
-        page.get_by_text("3D model not available right now: Hong Kong").first.wait_for(timeout=5000)
         assert page.evaluate("window.earth.earth.pickedCity") == "hong-kong" and "mesh=hong-kong" in page.url
         page.wait_for_function("window.earth.earth.scene.globe.tilesLoaded", timeout=60000)
         page.screenshot(path=str(OUT / "stand-in-hong-kong.jpg"), type="jpeg", quality=80)
@@ -5322,13 +5324,19 @@ def a_drawing_can_be_found_read_and_taken_over(base, page, ctx):
     tell(page, ("run_code", {"title": "Tour", "legend": [], "code": "const spots = Array.from({length: 12}, (_, at) => ({title: `Stop ${at}`, lon: at * 2, lat: 45 + at / 3, time: `2026-12-${10 + at}`})); await map.timeline(spots, {});"}))
     page.wait_for_function("() => window.earth.earth.drawnPanels?.length", timeout=8000)
     page.wait_for_timeout(1500)
-    crossed = page.evaluate("""() => { const canvas = window.earth.earth.scene.canvas.getBoundingClientRect(), panels = window.earth.earth.drawnPanels;
-      return [...document.querySelectorAll('.globe-label')].filter((node) => { const b = node.getBoundingClientRect(); return b.width && getComputedStyle(node).opacity > 0.1 && panels.some(([l, t, r, d]) => b.left - canvas.left < r && b.right - canvas.left > l && b.top - canvas.top < d && b.bottom - canvas.top > t); }).map((node) => node.textContent); }""")
+    crossing = """() => { const canvas = window.earth.earth.scene.canvas.getBoundingClientRect(), panels = window.earth.earth.drawnPanels;
+      return [...document.querySelectorAll('.globe-label')].filter((node) => { const b = node.getBoundingClientRect(); return b.width && getComputedStyle(node).opacity > 0.1 && panels.some(([l, t, r, d]) => b.left - canvas.left < r && b.right - canvas.left > l && b.top - canvas.top < d && b.bottom - canvas.top > t); }).map((node) => node.textContent); }"""
+    with contextlib.suppress(PlaywrightTimeout):  # the names are laid out again a moment after the card comes
+        page.wait_for_function(f"() => !({crossing})().length", timeout=5000)
+    crossed = page.evaluate(crossing)
     assert not crossed, crossed
     tell(page, ("remove", {"what": "drawings"}))
     assert not page.evaluate("() => window.earth.earth.drawnPanels.length"), "the bar is gone and names still keep off it"
 
-    # Gray on gray is on the map, but nobody sees it: the check that runs it for two seconds says so.
+    # Gray on gray is on the map, but nobody sees it: the check that runs it for two seconds says so. What a color stands
+    # out from is the finished map, not the empty globe before it.
+    still(page)
+    page.wait_for_function("() => window.earth.earth.scene.globe.tilesLoaded", timeout=30000)
     ask = lambda color: page.evaluate("(id) => window.earth.control.visuals.measure({ drawings: [id], results: [] })", tell(page, ("run_code", {"title": "Dots", "legend": [], "code":  # noqa: E731
               "map.frame(({ctx, project}) => { for (let at = 0; at < 30; at++) { const p = project(at % 6 * 3, 42 + Math.floor(at / 6) * 2); if (!p.front) continue; ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, 7); ctx.fillStyle = 'COLOR'; ctx.fill(); } });".replace("COLOR", color)}))[0]["drawing"])
     clear, faint = ask("#f2c14d"), ask("#666866")
