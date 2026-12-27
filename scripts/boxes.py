@@ -65,6 +65,10 @@ MEASURE = r"""([name, selector]) => {
   return faults;
 }"""
 
+# A box slides in as it opens, on a slow computer long after it was asked to. It is measured where it comes to rest.
+ARRIVED = """(selector) => [...document.querySelectorAll(selector)].every((box) => [...box.getAnimations({ subtree: true }), ...(box.parentElement?.getAnimations() ?? [])]
+  .every((one) => one.playState !== 'running' || one.effect.getComputedTiming().endTime === Infinity))"""
+
 LONG = "A very long name that goes on and on, International Airport and Seaplane Base of Saint-Pierre"
 FEATURE = """{ type: 'Feature', geometry: { type: 'Point', coordinates: [-90, 24] }, properties: { title: '%s', subtitle: 'Somewhere in the Gulf of Mexico',
   Operator: 'Long Operator Name Without Any End Incorporated', Website: 'https://example.org/a/very/long/address/without/any/space/in/it/at/all/index.html', 'Altitude (km)': 415 } }""" % LONG
@@ -103,6 +107,7 @@ def faults(page, width, height, look=None):
 
     def measure(name, selector):
         page.wait_for_timeout(350)
+        page.wait_for_function(ARRIVED, arg=selector, timeout=5000)
         found.extend(page.evaluate(MEASURE, [name, selector]))
         if look:
             look(name, selector)
