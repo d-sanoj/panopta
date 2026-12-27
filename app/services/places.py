@@ -18,8 +18,10 @@ from app.services.grid_coordinates import CoordinateError, grid_reference, is_pl
 from app.services.overture import FALLBACK_RELEASE
 from app.services.pmtiles import Archive, decompress
 
+# Every run of spaces is taken once and never given back (the "+" after a repeat), so a long odd text is refused at once.
 COORDINATE = re.compile(
-    r"^\s*(?:geo:)?\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*([NSns])?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([EWew])?\s*(?:;.*)?$"
+    r"^\s*+(?:geo:\s*+)?+(-?\d{1,2}(?:\.\d+)?)(?:\s*+°)?+(?:\s*+([NSns]))?+(?:\s*+[,;]\s*+|\s++)"
+    r"(-?\d{1,3}(?:\.\d+)?)(?:\s*+°)?+(?:\s*+([EWew]))?+\s*+(?:;.*)?$"
 )
 _landmark_lock = Lock()
 # Landmark rows whose type says they are a whole town or region are framed like a city, not a building.
@@ -254,7 +256,8 @@ def parse_coordinates(query):
 def coordinate_match(query, near):
     coordinates = parse_coordinates(query)
     if coordinates:
-        return *coordinates, "Coordinates"
+        lat, lon = coordinates
+        return lat, lon, "Coordinates"
     code, *rest = query.split(maxsplit=1)
     if is_plus_code(code):
         reference = near

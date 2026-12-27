@@ -14,7 +14,7 @@ from app.services.feeds.catalog import LAYERS
 NOTICE = "Search finds places and switches layers. For anything more, connect an MCP client with the MCP button."
 STATUS = "Places, flights and layer switches"  # as in basic.js
 MOST_LAYERS, MOST_PLACES = 5, 6
-_SWITCH = re.compile(r"(?:turn|switch) (?:(on|off) (?:the )?(.+?)|(?:the )?(.+?) (on|off))(?: layer)?", re.IGNORECASE)
+_SWITCH = re.compile(r"^(?:turn|switch) (?:(on|off) (?:the )?(.+?)|(?:the )?(.+?) (on|off))(?: layer)?", re.IGNORECASE)
 
 # Signs that a text asks for something rather than names a place. They only ever decline: none of them starts an
 # action, and a place whose full name has one of them ("Show Low Regional Airport") is found by that name first.
