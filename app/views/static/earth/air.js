@@ -8,6 +8,7 @@ import * as icons from "./icons.js";
 import { aircraftKind, modelUrl } from "./models.js";
 import { aircraftSpec, loadFleetSet } from "./fleetset.js";
 import { distanceKm, getJSON } from "./net.js";
+import { frameTime, smoothRate } from "./motion.js";
 import { detailRows, featureDetails, flightSummary } from "./feature-details.js";
 
 export const AIR_LAYERS = new Set(["flights", "military-flights", "emergency-squawks", "sdr"]);
@@ -110,6 +111,34 @@ export function fixIsBehind(fix, here, heading) {
   return east * Math.sin(heading * RAD) + north * Math.cos(heading * RAD) <= 0;
 }
 
+/**
+ * The fixes of a leg that the aircraft has already passed, given where it is drawn (`here`). Those older than the
+ * report it moves on from stay, whichever way it has turned since. Newer ones can lie ahead of it for a moment.
+ */
+export function passedFixes(leg, here, plane) {
+  let n = leg.length;
+  while (n && leg[n - 1][0] >= plane.at && !fixIsBehind(leg[n - 1], here, plane.track)) n--;
+  return n === leg.length ? leg : leg.slice(0, n);
+}
+
+/** Fixes as [lon, lat, height, ...] with points added on the great circle, so that long gaps do not cut into the Earth. */
+export function trailLine(rows, spacing = 20) {
+  const out = [];
+  rows.forEach((row, i) => {
+    const last = rows[i - 1];
+    if (last) {
+      const a = unit(last[1], last[2]), b = unit(row[1], row[2]), w = angle(a, b);
+      const steps = Math.min(200, Math.ceil((w * R) / 1000 / spacing));
+      for (let k = 1; k < steps; k++) {
+        const f = k / steps, sa = Math.sin((1 - f) * w), sb = Math.sin(f * w);
+        out.push(...lonLatOf(a.map((v, axis) => v * sa + b[axis] * sb)), last[3] + (row[3] - last[3]) * f);
+      }
+    }
+    out.push(row[1], row[2], row[3]);
+  });
+  return out;
+}
+
 const firstSeen = new WeakMap(); // features that do not say when their position was true (a local receiver's, for one)
 /** An aircraft as reported. `at` is when it was there; from then on it is moved along its course. */
 export function planeFrom(feature, now = performance.now()) {
@@ -139,12 +168,33 @@ export function planeFrom(feature, now = performance.now()) {
 
 const reportedFix = (plane) => [plane.at, plane.lon, plane.lat, plane.alt, plane.track];
 
+// A new report rarely lies exactly where the aircraft had been moved to. It glides from there to the new course over
+// this long, wherever it is drawn: its symbol, its model and its line all ask here.
+const EASE_MS = 2500;
+const easeLeft = (plane, now) => {
+  const x = plane.ease ? Math.min(1, Math.max(0, 1 - (now - plane.ease.at) / EASE_MS)) : 0;
+  return x * x * (3 - 2 * x);
+};
+const turnOf = (degrees) => ((((degrees + 180) % 360) + 360) % 360) - 180;
+
+/** Lets `plane` take over from `last`, an older report of the same aircraft, without a jump. */
+export function easeFrom(last, plane, now) {
+  const a = positionAt(last, now), b = positionAt(plane, now), dlon = turnOf(a[0] - b[0]), dlat = a[1] - b[1];
+  if (Math.hypot(dlon * Math.cos(b[1] * RAD), dlat) * 111000 > 4000) return; // it was somewhere else: go there at once
+  plane.ease = { at: now, dlon, dlat, dalt: a[2] - b[2], turn: turnOf(trackAt(last, now) - plane.track) || 0 };
+}
+
+/** Where the aircraft points at `now`, in degrees. */
+export const trackAt = (plane, now) => (plane.ease ? plane.track + plane.ease.turn * easeLeft(plane, now) : plane.track);
+
 export function positionAt(plane, now) {
   const seconds = Math.min(240, Math.max(0, (now - plane.t0) / 1000));
   let [lon, lat] = [plane.lon, plane.lat];
   if (plane.speed > 0 && Number.isFinite(plane.track)) [lon, lat] = travel(lon, lat, plane.track, plane.speed * seconds);
   const climb = Number.isFinite(plane.vs) ? ((plane.vs * FEET) / 60) * Math.min(seconds, 45) : 0;
-  return [lon, lat, Math.max(0, plane.alt + climb)];
+  const k = easeLeft(plane, now);
+  if (!k) return [lon, lat, Math.max(0, plane.alt + climb)];
+  return [turnOf(lon + plane.ease.dlon * k), lat + plane.ease.dlat * k, Math.max(0, plane.alt + climb + plane.ease.dalt * k)];
 }
 
 const keyOf = (feature) => String(feature.properties["ICAO address"] ?? feature.properties.title ?? "");
@@ -165,6 +215,7 @@ export function createAir(earth, layers, { api, say }) {
     const key = keyOf(feature), last = heard.get(key), plane = planeFrom(feature, now);
     if (last && plane.at <= last.at) return last;
     plane.route ??= last?.route ?? null;
+    if (last) easeFrom(last, plane, frameTime());
     if (heard.size > 30000) for (const [old, { at }] of heard) if (plane.at - at > 600) heard.delete(old);
     heard.set(key, plane);
     for (const { planes, still } of byLayer.values()) { const item = !still && planes.get(key); if (item) item.plane = plane; }
@@ -236,7 +287,7 @@ export function createAir(earth, layers, { api, say }) {
       byLayer.delete(st.layer.id);
       if (follow && follow.layerId === st.layer.id) stopFollow();
       pace();
-      moveAll(performance.now());
+      moveAll(frameTime());
     },
   });
 
@@ -247,11 +298,12 @@ export function createAir(earth, layers, { api, say }) {
     const [lon, lat, alt] = positionAt(plane, now);
     item.billboard.position = Cesium.Cartesian3.fromDegrees(lon, lat, alt * exaggeration, undefined, scratch);
     if (Number.isFinite(plane.track)) {
+      const track = trackAt(plane, now);
       const sy = Math.sin(lat * RAD), cy = Math.cos(lat * RAD), sx = Math.sin(lon * RAD), cx = Math.cos(lon * RAD);
       north.x = -sy * cx; north.y = -sy * sx; north.z = cy;
       item.billboard.alignedAxis = north;
       // The reference plane points northeast before rotation.
-      item.billboard.rotation = -plane.track * RAD + (icons.hasGlyphs() ? Math.PI / 4 : 0);
+      item.billboard.rotation = -track * RAD + (icons.hasGlyphs() ? Math.PI / 4 : 0);
     }
     item.lastPosition = true;
   }
@@ -332,7 +384,7 @@ export function createAir(earth, layers, { api, say }) {
     const key = keyOf(feature);
     const planeNow = () => {
       const item = byLayer.get(layerId)?.planes.get(key), drawn = !item && spot?.();
-      return item ? positionAt(item.plane, document.timeline.currentTime ?? performance.now()) : drawn ? [drawn.lon, drawn.lat, (drawn.height || 0) / exaggeration] : null;
+      return item ? positionAt(item.plane, frameTime()) : drawn ? [drawn.lon, drawn.lat, (drawn.height || 0) / exaggeration] : null;
     };
     if (planeFrom(feature).route) {
       const from = unit(p._from_lon, p._from_lat);
@@ -364,8 +416,10 @@ export function createAir(earth, layers, { api, say }) {
           const base = Cesium.Cartesian3.fromDegreesArrayHeights(coordinates);
           const positions = new Cesium.CallbackProperty(() => {
             const here = planeNow();
-            if (!here || !fixIsBehind(fix, here, byLayer.get(layerId)?.planes.get(key)?.plane.track)) return base;
-            return [...base, Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration)];
+            if (!here) return base;
+            const plane = byLayer.get(layerId)?.planes.get(key)?.plane ?? heard.get(key);
+            const passed = plane ? passedFixes(leg, here, plane).length : base.length;
+            return [...base.slice(0, passed), Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration)];
           }, false);
           if (base.length > 1 || planeNow()) addSelectedPath("Reported flight track", null, positions);
         } else if (leg.length > 1) {
@@ -401,18 +455,32 @@ export function createAir(earth, layers, { api, say }) {
     return { u: unit(c.longitude / RAD, c.latitude / RAD), cos: Math.cos(limit * RAD) };
   }
 
+  // Far aircraft are moved a few times a second. Those near the camera are moved in every frame: seen from an aircraft
+  // that is being followed, or close up, one that waited for its turn would jump, and its name with it.
+  const NEAR = 1e5; // m
+  let nearby = [];
+  let quickest = 0; // pixels a second of the aircraft that crosses the screen fastest
   function moveAll(now) {
+    nearby = [];
+    quickest = 0;
     if (earth.cameraHeight() > 4e7 || replaying) return;
     // Only aircraft the camera can see are moved: the rest are below the horizon, and placing thousands of
     // them several times a second was most of the page's CPU time with the camera still.
     const seen = visibleCone();
+    const { positionWC: eye, directionWC: ahead, frustum } = viewer.camera;
+    const pixels = scene.canvas.clientHeight / (2 * Math.tan((frustum.fovy ?? 1) / 2));
     for (const entry of byLayer.values()) {
       for (const item of entry.planes.values()) {
         const u = item.plane.u;
         if (seen && u && u[0] * seen.u[0] + u[1] * seen.u[1] + u[2] * seen.u[2] < seen.cos && item.lastPosition) continue;
         place(item, now);
+        const x = scratch.x - eye.x, y = scratch.y - eye.y, z = scratch.z - eye.z, distance = Math.hypot(x, y, z);
+        if (distance > NEAR) continue;
+        nearby.push(item);
+        if (x * ahead.x + y * ahead.y + z * ahead.z > 0) quickest = Math.max(quickest, (item.plane.speed / Math.max(100, distance)) * pixels);
       }
     }
+    pace();
   }
 
   // How often aircraft need to move to look smooth from here: a few times a second from orbit, more
@@ -421,7 +489,7 @@ export function createAir(earth, layers, { api, say }) {
   function pace() {
     if (!byLayer.size && !follow) { governor.release("air"); return; }
     const height = earth.cameraHeight();
-    const fps = follow ? 60 : height > 5e6 ? 3 : height > 1e6 ? 5 : height > 1.5e5 ? 10 : 24;
+    const fps = follow ? 60 : smoothRate(quickest, height > 5e6 ? 3 : height > 1e6 ? 5 : height > 1.5e5 ? 10 : 24, earth.budget.tier === "low" ? 30 : 60);
     interval = 1000 / Math.min(fps, 30);
     governor.hold("air", fps);
   }
@@ -482,7 +550,8 @@ export function createAir(earth, layers, { api, say }) {
   scene.preUpdate.addEventListener(() => {
     if (!byLayer.size) return;
     const now = performance.now();
-    if (now - lastMove >= interval - 4) { lastMove = now; moveAll(now); }
+    if (now - lastMove >= interval - 4) { lastMove = now; moveAll(frameTime()); }
+    else if (!replaying) for (const item of nearby) place(item, frameTime());
   });
 
   // --- Flight view -----------------------------------------------------------------------------
@@ -672,12 +741,7 @@ export function createAir(earth, layers, { api, say }) {
   function now3() {
     if (!follow) return null;
     // The tracked camera, model callbacks and reticle must sample one frame time.
-    const t = document.timeline.currentTime ?? performance.now();
-    const [lon, lat, alt] = positionAt(follow.plane, t);
-    const c = follow.correction;
-    if (!c) return [lon, lat, alt];
-    const k = Math.max(0, 1 - (t - c.at) / 2500);
-    return [lon + c.dlon * k, lat + c.dlat * k, alt + c.dalt * k];
+    return positionAt(follow.plane, frameTime());
   }
 
   function verticalSpeed() {
@@ -751,39 +815,31 @@ export function createAir(earth, layers, { api, say }) {
     const now = Date.now() / 1000;
     const here = now3();
     const legs = follow.track ??= flownLegs([...(follow.path ?? []), ...follow.live], now);
-    const newest = (legs.at(-1) ?? []).slice();
-    // A corrected live position can land behind a recently reported fix.
-    while (newest.length && now - newest.at(-1)[0] < 120 &&
-           !fixIsBehind(newest.at(-1), here, follow.plane.track)) newest.pop();
+    const newest = passedFixes(legs.at(-1) ?? [], here, follow.plane);
     follow.lastTrailFix = newest.at(-1);
     const drawn = [...legs.slice(0, -1), newest].filter((leg) => leg.length > 1);
     const signature = `${follow.trackRevision}/${newest.length}/${exaggeration}`;
     if (signature === follow.trailSignature) return;
     follow.trailSignature = signature;
-    for (const entity of follow.recordedTrails) viewer.entities.remove(entity);
-    follow.recordedTrails = drawn.map((leg) => viewer.entities.add({
-      show: follow.mode !== "cockpit",
-      polyline: {
-        positions: Cesium.Cartesian3.fromDegreesArrayHeights(leg.flatMap((row) => [row[1], row[2], row[3] * exaggeration])),
-        width: 2.5,
-        material: trailColor.withAlpha(0.64),
-        arcType: Cesium.ArcType.GEODESIC,
-      },
-    }));
+    // Lines made as entities are built in a worker: at every report the old one was gone before the new one was there.
+    follow.recorded.removeAll();
+    for (const leg of drawn) {
+      follow.recorded.add({
+        positions: lifted(trailLine(leg)), width: 2.5,
+        material: Cesium.Material.fromType("Color", { color: trailColor.withAlpha(0.64) }),
+      });
+    }
   }
+  const lifted = (line) => Cesium.Cartesian3.fromDegreesArrayHeights(line.map((value, i) => (i % 3 === 2 ? value * exaggeration : value)));
 
-  const liveLine = [new Cesium.Cartesian3(), new Cesium.Cartesian3()];
+  // From the last fix it has passed to the tail of the aircraft, so that the line always ends at it.
   function livePositions() {
     const last = follow?.lastTrailFix;
-    if (!last || Date.now() / 1000 - last[0] > 120) return [];
-    const here = now3();
-    const track = follow.plane.track;
-    if (!Number.isFinite(track) || !fixIsBehind(last, here, track)) return [];
-    const [lon, lat] = travel(here[0], here[1], track + 180, 34);
-    if (!fixIsBehind(last, [lon, lat], track)) return [];
-    Cesium.Cartesian3.fromDegrees(last[1], last[2], last[3] * exaggeration, undefined, liveLine[0]);
-    Cesium.Cartesian3.fromDegrees(lon, lat, here[2] * exaggeration, undefined, liveLine[1]);
-    return liveLine;
+    if (!last || Date.now() / 1000 - last[0] > TRACK_GAP_S) return [];
+    const here = now3(), { plane } = follow;
+    const [lon, lat] = Number.isFinite(plane.track) ? travel(here[0], here[1], trackAt(plane, frameTime()) + 180, 34) : here;
+    if (last[0] >= plane.at && !fixIsBehind(last, [lon, lat], plane.track)) return []; // the tail is not past it yet
+    return lifted(trailLine([last, [0, lon, lat, here[2]]]));
   }
 
   async function loadPath(ride) {
@@ -823,7 +879,7 @@ export function createAir(earth, layers, { api, say }) {
     placeNavDisplay();
     follow.entity.show = mode !== "cockpit";
     follow.trail.show = mode !== "cockpit";
-    for (const entity of follow.recordedTrails) entity.show = mode !== "cockpit";
+    follow.recorded.show = mode !== "cockpit";
     if (entering) loadBriefing();
     for (const button of hud.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
     const controller = scene.screenSpaceCameraController;
@@ -847,16 +903,11 @@ export function createAir(earth, layers, { api, say }) {
     const key = keyOf(feature);
     const p = feature.properties;
     follow = {
-      key, hex, layerId, feature, plane: hear(feature), path: null, live: [], recordedTrails: [],
-      track: null, trackRevision: 0, correction: null, mode, engaged: false,
+      key, hex, layerId, feature, plane: hear(feature), path: null, live: [], recorded: scene.primitives.add(new Cesium.PolylineCollection()),
+      track: null, trackRevision: 0, mode, engaged: false,
       update(next, plane) {
-        const t = performance.now();
-        const before = now3();
         follow.feature = next;
         follow.plane = plane;
-        const after = positionAt(follow.plane, t);
-        const jump = Math.hypot((before[0] - after[0]) * Math.cos(after[1] * RAD), before[1] - after[1]) * 111000;
-        follow.correction = jump < 4000 ? { at: t, dlon: before[0] - after[0], dlat: before[1] - after[1], dalt: before[2] - after[2] } : null;
         follow.live.push(reportedFix(plane));
         if (follow.live.length > 1500) follow.live.shift();
         follow.track = null;
@@ -879,13 +930,14 @@ export function createAir(earth, layers, { api, say }) {
       if (!here) return undefined;
       const vs = verticalSpeed() ?? 0;
       const pitch = Math.atan2((vs * FEET) / 60, Math.max(40, follow.plane.speed));
-      const hpr = new Cesium.HeadingPitchRoll((Number.isFinite(follow.plane.track) ? follow.plane.track : 0) * RAD + (followFleet?.headingOffset ?? 0), pitch, 0);
+      const hpr = new Cesium.HeadingPitchRoll((Number.isFinite(follow.plane.track) ? trackAt(follow.plane, frameTime()) : 0) * RAD + (followFleet?.headingOffset ?? 0), pitch, 0);
       return Cesium.Transforms.headingPitchRollQuaternion(Cesium.Cartesian3.fromDegrees(here[0], here[1], here[2] * exaggeration), hpr);
     }, false);
     follow.entity = viewer.entities.add({
       position, orientation,
       model: { uri: followFleet?.url ?? modelUrl(kind), scale: followFleet?.scale ?? 1, minimumPixelSize: 72, maximumScale: 200, silhouetteColor: Cesium.Color.fromCssColorString("#5fd8ff"), silhouetteSize: 1.2 },
     });
+    follow.recorded.show = mode !== "cockpit";
     follow.entity.pick = { layerId, feature, kind: "aircraft", key };
     follow.trail = viewer.entities.add({
       show: mode !== "cockpit",
@@ -957,7 +1009,7 @@ export function createAir(earth, layers, { api, say }) {
     scene.screenSpaceCameraController.enableInputs = true;
     viewer.entities.remove(follow.entity);
     viewer.entities.remove(follow.trail);
-    for (const entity of follow.recordedTrails) viewer.entities.remove(entity);
+    scene.primitives.remove(follow.recorded);
     const item = byLayer.get(layerId)?.planes.get(key);
     if (item) item.billboard.show = true;
     follow = null;
@@ -983,7 +1035,7 @@ export function createAir(earth, layers, { api, say }) {
     if (t - hudAt > 500) { hudAt = t; renderHud(); }
     if (follow.mode === "cockpit" && follow.engaged) {
       const here = now3();
-      const track = Number.isFinite(follow.plane.track) ? follow.plane.track : 0;
+      const track = Number.isFinite(follow.plane.track) ? trackAt(follow.plane, frameTime()) : 0;
       const [lon, lat] = travel(here[0], here[1], track, 26);
       const vs = verticalSpeed() ?? 0;
       let altitude = here[2] * exaggeration + 2.2;
@@ -1039,7 +1091,7 @@ export function createAir(earth, layers, { api, say }) {
     /** Where an aircraft that is not drawn is now, from its last report: { lon, lat, height } at any later moment. */
     reckon(feature) {
       const key = keyOf(feature), plane = hear(feature);
-      return () => { const [lon, lat, height] = follow?.key === key ? now3() : positionAt(heard.get(key) ?? plane, performance.now()); return { lon, lat, height }; };
+      return () => { const [lon, lat, height] = follow?.key === key ? now3() : positionAt(heard.get(key) ?? plane, frameTime()); return { lon, lat, height }; };
     },
     positionOf(key, drawSelection = false, layerId) {
       if (follow?.key === key) {
@@ -1051,10 +1103,10 @@ export function createAir(earth, layers, { api, say }) {
         if (!item) continue;
         if (layerId && entry !== byLayer.get(layerId)) continue;
         if (drawSelection) {
-          place(item, document.timeline.currentTime ?? performance.now());
+          place(item, frameTime());
           return item.billboard.position;
         }
-        const [lon, lat, alt] = positionAt(item.plane, performance.now());
+        const [lon, lat, alt] = positionAt(item.plane, frameTime());
         return Cesium.Cartesian3.fromDegrees(lon, lat, alt * exaggeration);
       }
       return null;
@@ -1066,9 +1118,9 @@ export function createAir(earth, layers, { api, say }) {
         const item = entry.planes.get(key);
         if (!item) continue;
         const plane = item.plane;
-        const [lon, lat, alt] = positionAt(plane, performance.now());
+        const [lon, lat, alt] = positionAt(plane, frameTime());
         const climb = ((Number.isFinite(plane.vs) ? plane.vs : 0) * FEET) / 60;
-        return { lon, lat, alt, track: Number.isFinite(plane.track) ? plane.track : 0, speed: plane.speed,
+        return { lon, lat, alt, track: Number.isFinite(plane.track) ? trackAt(plane, frameTime()) : 0, speed: plane.speed,
                  pitch: Math.atan2(climb, Math.max(40, plane.speed)), onGround: plane.onGround };
       }
       return null;

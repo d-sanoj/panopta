@@ -2,7 +2,7 @@
 // agree with the great circle it replaced, cross the date line cleanly, and leave long moves to the sphere.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fixIsBehind, flownLegs, planeFrom, positionAt, routeLine, travel } from "../../app/views/static/earth/air.js";
+import { easeFrom, fixIsBehind, flownLegs, passedFixes, planeFrom, positionAt, routeLine, trackAt, trailLine, travel } from "../../app/views/static/earth/air.js";
 import { featureDetails, flightArrival } from "../../app/views/static/earth/feature-details.js";
 
 test("recorded flight legs are ordered, join OpenSky's sparse cruise fixes and reject future fixes", () => {
@@ -94,4 +94,38 @@ test("an aircraft is moved on from the moment its report was true, however late 
   // Two readers of one report agree; a report without a time counts from when it was first read.
   const plain = { geometry: { coordinates: [10, 0] }, properties: { "Track (°)": 90, "Ground speed (kt)": 480 } };
   assert.equal(planeFrom(plain, now).at, planeFrom(plain, now + 5000).at);
+});
+
+test("a new report takes over without a jump, across the date line too, and ends on its own course", () => {
+  const plane = (lon, lat, alt, track, t0) => ({ lon, lat, alt, track, speed: 240, vs: NaN, t0 });
+  const old = plane(179.98, 10, 10000, 90, 0), next = plane(-179.995, 10.01, 10100, 100, 9000);
+  const before = positionAt(old, 10000);
+  easeFrom(old, next, 10000);
+  const after = positionAt(next, 10000);
+  before.forEach((value, i) => assert.ok(Math.abs(value - after[i]) < 1e-6, `${value} is ${after[i]}`));
+  assert.ok(Math.abs(trackAt(next, 10000) - 90) < 1e-9);
+  assert.equal(trackAt(next, 13000), 100);
+  assert.deepEqual(positionAt(next, 13000), positionAt({ ...next, ease: null }, 13000));
+  const elsewhere = plane(20, 10, 0, 0, 9000);
+  easeFrom(old, elsewhere, 10000);
+  assert.equal(elsewhere.ease, undefined);
+});
+
+test("the flown line drops only fixes the aircraft has yet to reach", () => {
+  const plane = { at: 100, track: 90 }, here = [1, 0];
+  const leg = [[50, 1.5, 0, 0], [100, 0.9, 0, 0], [110, 0.95, 0, 0], [120, 1.1, 0, 0]];
+  // The first lies ahead, but it is older than the report: the aircraft turned round since.
+  assert.deepEqual(passedFixes(leg, here, plane).map((row) => row[0]), [50, 100, 110]);
+  assert.equal(passedFixes(leg.slice(0, 3), here, plane).length, 3);
+  assert.deepEqual(passedFixes([], here, plane), []);
+});
+
+test("a long gap between fixes is filled along the great circle at an even climb", () => {
+  const line = trailLine([[0, 0, 50, 9000], [900, 3, 50, 10000]]), rows = line.length / 3;
+  assert.ok(rows > 10);
+  assert.deepEqual(line.slice(0, 3), [0, 50, 9000]);
+  assert.deepEqual(line.slice(-3), [3, 50, 10000]);
+  const middle = Math.floor(rows / 2) * 3;
+  assert.ok(line[middle + 1] > 50 && line[middle + 2] > 9400 && line[middle + 2] < 9600);
+  assert.deepEqual(trailLine([]), []);
 });
