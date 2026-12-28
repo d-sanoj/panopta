@@ -2788,11 +2788,14 @@ def places_become_models_and_say_who_made_them(base, page, ctx):
     def layer(*features):
         return {"type": "FeatureCollection", "fetched_at": "2026-12-27T12:00:00Z", "features": [
             {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, 33.90]}, "properties": p} for lon, p in features]}
+
+    def answer(data):  # a function of its own: Playwright hands the request to a second parameter, even one with a default
+        return lambda route: route.fulfill(json=data)
     turbines = layer((-116.700, {"title": "Test turbine", "Hub height (m)": 80, "Rotor diameter (m)": 90}))
     plants = layer((-116.692, {"title": "Test plant", "Fuel": "Nuclear", "Capacity (MW)": 1500}))
     patterns = {f"**/api/v1/layers/{name}/features*": data for name, data in (("wind-turbines", turbines), ("power-plants", plants))}
     for pattern, data in patterns.items():
-        page.route(pattern, lambda route, data=data: route.fulfill(json=data))
+        page.route(pattern, answer(data))
     try:
         page.goto(base + "/?buildings=0&c=33.88,-116.696,13,0,40", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
