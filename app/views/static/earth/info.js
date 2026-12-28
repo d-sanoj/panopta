@@ -5,6 +5,7 @@ import { getJSON } from "./net.js";
 import { detailRows, detailSection, featureDetails } from "./feature-details.js";
 import { aircraftSpec, loadFleetSet } from "./fleetset.js";
 import { aircraftKind } from "./models.js";
+import { cardModel, modelCard } from "./model-card.js";
 import { hideModel, showCockpit, showModel } from "./modelview.js";
 import { photoFor } from "./planespotters.js";
 import { control } from "./controls.js";
@@ -410,6 +411,14 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
         if (registration) registration.lastElementChild.replaceWith(detailRows(entries));
         else body.append(detailSection("Registration details", detailRows(entries)));
       }).catch(() => {});
+    }
+    const spec = aircraft ? null : cardModel(feature, layer.id);
+    if (spec) {
+      const model = modelCard(spec);
+      const section = detailSection("3D model", model.node);
+      section.addEventListener("toggle", () => model.setOpen(section.open));
+      cleanup.push(model.stop);
+      body.insertBefore(section, registration ?? null);
     }
     for (const section of panel.querySelectorAll(".feature-disclosure")) {
       if (openSections.has(section.firstElementChild.textContent)) section.open = true;

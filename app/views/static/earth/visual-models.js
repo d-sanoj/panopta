@@ -4,6 +4,7 @@
 import { Cesium } from "./scene.js";
 import { aircraftSpec, loadFleetSet, transitSpec, vesselSpec } from "./fleetset.js";
 import { satelliteUrlOnce } from "./models.js";
+import { spacecraftModel } from "./spacecraft.js";
 
 const MOST = 60, SEEN = 56; // pixels a model has at least when it should be seen from anywhere
 
@@ -12,7 +13,10 @@ const first = (item, ...names) => { for (const name of names) if (item?.[name] !
 /** Which model a row is: from its own fields, unless the code says what it is. */
 export function specOf(item, kind = null) {
   const is = kind ?? (item?.norad_id != null ? "satellite" : item?.icao_address != null || item?.registration != null ? "aircraft" : item?.mmsi != null || /vessel|ship|ais|ferr/i.test(item?.layer ?? "") ? "ship" : /transit|bus|tram|train|rail/i.test(item?.layer ?? "") ? "vehicle" : "aircraft");
-  if (is === "satellite") return { url: satelliteUrlOnce(), scale: 1, headingOffset: 0 };
+  if (is === "satellite") {
+    const { url } = spacecraftModel(first(item, "title", "name"), item?.layer ?? "", first(item, "size_m"));
+    return url ? { url, scale: 1, headingOffset: 0, load: { upAxis: Cesium.Axis.Y, forwardAxis: Cesium.Axis.X, showCreditsOnScreen: true } } : { url: satelliteUrlOnce(), scale: 1, headingOffset: 0 };
+  }
   if (is === "ship") return vesselSpec(first(item, "ship_type", "vessel_type", "type"), first(item, "length_m", "length"), first(item, "beam_m", "beam"), item?.title);
   if (is === "vehicle") return transitSpec({ mode: first(item, "mode", "type") });
   if (is === "helicopter") return aircraftSpec(null, null, null, "helicopter");
@@ -41,7 +45,7 @@ export async function createModels({ models: wanted }, itemOf) {
     const item = itemOf(card), spec = specOf(item, kind);
     if (!spec) throw new Error("The 3D models could not be loaded. Draw a shape of your own instead.");
     const turned = (Number.isFinite(heading) ? heading : 0) + Cesium.Math.toDegrees(spec.headingOffset ?? 0), tilt = Number.isFinite(pitch) ? pitch : 0;
-    const model = await Cesium.Model.fromGltfAsync({ url: spec.url, scale: spec.scale, minimumPixelSize: size === "true" ? 0 : SEEN, modelMatrix: frame(lon, lat, height, turned, tilt), allowPicking: false, customShader: lighting(), shadows: Cesium.ShadowMode.DISABLED });
+    const model = await Cesium.Model.fromGltfAsync({ ...spec.load, url: spec.url, scale: spec.scale, minimumPixelSize: size === "true" ? 0 : SEEN, modelMatrix: frame(lon, lat, height, turned, tilt), allowPicking: false, customShader: lighting(), shadows: Cesium.ShadowMode.DISABLED });
     if (group.isDestroyed()) { model.destroy(); return; }
     group.add(model);
     group.models.push({ model, card, item, go(spot, way) { Cesium.Matrix4.clone(frame(spot.lon, spot.lat, spot.height || 0, Number.isFinite(way) ? way + Cesium.Math.toDegrees(spec.headingOffset ?? 0) : turned, tilt), model.modelMatrix); } });

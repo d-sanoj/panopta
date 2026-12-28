@@ -9,6 +9,7 @@ import { setBusy, showBusyOn } from "./busy.js";
 import { AIR_LAYERS, createAir } from "./air.js";
 import { createBridge, VESSEL_LAYERS } from "./bridge.js";
 import { createShipFleet, createTransitFleet } from "./fleet.js";
+import { createSiteModels } from "./sitemodels.js";
 import { createSmartLayers } from "./smart.js";
 import { createGeoImport } from "./geoimport.js";
 import { createAisReplay } from "./aisreplay.js";
@@ -173,6 +174,7 @@ async function boot() {
   const viewshed = createViewshed(earth);
   viewshed.gizmo = createCctvGizmo(earth, viewshed);
   const buildings = createBuildings(earth, { tilesUrl: config.street_tiles_url, api });
+  const sites = createSiteModels(earth, layers, { realBuildings: () => buildings.active || Boolean(earth.photoreal?.show) || earth.cityMeshInView() });
   // A national building model loading or leaving by itself swaps the generated buildings out or back in.
   const swapBuildings = () => { buildings.sync(); buildings.plan(); };
   earth.onCityMeshChange = swapBuildings;
@@ -696,7 +698,7 @@ async function boot() {
   const shortcuts = createShortcuts({ earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   createClear({ control, layers, nav, info, timemachine, workspace: control.workspace });
   // Handy from the browser console while developing.
-  window.earth = { get ring() { return ring; }, earth, layers, whereabouts, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
+  window.earth = { get ring() { return ring; }, earth, layers, whereabouts, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, sites, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

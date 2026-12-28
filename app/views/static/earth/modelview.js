@@ -120,25 +120,30 @@ function run() {
 }
 
 /**
- * Show `fleet` (an aircraftSpec result: { url, scale, headingOffset }) turning inside `container`.
+ * Show `fleet` (an aircraftSpec result: { url, scale, headingOffset }, or a file with its own upAxis, forwardAxis
+ * and stretch) turning inside `container`.
  * Calls onState("loading" | "ready" | "failed").
  */
 export async function showModel(container, fleet, { onState = () => {} } = {}) {
   if (failed || !fleet?.url || !attach(container)) { onState("failed"); return; }
   setMode("model");
   flight = onFlight = null;
-  if (shownUrl !== fleet.url || shownScale !== fleet.scale) {
+  const size = String([fleet.scale, fleet.stretch]);
+  if (shownUrl !== fleet.url || shownScale !== size) {
     const token = ++loadToken;
     onState("loading");
     if (model) { widget.scene.primitives.remove(model); model = null; }
     shownUrl = fleet.url;
-    shownScale = fleet.scale;
+    shownScale = size;
     try {
       const hpr = new Cesium.HeadingPitchRoll(fleet.headingOffset ?? 0, 0, 0);
+      const stands = Cesium.Transforms.headingPitchRollToFixedFrame(ORIGIN, hpr);
+      if (fleet.stretch) Cesium.Matrix4.multiplyByScale(stands, Cesium.Cartesian3.fromElements(...fleet.stretch), stands);
       const loaded = await Cesium.Model.fromGltfAsync({
         url: fleet.url,
         scale: fleet.scale ?? 1,
-        modelMatrix: Cesium.Transforms.headingPitchRollToFixedFrame(ORIGIN, hpr),
+        ...(fleet.upAxis === undefined ? {} : { upAxis: fleet.upAxis, forwardAxis: fleet.forwardAxis }),
+        modelMatrix: stands,
         imageBasedLighting: new Cesium.ImageBasedLighting({ imageBasedLightingFactor: new Cesium.Cartesian2(1, 1) }),
       });
       if (token !== loadToken || !widget) { loaded.destroy(); return; }

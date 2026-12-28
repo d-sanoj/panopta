@@ -676,7 +676,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     const slow = (list) => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.floor(sorted.length * 0.9)] ?? 0; };
     const usual = (list) => { const sorted = [...list].sort((a, b) => a - b); return sorted[sorted.length >> 1] ?? 0; };
     const show = (on) => { for (const one of things) one.show = on; };
-    const render = () => { const from = performance.now(); scene.render(); scene.context._gl?.finish?.(); return performance.now() - from; };
+    const render = () => { const from = performance.now(); scene.requestRender(); scene.render(); scene.context._gl?.finish?.(); return performance.now() - from; };
     const times = new Map(asked.map((visual) => [visual, []])), whole = [], without = [], busy = new Set();
     if (things.length) render(); // whatever is new is made ready first, and that is not what a frame costs
     for (let at = 0, until = performance.now() + 2000; performance.now() < until && asked.some((visual) => !visual.over); at++) {
@@ -702,6 +702,7 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
   async function colorsOver(asked, view) {
     const sheet = () => Object.assign(document.createElement("canvas"), { width: 320, height: Math.max(1, Math.round((320 * view.height) / view.width)) });
     const inks = (await Promise.all(asked.map((visual) => inkOf(visual, view)))).filter(Boolean), map = sheet(), ink = sheet(), options = { willReadFrequently: true };
+    scene.requestRender(); // a map at rest draws nothing unless asked, and its copy would be empty
     scene.render();
     map.getContext("2d", options).drawImage(scene.canvas, 0, 0, map.width, map.height);
     for (const image of inks) { ink.getContext("2d", options).drawImage(image, 0, 0, ink.width, ink.height); image.close(); }
