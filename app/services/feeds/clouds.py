@@ -350,7 +350,7 @@ class Clouds:
             return None
         if key in _frames:
             return _frames[key]
-        path = CACHE_DIR / f"frame-{key}.jpg"
+        path = CACHE_DIR / f"frame-{int(key, 16):016x}.jpg"  # written again from the number, so only a number reaches the path
         return path.read_bytes() if path.exists() else None
 
     @staticmethod
