@@ -33,6 +33,24 @@ are adapted from software released under the MIT License:
 - @jtarrio/webrtlsdr 3.0.7, Copyright 2024 Jacobo Tarrio Barreiro, Apache License 2.0:
   `app/views/static/vendor/webrtlsdr/LICENSE`.
 
+## 3D models
+
+Each model file carries its own credit, and [`app/views/static/models/CREDITS.md`](app/views/static/models/CREDITS.md) lists them
+all with their makers, sources and changes. The app shows the credit in the card of the thing itself and under Data credits
+while a model is on the map.
+
+- Spacecraft by Space Curiosity ([spacecuriosity.com](https://spacecuriosity.com)), from
+  [spacecraft-models](https://github.com/JaswanthKS/spacecraft-models), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+  some of them based on NASA models. Panopta scaled, simplified and compressed them.
+- Tiangong, Shenzhou and Tianzhou: ["tianGong" by w29572227](https://sketchfab.com/3d-models/tiangong-aca22b1dd6d242c1ae7b88de2f483b77),
+  CC BY 4.0, modified by Tiangong Explorer, Space Curiosity and Panopta.
+- Satellites and the 70-metre antenna from [NASA 3D Resources](https://science.nasa.gov/3d-resources/), generally not subject to
+  copyright in the United States. NASA does not endorse Panopta.
+- Power stations, dam, data centre, buoy, glider, float, iceberg, wreck, balloon, rocket and the generic satellites: made for
+  Panopta with [Tripo AI](https://www.tripo3d.ai/). They are illustrations, not real places or products, and keep the mark in
+  their files that says they are AI-made. [Tripo's terms](https://www.tripo3d.ai/terms) do not allow training a competing AI
+  model on them.
+
 ## Logos
 
 - Model Context Protocol logo, on the MCP button: public domain, by the Model Context Protocol project

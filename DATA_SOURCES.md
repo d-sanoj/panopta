@@ -365,6 +365,7 @@ Code: `app/services/feeds/noncommercial.py`.
 
 | Use | Provider | Terms |
 |---|---|---|
+| 3D models of spacecraft, power stations, dams, buoys, icebergs, rockets and more | [NASA 3D Resources](https://science.nasa.gov/3d-resources/), [Space Curiosity](https://github.com/JaswanthKS/spacecraft-models), and models made for Panopta with [Tripo AI](https://www.tripo3d.ai/) | NASA material, CC BY 4.0, and free to share with Panopta. Every file is listed in [`CREDITS.md`](app/views/static/models/CREDITS.md) |
 | Walk, bike and drive routes with steps | [routing.openstreetmap.de](https://routing.openstreetmap.de/) (OSRM, FOSSGIS) | OpenStreetMap data, ODbL; fair-use public service |
 | Recent imagery previews | [Element 84 Earth Search](https://earth-search.aws.element84.com/v1) · Copernicus Sentinel-2 L2A | Copernicus data terms, attribution required |
 | Global wind, temperature and pressure | [NOAA GFS 1°](https://nomads.ncep.noaa.gov/) via NOMADS or [ECMWF IFS](https://www.ecmwf.int/en/forecasts/datasets/open-data) via indexed GRIB ranges | NOAA US government data. ECMWF CC BY 4.0 |

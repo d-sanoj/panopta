@@ -1,0 +1,374 @@
+{
+ "space/aqua": {
+  "title": "Aqua",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/aqua-b/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/aura": {
+  "title": "Aura",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/aura-c/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/cargo-dragon": {
+  "title": "Cargo Dragon",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/chandra": {
+  "title": "Chandra X-ray Observatory",
+  "author": "NASA, modified by Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/crew-dragon": {
+  "title": "Crew Dragon",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/cygnus": {
+  "title": "Cygnus",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/debris": {
+  "title": "Piece of space debris",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "space/dream-chaser": {
+  "title": "Dream Chaser",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/dsn-70m": {
+  "title": "Deep Space Network 70-metre antenna",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/deep-space-network-70-meter/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/gnss": {
+  "title": "Navigation satellite",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "space/goes": {
+  "title": "GOES weather satellite",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/geostationary-operational-environmental-satellites/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/grace": {
+  "title": "GRACE",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/gravity-recovery-and-climate-experiment-grace-b/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/htv-x": {
+  "title": "HTV-X",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/hubble": {
+  "title": "Hubble Space Telescope",
+  "author": "NASA, modified by Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/iss": {
+  "title": "International Space Station",
+  "author": "NASA, modified by Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/landsat": {
+  "title": "Landsat 8",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/landsat-8/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/progress": {
+  "title": "Progress",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/sentinel-6": {
+  "title": "Sentinel-6",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/jason-continuity-of-service-sentinel-6/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/shenzhou": {
+  "title": "Shenzhou",
+  "author": "w29572227 (\"tianGong\"), modified by Tiangong Explorer and Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/soyuz": {
+  "title": "Soyuz",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/stage": {
+  "title": "Spent rocket stage",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "space/standin-cubesat": {
+  "title": "CubeSat",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/standin-orbiter": {
+  "title": "Satellite with two solar wings",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/standin-telescope": {
+  "title": "Space telescope satellite",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/starliner": {
+  "title": "Starliner",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/suomi-npp": {
+  "title": "Suomi NPP",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/suomi-national-polar-orbiting-partnership-suomi-npp/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/tdrs": {
+  "title": "Tracking and Data Relay Satellite",
+  "author": "NASA",
+  "license": "NASA material, not subject to copyright in the United States",
+  "source": "https://science.nasa.gov/3d-resources/tracking-and-data-relay-satellites-tdrs-b/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": false
+ },
+ "space/telecom": {
+  "title": "Communications satellite",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "space/tess": {
+  "title": "TESS",
+  "author": "NASA, modified by Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/themis": {
+  "title": "THEMIS",
+  "author": "NASA, modified by Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/tiangong": {
+  "title": "Tiangong space station",
+  "author": "w29572227 (\"tianGong\"), modified by Tiangong Explorer and Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/tianzhou": {
+  "title": "Tianzhou",
+  "author": "w29572227 (\"tianGong\"), modified by Tiangong Explorer and Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/xmm-newton": {
+  "title": "XMM-Newton",
+  "author": "Space Curiosity (spacecuriosity.com)",
+  "license": "CC BY 4.0",
+  "source": "https://github.com/JaswanthKS/spacecraft-models",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "sites/argo-float": {
+  "title": "Argo float",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/dam": {
+  "title": "Dam",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/datacenter": {
+  "title": "Data centre",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/iceberg": {
+  "title": "Iceberg",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/launch-rocket": {
+  "title": "Rocket on its launch pad",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/nuclear-plant": {
+  "title": "Nuclear power station",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/sea-glider": {
+  "title": "Ocean glider",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/shipwreck": {
+  "title": "Shipwreck",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/thermal-plant": {
+  "title": "Thermal power station",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/weather-balloon": {
+  "title": "Weather balloon",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ },
+ "sites/weather-buoy": {
+  "title": "Weather buoy",
+  "author": "Made for Panopta with Tripo AI",
+  "license": "Free to use and share with Panopta; made with AI",
+  "source": "https://www.tripo3d.ai/",
+  "changes": "Scaled to metres, simplified and compressed.",
+  "ai": true
+ }
+}
