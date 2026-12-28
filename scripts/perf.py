@@ -8,7 +8,7 @@ nothing changes: lower is better there; while moving, higher is better (capped a
 The server must be running (http://localhost:4173). Then:
 
     uv run --with playwright==1.58.0 python scripts/perf.py            # print the tables
-    uv run --with playwright==1.58.0 python scripts/perf.py --write    # also rewrite docs/PERFORMANCE.md
+    uv run --with playwright==1.58.0 python scripts/perf.py --write    # also write docs/PERFORMANCE.md
 
 The numbers depend on the machine, the GPU path and the upstream feeds at that moment; compare runs on
 the same machine. Results are also saved to scripts/out/perf.json.
@@ -183,7 +183,7 @@ def tables(results):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", default="http://localhost:4173")
-    parser.add_argument("--write", action="store_true", help="rewrite docs/PERFORMANCE.md with this run")
+    parser.add_argument("--write", action="store_true", help="write docs/PERFORMANCE.md with this run")
     parser.add_argument("--samples", type=int, default=3)
     options = parser.parse_args()
     from playwright.sync_api import sync_playwright
