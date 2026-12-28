@@ -1,17 +1,19 @@
-// The Clean map pill, beside MCP: takes everything off the map in one press, and can put it back.
+// Clean map, the × among the map controls: takes everything off the map in one press, and can put it back.
 
+import { control } from "./controls.js";
 import { t } from "./i18n.js";
 import { say } from "./ui.js";
 
-export function createClear({ control, layers, nav, info, timemachine, workspace }) {
-  const { visuals, globe, placemarks } = control;
-  const pill = document.createElement("div");
-  pill.className = "clear";
-  pill.innerHTML = `<button type="button" class="connect-button clear-button" data-control="map.clear"></button>`;
-  const button = pill.firstElementChild;
-  button.textContent = t("Clean map");
-  button.title = t("Take everything off the map");
-  document.querySelector(".topbar .mcp").after(pill);
+export function createClear({ control: app, layers, nav, info, timemachine, workspace }) {
+  const { visuals, globe, placemarks } = app;
+  const button = control("map.clear", document.createElement("button"));
+  button.type = "button";
+  button.className = "nav-button clear-button";
+  button.title = "Clean map: take everything off it";
+  button.setAttribute("aria-label", "Clean map");
+  button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="m5.5 5.5 13 13m0-13-13 13"/></svg>';
+  const row = document.querySelector(".nav-controls"), focus = row.querySelector(".workspace-focus");
+  if (focus) focus.before(button); else row.append(button);
 
   function clear() {
     const on = layers.active().map((state) => state.layer.id), drawn = visuals.list().map(({ id }) => visuals.get(id)), found = globe.shown;
@@ -33,5 +35,5 @@ export function createClear({ control, layers, nav, info, timemachine, workspace
     } } });
   }
   button.addEventListener("click", clear);
-  return { clear, pill };
+  return { clear, button };
 }

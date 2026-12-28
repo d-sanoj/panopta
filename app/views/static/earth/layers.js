@@ -875,7 +875,7 @@ export function createLayers(earth, { api, say }) {
     setLayers,
     pin,
     state,
-    refresh: (id) => { const st = states.get(id); if (st) refresh(st); },
+    refresh: (id) => { const st = states.get(id); return st ? refresh(st) : undefined; },
     get catalog() { return catalog; },
     get states() { return [...states.values()]; },
     active: () => [...states.values()].filter((st) => st.selected),

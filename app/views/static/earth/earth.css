@@ -387,17 +387,38 @@ body.is-following .info-panel { display: none; }
 /* Connect through MCP: a yellow pill in a glass one, as the logo is. The glass is liquid: the choices drip out of it like
    a tear, and the yellow stays where it is. While it moves, the glass, the drop and the neck between them are one shape
    (liquid.js) that stands in for the ::before here. */
-.mcp, .clear { position: relative; flex: none; isolation: isolate; box-sizing: border-box; display: flex; align-items: center; height: 42px; padding: 0 4px; border-radius: 21px; box-shadow: 0 10px 32px #0004; }
-.mcp::before, .clear::before { content: ""; position: absolute; z-index: -2; inset: 0; border: 1px solid var(--rim); border-top-color: #ffffff70; border-radius: inherit; background: var(--sheen), var(--glass);
+.mcp, .refresh { position: relative; flex: none; isolation: isolate; box-sizing: border-box; display: flex; align-items: center; height: 42px; padding: 0 4px; border-radius: 21px; box-shadow: 0 10px 32px #0004; }
+.mcp::before, .refresh::before { content: ""; position: absolute; z-index: -2; inset: 0; border: 1px solid var(--rim); border-top-color: #ffffff70; border-radius: inherit; background: var(--sheen), var(--glass);
   box-shadow: inset 0 1px 0 #ffffff45, inset 0 -1px 0 #ffffff12, inset 0 0 18px #ffffff08; backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost); }
 .mcp.is-liquid::before { visibility: hidden; }
 .connect-frost { position: absolute; z-index: -2; top: -12px; left: 50%; width: 640px; height: 150px; margin-left: -320px; pointer-events: none; backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost); }
 .mcp:not(.is-liquid) .connect-frost { display: none; }
-@media (prefers-reduced-transparency: reduce) { .mcp::before, .clear::before { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; } .connect-frost { display: none; } }
+@media (prefers-reduced-transparency: reduce) { .mcp::before, .refresh::before { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; } .connect-frost { display: none; } }
 .connect-liquid { position: absolute; z-index: -1; top: -12px; left: 50%; width: 640px; height: 150px; margin-left: -320px; pointer-events: none; } /* as SIZE in liquid.js */
 .connect-button { display: flex; align-items: center; gap: 6px; height: 34px; padding: 1px 13px 0 12px; border: 0; border-radius: 17px;
   background: var(--accent); color: #241c11; font-size: 13px; font-weight: 650; letter-spacing: 0.03em; cursor: pointer; } /* the size of Copy prompt */
-.clear-button { padding: 1px 14px 0; white-space: nowrap; }
+.refresh-button { padding: 1px 14px 0; white-space: nowrap; }
+
+/* Refresh data: a glass box at the side. It is a modal dialog, so nothing behind it can be used until the run is over. */
+.refresh-box { position: fixed; inset: auto 20px 64px auto; margin: 0; box-sizing: border-box; width: 320px; max-height: calc(100dvh - 140px); overflow: auto; padding: 18px;
+  border: 1px solid var(--rim); border-radius: 20px; background: var(--sheen), var(--glass); color: var(--text); font: 13px/1.4 var(--font);
+  -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); box-shadow: inset 0 1px 0 #ffffff45, 0 18px 50px #0008; outline: none; }
+.refresh-box::backdrop { background: #0007; }
+.refresh-box h2 { margin: 0 0 4px; font-size: 16px; }
+.refresh-box p { margin: 0 0 12px; color: var(--muted); }
+.refresh-bar { height: 4px; margin-bottom: 12px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.refresh-bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.4s; }
+.refresh-box ul { margin: 0 0 14px; padding: 0; list-style: none; }
+.refresh-box li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
+.refresh-box li b { font-weight: 500; }
+.refresh-box li span { flex: none; color: var(--muted); }
+.refresh-box li[data-state="now"] span { color: var(--accent); }
+.refresh-box li[data-state="updated"] span { color: var(--good); }
+.refresh-box li[data-state="failed"] span { color: var(--bad); }
+.refresh-box li:is([data-state="waiting"], [data-state="kept"]) b { color: var(--muted); }
+.refresh-box .connect-button { margin-left: auto; }
+@media (prefers-reduced-transparency: reduce) { .refresh-box { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+@media (prefers-reduced-motion: reduce) { .refresh-bar i { transition: none; } }
 .connect-button:focus-visible { outline: 2px solid #241c11; outline-offset: -4px; }
 .mcp-logo { flex: none; overflow: visible; position: relative; top: -0.6px; } /* as high as the capitals beside it, and level with them */
 .connect-button.is-connected[aria-expanded="false"] { box-shadow: 0 0 0 2px var(--good); transition: box-shadow 0.25s 0.5s; }
