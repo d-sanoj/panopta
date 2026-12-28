@@ -1,9 +1,15 @@
 # Panopta: instructions for coding agents
 
 Panopta is a live 3D globe (FastAPI + CesiumJS) of aircraft, ships, satellites, weather, hazards, cameras,
-news and imagery, which any MCP client can work. Repo: `github.com/d-sanoj/panopta` (GitHub showed it as public on
-December 22, 2026). The default branch is `main`; current work happens on `duetedits_feature`.
-Read `docs/HANDOFF.md` for the architecture and current state, and `docs/TODO.md` for the work queue.
+news and imagery, which any MCP client can work. Panopta has no AI, chat or voice of its own, and never gets one back.
+Repo: `github.com/d-sanoj/panopta`, public. The default branch is `main`; current work happens on `duetedits_feature`.
+
+| Read | For |
+|---|---|
+| `docs/ARCHITECTURE.md` | How it is built, where things are, traps already found |
+| `docs/TODO.md` | The open work |
+| `docs/CONNECT-THROUGH-MCP.md` | How a connected app works the map |
+| `FEATURES.md`, `DATA_SOURCES.md`, `API_KEYS.md` | What it does, every source with its terms, every key with its cost |
 
 ## Run
 
@@ -23,31 +29,34 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
   Coverage: `uv run --with pytest-cov pytest -q --cov=app --cov-report=term-missing`.
 - Browser-module unit tests (pure functions; `scene.js` and Cesium are stubbed by the loader hook):
   `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'`. Add tests there for new pure logic.
-- What GitHub runs on every push: `.github/workflows/ci.yml` and `security.yml`. After changing an interface text or a
-  control, run `scripts/extract_strings.py` and `node scripts/controls_report.mjs`, and commit what they write.
+- Four files are written by scripts, never by hand. Run the script after such a change and commit what it writes; GitHub fails when
+  one is out of date:
+
+  | Changed | Run |
+  |---|---|
+  | An interface text | `uv run python scripts/extract_strings.py` |
+  | A button, switch or other control | `node scripts/controls_report.mjs` |
+  | A layer or its source | `uv run python scripts/data_sources.py` |
+  | A 3D model | `uv run python scripts/model_credits.py` |
+
+- What GitHub runs on every push: `.github/workflows/ci.yml`, `security.yml` and `codeql.yml`. The browser checks there are the names in
+  `CORE` in `scripts/smoke.py`: only add one that passes every time without a graphics card and without somebody else's service.
 - End to end (server must be running): `uv run --with playwright==1.58.0 python scripts/smoke.py`
   (headless Chromium with GPU flags; prints one line per check and exits non-zero on failure). Add a check
   there for every feature you build. Look at the screenshots it writes to `scripts/out/` before saying a
-  visual change works.
+  visual change works. It is heavy: ask the owner before running it on their computer.
 
 ## Rules from the owner
 
-1. **The MIT-licensed reference project is a reference, not a template.** Its read-only clone sits next to
-   this repo (never inside it; the owner knows where), and is never modified. Never name it in this repo.
-   - **Features, data handling and performance work:** read its code first; you may copy, adapt or take
-     inspiration from its MIT code and its procedural fleet GLBs (`public/models/`), with credit in
-     `THIRD_PARTY_NOTICES.md` (its MIT notice is already there). Fit what you take into Panopta's own structure; never copy the project
-     wholesale.
-   - **UI and visual design are the owner's call.** Do not copy its layout, styling, HUD look or
-     animations. Propose a design (or show its design for comparison) and build what the owner chooses.
-   - Do not copy its non-commercial data (the Nepal flood pack) or build on its dead or paid services
-     (AISStream, Google Street View, LiveUAMap) without the owner's go-ahead.
+1. **UI and visual design are the owner's call.** Propose a design and build what the owner chooses. Never bring in another project's
+   layout, styling or name. Code, models or data adapted from elsewhere need a licence that allows it, and their credit in
+   `THIRD_PARTY_NOTICES.md` (3D models: `app/views/static/models/CREDITS.md`).
 2. **Keyless first.** Every feature must work without an account. A key may only add or upgrade
-   (document it in `.env.example` and the in-app keys panel).
-3. **Never print, log or commit key values.** `.env` is git-ignored. Keep the owner's name, email and
+   (document it in `.env.example`, `app/services/keys.py` and `API_KEYS.md`).
+3. **Never print, log or commit key values.** `.env`, `.mcp.json` and `.claude/` are git-ignored and stay so. Keep the owner's name, email and
    other personal details out of code, commits and requests to outside services.
 4. **Commit or push only when the owner asks.**
-5. **Full builds, not patches.** The owner wants reference-level depth and robustness: handle failures of every
+5. **Full builds, not patches.** Handle failures of every
    upstream (timeouts, 429s, HTML error pages, empty answers) and give a readable message, never a crash.
 6. Prefer free, documented, public sources; respect their rate limits (cache on the server).
 7. Keep the opening view fast and resource use low. Use the splash for the visible terrain and imagery,
@@ -66,3 +75,13 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
 - Comments explain why, in plain sentences. Match the existing style; keep files cohesive.
 - One yellow, the logo's: `var(--accent)` in CSS, `ACCENT` from `palette.js` in modules.
 - `sky.js` is the shared GPU line renderer (`LinePrimitive`), not astronomy; planets live in `planets.js`.
+- Everything that moves on the map takes its position from one place (`motion.js`, `air.js`, `orbit-path.js`), so a symbol, its ring and
+  its line never part.
+
+## Documents and pictures
+
+- Keep documents short, in plain words, and true: change them in the same piece of work as the code. No dated reports, handoffs or
+  plans in the repository; git keeps the history.
+- Pictures and recordings of the documents live in `assets/<document>/` (`assets/readme/`, `assets/features/` …), never in `app/`.
+  They are animated WebP, about 1040 px wide, up to about 5 MB, and stand in table columns. Show no keys, prompts with a live code, or
+  personal details in them. They are left out of the Docker image.
