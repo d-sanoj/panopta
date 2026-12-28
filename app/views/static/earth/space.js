@@ -631,6 +631,11 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   const rideOffset = new Cesium.Cartesian3();
   const rideLocation = new Cesium.Cartographic();
   const ridePitch = new Cesium.HeadingPitchRange();
+  const BLEND_MS = 1800;
+  const blendLeft = (since) => {
+    const fraction = Math.min(1, since / BLEND_MS);
+    return 1 - fraction * fraction * (3 - 2 * fraction);
+  };
   let lastReading = 0;
   scene.preRender.addEventListener(() => {
     const now = performance.now();
@@ -639,20 +644,24 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     if (!current) { stopRide(); return; }
     const { item } = current;
     // Only the ridden satellite needs a fresh position every frame.
-    at(item, clockNow(), rideTarget);
+    const wall = clockNow(), line = lineOf(item), fresh = item !== riding.item || item.start !== riding.track.start;
+    at(item, wall, rideTarget);
     if (!riding.position) {
       riding.position = Cesium.Cartesian3.clone(rideTarget);
       riding.correctedAt = -Infinity;
-    } else if (item !== riding.item || item.start !== riding.start || course?.path !== riding.path) {
-      Cesium.Cartesian3.subtract(riding.position, rideTarget, riding.correction);
+    } else if (line !== riding.line || (fresh && !line)) {
+      // Another way of telling where it is takes over without a jump. Both are asked about this very moment: the last
+      // frame's place is a frame old, 130 metres or more behind. New data does not move what stands on its own line.
+      Cesium.Cartesian3.multiplyByScalar(riding.correction, blendLeft(now - riding.correctedAt), riding.correction);
+      at(riding.track, wall, rideOffset, riding.line);
+      Cesium.Cartesian3.add(riding.correction, rideOffset, riding.correction);
+      Cesium.Cartesian3.subtract(riding.correction, rideTarget, riding.correction);
       riding.correctedAt = now;
     }
+    if (fresh) riding.track = { ...item }; // a copy: the world clock moves items in place
     riding.item = item;
-    riding.start = item.start;
-    riding.path = course?.path;
-    const fraction = Math.min(1, (now - riding.correctedAt) / 1800);
-    const blend = 1 - fraction * fraction * (3 - 2 * fraction);
-    Cesium.Cartesian3.multiplyByScalar(riding.correction, blend, rideOffset);
+    riding.line = line;
+    Cesium.Cartesian3.multiplyByScalar(riding.correction, blendLeft(now - riding.correctedAt), rideOffset);
     Cesium.Cartesian3.add(rideTarget, rideOffset, riding.position);
     markAltitude(riding.position);
     Cesium.Cartographic.fromCartesian(riding.position, undefined, rideLocation);
