@@ -4,6 +4,9 @@ __pycache__/
 .DS_Store
 
 .env
+# Your own tools' settings: they hold private paths
+.claude/
+.mcp.json
 .cache/
 scripts/out/
 .coverage
