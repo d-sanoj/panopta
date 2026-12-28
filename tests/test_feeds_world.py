@@ -204,7 +204,7 @@ def test_centroid():
 
 
 async def test_bundled_infrastructure_and_camera_packs():
-    for loader in (world.datacenters, world.dams, world.tallinn_cameras, world.world_cameras):
+    for loader in (world.datacenters, world.dams, world.world_cameras):
         features, note = await loader(None)
         valid(features, 5)
         assert note

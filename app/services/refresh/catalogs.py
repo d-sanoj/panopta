@@ -1,9 +1,9 @@
 """Builders for the catalogs: OpenStreetMap data centres and dams, still-image cameras, transit feeds, map library.
 
 OpenStreetMap features are read through QLever's OSM endpoint, which answers worldwide tag queries in seconds; the
-public Overpass servers often turn whole-planet queries away. Camera lists with no public index (Japan's river cameras,
-Tallinn's intersections) are curated: their refresh asks every camera once and leaves out the ones whose image is gone,
-so a camera that comes back returns at the next refresh. The map library is curated too; its refresh records which
+public Overpass servers often turn whole-planet queries away. Japan's river cameras have no public index, so that list is
+curated: its refresh asks every camera once and leaves out the ones whose image is gone, so a camera that comes back
+returns at the next refresh. The map library is curated too; its refresh records which
 providers still answer, and the library shows a note on any that failed two checks in a row.
 """
 
@@ -167,7 +167,6 @@ def dams(fetch, log):
 TRIPCHECK_LIST = "https://www.tripcheck.com/Scripts/map/data/cctvinventory.js"
 TRIPCHECK_IMAGES = "https://www.tripcheck.com/roadcams/cams/"
 MLIT_IMAGES = "https://cam.river.go.jp/cam/now/"
-TALLINN_IMAGES = "https://ristmikud.tallinn.ee/last/"
 
 
 def tripcheck_rows(payload):
@@ -235,15 +234,6 @@ def world_cameras(fetch, log):
     log(f"{len(oregon):,} Oregon cameras, {len(japan):,} Japan river cameras ({gone} gone)")
     rows = oregon + japan
     return {"camera-packs/world-image-cameras.json": json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()}
-
-
-@dataset("tallinn-cameras", "Tallinn intersection cameras", ["camera-packs/tallinn.json"], 7,
-         "City of Tallinn (each camera checked)")
-def tallinn_cameras(fetch, log):
-    rows = [row for row in _camera_pack("tallinn.json") if str(row.get("url", "")).startswith(TALLINN_IMAGES)]
-    rows, gone = alive(fetch, rows)
-    log(f"{len(rows)} cameras ({gone} gone)")
-    return {"camera-packs/tallinn.json": json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()}
 
 
 # Transit ---------------------------------------------------------------------------------------------------------

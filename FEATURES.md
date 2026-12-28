@@ -134,7 +134,7 @@ Every feature, what it does and its status.
 | Feature | What it does | Status |
 |---|---|---|
 | Public road cameras | 16 official camera feeds (London, Singapore, Hong Kong, Finland, NSW, Norway, …) | ✅ |
-| More camera regions | Austin, Caltrans, Tallinn, Oregon, Japan rivers and other keyless catalogs | ✅ |
+| More camera regions | Austin, Caltrans, Oregon, Japan rivers and other keyless catalogs | ✅ |
 | Live radio | About 22,000 internet radio stations with a location and a secure stream (Radio Browser); click to listen in the page. The last good station list is kept on disk for when the directory is down | ✅ |
 | ISS live video | The ISS card has a Watch live button with NASA's live stream | ✅ |
 | Wildfire cameras | About 1,200 ALERTCalifornia mountain-top cameras with heading | ✅ |

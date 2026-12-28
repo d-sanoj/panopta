@@ -224,7 +224,6 @@ Layers that work around a point were asked in the middle of their area, or in Ne
 | space-broadcasts | Answered | 0.0 | 2 records |
 | spain-cameras | Answered | 0.0 | 1,983 records |
 | submarine-cables | Answered | 0.6 | 2,665 records |
-| tallinn-cameras | Answered | 0.0 | 255 records |
 | tectonic-plate-boundaries | Answered | 0.8 | 241 records |
 | texas-cameras | Answered | 4.0 | 4,156 records |
 | tides | Answered | 4.8 | 20 records |

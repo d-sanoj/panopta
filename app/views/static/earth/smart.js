@@ -59,7 +59,6 @@ const BOX = {
   "delaware-cameras": [[-75.8, 38.45, -75.03, 39.84]],
   "austin-cameras": [[-98.0, 30.05, -97.5, 30.55]],
   "caltrans-cameras": [[-124.5, 32.5, -114.1, 42.0]],
-  "tallinn-cameras": [[24.55, 59.35, 24.95, 59.5]],
   "king-county-cameras": [[-122.55, 47.08, -121.05, 47.78]],
   "maryland-cameras": [[-79.5, 37.9, -75.0, 39.75]],
   "texas-cameras": [[-106.7, 25.8, -93.5, 36.5]],

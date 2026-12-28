@@ -350,7 +350,7 @@ def data_refresh_status(base, page, ctx):
     assert status == 200 and isinstance(data, dict), (status, data)
     names = {row["name"] for row in data["datasets"]}
     assert {"cities", "airports", "named-landmarks", "designed-landmarks", "datacenters", "dams", "world-cameras",
-            "tallinn-cameras", "transit", "library-health"} <= names, names
+            "transit", "library-health"} <= names, names
     refreshed = [item["name"] for row in data["datasets"] for item in row["files"] if item["copy"] == "refreshed"]
     failed = [f"{row['name']}: {row['message']}" for row in data["datasets"] if row["ok"] is False]
     if any(name == "places/airports.json" for name in refreshed):

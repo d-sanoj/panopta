@@ -231,7 +231,6 @@ export const PLANS = {
   "spain-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],
   "submarine-cables": [["lines","flow","arcs"],null,"",0,1,0,"seq"],
   "surface-water-satellite": [["raster"],null,"",0,1,0,"water"],
-  "tallinn-cameras": [["cone","cluster","icon"],null,"",0,1,0,"seq"],
   "tectonic-plate-boundaries": [["lines","flow"],null,"",0,1,0,"seq"],
   "tempo-no2": [["raster","timeline"],"NO₂","",0,1,0,"heat"],
   "texas-cameras": [["cluster","icon","cone"],null,"",0,1,0,"seq"],

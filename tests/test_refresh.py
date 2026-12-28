@@ -121,7 +121,7 @@ def test_every_dataset_owns_its_files_once():
     files = [name for item in refresh.DATASETS.values() for name in item.files]
     assert len(files) == len(set(files))
     assert {"cities", "airports", "named-landmarks", "designed-landmarks", "datacenters", "dams", "world-cameras",
-            "tallinn-cameras", "transit", "library-health"} <= set(refresh.DATASETS)
+            "transit", "library-health"} <= set(refresh.DATASETS)
 
 
 # Fetching ---------------------------------------------------------------------------------------------------------

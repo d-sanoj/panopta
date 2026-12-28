@@ -403,9 +403,6 @@ add("caltrans-cameras", "Caltrans highway cameras (live video)", "Cameras", "Cal
     "Statewide highway cameras with stills, facing direction and live video where offered.",
     [("Caltrans CWWP2", "https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm")], loader=world.caltrans_cameras,
     refresh=900, color="#8ee9b6")
-add("tallinn-cameras", "Tallinn intersection cameras", "Cameras", "Tallinn, Estonia",
-    "City of Tallinn intersection stills with estimated view direction.",
-    [("City of Tallinn", "https://ristmikud.tallinn.ee/")], loader=world.tallinn_cameras, refresh=86400, color="#8ee9b6")
 add("world-cameras", "Oregon and Japan cameras", "Cameras", "Oregon (US) and Japan rivers",
     "ODOT TripCheck road cameras and MLIT river cameras.",
     [("ODOT TripCheck", "https://www.tripcheck.com/"), ("MLIT river cameras", "https://www.river.go.jp/")],

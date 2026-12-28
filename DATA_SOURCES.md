@@ -197,7 +197,6 @@ The Source catalog in the app distinguishes renderable layers from provider refe
 | Mapped ALPR cameras | Map data · Where mapped in OpenStreetMap · Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) · [DeFlock](https://deflock.me/) |
 | Austin traffic cameras | Map data · Austin, Texas · Keyless | [City of Austin Open Data](https://data.austintexas.gov/Transportation-and-Mobility/Traffic-Cameras/b4k4-adkb) |
 | Caltrans highway cameras | Map data · California, United States · Keyless | [Caltrans CWWP2](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) |
-| Tallinn intersection cameras | Map data · Tallinn, Estonia · Keyless | [City of Tallinn](https://ristmikud.tallinn.ee/) |
 | Oregon and Japan cameras | Map data · Oregon (US) and Japan rivers · Keyless | [ODOT TripCheck](https://www.tripcheck.com/) · [MLIT river cameras](https://www.river.go.jp/) |
 | New York City DOT cameras | Reference · New York City · Data-sharing agreement | [New York City DOT cameras](https://www.nyc.gov/html/dot/html/about/datafeeds.shtml) |
 | Florida 511 cameras | Reference · Florida, US · Permission for redistribution | [Florida 511 cameras](https://fl511.com/privacy#disclaimer) |
@@ -381,7 +380,7 @@ Code: `app/services/feeds/noncommercial.py`.
 | Cities | Bundled city list (`app/data/places/CITIES.md`) | CC0 |
 | Landmarks | Bundled [Wikidata](https://www.wikidata.org/) names, English aliases and coordinates, exported through [QLever](https://qlever.dev/wikidata) with `scripts/build_landmarks.py`; refreshed weekly with only what changed | CC0 |
 | Airports | Bundled [OurAirports](https://ourairports.com/data/) list (`app/data/places/AIRPORTS.md`) | Public domain |
-| Tallinn and world camera packs | Bundled catalogs (`app/data/camera-packs/`) built from City of Tallinn, ODOT TripCheck and MLIT public camera listings | Each camera's license is in its card |
+| World camera pack | Bundled catalog (`app/data/camera-packs/`) built from ODOT TripCheck and MLIT public camera listings | Each camera's license is in its card |
 
 ## Transit provenance
 

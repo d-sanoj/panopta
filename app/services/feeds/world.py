@@ -568,10 +568,6 @@ def camera_pack(file_name):
     return collect(features)
 
 
-async def tallinn_cameras(_client, *_):
-    return camera_pack("tallinn.json"), "City of Tallinn intersection cameras with estimated view directions."
-
-
 async def world_cameras(_client, *_):
     return camera_pack("world-image-cameras.json"), "ODOT TripCheck (Oregon) and MLIT river cameras (Japan)."
 

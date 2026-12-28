@@ -64,7 +64,7 @@ export const LAYER_GLYPHS = {
   "ski-pistes": "snow", "sky-cameras": "broadcast", "smoke-plumes": "smoke", "solar-eclipses": "sun",
   "solar-measurements": "solar-wind", "solar-radio-absorption": "radio-block", "solar-storms": "sun-flare", "sondes": "balloon",
   "space-broadcasts": "broadcast", "spain-cameras": "camera", "submarine-cables": "nodes", "surface-water-satellite": "drop",
-  "tallinn-cameras": "camera", "tectonic-plate-boundaries": "quake", "tempo-no2": "smoke", "texas-cameras": "camera",
+  "tectonic-plate-boundaries": "quake", "tempo-no2": "smoke", "texas-cameras": "camera",
   "tides": "tide", "tor-relays": "onion", "transit": "tram", "tsunami": "tsunami",
   "uk-carbon": "smoke", "uk-crime": "siren", "uk-floods": "flood", "us-drought": "drought",
   "us-grid": "pylon", "us-protected-forest-areas": "tree", "usgs-cameras": "camera", "usgs-magnetic-observatories": "magnet",
