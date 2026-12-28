@@ -139,8 +139,9 @@ export function trailLine(rows, spacing = 20) {
   return out;
 }
 
+const UNTIMED_S = 120; // how old a report without a time may already be when it is first seen
 const firstSeen = new WeakMap(); // features that do not say when their position was true (a local receiver's, for one)
-/** An aircraft as reported. `at` is when it was there; from then on it is moved along its course. */
+/** An aircraft as reported. `at` is when it was there (at the earliest `since`); from then on it is moved along its course. */
 export function planeFrom(feature, now = performance.now()) {
   const p = feature.properties;
   const [lon, lat] = feature.geometry.coordinates;
@@ -154,7 +155,7 @@ export function planeFrom(feature, now = performance.now()) {
   if (!Number.isFinite(p._at) && !firstSeen.has(feature)) firstSeen.set(feature, Date.now() / 1000);
   const at = Number.isFinite(p._at) ? p._at : firstSeen.get(feature);
   return {
-    route, at,
+    route, at, since: Number.isFinite(p._at) ? at : at - UNTIMED_S,
     lon, lat,
     u: unit(lon, lat), // where it is on the unit sphere, for the cheap "can the camera see it" test
     alt: Number.isFinite(feet) ? Math.max(0, feet * FEET) : 0,
