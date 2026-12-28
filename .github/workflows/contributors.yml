@@ -1,0 +1,20 @@
+# Pull requests from somebody else's copy of the repository: their pushes do not start ci.yml here. Ours do, so for those there
+# is nothing to do.
+name: Contributors
+
+on:
+  pull_request:
+    branches: [main, duetedits_feature]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contributors-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+    uses: ./.github/workflows/ci.yml

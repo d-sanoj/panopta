@@ -237,7 +237,7 @@ Workflows live in `.github/workflows/`:
 
 | Workflow | When | What it checks |
 |---|---|---|
-| `ci.yml` | every push and pull request | **Lint**: Ruff, `uv lock --check`, the workflow files. **Generated files**: every language complete, the control list and the layer tables current. **Python tests** on 3.13 and 3.14, at least 85% of the code run. **Browser modules**: each one parses, unit tests. **MCP connection**: a real client over stdio and HTTP. **Browser checks**: 81 end-to-end checks in headless Chromium against a server without keys, in six parts. **Docker image**: builds, becomes healthy, runs without administrator rights, holds nothing private. |
+| `ci.yml` | every push, and pull requests from other people's copies (`contributors.yml`) | **Lint**: Ruff, `uv lock --check`, the workflow files. **Generated files**: every language complete, the control list and the layer tables current. **Python tests** on 3.13 and 3.14, at least 85% of the code run. **Browser modules**: each one parses, unit tests. **MCP connection**: a real client over stdio and HTTP. **Browser checks**: 76 end-to-end checks in headless Chromium against a server without keys, in six parts. **Docker image**: builds, becomes healthy, runs without administrator rights, holds nothing private. |
 | `security.yml` | every push, daily | **Library audit**: `uv audit`, `npm audit` for the bundled JavaScript, Grype for the image. What it finds is mailed and fails nothing. **Secret scan**: a committed key fails the run. |
 | `codeql.yml` | every push, weekly | Code scanning for Python and JavaScript. |
 | `nightly-smoke.yml` | weekly, on demand | All end-to-end checks and one question to every live source. It reports and never fails the build. |
@@ -248,8 +248,9 @@ Workflows live in `.github/workflows/`:
   `SCHEDULED_BRANCH` (set at the top of `security.yml` and `nightly-smoke.yml`).
 - `ci.yml` is also a reusable workflow (`workflow_call`): `release.yml` runs it before publishing anything.
 - `.github/actions/serve` installs the app, starts it without keys and, when asked, installs Chromium.
-- The browser checks of every push are the names in `CORE` in `scripts/smoke.py`, in six parts, each failed one tried once
-  more. Add a check there only when it does not depend on somebody else's service and passes every time without a graphics card.
+- The browser checks of every push are the names in `CORE` in `scripts/smoke.py`, in six parts, each failed one tried twice
+  more. One that runs out of time on a page that can no longer give a picture is marked slow (🐢) and only warns; more than two of
+  them in a part fail it. Add a check there only when it does not depend on somebody else's service and passes every time without a graphics card.
   A name that no longer exists stops the run. Everything else, the heavy 3D checks included, runs weekly with `--report-only`.
 - On Linux `scripts/smoke.py` renders with SwiftShader; `SMOKE_GPU=software` does the same on a Mac, where it takes every
   processor core: do not run many checks that way there. `--keyless` shows the map as without a Cesium key.

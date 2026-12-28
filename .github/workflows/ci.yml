@@ -1,12 +1,11 @@
-# Every push to main and duetedits_feature, and every pull request to them. Nothing here needs a key. release.yml runs this
+# Every push to main and duetedits_feature. A pull request from one of these branches shows the run of its last push; one
+# from somebody else's copy is run by contributors.yml. So the same commit is never checked twice. Nothing here needs a key. release.yml runs this
 # same workflow before it publishes anything. Known vulnerabilities are not looked for here: security.yml does, and mails
 # them instead of failing.
 name: CI
 
 on:
   push:
-    branches: [main, duetedits_feature]
-  pull_request:
     branches: [main, duetedits_feature]
   workflow_dispatch:
   workflow_call:
@@ -179,8 +178,8 @@ jobs:
       - name: The core checks (CORE in scripts/smoke.py)
         env:
           PART: ${{ matrix.part }}
-        # Some of them load a picture or a tile from outside, so one that fails is tried once more.
-        run: uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173 --core --shard "${PART}/6" --retry 1
+        # Some of them load a picture or a tile from outside, so one that fails is tried twice more.
+        run: uv run --with "playwright==${PLAYWRIGHT_VERSION}" python scripts/smoke.py --base http://127.0.0.1:4173 --core --shard "${PART}/6" --retry 2
       - name: Screenshots and server log
         if: failure()
         uses: actions/upload-artifact@v7
