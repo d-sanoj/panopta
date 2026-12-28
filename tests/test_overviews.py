@@ -9,19 +9,6 @@ EVERY = {**LAYERS, **library.LAYERS}
 MARKED = [layer.id for layer in EVERY.values() if overviews.needs_spots(layer)]
 
 
-def test_a_mark_is_named_after_the_city_people_know():
-    assert overviews.familiar(25.9, -80.15) == "Miami, United States"
-    assert overviews.familiar(45.75, 4.85) == "Lyon, France"
-    assert overviews.familiar(0, -30) is None  # the open Atlantic
-
-
-def test_things_close_together_become_one_mark_with_their_number():
-    rows = [("Heliport A", 48.86, 2.35, 1), ("Airport B", 48.72, 2.38, 5), ("Airport C", 35.55, 139.78, 1)]
-    marks = overviews.grouped(rows)
-    assert {(mark["name"], mark["count"]) for mark in marks} == {("Paris, France", 2), ("Tokyo, Japan", 1)}
-    assert {mark["name"] for mark in overviews.grouped(rows, own_names=True)} == {"Airport B", "Airport C"}
-
-
 def test_the_far_view_says_which_part_of_the_world_a_layer_covers():
     area = overviews.area_of(EVERY["library-ar-statewide-imagery"])
     assert area["name"] == "Arkansas, United States"

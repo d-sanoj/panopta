@@ -59,7 +59,7 @@ export function createSidebar({ layers, smart, ui }) {
   // --- On the map: one chip per layer that is on ----------------------------------------------
   function countText(st) {
     if (st.status === "loading") return "loading…";
-    if (st.status === "zoom") return st.places ? `${st.places} places` : "zoom in";
+    if (st.status === "zoom") return st.places ? `${st.places.toLocaleString()} places` : st.layer.clusters && !st.far?.failed ? "loading…" : "zoom in";
     if (st.status === "error") return st.layer.mode === "tiles" ? "not answering" : "error";
     if (st.status === "stale") return `${(st.shown ?? st.count ?? 0).toLocaleString()} · old`;
     return st.count == null ? "on" : (st.shown ?? st.count).toLocaleString();

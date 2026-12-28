@@ -48,6 +48,10 @@ class Layer(BaseModel):
     lag_days: int = 2
     # A tile set whose far zooms are blank (sea marks): places to see it are marked on the globe instead.
     far_empty: bool = False
+    # A layer that is only read near the view, but whose every position is known: from far away it is drawn as clusters
+    # that split on the way in (services/positions.py). "all" when the layer goes on as those clusters near the ground;
+    # "beside" when it is then drawn in its own way (vehicles, runways) and the clusters stay around it.
+    clusters: Literal["all", "beside"] | None = None
 
 
 class Feature(BaseModel):

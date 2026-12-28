@@ -21,7 +21,7 @@ LOCAL_PRECISION = {"transit": 2, "kartaview": 400, "panoramax": 25, "google-news
 def add(identifier, name, category, coverage, description, sources, *, loader=None, local=False,
         access="Keyless", refresh=300, color="#78dbc7", tiles=(), min_zoom=0, max_zoom=18,
         tile_size=256, opacity=0.8, bbox=None, precision=None, follow=None, place=None, far_empty=False,
-        lag_days=2, photo=False):
+        lag_days=2, photo=False, clusters=None):
     if identifier in LAYERS:
         raise ValueError(f"Layer {identifier} is registered twice.")
     layer = Layer(id=identifier, name=name, category=category,
@@ -29,7 +29,7 @@ def add(identifier, name, category, coverage, description, sources, *, loader=No
         coverage=coverage, description=description, sources=[Source(name=n, url=u) for n, u in sources],
         access=access, refresh=refresh, local=local, color=color, tiles=list(tiles), min_zoom=min_zoom,
         max_zoom=max_zoom, tile_size=tile_size, opacity=opacity, bbox=bbox, follow=follow, place=place, far_empty=far_empty,
-        lag_days=lag_days, photo=photo)
+        lag_days=lag_days, photo=photo, clusters=clusters)
     LAYERS[identifier] = layer
     if loader:
         DATA_LOADERS[identifier] = loader
@@ -111,7 +111,7 @@ add("ndw-speeds", "Netherlands live road speeds", "Transport", "Netherlands moto
 add("transit", "Transit vehicles", "Transport", "Registered cities on several continents",
     "GTFS-Realtime vehicle reports from the nearest registered operator feeds. Each marker credits the operator.",
     [("GTFS-Realtime", "https://gtfs.org/documentation/realtime/"), ("Mobility Database", "https://mobilitydatabase.org/")],
-    loader=surface.transit, local=True, min_zoom=6, refresh=25, color="#f0c785")
+    loader=surface.transit, local=True, clusters="beside", min_zoom=6, refresh=25, color="#f0c785")
 
 add("weather", "Current weather", "Weather", "Worldwide point estimates",
     "Modeled temperature, rain, wind and cloud cover at the map center.", [("Open-Meteo", "https://open-meteo.com/en/docs")],
@@ -302,7 +302,7 @@ add("hong-kong-cameras", "Hong Kong traffic snapshots", "Cameras", "Hong Kong",
     loader=expanded.hong_kong_cameras, refresh=300, color="#8ee9b6")
 add("metar", "Airport weather reports", "Weather", "Worldwide stations near the map center",
     "Observed METAR reports and station conditions from NOAA Aviation Weather.", [("NOAA Aviation Weather Center", "https://aviationweather.gov/data/api/")],
-    loader=expanded.aviation_weather, local=True, min_zoom=5, refresh=600, color="#8abfe9")
+    loader=expanded.aviation_weather, local=True, clusters="all", min_zoom=5, refresh=600, color="#8abfe9")
 
 add("california-traffic", "California lane closures", "Transport", "California, United States",
     "Caltrans work zones and restrictions by district, with published start and end times.",
@@ -372,7 +372,7 @@ add("rail", "Rail", "Transport", "US, Canada, Finland and Ireland",
      ("Irish Rail", "https://api.irishrail.ie/realtime/")], loader=world.rail, refresh=60, color="#ffd479")
 add("bikeshare", "Bikeshare", "Transport", "Hundreds of cities worldwide",
     "Live dock and bike availability for the nearest bikeshare network.",
-    [("CityBikes", "https://api.citybik.es/v2/")], loader=world.bikeshare, local=True, min_zoom=10, refresh=120, color="#79e3ff")
+    [("CityBikes", "https://api.citybik.es/v2/")], loader=world.bikeshare, local=True, clusters="beside", min_zoom=10, refresh=120, color="#79e3ff")
 
 add("datacenters", "Datacenters", "Infrastructure", "Global, uneven",
     "4,352 OpenStreetMap datacenters with operator where mapped.",
@@ -530,7 +530,7 @@ ref("england-highways", "England motorway incidents", "Transport", "England's mo
 # GPS-type positions -----------------------------------------------------------------------------
 add("scooters", "Shared scooters and bikes", "Transport", "About 1,000 systems worldwide, near the map center",
     "Available free-floating e-scooters and bikes from operators that publish GBFS open data (Lime, Voi, Dott, Bolt and more where open).",
-    [("MobilityData GBFS catalog", "https://github.com/MobilityData/gbfs")], loader=more.gbfs_vehicles, local=True, min_zoom=10, refresh=120, color="#ffb3f0")
+    [("MobilityData GBFS catalog", "https://github.com/MobilityData/gbfs")], loader=more.gbfs_vehicles, local=True, clusters="beside", min_zoom=10, refresh=120, color="#ffb3f0")
 add("gps-traces", "Public GPS traces", "Transport", "Worldwide, near the map center",
     "GPS tracks people uploaded to OpenStreetMap: where people actually walk, cycle and drive (historical).",
     [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/traces")], loader=more.gps_traces, local=True, min_zoom=11, refresh=86400, color="#c3a6ff")
@@ -565,7 +565,7 @@ add("emsc-quakes", "Earthquakes (EMSC)", "Hazards", "Global, fastest in Europe",
     [("EMSC", "https://www.seismicportal.eu/")], loader=more.emsc_quakes, refresh=300, color="#ffc53d")
 add("tides", "Tide gauges", "Weather", "US coasts and Great Lakes, near the map center",
     "Latest water level at the NOAA gauges nearest the map center.",
-    [("NOAA Tides & Currents", "https://tidesandcurrents.noaa.gov/")], loader=more.tides, local=True, min_zoom=4, refresh=600, color="#4dabf7")
+    [("NOAA Tides & Currents", "https://tidesandcurrents.noaa.gov/")], loader=more.tides, local=True, clusters="beside", min_zoom=4, refresh=600, color="#4dabf7")
 keyed("purpleair", "PurpleAir sensors", "Weather", "Worldwide, near the map center",
     "Outdoor PurpleAir sensors with 10-minute PM2.5.", [("PurpleAir", "https://develop.purpleair.com/")],
     "PURPLEAIR_API_KEY", more.PURPLEAIR_KEY, loader=more.purpleair, local=True, min_zoom=7, refresh=600, color="#c084fc")
@@ -702,7 +702,7 @@ switch("pilot-reports", "Pilot reports (PIREPs)", "Flights & space", "Mostly Nor
 add("gliders", "Gliders and paragliders", "Flights & space", "Worldwide, near the map center",
     "Gliders, tow planes, paragliders and other light aircraft from the Open Glider Network, which flight trackers often miss. "
     "Owners who opted out are hidden.", [("Open Glider Network (ODbL)", "https://www.glidernet.org/")],
-    loader=aviation_hazards.gliders, local=True, min_zoom=5, refresh=60, color="#ffec99", precision=2)
+    loader=aviation_hazards.gliders, local=True, clusters="all", min_zoom=5, refresh=60, color="#ffec99", precision=2)
 add("fireballs", "Fireballs", "Flights & space", "Worldwide",
     "Bright meteors and bolides detected by US government sensors, with the energy each released.",
     [("NASA CNEOS", "https://cneos.jpl.nasa.gov/fireballs/")], loader=space_events.fireballs, refresh=6 * 3600, color="#ff922b")
@@ -839,7 +839,7 @@ add("africa-crops", "Africa cropland", "Maps & imagery", "Africa",
 add("ancient-places", "Ancient places", "Society", "The Greek and Roman world, near the map center",
     "Cities, sanctuaries, forts and other places of the ancient world within 250 km of the map center.",
     [("Pleiades (CC BY 3.0)", "https://pleiades.stoa.org/")], loader=heritage.ancient_places, local=True,
-    min_zoom=5, refresh=7 * 86400, color="#e9c46a", bbox=(-30.0, -10.0, 90.0, 65.0))
+    clusters="all", min_zoom=5, refresh=7 * 86400, color="#e9c46a", bbox=(-30.0, -10.0, 90.0, 65.0))
 add("roman-empire", "Roman Empire map", "Maps & imagery", "The Roman world",
     "The Digital Atlas of the Roman Empire: roads, cities and forts with their Latin and Greek names.",
     [("Digital Atlas of the Roman Empire (CC BY 4.0, Johan Åhlfeldt)", "https://imperium.ahlfeldt.se/")],
@@ -893,7 +893,7 @@ add("food-security", "Food insecurity (IPC)", "Society", "Countries FEWS NET cov
 add("weather-stations", "Weather stations (Meteostat)", "Weather", "Around the map center",
     "Weather stations within 400 km of the map center. Open one for its last three days of hourly temperature, humidity and wind.",
     [("Meteostat (CC BY 4.0)", "https://meteostat.net/")],
-    loader=noncommercial.weather_stations, local=True, min_zoom=4, precision=1, refresh=86400, color="#91c9fe")
+    loader=noncommercial.weather_stations, local=True, clusters="all", min_zoom=4, precision=1, refresh=86400, color="#91c9fe")
 add("internet-censorship", "Internet censorship tests", "Infrastructure", "Worldwide",
     "Per country, the share of last week's website tests by OONI Probe volunteers that showed signs of blocking. Red marks "
     "confirmed blocking. OONI data are CC BY-NC-SA 4.0; shown for personal use.",
@@ -941,7 +941,7 @@ add("landslides", "Historical landslides", "Hazards", "Worldwide, reports since 
     [("NASA Global Landslide Catalog and Landslide Reporter (COOLR)", "https://landslides.nasa.gov"),
      ("Kirschbaum et al. (2010)", "https://doi.org/10.1007/s11069-009-9401-4"),
      ("Stanley & Kirschbaum (2016)", "https://doi.org/10.1016/j.geomorph.2015.03.016")],
-    loader=open_earth.landslides, local=True, min_zoom=4, precision=1, refresh=7 * 86400, color="#e4b189")
+    loader=open_earth.landslides, local=True, clusters="all", min_zoom=4, precision=1, refresh=7 * 86400, color="#e4b189")
 add("historical-tsunamis", "Historical tsunami origins", "Hazards", "Worldwide, since 1900",
     "Reported tsunami source locations and maximum water heights where known. Open an event for NOAA's coastal run-up records.",
     [("NOAA NCEI Global Historical Tsunami Database", "https://www.ngdc.noaa.gov/hazel/view/hazards/tsunami/event-data")],
@@ -953,7 +953,7 @@ add("global-tide-gauges", "Global sea-level gauges", "Oceans & nature", "Interna
 add("climate-stations", "Historical weather stations", "Weather", "Worldwide, near map center",
     "NOAA GHCN daily observations, with links to download each nearby station's temperature, rain and snowfall records.",
     [("NOAA NCEI GHCN Daily", "https://www.ncei.noaa.gov/pub/data/ghcn/daily/")],
-    loader=open_earth.weather_records, local=True, min_zoom=5, refresh=86400, color="#b8d8ea")
+    loader=open_earth.weather_records, local=True, clusters="all", min_zoom=5, refresh=86400, color="#b8d8ea")
 add("atmospheric-co2", "Atmospheric CO₂ · Mauna Loa", "Weather", "Mauna Loa, Hawaii",
     "NOAA's latest monthly mean and deseasonalized measurements, with a link to the complete historical CSV.",
     [("NOAA Global Monitoring Laboratory", "https://gml.noaa.gov/ccgg/trends/data.html")],
@@ -1071,7 +1071,7 @@ add("us-rail-network", "US and Canada rail network", "Transport", "United States
 add("bus-routes", "Bus routes", "Transport", "Cities with open timetables",
     "Every bus route near the view in its operator's own colour, with its stops, from the timetables operators publish.",
     [("Operators' GTFS timetables", "https://gtfs.org/"), ("Mobility Database", "https://mobilitydatabase.org/")],
-    loader=gtfs_routes.bus_routes, local=True, min_zoom=9, precision=10, refresh=300, color="#ffb84d")
+    loader=gtfs_routes.bus_routes, local=True, clusters="beside", min_zoom=9, precision=10, refresh=300, color="#ffb84d")
 add("osm-bus-routes", "Bus routes (OpenStreetMap)", "Transport", "Worldwide where mapped, near the view",
     "Bus and trolleybus routes as mapped by OpenStreetMap contributors, with their stops. Useful where no open timetable exists.",
     [OSM], loader=ways.osm_bus_routes, local=True, min_zoom=12, precision=40, follow=.02, refresh=86400, color="#ff9f43")
@@ -1085,15 +1085,15 @@ add("ferry-routes", "Ferry routes", "Transport", "Worldwide where mapped",
 add("airfields", "Small airfields, heliports and seaplane bases", "Transport", "Worldwide",
     "About 65,000 smaller airfields, heliports, seaplane bases and balloon ports near the view.",
     [("OurAirports (public domain)", "https://ourairports.com/data/")],
-    loader=ways.airfields, local=True, min_zoom=5, precision=1, refresh=7 * 86400, color="#9fd3a5")
+    loader=ways.airfields, local=True, clusters="all", min_zoom=5, precision=1, refresh=7 * 86400, color="#9fd3a5")
 add("runways", "Runways", "Transport", "Worldwide",
     "Every runway near the view drawn as a strip on the ground at its true length and width, with centre line, "
     "threshold bars and runway numbers. Grass, gravel and water runways are coloured by surface.",
     [("OurAirports (public domain)", "https://ourairports.com/data/")],
-    loader=ways.runways, local=True, min_zoom=6, precision=2, refresh=7 * 86400, color="#d8dde3")
+    loader=ways.runways, local=True, clusters="beside", min_zoom=6, precision=2, refresh=7 * 86400, color="#d8dde3")
 add("osm-airfields", "Runways, taxiways and aprons (OpenStreetMap)", "Transport", "Worldwide where mapped, near the view",
     "Exact runway, taxiway, apron and helipad shapes as mapped in OpenStreetMap, drawn with their markings.",
-    [OSM], loader=ways.osm_airfields, local=True, min_zoom=11, precision=16, follow=.04, refresh=86400, color="#e3e6ea")
+    [OSM], loader=ways.osm_airfields, local=True, clusters="beside", min_zoom=11, precision=16, follow=.04, refresh=86400, color="#e3e6ea")
 add("us-airspace", "US controlled airspace", "Transport", "United States",
     "FAA class B, C and D airspace and surface class E areas as 3D volumes between their floors and ceilings. Not for navigation.",
     [("FAA Aeronautical Data Delivery Service (public domain)", "https://adds-faa.opendata.arcgis.com/")],
@@ -1181,7 +1181,7 @@ add("solar-radio-absorption", "Solar radio absorption forecast", "Flights & spac
 add("gdp-ocean-drifters", "NOAA surface ocean drifters", "Oceans & nature", "Global ocean, near the map view",
     "Recent reported positions. Open a drifter for its recent track and sea temperature when available.",
     [("NOAA Global Drifter Program / Scripps", observations.DRIFTERS + ".html")],
-    loader=observations.ocean_drifters, local=True, min_zoom=4, precision=1, refresh=3600, color="#7de6db")
+    loader=observations.ocean_drifters, local=True, clusters="all", min_zoom=4, precision=1, refresh=3600, color="#7de6db")
 add("aquatic-invasive-reports", "Aquatic invasive species · zebra mussel", "Oceans & nature", "USGS reports, near the map view",
     "Sampled USGS historical reports of zebra mussels, grouped geographically around the map view.",
     [("USGS Nonindigenous Aquatic Species database", "https://nas.er.usgs.gov/api/documentation.aspx")],

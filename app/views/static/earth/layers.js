@@ -2,11 +2,12 @@
 // and draws them in Cesium. Raster layers become imagery layers; feature layers become billboards,
 // ground-clamped lines and areas. Specialists (aircraft, satellites) register their own renderers.
 
-import { surfaceLines, TO_HORIZON } from "./farside.js";
+import { remaining, unpack } from "./farpoints.js";
+import { northAt, surfaceLines, TO_HORIZON } from "./farside.js";
 import { reliefProvider } from "./relief.js";
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
-import { BANDS, buildGrid, featureSignature, hasArchiveDate, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
+import { BANDS, buildGrid, featureSignature, hasArchiveDate, headingOf, heightFor, indicesInView, isGeographic, isTimed, nextTileChange, placeImagery, pointTint, rankOf, tileUrl as buildTileUrl } from "./layermodel.js";
 import { tf } from "./i18n.js";
 import { getJSON } from "./net.js";
 import { createWatch, firstZoom, photoProvider, watchProvider } from "./photo-tiles.js";
@@ -49,18 +50,7 @@ function color(css, alpha = 1) {
   return Cesium.Color.fromCssColorString(css || "#7be5fb").withAlpha(alpha);
 }
 
-function headingOf(properties) {
-  const value = Number(properties["Track (°)"] ?? properties["Course (°)"] ?? properties["Heading (°)"]);
-  return Number.isFinite(value) && value >= 0 && value < 360 ? value : null;
-}
-
 const isLive = (feature) => Boolean(feature.properties?.["Live HLS"] || feature.properties?.YouTube || feature.properties?.["Live embed"]);
-
-// Local "north" direction at a position, used to turn billboards to a compass heading.
-function northAt(position) {
-  const frame = Cesium.Transforms.eastNorthUpToFixedFrame(position);
-  return Cesium.Cartesian3.normalize(new Cesium.Cartesian3(frame[4], frame[5], frame[6]), new Cesium.Cartesian3());
-}
 
 export function createLayers(earth, { api, say }) {
   const { viewer, scene } = earth;
@@ -87,7 +77,7 @@ export function createLayers(earth, { api, say }) {
           if (st.selected && st.features && (!st.renderer || st.renderer.iconOnly)) {
             st.signature = null;
             drawFeatures(st, st.features);
-          }
+          } else if (st.selected) paintFar(st);
         }
         scene.requestRender();
         notify();
@@ -271,8 +261,10 @@ export function createLayers(earth, { api, say }) {
   function lookOf(st, points, specialist) {
     const plan = planFor(st.layer.id);
     const key = plan?.label ? findValueKey(points, plan.field, plan.average) : null;
-    const options = points.length ? specialist?.iconOnly ? ["icon"]
+    let options = points.length ? specialist?.iconOnly ? ["icon"]
       : stylesFor(st.layer.id, { count: points.length, hasValue: Boolean(key), specialist: Boolean(specialist) }) : [];
+    // A layer that comes in as clusters stays clusters, unless another style was picked for it.
+    if (st.layer.clusters === "all" && !st.filter && !st.pinned) options = ["cluster", ...options.filter((name) => name !== "cluster")];
     st.styleOptions = options;
     const wanted = look.styles[st.layer.id];
     const migrate = plan?.average && AGGREGATE.has(wanted) && !options.includes(wanted);
@@ -305,7 +297,66 @@ export function createLayers(earth, { api, say }) {
 
   function drawFeatures(st, features) {
     draw(st, features);
+    paintFar(st);
   }
+
+  // --- Clusters from far away ------------------------------------------------------------------
+  // A layer that is only read near the view shows where all its things are as clusters (farpoints.js). They
+  // are drawn on their own (`st.far`), so they can stay around whatever the layer itself has loaded.
+  async function loadFar(st) {
+    const far = st.far ??= { layer: st.layer, selected: true, at: 0, version: 0 };
+    if (far.pending || Date.now() - far.at < (far.fresh ?? 0) * 1000) return;
+    clearTimeout(far.timer);
+    far.pending = true;
+    try {
+      const body = await getJSON(`${api}/layers/${st.layer.id}/positions`);
+      if (st.far !== far) return;
+      Object.assign(far, { points: unpack(body), km: body.km, box: body.box, visible: body.visible ?? 0, fresh: body.fresh, at: Date.now(), version: far.version + 1, failed: false });
+    } catch {
+      if (st.far !== far) return;
+      far.failed = !far.points; // the last positions are better than none
+      far.timer = setTimeout(() => loadFar(st), 60000);
+    } finally { far.pending = false; }
+    paintFar(st);
+    if (st.status === "zoom") lookAgain(st);
+    notify();
+  }
+
+  // Seen from afar, things that move are asked for again when their positions are no longer good.
+  function lookAgain(st) {
+    clearTimeout(st.timer);
+    if (st.far?.points) st.timer = setTimeout(() => refresh(st), Math.max(60, Math.min(st.far.fresh, 86400)) * 1000);
+  }
+
+  const isMerged = (st) => st.layer.clusters === "all" && st.style === "cluster" && !st.filter && !st.pinned;
+
+  function paintFar(st) {
+    const { far } = st;
+    if (!far) return;
+    const away = st.status === "zoom";
+    // A runway is a speck from 200 km up: the clusters give way once what they stand for can be seen.
+    const loaded = away || closeness() < (far.visible ?? 0) ? null : st.features;
+    if (st.pinned || (st.filter && !away)) { styler.clear(far); far.key = null; return; }
+    far.opacity = look.opacity[st.layer.id] ?? 1;
+    const key = [far.version, loaded ? st.signature ?? st.fetchedAt : "", loaded ? `${st.fetchedFrom?.lon},${st.fetchedFrom?.lat}` : "", st.style, far.opacity, icons.hasGlyphs()].join("|");
+    if (far.key === key && far.agg) return;
+    far.key = key;
+    if (!icons.hasGlyphs()) void loadGlyphs();
+    const rest = remaining(far.points ?? [], loaded, st.fetchedFrom, far);
+    const points = loaded && isMerged(st) ? [...loaded.filter((feature) => feature.geometry?.type === "Point"), ...rest] : rest;
+    if (points.length) styler.render(far, points, "cluster", null, null);
+    else styler.clear(far);
+  }
+
+  function clearFar(st) {
+    if (!st.far) return;
+    clearTimeout(st.far.timer);
+    styler.clear(st.far);
+    st.far = null;
+  }
+
+  /** Everything that is drawn as a summary: the layers, and the clusters around them. */
+  const summaries = () => [...states.values()].flatMap((st) => (st.far ? [st, st.far] : [st]));
 
   function draw(st, features) {
     const { layer } = st;
@@ -328,6 +379,13 @@ export function createLayers(earth, { api, say }) {
     const aggregate = AGGREGATE.has(view.style) && points.length;
     // Specialist renderers own their refresh logic, so avoid hashing their entire feed twice.
     const signature = specialist && !aggregate ? null : `${featureSignature(features)}|${view.style}|${opacity}|${icons.hasGlyphs()}`;
+    if (isMerged(st)) {
+      // Drawn together with the rest of the layer's positions, by paintFar.
+      clearDrawing(st);
+      if (st.agg) styler.clear(st);
+      st.signature = signature;
+      return;
+    }
     if (aggregate) {
       // A summary (clusters, hexagons, heat) stands in for the markers, the specialist's ones too.
       if (st.renderer) { st.renderer.clear(st); st.renderer = null; }
@@ -578,7 +636,7 @@ export function createLayers(earth, { api, say }) {
       east: Cesium.Math.toDegrees(rect.east), north: Cesium.Math.toDegrees(rect.north),
     };
     let lifted = 0;
-    for (const st of only ? [only] : states.values()) {
+    for (const st of only ? [only] : summaries()) {
       if (st.selected && st.agg?.bubbles) { styler.refresh([st]); continue; } // bubbles seat themselves
       const collection = st.billboards ? (st.clamped ? null : st.billboards) : st.agg?.billboards;
       if (!st.selected || !collection) continue;
@@ -662,11 +720,21 @@ export function createLayers(earth, { api, say }) {
       return;
     }
     if (layer.mode !== "data") return;
+    if (layer.clusters) void loadFar(st);
     if (layer.local && layer.min_zoom > 0 && closeness() < layer.min_zoom) {
       st.controller?.abort();
       st.controller = null;
       waitingForZoom.add(st);
       st.status = "zoom";
+      if (st.far?.points) {
+        // The clusters stand for everything again, and what was loaded here among them.
+        clearDrawing(st);
+        styler.clear(st);
+        st.features = null;
+        st.count = null;
+        paintFar(st);
+        lookAgain(st);
+      }
       notify();
       return;
     }
@@ -732,6 +800,7 @@ export function createLayers(earth, { api, say }) {
       hideRaster(st);
       clearDrawing(st);
       styler.clear(st);
+      clearFar(st);
       st.features = null;
       st.count = null;
       st.filter = null;
@@ -830,7 +899,10 @@ export function createLayers(earth, { api, say }) {
   let styleTimer = 0;
   viewer.camera.moveEnd.addEventListener(() => {
     clearTimeout(styleTimer);
-    styleTimer = setTimeout(() => styler.refresh(states.values()), 60);
+    styleTimer = setTimeout(() => {
+      for (const st of states.values()) if (st.far?.visible) paintFar(st);
+      styler.refresh(summaries());
+    }, 60);
   });
 
   function setStyle(id, style) {
@@ -839,6 +911,7 @@ export function createLayers(earth, { api, say }) {
     look.styles[id] = style;
     saveLook();
     if (st.features) drawFeatures(st, st.features);
+    else paintFar(st);
     notify();
     scene.requestRender();
   }
@@ -852,6 +925,7 @@ export function createLayers(earth, { api, say }) {
     if (st.imagery) st.imagery.alpha = (st.layer.opacity ?? 0.85) * value;
     // A heat picture takes the new opacity in place; markers and shapes are redrawn with it.
     else if (!styler.setOpacity(st, value) && st.features) drawFeatures(st, st.features);
+    else paintFar(st);
     scene.requestRender();
     notify();
   }
@@ -890,6 +964,7 @@ export function createLayers(earth, { api, say }) {
       st.filterSpec = keep ? spec : null;
       if (!keep) st.shown = null;
       if (st.features) drawFeatures(st, st.features);
+      else paintFar(st);
       notify();
       document.dispatchEvent(new CustomEvent("earth:layerfilter", { detail: { id, filtered: Boolean(keep) } }));
       scene.requestRender();
@@ -940,6 +1015,12 @@ export function createLayers(earth, { api, say }) {
     },
     // A cluster or hexagon was clicked: fly in until it splits.
     zoomToCluster(target) {
+      if (target.alone) {
+        // One place seen from afar: go near enough for the layer to load, or just across to it when already near.
+        const [lon, lat] = target.at, near = heightFor(states.get(target.layerId)?.layer.min_zoom ?? 10);
+        void earth.flyTo({ lat, lon, range: Math.min(near, earth.cameraHeight()) / Math.sin(Math.PI / 3), pitch: -60, duration: 1.6 });
+        return;
+      }
       if (target.mean != null) {
         const plan = planFor(target.layerId);
         const value = target.mean.toLocaleString(undefined, { maximumFractionDigits: plan.decimals });

@@ -6,28 +6,24 @@ nobody where to go. An overview is what the globe shows instead: a few named pla
 outline of the area when it covers only part of the world. Picking a place flies there, where the layer itself
 loads.
 
-The places are the source's own wherever it publishes a list (stations, bike-share cities, harbours). A source
-that covers everywhere gets the best-known cities, so there is always somewhere to start.
+The places are the source's own where it has any (harbours, ski areas). A source that covers everywhere gets the
+best-known cities, so there is always somewhere to start. Layers whose every position is known are drawn as clusters
+instead (positions.py); these places stand in for them only when that list cannot be read.
 """
 
 import asyncio
 import json
 import logging
 from functools import lru_cache
-from urllib.parse import quote
-
-import numpy as np
 
 from app.core.config import DATA_DIR
 from app.services import geography, places
-from app.services.feeds import gtfs_routes, heritage, more, noncommercial, observations, open_earth, surface, ways
-from app.services.feeds.datasets import read_text
+from app.services.feeds import gtfs_routes, surface
 from app.services.feeds.geo import finite, json_data
 from app.services.feeds.http import FeedError
 
 log = logging.getLogger(__name__)
 
-MOST_SPOTS = 150
 # How long a far view waits for a source's own list before it shows well-known cities instead.
 PATIENCE = 6
 
@@ -118,53 +114,6 @@ def _named(rows):
 
 
 @lru_cache(maxsize=1)
-def _city_table():
-    rows = [row for _, row in places.cities() if row[0] not in MISTAKEN]
-    return rows, np.array([[row[1], row[2], row[3] or 0] for row in rows], dtype=float)
-
-
-def familiar(lat, lon, reach_km=160):
-    """A name people know for a spot: the largest city around it, else the country, else None at sea."""
-    rows, table = _city_table()
-    north = (table[:, 0] - lat) * 111.32
-    east = ((table[:, 1] - lon + 180) % 360 - 180) * 111.32 * np.cos(np.radians(lat))
-    size = np.where(np.hypot(north, east) <= reach_km, table[:, 2], -1)
-    best = int(size.argmax())
-    names = country_names()
-    if size[best] >= 0:
-        name, country = _title(rows[best][0]), names.get(rows[best][4])
-        return f"{name}, {country}" if country and country != name else name
-    return geography.countries_of([lon], [lat])[0]
-
-
-def grouped(rows, cell=9.0, most=MOST_SPOTS, own_names=False):
-    """One spot for every `cell` degrees that hold something: the heaviest thing there, and how many it stands for.
-    `rows` is (name, lat, lon, weight). A spot is called after the best-known city near it, since few people could
-    place "Donna Nook" on a map; `own_names` keeps the source's names."""
-    cells = {}
-    for name, lat, lon, weight in rows:
-        lat, lon = finite(lat), finite(lon)
-        if not name or lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
-            continue
-        key = (int((lat + 90) // cell), int((lon + 180) // cell))
-        held = cells.get(key)
-        if held is None:
-            cells[key] = [weight, name, lat, lon, 1]
-        else:
-            held[4] += 1
-            if weight > held[0]:
-                held[:4] = weight, name, lat, lon
-    spots = {}
-    for _, name, lat, lon, count in sorted(cells.values(), key=lambda row: -row[4])[:most]:
-        name = (None if own_names else familiar(lat, lon)) or name
-        if name in spots:
-            spots[name]["count"] += count  # two cells beside one city are one mark
-        else:
-            spots[name] = spot(name, lat, lon, count)
-    return list(spots.values())
-
-
-@lru_cache(maxsize=1)
 def country_names():
     # The first name of each country is the English one.
     payload = json.loads((DATA_DIR / "places" / "countries.json").read_text(encoding="utf-8"))
@@ -192,68 +141,6 @@ def cities(country, most=22, apart_km=260, keep=None):
 
 
 # --- What a source's own list says ------------------------------------------------------------------
-
-async def _transit(client):
-    return grouped(((row["region"], row["lat"], row["lon"], 1) for row in surface.transit_catalog()), cell=2.5, own_names=True)
-
-
-async def _bikeshare(client):
-    networks = await client.cached(("citybikes-networks",), 86400,
-        lambda: json_data(client, "https://api.citybik.es/v2/networks?fields=id,name,location,company"))
-    return grouped(((row["location"].get("city"), row["location"].get("latitude"), row["location"].get("longitude"), 1)
-                    for row in networks.get("networks", []) if row.get("location")), cell=6)
-
-
-async def _scooters(client):
-    systems = more._gbfs_systems(client)  # None while the index is being built for the first time
-    return grouped(((row.get("location") or row.get("name"), row["lat"], row["lon"], 1) for row in systems or []), cell=6)
-
-
-async def _bus(client):
-    feeds = await gtfs_routes.catalog(client)
-    return grouped(((feed["provider"], (feed["box"][1] + feed["box"][3]) / 2, (feed["box"][0] + feed["box"][2]) / 2, -gtfs_routes.reach_km(feed["box"]))
-                    for feed in feeds if gtfs_routes.reach_km(feed["box"]) <= gtfs_routes.REACH_KM), cell=6)
-
-
-async def _tides(client):
-    stations = await client.cached(("tide-stations",), 86400, lambda: json_data(client,
-        "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json", {"type": "waterlevels"}))
-    return grouped(((row.get("name"), row.get("lat"), row.get("lng"), 1) for row in stations.get("stations", [])), cell=4)
-
-
-async def _meteostat(client):
-    stations = await noncommercial._meteostat_list(client)
-    return grouped((name, lat, lon, 1) for lat, lon, _id, name, *_rest in stations)
-
-
-async def _climate(client):
-    text = await client.cached(("ghcn-stations",), 86400,
-        lambda: read_text(client, f"{open_earth.GHCN}/ghcnd-stations.txt", max_bytes=20_000_000))
-    return await asyncio.to_thread(lambda: grouped((line[41:71].strip().title(), line[12:20], line[21:30], 1) for line in text.splitlines()))
-
-
-async def _ancient(client):
-    return grouped(((row[2], row[0], row[1], len(row[4] or "")) for row in await heritage._pleiades(client)), cell=4)
-
-
-async def _airfields(client):
-    table = ways.airfield_table()
-    at = {name: i for i, name in enumerate(table["meta"]["airport_columns"])}
-    return grouped((row[at["name"]], row[at["lat"]], row[at["lon"]], row[at["runways"]] or 0) for row in table["airports"]
-                   if row[at["type"]] not in ("large_airport", "medium_airport", "closed"))
-
-
-async def _airports(client):
-    sizes = {"large": 2, "medium": 1}
-    return grouped((row[2], row[3], row[4], sizes.get(str(row[5]).split("_")[0], 0)) for _, row in places.airports())
-
-
-async def _landslides(client):
-    data = await json_data(client, open_earth.LANDSLIDES, {"where": "1=1", "outFields": open_earth.LANDSLIDE_FIELDS, "outSR": 4326,
-        "orderByFields": "event_date DESC", "resultRecordCount": 2000, "f": "geojson"})
-    return grouped(((row.properties["title"], row.geometry["coordinates"][1], row.geometry["coordinates"][0], -order)
-                    for order, row in enumerate(open_earth.landslide_features(data))), cell=7)
-
 
 async def _readings(client, origin, fields, say, rows, **more_params):
     """A live reading for each named place, in one request."""
@@ -293,12 +180,6 @@ async def _countries(client):
     return [spot(name, lat, lon) for name, _other, lat, lon, _size in largest if lat > -60]
 
 
-async def _drifters(client):
-    query = 'platform_code,time,latitude,longitude&time>=now-2days&orderByMax("platform_code,time")'
-    data = await json_data(client, f"{observations.DRIFTERS}.json?{quote(query, safe=',=&')}")
-    return grouped(((f"Drifter {row[0]}", row[2], row[3], 1) for row in data["table"]["rows"]), cell=8, own_names=True)
-
-
 def _fixed(rows):
     async def load(client):
         return _named(rows)
@@ -306,11 +187,8 @@ def _fixed(rows):
 
 
 OWN = {
-    "transit": _transit, "bikeshare": _bikeshare, "scooters": _scooters, "bus-routes": _bus, "tides": _tides,
-    "weather-stations": _meteostat, "climate-stations": _climate, "ancient-places": _ancient, "airfields": _airfields,
-    "runways": _airports, "metar": _airports, "osm-airfields": _airports, "landslides": _landslides, "weather": _temperature,
-    "air-quality": _air, "gfs-wind": _wind("gfs_seamless"), "ecmwf-wind": _wind("ecmwf_ifs025"), "marine-forecast": _waves,
-    "official-boundaries": _countries, "gdp-ocean-drifters": _drifters, "commons-ships": _fixed(HARBOURS), "sea-marks": _fixed(HARBOURS),
+    "weather": _temperature, "air-quality": _air, "gfs-wind": _wind("gfs_seamless"), "ecmwf-wind": _wind("ecmwf_ifs025"),
+    "marine-forecast": _waves, "official-boundaries": _countries, "commons-ships": _fixed(HARBOURS), "sea-marks": _fixed(HARBOURS),
     "ski-pistes": _fixed(SKI_AREAS), "us-protected-forest-areas": _fixed(FORESTS),
 }
 # Shown when a sea source does not answer: cities would be the wrong place to look.

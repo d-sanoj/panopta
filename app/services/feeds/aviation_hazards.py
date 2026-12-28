@@ -246,12 +246,21 @@ def _is_hex(text):
     return all(ch in "0123456789ABCDEFabcdef" for ch in text)
 
 
-async def gliders(client, lat, lon):
-    west, south, east, north = box(lat, lon, 250)
+async def _ogn(client, west, south, east, north):
     text = (await client.read(OGN_LIVE, {"a": 0, "b": f"{north:.3f}", "c": f"{south:.3f}", "d": f"{east:.3f}", "e": f"{west:.3f}", "z": 2})).decode("utf-8", "replace")
     try:
         registry = await _ogn_registry(client)
     except FeedError:
         registry = {}  # without the registry everyone is shown anonymously, which the rules allow
-    return ogn_markers(text, registry), ("Live gliders, tow planes and paragliders within about 250 km, from the Open Glider Network "
-                                         "(ODbL). Owners who opted out are hidden; others are named only if they agreed.")
+    return ogn_markers(text, registry)
+
+
+async def all_gliders(client):
+    """Everyone flying anywhere, by the same privacy rules."""
+    return await _ogn(client, -180, -85, 180, 85)
+
+
+async def gliders(client, lat, lon):
+    features = await _ogn(client, *box(lat, lon, 250))
+    return features, ("Live gliders, tow planes and paragliders within about 250 km, from the Open Glider Network "
+                      "(ODbL). Owners who opted out are hidden; others are named only if they agreed.")

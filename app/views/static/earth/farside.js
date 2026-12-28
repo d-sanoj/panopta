@@ -53,3 +53,9 @@ export function surfaceLines(lines) {
     depthFailAppearance: new Cesium.PolylineColorAppearance({ translucent: true, vertexShaderSource: passEye(appearance.vertexShaderSource), fragmentShaderSource: FS }),
   });
 }
+
+/** The direction of north at a position, used to turn a billboard to a compass heading. */
+export function northAt(position) {
+  const frame = Cesium.Transforms.eastNorthUpToFixedFrame(position);
+  return Cesium.Cartesian3.normalize(new Cesium.Cartesian3(frame[4], frame[5], frame[6]), new Cesium.Cartesian3());
+}

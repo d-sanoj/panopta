@@ -1,7 +1,8 @@
 // Marks for a layer's places (whereabouts.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { frameOf, heightFor, labelOf, mergeMarks, nearestSpot } from "../../app/views/static/earth/whereabouts.js";
+import { heightFor } from "../../app/views/static/earth/layermodel.js";
+import { frameOf, labelOf, mergeMarks, nearestSpot } from "../../app/views/static/earth/whereabouts.js";
 
 test("a mark says the place and its reading or its number", () => {
   assert.equal(labelOf({ name: "Paris, France", value: "8 °C", count: 1 }), "Paris, France · 8 °C");

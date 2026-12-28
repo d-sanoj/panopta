@@ -7,6 +7,7 @@
 
 import { placeLabels } from "./label-places.js";
 import { surfaceLines } from "./farside.js";
+import { heightFor } from "./layermodel.js";
 import { tf } from "./i18n.js";
 import * as icons from "./icons.js";
 import { getJSON } from "./net.js";
@@ -18,9 +19,6 @@ const FONT = '600 12px Inter, "SF Pro Text", system-ui, sans-serif';
 const MARK = 22;
 const FRESH_MS = 3600e3;
 const MOST_MARKS = 400;
-
-/** How high (m above the ground) to stop so that a layer needing `zoom` is well inside its range. */
-export const heightFor = (zoom) => (EARTH_AROUND / (1.2 * 2 ** (zoom + 1))) * 0.6;
 
 /** What is written at a mark: the place, then its reading, or how many things it stands for. */
 export function labelOf({ name, value, count }) {
@@ -83,6 +81,8 @@ export function createWhereabouts(earth, { api, layers, say, extras = () => [] }
   const idOf = (st) => st.overviewOf ?? st.layer.id;
   // Too far away for the layer to show anything itself.
   const tooFar = (st) => (st.layer.far_empty ? layers.closeness() < st.layer.min_zoom - 1 : st.status === "zoom");
+  // Clusters show where such a layer is, and split on the way in (layers.js). Marks are for when their list did not come.
+  const clustered = (st) => Boolean(st.layer.clusters && !st.far?.failed);
   const wanted = ({ layer }) => Boolean(layer.place || layer.far_empty || (layer.mode === "data" && layer.local && layer.min_zoom > 0));
 
   async function learn(st) {
@@ -102,11 +102,11 @@ export function createWhereabouts(earth, { api, layers, say, extras = () => [] }
   // --- Drawing ---------------------------------------------------------------------------------------
   function update() {
     const on = active();
-    for (const st of on) if (wanted(st)) void learn(st);
-    const far = on.filter((st) => known.get(idOf(st))?.spots?.length && tooFar(st));
-    const areas = on.filter((st) => known.get(idOf(st))?.area && (st.layer.mode === "tiles" || tooFar(st)));
+    for (const st of on) if (!clustered(st) && wanted(st)) void learn(st);
+    const far = on.filter((st) => !clustered(st) && known.get(idOf(st))?.spots?.length && tooFar(st));
+    const areas = on.filter((st) => !clustered(st) && known.get(idOf(st))?.area && (st.layer.mode === "tiles" || tooFar(st)));
     for (const st of on) {
-      const spots = known.get(idOf(st))?.spots;
+      const spots = clustered(st) ? st.far?.points : known.get(idOf(st))?.spots;
       if (st.places !== spots?.length) st.places = spots?.length;
     }
     const next = JSON.stringify([far.map((st) => [st.layer.id, known.get(idOf(st)).at]), areas.map((st) => st.layer.id), icons.hasGlyphs()]);
@@ -224,6 +224,7 @@ export function createWhereabouts(earth, { api, layers, say, extras = () => [] }
 
   /** Whether a layer that is on has nothing to show in this view, though it does elsewhere. */
   function away(st) {
+    if (clustered(st)) return Boolean(st.far?.points && st.status === "zoom");
     const held = known.get(idOf(st));
     if (!held) return false;
     if (held.spots?.length && tooFar(st)) return true;
@@ -236,7 +237,13 @@ export function createWhereabouts(earth, { api, layers, say, extras = () => [] }
   }
 
   function show(id) {
-    const st = active().find((one) => one.layer.id === id), held = st && known.get(idOf(st));
+    const st = active().find((one) => one.layer.id === id);
+    if (st && clustered(st) && st.far?.points) {
+      const spots = st.far.points.map(({ geometry: { coordinates: [lon, lat] } }) => ({ lat, lon }));
+      goTo([st], nearestSpot(spots, earth.center()));
+      return true;
+    }
+    const held = st && known.get(idOf(st));
     if (!held) return false;
     if (held.spots?.length) { goTo([st], nearestSpot(held.spots, earth.center())); return true; }
     if (held.area) { goToArea(held.area); return true; }

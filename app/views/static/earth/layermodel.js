@@ -205,3 +205,13 @@ export function indicesInView(grid, { west, south, east, north }, pad = 0) {
   }
   return out;
 }
+
+/** The compass course of something that moves, in degrees, or null. */
+export function headingOf(properties) {
+  const value = Number(properties["Track (°)"] ?? properties["Course (°)"] ?? properties["Heading (°)"]);
+  return Number.isFinite(value) && value >= 0 && value < 360 ? value : null;
+}
+
+const EARTH_AROUND = 40075016.686;
+/** How high (m above the ground) to stop so that a layer needing `zoom` is well inside its range. */
+export const heightFor = (zoom) => (EARTH_AROUND / (1.2 * 2 ** (zoom + 1))) * 0.6;

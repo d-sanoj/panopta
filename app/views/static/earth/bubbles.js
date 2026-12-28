@@ -8,7 +8,8 @@
 import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { featureKind, glyphFor, hasKinds } from "./glyphmap.js";
-import { pointTint } from "./layermodel.js";
+import { northAt } from "./farside.js";
+import { headingOf, pointTint } from "./layermodel.js";
 import { kindColor } from "./palette.js";
 import {
   BUBBLE, FAR_LIFT, LIFT_BELOW, bubbleJoin, bubbleLevel, bubbleMeters, bubbleParent, bubblePoints, bubbleRadius, bubbleSeats, bubbleStep, bubbleTone, bubbleTree, countLabel,
@@ -143,9 +144,10 @@ export function createBubbles(earth, { viewRect }) {
   // What a click on a bubble opens: the point itself, or the cluster card that flies to its points.
   function idOf(agg, cell) {
     const layerId = agg.st.layer.id;
-    if (cell.n === 1) return { layerId, feature: agg.points[cell.first] };
+    const alone = cell.n === 1 && agg.points[cell.first];
+    if (alone && !alone.far) return { layerId, feature: alone };
     return {
-      kind: "cluster", layerId, count: cell.n, mean: agg.average ? cell.mean : null, samples: agg.average ? cell.m : cell.n,
+      kind: "cluster", layerId, count: cell.n, alone: Boolean(alone), mean: agg.average ? cell.mean : null, samples: agg.average ? cell.m : cell.n,
       at: [cell.x * 360 - 180, latOfTileY(cell.y)],
       // Over the date line, west comes out greater than east, as Cesium writes such a rectangle.
       west: (cell.x0 < 0 ? cell.x0 + 1 : cell.x0) * 360 - 180, east: (cell.x1 > 1 ? cell.x1 - 1 : cell.x1) * 360 - 180, south: latOfTileY(cell.y1), north: latOfTileY(cell.y0),
@@ -176,8 +178,12 @@ export function createBubbles(earth, { viewRect }) {
   function addIcon(agg, cell, lifted) {
     const kind = kindAt(agg, cell.first), glyph = kind?.glyph ?? agg.glyph;
     const color = pointTint(agg.points[cell.first].properties, kindColor(kind?.glyph, agg.tint));
-    const image = icons.glyph(glyph, color, 22);
+    // Things that move turn to their course, as in the marker view.
+    const heading = agg.st.layer.clusters ? headingOf(agg.points[cell.first].properties) : null;
+    const image = heading === null ? icons.glyph(glyph, color, 22) : icons.arrow(color);
     return agg.icons.add({
+      ...(heading === null ? {} : { rotation: -Cesium.Math.toRadians(heading),
+        alignedAxis: northAt(Cesium.Cartesian3.fromDegrees(cell.x * 360 - 180, latOfTileY(cell.y))) }),
       image, width: image.width / 2, height: image.height / 2, disableDepthTestDistance: onTop(lifted), id: idOf(agg, cell),
       scaleByDistance: new Cesium.NearFarScalar(2e3, 1.1, 2e7, 0.45),
     });

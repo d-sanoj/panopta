@@ -138,6 +138,9 @@ async def _gbfs_build(client):
     gate = asyncio.Semaphore(8)
     found = await asyncio.gather(*(_gbfs_locate(client, row, gate) for row in rows))
     systems = [system for system in found if system]
+    if not systems:
+        # The network was down, not the world without scooters: kept, this would hide them all for a month.
+        raise FeedError("None of the shared mobility systems answered.")
     CACHE.mkdir(exist_ok=True)
     GBFS_INDEX.write_text(json.dumps({"built": time(), "systems": systems}))
     _gbfs["systems"] = systems
@@ -160,8 +163,8 @@ def _start_gbfs(client):
 def _gbfs_systems(client):
     if _gbfs["systems"] is None and GBFS_INDEX.exists():
         saved = json.loads(GBFS_INDEX.read_text())
-        _gbfs["systems"] = saved["systems"]
-        if time() - saved.get("built", 0) > 30 * 86400:
+        _gbfs["systems"] = saved["systems"] or None
+        if saved["systems"] and time() - saved.get("built", 0) > 30 * 86400:
             _start_gbfs(client)
     if _gbfs["systems"] is None and not _gbfs["task"] and time() >= _gbfs.get("retry", 0):
         _start_gbfs(client)

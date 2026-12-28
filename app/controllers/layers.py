@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
-from app.services import ais_replay, overviews, rasters
+from app.services import ais_replay, overviews, positions, rasters
 from app.services.selections import ResultSets
 from app.services import address_text, addresses, aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
 from app.services import recent_imagery as latest
@@ -89,6 +89,17 @@ async def read_overview(request: Request, layer_id: str):
     if not info or info.mode == "reference":
         raise HTTPException(404, "No such layer.")
     return await overviews.overview(request.app.state.feed_client, info)
+
+
+@router.get("/layers/{layer_id}/positions", summary="Every position in a layer, for its clusters from far away")
+async def read_positions(request: Request, layer_id: str):
+    """`at` holds latitude, longitude, latitude, longitude ... as whole numbers of 1/`scale` degree."""
+    if layer_id not in positions.SOURCES:
+        raise HTTPException(404, "This layer has no list of all its positions.")
+    try:
+        return Response(await positions.positions(request.app.state.feed_client, layer_id), media_type="application/json")
+    except FeedError as error:
+        raise HTTPException(502, str(error)) from error
 
 
 def _info(layer_id):
