@@ -870,7 +870,7 @@ function hintFor({ name, message }) {
   if (missing) return `q has: ${Object.keys(q).join(", ")}. The closest is q.${closest(missing, Object.keys(q), 1)[0]}.`;
   if (/await is only valid|await.*(async|reserved)/i.test(message)) return "await works in the code itself and in for…of, not inside a plain function given to map or forEach. Use for (const one of rows) { await … }, or await Promise.all(rows.map(async (one) => …)).";
   if (/(undefined|null) \(reading|of (undefined|null)|(undefined|null) is not an object|can't access property/i.test(message)) return "Something is empty here: a layer may give no rows and a row may lack a field. Check rows.length first, or write rows[0]?.title.";
-  if (/^(document|window|fetch|map|earth|require|process|location|navigator|XMLHttpRequest|WebSocket) is not defined|(fetch|document|require) is not a function/i.test(message)) return "Only q and console are there. q.layer, q.result, q.area and q.tool read data; run_code draws.";
+  if (/^(document|window|fetch|map|earth|require|process|location|navigator|XMLHttpRequest|WebSocket) is not defined/i.test(message) || /(fetch|document|require) is not a function/i.test(message)) return "Only q and console are there. q.layer, q.result, q.area and q.tool read data; run_code draws.";
   if (name === "ReferenceError") return "Every name must be made first, with const or let.";
   if (/call stack/i.test(message)) return "A function calls itself without end, or a list is spread into arguments: use a loop instead of Math.max(...values), or q.stats.";
   if (name === "SyntaxError") return "Give the body of a function: statements with return at the end, no import, export or HTML.";

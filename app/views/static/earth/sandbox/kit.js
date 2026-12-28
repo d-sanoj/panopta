@@ -116,9 +116,9 @@ const yearsIn = (rows, field) => Boolean(field) && rows.some((row) => row[field]
 const MOMENTS = ["time", "observed_at", "detected", "started", "updated", "date", "when", "published", "issued"];
 // Sources name their times in many ways (peak_utc, raised, measured), so after the usual names any field written like a date
 // counts, a day with or without its hour.
-const TIMELY = /time|date|_utc$/, STAMPED = /^\d{4}-\d\d-\d\d([T ]\d\d:\d\d|$)/;
+const timely = (name) => name.endsWith("_utc") || /time|date/.test(name), STAMPED = /^\d{4}-\d\d-\d\d([T ]\d\d:\d\d|$)/;
 function momentOf(row, field, years = false) {
-  for (const key of field ? [field] : [...MOMENTS, ...Object.keys(row).filter((one) => TIMELY.test(one)), ...Object.keys(row).filter((one) => STAMPED.test(row[one]))]) {
+  for (const key of field ? [field] : [...MOMENTS, ...Object.keys(row).filter((one) => timely(one)), ...Object.keys(row).filter((one) => STAMPED.test(row[one]))]) {
     const value = row[key], at = typeof value === "number" ? (value > 1e11 ? value : value * 1000) : typeof value === "string" ? Date.parse(value) : NaN;
     if (Number.isFinite(at) && (typeof value === "string" || value > 1e8)) return at;
     // A field the code named that holds whole years in every row, such as the year a plant opened, is read as those years

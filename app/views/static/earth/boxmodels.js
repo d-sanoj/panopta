@@ -13,8 +13,8 @@ const PANEL = "#1f3d7a", GOLD = "#d8a93b", FOIL = "#c9ccd2", BODY = "#e4e6ea", D
 const box = (size, at, color, finish = {}) => ({ kind: "box", size, at, color, ...finish });
 /** A shape given as triangles: { positions, normals, indices } (sitemodels.js makes blades and towers this way). */
 export const shape = (mesh, color, finish = {}) => ({ kind: "mesh", ...mesh, color, ...finish });
-export { box, cylinder };
 const cylinder = (radius, length, at, color, axis = "x", sides = 10, finish = {}) => ({ kind: "cyl", radius, length, at, color, axis, sides, ...finish });
+export { box, cylinder };
 
 function wheels(length, width, radius, axles) {
   const parts = [];

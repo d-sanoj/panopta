@@ -151,7 +151,9 @@ def test_only_the_open_map_can_start_and_stop_it(lists, monkeypatch):
     with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
         assert client.get(path).json()["busy"] is False
         for headers in ({}, {"origin": "https://elsewhere.test"}, {**PAGE, "sec-fetch-site": "cross-site"}):
-            assert client.post(path, headers=headers).status_code == 403
-            assert client.delete(path, headers=headers).status_code == 403
-        assert client.post(path, headers=PAGE).status_code == 202
-        assert client.delete(path, headers=PAGE).json()["busy"] is False
+            started, stopped = client.post(path, headers=headers), client.delete(path, headers=headers)
+            assert (started.status_code, stopped.status_code) == (403, 403)
+        started = client.post(path, headers=PAGE)
+        assert started.status_code == 202
+        stopped = client.delete(path, headers=PAGE)
+        assert stopped.json()["busy"] is False

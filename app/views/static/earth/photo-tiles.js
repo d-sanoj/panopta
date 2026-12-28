@@ -101,7 +101,7 @@ const FOR_GLOBE = { imageOrientation: "flipY", premultiplyAlpha: "none", colorSp
 
 async function decode(blob, options = FOR_GLOBE) {
   // Some map servers send real pictures as "application/octet-stream", so only what is plainly text is refused.
-  if (/^text\/|json|xml/.test(blob.type)) throw new Error("not a picture");
+  if (blob.type.startsWith("text/") || /json|xml/.test(blob.type)) throw new Error("not a picture");
   return createImageBitmap(blob, options);
 }
 
