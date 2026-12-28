@@ -5,9 +5,12 @@ import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { LinePrimitive } from "./sky.js";
 import { getJSON } from "./net.js";
+import { frameDate, frameTime, smoothRate } from "./motion.js";
+import { orbitPath } from "./orbit-path.js";
 import { detailRows, detailSection, featureDetails } from "./feature-details.js";
 import { swathBands, bandPolygons } from "./swath.js";
-import { modelUrl, SATELLITES, satelliteKind } from "./boxmodels.js";
+import { modelUrl, SATELLITES } from "./boxmodels.js";
+import { spacecraftModel } from "./spacecraft.js";
 
 const RAD = Math.PI / 180;
 
@@ -34,7 +37,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   let worldTime = null;
   let worldStarted = 0;
   let worldRate = 0;
-  const clockNow = () => (worldTime == null ? Date.now() : worldTime + (performance.now() - worldStarted) * worldRate);
+  const clockNow = () => (worldTime == null ? frameDate() : worldTime + (frameTime() - worldStarted) * worldRate);
   let orbit = null;
   let orbitRequest = null;
   let riding = null;
@@ -58,10 +61,11 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   const lightStem = [235, 248, 255];
   const darkStem = [44, 50, 68];
   const governor = earth.governor;
+  let quickest = 0; // pixels a second of the satellite that crosses the screen fastest
   function pace() {
     if (!byLayer.size) { governor.release("space"); return; }
     const height = earth.cameraHeight();
-    governor.hold("space", height > 1e7 ? 2 : height > 2e6 ? 5 : 12);
+    governor.hold("space", smoothRate(quickest, height > 1e7 ? 2 : height > 2e6 ? 5 : 12, earth.budget.tier === "low" ? 30 : 60));
   }
   viewer.camera.changed.addEventListener(pace);
 
@@ -77,7 +81,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
         const key = id == null ? null : String(id);
         item.duplicate = key !== null && satelliteOwners.has(key);
         if (key !== null && !item.duplicate) satelliteOwners.set(key, { item, layerId });
-        item.billboard.show = !item.duplicate && !(shownSat?.model && shownSat.item === item);
+        item.billboard.show = !item.duplicate && !item.docked && !(shownSat?.model && shownSat.item === item);
       }
     }
   }
@@ -97,7 +101,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       for (const feature of features) {
         if (feature.geometry?.type !== "Point") continue;
         const p = feature.properties;
-        const item = { feature, ...track(feature) };
+        const item = { feature, norad: p["NORAD ID"] ?? null, ...track(feature) };
         item.now = [item.lon, item.lat, item.alt];
         const big = p["NORAD ID"] === 25544 || st.layer.id === "iss";
         item.billboard = entry.collection.add({
@@ -172,7 +176,13 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   }
   markAltitude(null);
 
+  const spotAt = new Cesium.Cartographic();
   function at(item, wall, out) {
+    // The satellite whose orbit is drawn stands on that line, not on the simpler path of all the others.
+    if (course && item.norad !== null && item.norad === course.norad && course.path.at(wall, out)) {
+      Cesium.Cartographic.fromCartesian(out, undefined, spotAt);
+      return { lon: spotAt.longitude / RAD, lat: spotAt.latitude / RAD, alt: spotAt.height, position: out };
+    }
     const { lon, lat, alt } = along(item, wall);
     return { lon, lat, alt, position: Cesium.Cartesian3.fromDegrees(lon, lat, alt, undefined, out) };
   }
@@ -226,7 +236,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   function atTime(time, rate = 0) {
     const wasShifted = worldTime != null;
     worldTime = time;
-    worldStarted = performance.now();
+    worldStarted = frameTime();
     worldRate = rate;
     if (riding) riding.position = null;
     if (time == null) {
@@ -239,36 +249,95 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     moveAll();
   }
 
+  function move(item, wall) {
+    const here = at(item, wall, scratch);
+    item.billboard.position = here.position;
+    item.now[0] = here.lon;
+    item.now[1] = here.lat;
+    item.now[2] = here.alt;
+  }
+  // Far satellites are moved eleven times a second, which nobody sees. The near ones are moved in every frame: riding
+  // along, the camera moves in every frame too, and one that waited for its turn would jump 700 metres back and forth.
+  const NEAR = 1.2e6, SPEED = 7600; // m, m/s
+  let nearby = [];
   function moveAll() {
-    const wall = clockNow();
+    const wall = clockNow(), { positionWC: eye, directionWC: ahead, frustum } = viewer.camera;
+    const pixels = scene.canvas.clientHeight / (2 * Math.tan((frustum.fovy ?? 1) / 2));
+    nearby = [];
+    let closest = Infinity;
     for (const entry of byLayer.values()) {
       for (const item of entry.items) {
         if (item.duplicate) continue;
-        const here = at(item, wall, scratch);
-        item.billboard.position = here.position;
-        item.now[0] = here.lon;
-        item.now[1] = here.lat;
-        item.now[2] = here.alt;
+        move(item, wall);
+        const x = scratch.x - eye.x, y = scratch.y - eye.y, z = scratch.z - eye.z, distance = Math.hypot(x, y, z);
+        if (distance > NEAR) continue;
+        nearby.push(item);
+        if (distance < closest && x * ahead.x + y * ahead.y + z * ahead.z > 0) closest = distance;
       }
     }
+    const was = quickest;
+    quickest = (SPEED / closest) * pixels;
+    if (was !== quickest) pace();
   }
 
   let last = 0;
   scene.preUpdate.addEventListener(() => {
     if (!byLayer.size) return;
     const t = performance.now();
-    if (t - last < 90) return;
-    last = t;
-    moveAll();
+    if (t - last >= 90) { last = t; moveAll(); return; }
+    const wall = clockNow();
+    for (const item of nearby) move(item, wall);
   });
+
+  // What is docked to the ridden station (its modules and visiting craft have entries of their own) is part of the
+  // model: their icons and names would lie on top of it.
+  const DOCKED = 3000; // m
+  let docked = [];
+  function hideDocked() {
+    const now = riding?.position && shownSat?.model?.ready
+      ? nearby.filter((item) => item !== riding.item && Cesium.Cartesian3.distance(item.billboard.position, riding.position) < DOCKED) : [];
+    if (now.length === docked.length && now.every((item, i) => item === docked[i])) return;
+    for (const item of docked) item.docked = false;
+    for (const item of now) item.docked = true;
+    docked = now;
+    syncVisibility();
+  }
+
+  // The orbit in space on show: { norad, feature, path, points }.
+  let course = null;
+  let renewAt = 0; // when a new stretch of it may be asked for
+  let renewing = false;
 
   async function showOrbit(feature) {
     clearOrbit();
+    await loadOrbit(feature);
+  }
+  function dropOrbit() {
+    if (ringLines) scene.primitives.remove(ringLines);
+    if (ringMarks) scene.primitives.remove(ringMarks);
+    ringLines = ringMarks = course = lastSwath = null;
+    if (orbit) viewer.dataSources.remove(orbit, true);
+    orbit = null;
+  }
+  // The samples cover one round. Before the satellite comes to their end, or when the world clock goes past them, the
+  // next ones take their place; until they are there the old line stays.
+  async function renewOrbit() {
+    renewing = true;
+    renewAt = performance.now() + 10000;
+    try {
+      if (!await loadOrbit(course.feature, true)) renewAt = performance.now() + 60000;
+    } finally {
+      renewing = false;
+    }
+  }
+
+  /** Draws the orbit of `feature`; true when it did. With `again` it is on show already, and a failure is not told. */
+  async function loadOrbit(feature, again = false) {
     const norad = feature.properties["NORAD ID"];
     const name = feature.properties.title || "this satellite";
     if (!norad) {
       say(`The orbit of ${name} can't be drawn: the feed gives no catalog number for it.`);
-      return;
+      return false;
     }
     const request = new AbortController();
     orbitRequest = request;
@@ -276,13 +345,14 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       // From the world clock's time when it is not now, so the track and swath match where the satellite is.
       const at = worldTime == null ? "" : `?t=${Math.floor(clockNow() / 1000)}`;
       const data = await getJSON(`${api}/satellites/${norad}/orbit${at}`, { signal: request.signal });
-      if (orbitRequest !== request) return;
+      if (orbitRequest !== request) return false;
       const km = Number(feature.properties["Altitude (km)"]) || 400;
       const lines = data.geometry?.type === "MultiLineString" ? data.geometry.coordinates : [data.geometry?.coordinates ?? []];
       if (!(Array.isArray(data.ring) && data.ring.length > 2) && !lines.some((line) => line?.length > 1)) {
-        say(`No orbit came back for ${name}. Its orbital elements may be missing or out of date.`);
-        return;
+        if (!again) say(`No orbit came back for ${name}. Its orbital elements may be missing or out of date.`);
+        return false;
       }
+      dropOrbit();
       const color = Cesium.Color.fromCssColorString(regimeColor(km));
       orbit = new Cesium.CustomDataSource("orbit");
       // The orbit in space: a closed ring at the satellite's real height all round, baked with the Earth's
@@ -291,13 +361,17 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       if (Array.isArray(data.ring) && data.ring.length > 2) {
         ringLines = scene.primitives.add(new Cesium.PolylineCollection());
         ringMarks = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
-        const ringPositions = Cesium.Cartesian3.fromDegreesArrayHeights(data.ring.flat());
+        const path = orbitPath(data.ring, Number(data.ring_epoch) * 1000, Number(data.ring_seconds));
+        const ringPositions = path ? path.line(clockNow(), Array.from({ length: 400 }, () => new Cesium.Cartesian3()))
+          : Cesium.Cartesian3.fromDegreesArrayHeights(data.ring.flat());
+        if (path) course = { norad, feature, path, points: ringPositions };
         ringLines.add({
           positions: ringPositions,
           width: 2.5,
           material: Cesium.Material.fromType("PolylineGlow", { color, glowPower: 0.25 }),
         });
-        addChevrons(ringMarks, ringPositions, 8, regimeColor(km), 0.85, 10);
+        if (path) for (let k = 0; k < 8; k++) ringMarks.add({ image: icons.travelMark(regimeColor(km), 10), width: 10, height: 10, color: Cesium.Color.WHITE.withAlpha(0.85) });
+        else addChevrons(ringMarks, ringPositions, 8, regimeColor(km), 0.85, 10);
         ringEpoch = Number(data.ring_epoch) * 1000;
         turnRing();
       }
@@ -312,11 +386,13 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       drawSwath(orbit, data, color);
       const tracks = orbit;
       await viewer.dataSources.add(tracks);
-      if (orbitRequest !== request) viewer.dataSources.remove(tracks, true);
+      if (orbit !== tracks) viewer.dataSources.remove(tracks, true);
+      return orbit === tracks;
     } catch (error) {
       // The satellite still shows; say why its orbit is missing instead of leaving the user guessing.
-      if (error?.name === "AbortError" || orbitRequest !== request) return;
-      say(`The orbit of ${name} could not load. ${error?.message ?? ""}`.trim());
+      if (error?.name === "AbortError" || orbitRequest !== request) return false;
+      if (!again) say(`The orbit of ${name} could not load. ${error?.message ?? ""}`.trim());
+      return false;
     }
   }
 
@@ -358,8 +434,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       const forward = Cesium.Cartesian3.subtract(positions[i + 1], positions[i - 1], new Cesium.Cartesian3());
       if (Cesium.Cartesian3.magnitude(forward) === 0) continue;
       Cesium.Cartesian3.normalize(forward, forward);
-      // The arrowhead's tip is its top; an aligned axis turns the top along the ring as seen from the camera.
-      marks.add({ position: positions[i], image, width: size, height: size, alignedAxis: forward, color });
+      marks.add({ position: positions[i], image, width: size, height: size, color }).forward = forward;
     }
   }
 
@@ -373,11 +448,41 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       const angle = -EARTH_RATE * ((clockNow() - classRings.epoch) / 1000);
       classRings.lines.modelMatrix = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.fromRotationZ(angle));
       classRings.marks.modelMatrix = Cesium.Matrix4.clone(classRings.lines.modelMatrix);
+      // The selected satellite has its own, exact line.
+      const own = course && classRings.byNorad.get(course.norad);
+      if (own !== classRings.own) { if (classRings.own) classRings.own.show = true; if (own) own.show = false; classRings.own = own; }
+    }
+    if (course) {
+      const now = clockNow(), { path, points } = course;
+      ringLines.get(0).positions = path.line(now, points);
+      for (let k = 0; k < ringMarks.length; k++) {
+        const mark = ringMarks.get(k);
+        path.mark((k + 0.5) / ringMarks.length, now, markSpot, mark.forward ??= new Cesium.Cartesian3());
+        mark.position = markSpot;
+      }
+      if (!renewing && Math.abs(path.phase(now)) > 0.35 && performance.now() > renewAt) void renewOrbit();
+      return;
     }
     if (!ringLines) return;
     const angle = -EARTH_RATE * ((clockNow() - ringEpoch) / 1000);
     ringLines.modelMatrix = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.fromRotationZ(angle));
     if (ringMarks) ringMarks.modelMatrix = Cesium.Matrix4.clone(ringLines.modelMatrix);
+  }
+
+  // Turns the arrowheads along their line as the camera sees it. Cesium's own aligned axis leaves out perspective, so up
+  // close, on a line that runs away from the camera, they pointed sideways.
+  const markSpot = new Cesium.Cartesian3(), eyeSpot = new Cesium.Cartesian3(), eyeWay = new Cesium.Cartesian3(), markView = new Cesium.Matrix4();
+  function aimMarks(marks) {
+    if (!marks) return;
+    Cesium.Matrix4.multiply(viewer.camera.viewMatrix, marks.modelMatrix, markView);
+    for (let k = 0; k < marks.length; k++) {
+      const mark = marks.get(k);
+      if (!mark.forward) continue;
+      Cesium.Matrix4.multiplyByPoint(markView, mark.position, eyeSpot);
+      if (eyeSpot.z > -1) continue; // behind the camera
+      Cesium.Matrix4.multiplyByPointAsVector(markView, mark.forward, eyeWay);
+      mark.rotation = Math.atan2(eyeWay.x * eyeSpot.z - eyeSpot.x * eyeWay.z, eyeSpot.y * eyeWay.z - eyeWay.y * eyeSpot.z);
+    }
   }
 
   // Every orbit of a class at once (all GPS, all weather satellites...): the shape of the constellation,
@@ -393,15 +498,15 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     if (classRequest !== request) return null;
     const lines = scene.primitives.add(new Cesium.PolylineCollection());
     const marks = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
-    const many = data.rings.length > 80;
+    const many = data.rings.length > 80, byNorad = new Map();
     for (const ring of data.rings) {
       const css = regimeColor(ring.alt_km);
       const color = Cesium.Color.fromCssColorString(css);
       const positions = Cesium.Cartesian3.fromDegreesArrayHeights(ring.points);
-      lines.add({ positions, width: 1, material: Cesium.Material.fromType("Color", { color: color.withAlpha(many ? 0.28 : 0.5) }) });
+      byNorad.set(ring.id, lines.add({ positions, width: 1, material: Cesium.Material.fromType("Color", { color: color.withAlpha(many ? 0.28 : 0.5) }) }));
       addChevrons(marks, positions, many ? 1 : 3, css, many ? 0.5 : 0.75, 8);
     }
-    classRings = { layerId, lines, marks, epoch: Number(data.epoch) * 1000, total: data.total, shown: data.rings.length };
+    classRings = { layerId, lines, marks, byNorad, epoch: Number(data.epoch) * 1000, total: data.total, shown: data.rings.length };
     turnRing();
     scene.requestRender();
     return { total: data.total, shown: data.rings.length };
@@ -415,9 +520,9 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   }
   scene.preRender.addEventListener(turnRing);
 
-  // The satellite being ridden as a small 3D model of its kind, held at a minimum size on screen,
+  // The satellite being ridden as a 3D model of itself or of its kind (spacecraft.js), held at a minimum size on screen,
   // facing along its path with its Earth-facing side down. The models are made once per kind and kept.
-  const satModels = new Map(); // kind → model
+  const satModels = new Map(); // file or kind → model
   let shownSat = null; // { item, model }
   const satFrame = new Cesium.Matrix4();
   const sf = new Cesium.Cartesian3(), su = new Cesium.Cartesian3(), sl = new Cesium.Cartesian3(), ahead = new Cesium.Cartesian3();
@@ -427,25 +532,28 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     const current = find(feature);
     if (!current) return;
     const p = feature.properties;
-    const kind = satelliteKind(p.title, current.layerId, p["Size (m)"]);
+    const { kind, file, url } = spacecraftModel(p.title, current.layerId, p["Size (m)"]);
+    const key = file ?? kind;
     const token = {};
     shownSat = { feature, item: current.item, model: null, token };
-    let model = satModels.get(kind);
+    let model = satModels.get(key);
     if (!model) {
+      const common = { forwardAxis: Cesium.Axis.X, shadows: Cesium.ShadowMode.DISABLED, show: false };
+      const boxes = () => Cesium.Model.fromGltfAsync({ ...common, url: modelUrl(`sat-${kind}`, SATELLITES[kind]), upAxis: Cesium.Axis.Z, minimumPixelSize: 54 });
       try {
-        model = await Cesium.Model.fromGltfAsync({
-          url: modelUrl(`sat-${kind}`, SATELLITES[kind]), upAxis: Cesium.Axis.Z, forwardAxis: Cesium.Axis.X,
-          minimumPixelSize: 54, shadows: Cesium.ShadowMode.DISABLED, show: false,
-        });
+        // A detailed model is worth seeing large. If its file does not load, the simple one of its kind stands in.
+        model = await (url ? Cesium.Model.fromGltfAsync({ ...common, url, upAxis: Cesium.Axis.Y, minimumPixelSize: 150, showCreditsOnScreen: true })
+          .catch((error) => { console.warn("satellite model could not load", file, error); return boxes(); }) : boxes());
       } catch {
         return; // the icon stays
       }
-      if (satModels.has(kind)) model.destroy(); else satModels.set(kind, scene.primitives.add(model));
-      model = satModels.get(kind);
+      if (satModels.has(key)) model.destroy(); else satModels.set(key, scene.primitives.add(model));
+      model = satModels.get(key);
     }
     if (shownSat?.token !== token) return;
     shownSat.model = model;
     shownSat.kind = kind;
+    shownSat.file = file;
     placeSatellite();
     model.show = true;
     scene.requestRender();
@@ -456,9 +564,8 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     // A layer refresh builds new items: follow the satellite's current one, and keep its icon hidden.
     const current = find(shownSat.feature);
     if (current) shownSat.item = current.item;
-    if (shownSat.item.billboard) shownSat.item.billboard.show = false;
-    // On the dot exactly (the dots step every 90 ms; a model run from the live clock would drift off it
-    // by hundreds of metres at orbital speed), facing along the path.
+    if (shownSat.item.billboard) shownSat.item.billboard.show = !shownSat.model.ready; // the icon until the model is there
+    // On the icon exactly, facing along the path.
     const wall = clockNow();
     const tracked = riding?.item === shownSat.item ? riding.position : null;
     const here = tracked ?? shownSat.item.billboard?.position ?? at(shownSat.item, wall, new Cesium.Cartesian3()).position;
@@ -487,15 +594,9 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
 
   function clearOrbit() {
     hideSatelliteModel();
-    if (ringLines) scene.primitives.remove(ringLines);
-    if (ringMarks) scene.primitives.remove(ringMarks);
-    ringLines = null;
-    ringMarks = null;
-    lastSwath = null;
+    dropOrbit();
     orbitRequest?.abort();
     orbitRequest = null;
-    if (orbit) viewer.dataSources.remove(orbit, true);
-    orbit = null;
   }
 
   function find(feature) {
@@ -541,12 +642,13 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     if (!riding.position) {
       riding.position = Cesium.Cartesian3.clone(rideTarget);
       riding.correctedAt = -Infinity;
-    } else if (item !== riding.item || item.start !== riding.start) {
+    } else if (item !== riding.item || item.start !== riding.start || course?.path !== riding.path) {
       Cesium.Cartesian3.subtract(riding.position, rideTarget, riding.correction);
       riding.correctedAt = now;
     }
     riding.item = item;
     riding.start = item.start;
+    riding.path = course?.path;
     const fraction = Math.min(1, (now - riding.correctedAt) / 1800);
     const blend = 1 - fraction * fraction * (3 - 2 * fraction);
     Cesium.Cartesian3.multiplyByScalar(riding.correction, blend, rideOffset);
@@ -574,7 +676,12 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
         `${Math.round(altitude / 1000).toLocaleString()} km altitude · Subpoint ${(rideLocation.latitude / RAD).toFixed(2)}°, ${(rideLocation.longitude / RAD).toFixed(2)}°`;
     }
   });
-  scene.preRender.addEventListener(() => { if (shownSat?.model) placeSatellite(); });
+  scene.preRender.addEventListener(() => {
+    if (shownSat?.model) placeSatellite();
+    if (docked.length || riding) hideDocked();
+    aimMarks(ringMarks); // the camera has its place by now
+    aimMarks(classRings?.marks);
+  });
   orbitalPanel.querySelector("[aria-label]").addEventListener("click", stopRide);
   for (const button of orbitalPanel.querySelectorAll("[data-view]")) button.addEventListener("click", () => cameraMode(button.dataset.view));
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") stopRide(); });
@@ -590,7 +697,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     get swath() { return lastSwath; },
     showOrbit,
     clearOrbit,
-    get selectedModel() { return shownSat?.model ? { kind: shownSat.kind, shown: shownSat.model.show } : null; },
+    get selectedModel() { return shownSat?.model ? { kind: shownSat.kind, file: shownSat.file, shown: shownSat.model.show } : null; },
     showClassRings,
     clearClassRings,
     get classRings() { return classRings && { layerId: classRings.layerId, total: classRings.total, shown: classRings.shown }; },

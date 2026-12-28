@@ -262,6 +262,7 @@ async def orbit_track(client, norad, start=None):
     return {
         "ring": orbit_ring(model, start, period),
         "ring_epoch": start.timestamp(),
+        "ring_seconds": round(period * 60, 3),
         "type": "Feature",
         "geometry": {"type": "MultiLineString", "coordinates": lines},
         "properties": {"title": name, "NORAD ID": norad, "Period (min)": round(period, 1), "start": start.isoformat()},
@@ -289,7 +290,7 @@ def orbit_ring(model, epoch, period_min, steps=360):
         if error:
             continue
         lat, lon, alt = geodetic(position, sidereal)
-        ring.append([round(lon, 4), round(lat, 4), round(alt * 1000)])
+        ring.append([round(lon, 6), round(lat, 6), round(alt * 1000, 1)])  # to a decimetre: the camera can be this close
     # Repeat the first vertex so orbital precession leaves no visible seam.
     if len(ring) == steps and ring:
         ring.append(ring[0].copy())

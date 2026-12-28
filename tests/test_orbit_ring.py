@@ -29,6 +29,14 @@ def test_low_orbit_ring_closes_and_ground_track_does_not():
     assert all(380_000 < point[2] < 460_000 for point in ring)
 
 
+def test_ring_is_fine_enough_to_run_through_the_satellite():
+    model = Satrec.twoline2rv(*ISS, WGS72)
+    ring = orbits.orbit_ring(model, datetime(2026, 12, 9, 12, tzinfo=UTC), 2 * math.pi / model.no_kozai)
+    # Four decimals are 11 metres, which shows beside a satellite seen from two kilometres.
+    assert any(round(point[0], 4) != point[0] for point in ring)
+    assert any(point[2] != round(point[2]) for point in ring)
+
+
 def test_elliptical_ring_keeps_real_heights():
     model = Satrec.twoline2rv(*MOLNIYA, WGS72)
     period = 2 * math.pi / model.no_kozai

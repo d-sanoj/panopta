@@ -11,6 +11,9 @@ const GLASS = "#1b2733", TYRE = "#16181b", PAINT = "#f2f2f2", CHROME = "#9aa3ab"
 const PANEL = "#1f3d7a", GOLD = "#d8a93b", FOIL = "#c9ccd2", BODY = "#e4e6ea", DARK = "#30343a";
 
 const box = (size, at, color, finish = {}) => ({ kind: "box", size, at, color, ...finish });
+/** A shape given as triangles: { positions, normals, indices } (sitemodels.js makes blades and towers this way). */
+export const shape = (mesh, color, finish = {}) => ({ kind: "mesh", ...mesh, color, ...finish });
+export { box, cylinder };
 const cylinder = (radius, length, at, color, axis = "x", sides = 10, finish = {}) => ({ kind: "cyl", radius, length, at, color, axis, sides, ...finish });
 
 function wheels(length, width, radius, axles) {
@@ -89,10 +92,15 @@ const wing = (span, chord, at, color = PANEL) => box([chord, span, 0.06], at, co
 
 /** One model per kind of satellite, about life size (the view enlarges it to a minimum on-screen size). */
 export const SATELLITES = {
-  starlink: [ // a flat chassis with one long array
-    box([2.8, 1.4, 0.25], [0, 0, 0], FOIL, { metal: 0.8, rough: 0.3 }),
-    box([0.3, 0.3, 0.6], [0, 0, 0.42], DARK),
-    wing(8.1, 2.6, [0, 0, 0.9]),
+  starlink: [ // a flat chassis, antenna tiles facing Earth, and one long wing of panels on each side
+    box([4.1, 2.7, 0.22], [0, 0, 0], BODY, { metal: 0.3, rough: 0.45 }),
+    box([3.9, 2.5, 0.06], [0, 0, 0.14], FOIL, { metal: 0.8, rough: 0.3 }),
+    ...[-1.45, -0.48, 0.48, 1.45].flatMap((x) => [-0.62, 0.62].map((y) => box([0.86, 1.1, 0.07], [x, y, -0.14], DARK, { rough: 0.5 }))),
+    ...[1, -1].flatMap((side) => [
+      cylinder(0.08, 1.2, [0, side * 1.9, 0], CHROME, "y", 8, { metal: 0.8, rough: 0.3 }),
+      box([3.9, 12.3, 0.04], [0, side * 8.6, 0], CHROME, { metal: 0.6, rough: 0.4 }),
+      ...Array.from({ length: 12 }, (_, i) => box([3.7, 0.94, 0.07], [0, side * (2.97 + i * 1.024), 0], PANEL, { metal: 0.3, rough: 0.35 })),
+    ]),
   ],
   oneweb: [
     box([1.0, 1.0, 1.2], [0, 0, 0], FOIL, { metal: 0.8, rough: 0.3 }),
@@ -151,7 +159,7 @@ export function satelliteKind(name = "", layerId = "", sizeMeters = null) {
   if (/\bDEB\b|DEBRIS|FRAGMENT|COOLANT|\bDEB\)/.test(n) || layerId === "sat-debris") return "debris";
   if (/STARLINK/.test(n) || layerId === "sat-starlink") return "starlink";
   if (/ONEWEB/.test(n)) return "oneweb";
-  if (/\bISS\b|ZARYA|TIANGONG|\bCSS\b|TIANHE|WENTIAN|MENGTIAN/.test(n) || layerId === "sat-stations") return "station";
+  if (/\bISS\b|ZARYA|SPACE STATION|TIANGONG|\bCSS\b|TIANHE|WENTIAN|MENGTIAN/.test(n) || layerId === "sat-stations") return "station";
   if (/NAVSTAR|\bGPS\b|GALILEO|GSAT0|GLONASS|COSMOS 2[45]\d\d|BEIDOU|\bQZS|IRNSS|NAVIC/.test(n) || layerId === "sat-gnss") return "gnss";
   if (/GOES|NOAA|METEOSAT|\bMSG\b|HIMAWARI|FENGYUN|\bFY-|METOP|ELEKTRO|INSAT-3D|GK-2A|SUOMI|JPSS/.test(n) || layerId === "sat-weather") return "weather";
   if (/SENTINEL|LANDSAT|WORLDVIEW|PLEIADES|SPOT \d|GAOFEN|SKYSAT|CARTOSAT|KOMPSAT|ICEYE|CAPELLA|TERRA\b|AQUA\b/.test(n) || layerId === "sat-imaging") return "imaging";
@@ -209,6 +217,14 @@ function cylinderGeometry({ radius, length, at, axis, sides }, out) {
   }
 }
 
+function meshGeometry({ positions, normals, indices }, out) {
+  const base = out.positions.length / 3;
+  for (const value of positions) out.positions.push(value);
+  for (const value of normals) out.normals.push(value);
+  for (const index of indices) out.indices.push(base + index);
+}
+const GEOMETRY = { box: boxGeometry, cyl: cylinderGeometry, mesh: meshGeometry };
+
 function base64(bytes) {
   let text = "";
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -225,7 +241,7 @@ export function buildMesh(parts) {
   const colors = [];
   for (const part of parts) {
     const before = out.positions.length / 3;
-    (part.kind === "box" ? boxGeometry : cylinderGeometry)(part, out);
+    GEOMETRY[part.kind](part, out);
     const n = parseInt(part.color.slice(1), 16);
     const rgba = [(n >> 16) & 255, (n >> 8) & 255, n & 255, part.color === PAINT ? 255 : 0];
     for (let i = before; i < out.positions.length / 3; i++) colors.push(...rgba);
@@ -238,16 +254,19 @@ export function buildMesh(parts) {
   };
 }
 
-/** A self-contained glTF 2.0 (JSON, buffer inline) of `parts`, one primitive per colour and finish. */
-export function buildGltf(parts) {
+/**
+ * A self-contained glTF 2.0 (JSON, buffer inline) of `parts`, one primitive per colour and finish. `nodes` names
+ * the pieces that move on their own ({ name, translation, scale }); a part says which one it is on (`node`, an index).
+ */
+export function buildGltf(parts, nodes = [{}]) {
   const groups = new Map();
   for (const part of parts) {
-    const key = `${part.color}|${part.metal ?? 0}|${part.rough ?? 0.7}|${part.emissive ?? 0}`;
+    const key = `${part.node ?? 0}|${part.color}|${part.metal ?? 0}|${part.rough ?? 0.7}|${part.emissive ?? 0}`;
     if (!groups.has(key)) groups.set(key, { part, positions: [], normals: [], indices: [] });
     const group = groups.get(key);
-    (part.kind === "box" ? boxGeometry : cylinderGeometry)(part, group);
+    GEOMETRY[part.kind](part, group);
   }
-  const chunks = [], bufferViews = [], accessors = [], materials = [], primitives = [];
+  const chunks = [], bufferViews = [], accessors = [], materials = [], meshes = nodes.map(() => ({ primitives: [] }));
   let offset = 0;
   const view = (typed, target) => {
     const bytes = new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength);
@@ -270,22 +289,22 @@ export function buildGltf(parts) {
       pbrMetallicRoughness: { baseColorFactor: [...colour, 1], metallicFactor: part.metal ?? 0, roughnessFactor: part.rough ?? 0.7 },
       ...(part.emissive ? { emissiveFactor: colour.map((c) => c * part.emissive) } : {}),
     });
-    primitives.push({ attributes: { POSITION: accessors.length - 3, NORMAL: accessors.length - 2 }, indices: accessors.length - 1, material: materials.length - 1 });
+    meshes[part.node ?? 0].primitives.push({ attributes: { POSITION: accessors.length - 3, NORMAL: accessors.length - 2 }, indices: accessors.length - 1, material: materials.length - 1 });
   }
   const buffer = new Uint8Array(offset);
   let at = 0;
   for (const chunk of chunks) { buffer.set(chunk, at); at += chunk.length; }
   return {
     asset: { version: "2.0", generator: "Panopta boxmodels" },
-    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives }],
+    scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes: nodes.map((node, i) => ({ ...node, mesh: i })), meshes,
     materials, accessors, bufferViews,
     buffers: [{ byteLength: buffer.length, uri: `data:application/octet-stream;base64,${base64(buffer)}` }],
   };
 }
 
 const urls = new Map();
-/** A data URL of the glTF for `parts`, made once per name: the URL lets Cesium share it across models. */
-export function modelUrl(name, parts) {
-  if (!urls.has(name)) urls.set(name, `data:model/gltf+json;base64,${base64(new TextEncoder().encode(JSON.stringify(buildGltf(parts))))}`);
+/** A data URL of the glTF for `parts` (or a function that makes them), made once per name: the URL lets Cesium share it. */
+export function modelUrl(name, parts, nodes) {
+  if (!urls.has(name)) urls.set(name, `data:model/gltf+json;base64,${base64(new TextEncoder().encode(JSON.stringify(buildGltf(typeof parts === "function" ? parts() : parts, nodes))))}`);
   return urls.get(name);
 }
