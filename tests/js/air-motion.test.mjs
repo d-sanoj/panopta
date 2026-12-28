@@ -2,7 +2,7 @@
 // agree with the great circle it replaced, cross the date line cleanly, and leave long moves to the sphere.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { easeFrom, fixIsBehind, flownLegs, passedFixes, planeFrom, positionAt, routeLine, trackAt, trailLine, travel } from "../../app/views/static/earth/air.js";
+import { easeFrom, fixIsBehind, flownLegs, joinReports, passedFixes, planeFrom, positionAt, reportedFix, routeLine, trackAt, trailLine, travel } from "../../app/views/static/earth/air.js";
 import { featureDetails, flightArrival } from "../../app/views/static/earth/feature-details.js";
 
 test("recorded flight legs are ordered, join OpenSky's sparse cruise fixes and reject future fixes", () => {
@@ -127,6 +127,10 @@ test("a recent fix ahead of an aircraft whose report has no time is left out unt
   assert.equal(passedFixes(leg, [87.7, 55.19], report({})).length, 2);
   assert.equal(passedFixes(leg, [87.9, 55.19], report({})).length, 3);
   assert.equal(passedFixes(leg, [87.7, 55.19], report({ _at: now })).length, 3); // a dated report is newer: it turned round
+  // Nor is the report itself put after that fix, which would turn the line back. Reports in order all stay.
+  assert.deepEqual(joinReports(leg, [reportedFix(report({}))]), leg);
+  assert.equal(joinReports(leg, [reportedFix(report({ _at: now }))]).length, 4);
+  assert.equal(joinReports(leg.slice(0, 2), [reportedFix(report({}))]).length, 3);
 });
 
 test("a long gap between fixes is filled along the great circle at an even climb", () => {

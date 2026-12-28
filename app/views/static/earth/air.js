@@ -122,6 +122,17 @@ export function passedFixes(leg, here, plane) {
   return n === leg.length ? leg : leg.slice(0, n);
 }
 
+/**
+ * The recorded track with the aircraft's own reports (`reportedFix`) after it. A report without a time is filed under when
+ * it was first seen. Where the track has a recent fix ahead of it, the report is the older of the two and would turn the
+ * line back, so it is left out.
+ */
+export function joinReports(path, reports) {
+  const older = (report) => report[5] < report[0] && path.some((fix) => fix[0] > report[5] && fix[0] <= report[0] &&
+    !fixIsBehind(fix, [report[1], report[2]], report[4]));
+  return [...path, ...reports.filter((report) => !older(report))];
+}
+
 /** Fixes as [lon, lat, height, ...] with points added on the great circle, so that long gaps do not cut into the Earth. */
 export function trailLine(rows, spacing = 20) {
   const out = [];
@@ -168,7 +179,7 @@ export function planeFrom(feature, now = performance.now()) {
   };
 }
 
-const reportedFix = (plane) => [plane.at, plane.lon, plane.lat, plane.alt, plane.track];
+export const reportedFix = (plane) => [plane.at, plane.lon, plane.lat, plane.alt, plane.track, plane.since];
 
 // A new report rarely lies exactly where the aircraft had been moved to. It glides from there to the new course over
 // this long, wherever it is drawn: its symbol, its model and its line all ask here.
@@ -816,7 +827,7 @@ export function createAir(earth, layers, { api, say }) {
     if (!follow) return;
     const now = Date.now() / 1000;
     const here = now3();
-    const legs = follow.track ??= flownLegs([...(follow.path ?? []), ...follow.live], now);
+    const legs = follow.track ??= flownLegs(joinReports(follow.path ?? [], follow.live), now);
     const newest = passedFixes(legs.at(-1) ?? [], here, follow.plane);
     follow.lastTrailFix = newest.at(-1);
     const drawn = [...legs.slice(0, -1), newest].filter((leg) => leg.length > 1);
