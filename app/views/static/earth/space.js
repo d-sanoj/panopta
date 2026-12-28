@@ -177,9 +177,10 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   markAltitude(null);
 
   const spotAt = new Cesium.Cartographic();
-  function at(item, wall, out) {
-    // The satellite whose orbit is drawn stands on that line, not on the simpler path of all the others.
-    if (course && item.norad !== null && item.norad === course.norad && course.path.at(wall, out)) {
+  // The satellite whose orbit is drawn stands on that line, not on the simpler path of all the others.
+  const lineOf = (item) => (course && item.norad !== null && item.norad === course.norad ? course.path : null);
+  function at(item, wall, out, line = lineOf(item)) {
+    if (line?.at(wall, out)) {
       Cesium.Cartographic.fromCartesian(out, undefined, spotAt);
       return { lon: spotAt.longitude / RAD, lat: spotAt.latitude / RAD, alt: spotAt.height, position: out };
     }
