@@ -1125,7 +1125,7 @@ def concise_feature_and_flight_details(base, page, ctx):
     page.route(track, lambda route: route.fulfill(json={"path": [
         [now - 100, 87.58, 55.19, 11850, 90],
         [now - 25, 87.67, 55.19, 11887, 90],
-        [now - 4, 87.82, 55.19, 11887, 90],
+        [now - 4, 87.80, 55.19, 11887, 90],  # newer than the report the flight starts from, so ahead of the aircraft
     ]}))
     try:
         page.goto(base + "/?buildings=0&c=55.19,87.7,13,90,0", wait_until="domcontentloaded")
@@ -1162,9 +1162,15 @@ def concise_feature_and_flight_details(base, page, ctx):
         hud.get_by_text("Registration details", exact=True).click()
         hud.get_by_text("N842PT", exact=True).wait_for()
         page.wait_for_function("""() => {
-          const { Cesium, earth } = window.earth;
-          return earth.viewer.entities.values.some(e => e.polyline?.arcType?.getValue() === Cesium.ArcType.GEODESIC &&
-            e.polyline.positions.getValue()?.length === 2) && !earth.viewer.entities.values.some(e => e.wall);
+          // The line runs east from a fix the aircraft has passed to its tail, never on to the fix ahead of it.
+          const { Cesium, earth } = window.earth, entities = earth.viewer.entities.values;
+          const lon = (at) => Cesium.Math.toDegrees(Cesium.Cartographic.fromCartesian(at).longitude);
+          const here = earth.viewer.trackedEntity?.position.getValue(earth.viewer.clock.currentTime);
+          return Boolean(here) && !entities.some((e) => e.wall) && entities.some((e) => {
+            const line = e.polyline?.positions?.getValue(earth.viewer.clock.currentTime) ?? [];
+            return line.length > 1 && [87.67, 87.80].some((fix) => Math.abs(lon(line[0]) - fix) < 1e-4) &&
+              lon(line[0]) < lon(line.at(-1)) && lon(line.at(-1)) < lon(here) && Cesium.Cartesian3.distance(line.at(-1), here) < 200;
+          });
         }""")
         page.get_by_role("button", name="Leave flight view").click()
     finally:
