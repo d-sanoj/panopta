@@ -70,11 +70,14 @@ jobs:
       - name: The list of controls is up to date
         if: always()
         run: node scripts/controls_report.mjs
+      - name: The layer tables of DATA_SOURCES.md are up to date
+        if: always()
+        run: uv run --locked python scripts/data_sources.py
       - name: What the scripts write is what is committed
         if: always()
         run: |
           git diff --stat --exit-code || {
-            echo "::error::Run scripts/extract_strings.py and scripts/controls_report.mjs, and commit what they change."
+            echo "::error::Run scripts/extract_strings.py, scripts/controls_report.mjs and scripts/data_sources.py, and commit what they change."
             exit 1
           }
 
