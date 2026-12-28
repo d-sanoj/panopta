@@ -5,6 +5,13 @@ with every tool, action and setting the map has. This page says how to connect o
 
 ## Connect one
 
+<table>
+  <tr>
+    <td width="50%"><img src="../assets/connect-through-mcp/copy-prompt.webp" alt="The MCP button with Copy prompt below it" width="100%"><p align="center"><sub>Before: copy the prompt</sub></p></td>
+    <td width="50%"><img src="../assets/connect-through-mcp/connected.webp" alt="The card of a connected app: its steps, what it drew, Fly there and Remove" width="100%"><p align="center"><sub>After: what the app is doing, and what it drew</sub></p></td>
+  </tr>
+</table>
+
 1. On the map, press the yellow **MCP** button beside the search bar, then **Copy prompt**. The prompt has a code in it,
    which works once, within five minutes. The small arrow shows the prompt itself, and the
    round one replaces it with a new one.
