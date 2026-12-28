@@ -2782,6 +2782,180 @@ def ships_become_models_and_an_empty_sea_rests(base, page, ctx):
 
 
 @check
+def places_become_models_and_say_who_made_them(base, page, ctx):
+    # A turbine and a power station near the camera stand there as models, the card shows the model with its maker, and
+    # with the layers off nothing is left on the map.
+    def layer(*features):
+        return {"type": "FeatureCollection", "fetched_at": "2026-12-27T12:00:00Z", "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, 33.90]}, "properties": p} for lon, p in features]}
+    turbines = layer((-116.700, {"title": "Test turbine", "Hub height (m)": 80, "Rotor diameter (m)": 90}))
+    plants = layer((-116.692, {"title": "Test plant", "Fuel": "Nuclear", "Capacity (MW)": 1500}))
+    patterns = {f"**/api/v1/layers/{name}/features*": data for name, data in (("wind-turbines", turbines), ("power-plants", plants))}
+    for pattern, data in patterns.items():
+        page.route(pattern, lambda route, data=data: route.fulfill(json=data))
+    try:
+        page.goto(base + "/?buildings=0&c=33.88,-116.696,13,0,40", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.evaluate("['wind-turbines', 'power-plants'].forEach((id) => window.earth.layers.setLayer(id, true))")
+        page.wait_for_function("window.earth.sites.count === 2 && window.earth.sites.slots.every((slot) => slot.model.ready)", timeout=60000)
+        page.screenshot(path=str(OUT / "site-models.jpg"), type="jpeg", quality=85)
+        page.evaluate("""() => { const E = window.earth, st = E.layers.state('power-plants');
+          E.select({ layer: st.layer, feature: st.features[0], kind: 'feature', key: 'test-plant' }); }""")
+        page.locator(".info-panel summary", has_text="3D model").click()
+        page.wait_for_function("/Tripo AI/.test(document.querySelector('.info-panel .aircraft-hero-credit')?.textContent)", timeout=15000)
+        page.locator(".info-panel .aircraft-hero-status").wait_for(state="hidden", timeout=45000)
+        page.locator(".info-panel").screenshot(path=str(OUT / "site-model-card.png"))
+        page.evaluate("['wind-turbines', 'power-plants'].forEach((id) => window.earth.layers.setLayer(id, false))")
+        page.wait_for_function("window.earth.sites.count === 0", timeout=15000)
+        return "a turbine and a power station became models, the card credits the maker, and both went away"
+    finally:
+        for pattern in patterns:
+            page.unroute(pattern)
+
+
+@check
+def the_mark_goes_along_with_what_it_marks(base, page, ctx):
+    # A selected train is somewhere else after a refresh, between others of the same name. The mark stands on its icon again
+    # in the next frame, close up too, and brings no dot of its own. "Fly here" goes to where the train is now.
+    asked = []
+
+    def trains(route):
+        step = 0.004 * len(asked)
+        asked.append(step)
+        route.fulfill(json={"type": "FeatureCollection", "fetched_at": "2026-12-27T12:00:00Z", "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon + step, 47.5]},
+             "properties": {"title": "Test line 1", "Track (°)": 90, "_vehicle": name}} for name, lon in (("a", 8.500), ("b", 8.504), ("c", 8.508))]})
+    page.route("**/api/v1/layers/rail/features*", trains)
+    gap = """() => { const { ring, layers, earth: { scene }, Cesium: C } = window.earth, icons = layers.iconsOf('rail');
+      const at = (b) => C.SceneTransforms.worldToWindowCoordinates(scene, b._clampedPosition ?? b.position);
+      for (let i = 0; i < icons.length; i++) if (icons.get(i).id.feature.properties._vehicle === 'b') {
+        const a = at(icons.get(i)), b = at(ring.billboard); return a && b && ring.billboard.show ? Math.hypot(a.x - b.x, a.y - b.y) : null; }
+      return null; }"""
+    try:
+        page.goto(base + "/?buildings=0&c=47.497,8.512,14,0,40", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.evaluate("window.earth.layers.setLayer('rail', true)")
+        page.wait_for_function("window.earth.layers.iconsOf('rail')?.length === 3", timeout=30000)
+        page.evaluate("""() => { const E = window.earth, st = E.layers.state('rail');
+          E.select({ layer: st.layer, feature: st.features[1], kind: 'feature', key: 'b' }); }""")
+        for _ in range(2):
+            before = len(asked)
+            page.evaluate("() => { const { layers } = window.earth; void layers.refresh('rail'); }")
+            page.wait_for_function("(n) => window.earth.layers.state('rail').features[0].geometry.coordinates[0] > 8.4999 + 0.004 * n", arg=before, timeout=15000)
+            page.wait_for_function(f"() => {{ window.earth.earth.scene.requestRender(); const gap = ({gap})(); return gap !== null && gap < 2; }}", timeout=15000)
+            assert page.evaluate("() => window.earth.ring.alone") is False, "the mark brought a dot of its own"
+        page.screenshot(path=str(OUT / "mark-follows.png"))
+        assert page.evaluate("() => { const { ring, layers } = window.earth; return ring.feature === layers.state('rail').features[1]; }"), "the mark holds an old report"
+        return "after two refreshes the mark stood on the same train, between two others of its name"
+    finally:
+        page.unroute("**/api/v1/layers/rail/features*")
+
+
+@check
+def the_orbit_runs_through_the_ridden_satellite(base, page, ctx):
+    # Riding along: the line of the orbit goes through the satellite in every frame, others nearby move evenly past
+    # it instead of jumping a few times a second, and what is docked to it has no icon of its own on top of the model.
+    import math
+    period, start, tilt = 5560.0, time.time(), math.radians(51.6)
+
+    def where(seconds, ahead=0.0):  # over an Earth that stands still at `start`; heights are roughly above the ellipsoid
+        angle = 2 * math.pi * seconds / period + ahead
+        lat = math.degrees(math.asin(math.sin(tilt) * math.sin(angle)))
+        return [round(math.degrees(math.atan2(math.cos(tilt) * math.sin(angle), math.cos(angle))), 6), round(lat, 6), 420000.0]
+
+    def satellite(name, norad, ahead):
+        now, later = where(0, ahead), where(60, ahead)
+        return {"type": "Feature", "geometry": {"type": "Point", "coordinates": now[:2]}, "properties": {
+            "title": name, "NORAD ID": norad, "Altitude (km)": 420, "_time": start, "_next_seconds": 60,
+            "_next_lon": later[0] - 0.25, "_next_lat": later[1], "_next_alt_km": 420}}
+    layer, orbit = "**/api/v1/layers/sat-stations/features*", "**/api/v1/satellites/90001/orbit*"
+    page.route(layer, lambda route: route.fulfill(json={"type": "FeatureCollection", "fetched_at": "2026-12-27T12:00:00Z", "features": [
+        satellite("Test station", 90001, 0), satellite("Test module", 90002, 0.00001), satellite("Test neighbour", 90003, 0.02)]}))
+    page.route(orbit, lambda route: route.fulfill(json={
+        "ring": [where(period * (i / 360 - 0.5)) for i in range(361)], "ring_epoch": start, "ring_seconds": period}))
+    try:
+        page.goto(base + "/?buildings=0&layers=sat-stations", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        page.wait_for_function("window.earth.layers.features('sat-stations').length === 3", timeout=30000)
+        page.evaluate("""() => { const { layers, select, space } = window.earth, st = layers.state('sat-stations');
+          select({ layer: st.layer, feature: st.features[0], kind: 'satellite', key: '90001' }); space.ride(st.features[0]); }""")
+        page.wait_for_function("window.earth.space.selectedModel?.shown", timeout=60000)
+        page.wait_for_timeout(2500)  # the blend from the icon's simpler path to the exact one
+        seen = page.evaluate("""() => new Promise((resolve) => {
+          const { Cesium: C, earth: { scene }, space, layers } = window.earth, off = [], steps = [];
+          const features = layers.features('sat-stations'), icons = layers.iconsOf('sat-stations');
+          const icon = (name) => { for (let i = 0; i < icons.length; i++) if (icons.get(i).id.feature.properties.title === name) return icons.get(i); };
+          let was = null;
+          const stop = scene.postRender.addEventListener(() => {
+            const at = space.positionOf(features[0]);
+            for (let i = 0; i < scene.primitives.length; i++) {
+              const lines = scene.primitives.get(i);
+              if (lines instanceof C.PolylineCollection && lines.length === 1 && lines.get(0).positions.length > 300)
+                off.push(Math.min(...lines.get(0).positions.map((p) => C.Cartesian3.distance(p, at))));
+            }
+            const apart = C.Cartesian3.distance(icon('Test neighbour').position, at);
+            if (was !== null) steps.push(Math.abs(apart - was));
+            was = apart;
+            if (steps.length === 24) { stop(); resolve({ off, steps, module: icon('Test module').show, neighbour: icon('Test neighbour').show }); }
+          });
+          setTimeout(() => { stop(); resolve({ off, steps }); }, 60000);
+        })""")
+        page.screenshot(path=str(OUT / "ride-on-the-line.png"))
+        assert len(seen["steps"]) == 24 and len(seen["off"]) >= 24, seen
+        assert max(seen["off"]) < 1, f"the line passes the satellite at {max(seen['off']):.0f} m"
+        # Both fly the same way, so the distance between them hardly changes. An icon that waits for its turn is 690 m behind.
+        assert max(seen["steps"]) < 60, f"the neighbour jumped {max(seen['steps']):.0f} m"
+        assert seen["module"] is False and seen["neighbour"] is True, seen
+        return f"line within {max(seen['off']):.2f} m of the satellite, neighbour steady to {max(seen['steps']):.1f} m, docked module hidden"
+    finally:
+        page.unroute(layer)
+        page.unroute(orbit)
+
+
+@check
+def refresh_data_blocks_the_page_until_it_is_over(base, page, ctx):
+    # The pill beside MCP opens a box at the side that shows each source. Nothing behind it can be used and Escape does not
+    # close it while it runs; Cancel stops it. The × that cleans the map is among the map controls. No source is really asked.
+    looks, names = [], ["airports", "cities", "transit"]
+
+    def run(route, request):
+        looks.append(request.method)
+        stopped = request.method == "DELETE"
+        done = len([one for one in looks if one == "GET"])
+        steps = [{"name": name, "title": name, "state": "updated" if at < done else "kept" if stopped else "now" if at == done else "waiting"}
+                 for at, name in enumerate(names)]
+        over = stopped or done >= len(names)
+        route.fulfill(json={"state": "cancelled" if stopped else "done" if over else "running", "busy": not over, "steps": steps})
+    page.route("**/api/v1/data/refresh/run", run)
+    try:
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        assert page.locator(".nav-controls .clear-button").is_visible() and not page.locator(".topbar .clear-button").count()
+        box, pill = page.locator(".refresh-box"), page.locator(".refresh-button")
+        pill.click()
+        box.wait_for(timeout=5000)
+        behind = page.evaluate("""() => { const at = document.querySelector('.mcp button').getBoundingClientRect();
+          return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.closest('.mcp') === null; }""")
+        assert behind, "the page behind the box can still be clicked"
+        page.keyboard.press("Escape")
+        assert box.is_visible(), "Escape closed the box in the middle of a run"
+        page.screenshot(path=str(OUT / "refresh-data.png"))
+        page.locator(".refresh-box", has_text="All data is up to date").wait_for(timeout=20000)
+        page.locator('[data-control="data.refresh-close"]').click()
+        assert not box.is_visible()
+        looks.clear()
+        pill.click()
+        page.locator('[data-control="data.refresh-stop"]').click()
+        page.locator(".refresh-box", has_text="Stopped").wait_for(timeout=10000)
+        assert "DELETE" in looks, looks
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => !document.querySelector('.refresh-box').open", timeout=5000)
+    finally:
+        page.unroute("**/api/v1/data/refresh/run")
+    return "the box follows each source, holds the page until it is over, and Cancel stops it"
+
+
+@check
 def still_water_and_no_trees(base, page, ctx):
     # Trees and moving water were removed: the ocean must not keep the renderer busy, and nothing may ask
     # for canopy tiles or the old water mask.
@@ -3227,9 +3401,11 @@ def satellite_model_on_ride(base, page, ctx):
     }""")
     assert page.evaluate("() => window.earth.space.selectedModel") is None
     page.get_by_role("button", name="Ride along", exact=True).click()
-    page.wait_for_function("() => window.earth.space.selectedModel?.shown", timeout=15000)
+    page.wait_for_function("() => window.earth.space.selectedModel?.shown", timeout=45000)
     model = page.evaluate("() => window.earth.space.selectedModel")
     assert model["kind"] == "station", model
+    if "ISS" in page.evaluate("() => document.querySelector('.info-panel h2')?.textContent ?? ''"):
+        assert model["file"] == "iss", model
     page.wait_for_timeout(1200)
     page.screenshot(path=str(OUT / "satellite-model.jpg"), type="jpeg", quality=75)
     page.evaluate("() => window.earth.space.stopRide()")
@@ -5032,8 +5208,8 @@ def the_mcp_pill_drops_copy_and_refresh(base, page, ctx):
     page.locator("#splash").wait_for(state="detached", timeout=40000)
     pill, panel, copy = page.locator("#connect-button"), page.locator("#connect"), page.locator('[data-control="connect.copy"]')
     box = "(one) => { const box = document.querySelector(one).getBoundingClientRect(); return [box.left, box.right, box.top, box.bottom]; }"
-    bar = [page.evaluate(box, one) for one in ("#search", ".mcp", ".clear", ".statusbar")]
-    assert all(6 <= right[0] - left[1] <= 10 for left, right in zip(bar, bar[1:])) and bar[0][2:] == bar[1][2:], f"MCP and Clean map are not pills of their own beside the search: {bar}"
+    bar = [page.evaluate(box, one) for one in ("#search", ".mcp", ".refresh", ".statusbar")]
+    assert all(6 <= right[0] - left[1] <= 10 for left, right in zip(bar, bar[1:])) and bar[0][2:] == bar[1][2:], f"MCP and Refresh data are not pills of their own beside the search: {bar}"
     assert "MCP" in pill.inner_text() and bar[1][1] - bar[1][0] > 1.5 * (bar[1][3] - bar[1][2]), bar[1]
     pill.click()
     page.wait_for_function("() => window.earth.connect.state === 'ready'")
@@ -6094,16 +6270,16 @@ def far_layers_say_where_they_are(base, page, ctx):
     marks = [{"name": "Lisbon, Portugal", "lat": 38.72, "lon": -9.14, "count": 15}, {"name": "Rabat, Morocco", "lat": 34.02, "lon": -6.84, "count": 1},
              {"name": "Tokyo, Japan", "lat": 35.69, "lon": 139.69, "count": 4}]
     picture = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
-    page.route("**/api/v1/layers/bikeshare/overview", lambda route: route.fulfill(json={"area": None, "spots": marks, "own": True}))
-    page.route("**/api/v1/layers/bikeshare/features*", lambda route: route.fulfill(json={"type": "FeatureCollection", "features": [
-        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-9.14, 38.72]}, "properties": {"title": "Test dock"}}]}))
+    page.route("**/api/v1/layers/wikipedia/overview", lambda route: route.fulfill(json={"area": None, "spots": marks, "own": True}))
+    page.route("**/api/v1/layers/wikipedia/features*", lambda route: route.fulfill(json={"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-9.14, 38.72]}, "properties": {"title": "Test article"}}]}))
     page.route("**/gis.arkansas.gov/**", lambda route: route.fulfill(body=picture, content_type="image/png", headers={"access-control-allow-origin": "*"}))
     page.route("**/ogc.bgs.ac.uk/**", lambda route: route.fulfill(status=500, body="Site maintenance"))
     try:
         page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
         fly_and_settle(page, -20, 36, 1.3e7, pitch=-1.57)
-        page.evaluate("window.earth.layers.setLayer('bikeshare', true)")
+        page.evaluate("window.earth.layers.setLayer('wikipedia', true)")
         lisbon = page.locator(".globe-label.is-spot.is-on", has_text="Lisbon, Portugal · 15")
         lisbon.wait_for()
         assert page.locator(".globe-label.is-spot.is-on").count() == 2, "a place on the far side of the globe is named"
@@ -6111,9 +6287,9 @@ def far_layers_say_where_they_are(base, page, ctx):
         box = lisbon.bounding_box()
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         page.wait_for_function("""() => { const { earth, layers } = window.earth, at = earth.center();
-            return Math.abs(at.lat - 38.72) < 0.1 && Math.abs(at.lon + 9.14) < 0.1 && layers.state('bikeshare').count === 1; }""")
+            return Math.abs(at.lat - 38.72) < 0.1 && Math.abs(at.lon + 9.14) < 0.1 && layers.state('wikipedia').count === 1; }""")
         assert page.locator(".globe-label.is-spot").count() == 0, "marks stay on after the layer has loaded"
-        page.evaluate("window.earth.layers.setLayer('bikeshare', false); window.earth.earth.viewer.camera.cancelFlight()")
+        page.evaluate("window.earth.layers.setLayer('wikipedia', false); window.earth.earth.viewer.camera.cancelFlight()")
 
         fly_and_settle(page, -40, 40, 1.2e7, pitch=-1.57)
         page.evaluate("window.earth.layers.setLayers(['library-ar-statewide-imagery', 'british-bedrock'], true)")
@@ -6127,9 +6303,51 @@ def far_layers_say_where_they_are(base, page, ctx):
             return Math.abs(at.lat - 34.75) < 1 && Math.abs(at.lon + 92.2) < 1; }""")
         page.wait_for_function("!window.earth.layers.away('library-ar-statewide-imagery')")
     finally:
-        for pattern in ("**/api/v1/layers/bikeshare/overview", "**/api/v1/layers/bikeshare/features*", "**/gis.arkansas.gov/**", "**/ogc.bgs.ac.uk/**"):
+        for pattern in ("**/api/v1/layers/wikipedia/overview", "**/api/v1/layers/wikipedia/features*", "**/gis.arkansas.gov/**", "**/ogc.bgs.ac.uk/**"):
             page.unroute(pattern)
     return "far layers mark their places, a name or Show me flies there, state photos show from space, and a dead source is named"
+
+
+@check
+def far_clusters_split_and_become_the_layer(base, page, ctx):
+    # A layer read only near the view is drawn from space as clusters of its real positions. They split on the way in,
+    # and the layer's own things take their place without the number of things changing.
+    here = [(47 + 0.05 * (i % 6), 9 + 0.05 * (i // 6)) for i in range(30)]
+    far = [(40 + i, -100 + i) for i in range(10)]
+    flat = [round(value * 10000) for place in here + far for value in place]
+    page.route("**/api/v1/layers/gliders/positions", lambda route: route.fulfill(json={
+        "scale": 10000, "fresh": 600, "km": 250, "box": None, "visible": 0, "at": flat}))
+    page.route("**/api/v1/layers/gliders/features*", lambda route: route.fulfill(json={"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": {"title": f"Glider {i}", "Track (°)": 90}}
+        for i, (lat, lon) in enumerate(here)]}))
+    state = """() => { const st = window.earth.layers.state('gliders'), agg = st.far?.agg;
+        return { status: st.status, loaded: st.features?.length ?? 0, things: agg?.points.length, drawn: agg?.shown.length, icons: agg?.icons.length }; }"""
+    try:
+        page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=30000)
+        fly_and_settle(page, 9, 47, 6e6, pitch=-1.57)
+        page.evaluate("window.earth.layers.setLayer('gliders', true)")
+        page.wait_for_function("window.earth.layers.state('gliders').far?.agg?.shown.length > 0")
+        above = page.evaluate(state)
+        assert above["status"] == "zoom" and above["things"] == 40 and above["loaded"] == 0, above
+        assert page.locator(".globe-label.is-spot").count() == 0, "place signs are drawn beside the clusters"
+        page.screenshot(path=str(OUT / "far-clusters.jpg"), type="jpeg", quality=85)
+        page.evaluate("""() => { const { layers } = window.earth, item = layers.state('gliders').far.agg.shown[0];
+            layers.zoomToCluster(item.billboard.id); }""")
+        page.wait_for_function("window.earth.layers.state('gliders').features?.length === 30", timeout=20000)
+        page.wait_for_function("window.earth.layers.state('gliders').far.agg.icons.length > 1")
+        near = page.evaluate(state)
+        assert near["status"] == "ok" and near["things"] == 40 and near["drawn"] > 1, near
+        page.screenshot(path=str(OUT / "far-clusters-near.jpg"), type="jpeg", quality=85)
+        fly_and_settle(page, 9, 47, 6e6, pitch=-1.57)
+        page.wait_for_function("window.earth.layers.state('gliders').status === 'zoom'")
+        assert page.evaluate(state)["things"] == 40
+        page.evaluate("window.earth.layers.setLayer('gliders', false)")
+        assert page.evaluate("window.earth.layers.state('gliders').far") is None
+    finally:
+        page.unroute("**/api/v1/layers/gliders/positions")
+        page.unroute("**/api/v1/layers/gliders/features*")
+    return f"{above['drawn']} clusters from space, {near['drawn']} marks near the ground, 40 things throughout"
 
 
 # The checks that run on every push (.github/workflows/ci.yml): the ones that lean on this server and its own data, not on
@@ -6140,7 +6358,7 @@ selection_ring_stays_on_symbol camera_projection shared_annotation_board map_lib
 added_transit_providers view_context analysis_workflows google_street_view_setup share_current_view
 aircraft_card_cockpit place_names_and_marks concise_feature_and_flight_details cockpit_instruments
 bridge_and_orbital_views king_county_cameras map_feature_brackets transit_vehicle_trail procedural_residential_roofs
-building_street_address fleet_models smart_layers geo_import landmark_roofs procedural_city_detail
+building_street_address fleet_models places_become_models_and_say_who_made_them the_mark_goes_along_with_what_it_marks the_orbit_runs_through_the_ridden_satellite refresh_data_blocks_the_page_until_it_is_over smart_layers geo_import landmark_roofs procedural_city_detail
 boxes_hold_what_is_in_them every_control_is_named satellite_swath iss_telemetry languages military_context
 sea_marks_and_pistes browser_sdr matching_glass_toolbars street_view imagery_compare traffic_vehicle_models
 buildings_stand_in_for_a_failed_model spain_dgt_cameras ais_replay seafloor_3d google_3d_tiles_budget boot_sequence
@@ -6157,7 +6375,7 @@ a_full_layer_comes_back_and_interruptions_are_told wrong_requests_are_refused_in
 satellites_mean_every_satellite every_visit_starts_with_nothing_on show_on_map_shows_only_what_was_asked
 sidebar_has_every_control far_side_stays_hidden sidebar_row_shortcuts sidebar_group_toggles
 measurement_averages_and_vehicle_counts bubbles_are_round_and_clusters_match
-bubbles_keep_their_size_when_the_globe_turns far_layers_say_where_they_are
+bubbles_keep_their_size_when_the_globe_turns far_layers_say_where_they_are far_clusters_split_and_become_the_layer
 """.split()
 
 

@@ -40,6 +40,11 @@ current parity status.
 - Overture buildings (keyless PMTiles reader, disk cache) where OSM is thin; procedural aircraft
   (9 kinds) and ship (7 kinds) glTF models chosen from ICAO type, ADS-B category and AIS ship type;
   ships near the camera become models at the sea surface (`fleet.js`).
+- Satellites get their own spacecraft's model where one is published, else one of their kind (`spacecraft.js`). Wind turbines,
+  power stations, dams, data centres, buoys, gliders, floats, icebergs, wrecks, balloons and waiting rockets become models near
+  the camera (`sitemodels.js`, on the pool of `fleet.js`). `model-card.js` shows the same model in the info card. Files are in
+  `static/models/space/` and `sites/`, in metres, nose along +X and top along +Y, with their credits inside; after adding one,
+  run `scripts/model_credits.py`.
 - `robust.js`: device budget (tile caches and model counts by memory/cores), retrying imagery and terrain
   requests, and a frame-rate monitor that steps detail down and back up.
 - Eight interface languages with a picker (`i18n.js`, `i18n/*.json`), right-to-left Arabic.
@@ -172,7 +177,9 @@ Where the code is:
 | `feeds/noncommercial.py` | Personal-use layers: bird song (BirdWeather), internet censorship (OONI), magnetic observatories (INTERMAGNET), neutron monitors (NMDB), hydrothermal vents (InterRidge, bundled), weather stations (Meteostat), whale-listening buoys (WHOI via MARACOOS), food insecurity (FEWS NET), gravitational-wave alerts (GraceDB). |
 | `catalog.py` (end of file) | Registration, the `switch()` helper for opt-in sources, `wms_3857()` for WMS servers that need a Web Mercator bbox, four tile layers (coral bleaching, Africa water and crops, Roman empire) and the "Not built:" references. |
 | `earth/heights.js` | Draws what sits above the ground: meteor streaks at their height and wind turbine masts with a rotor ring. |
-| `services/overviews.py` | What a layer shows from far away: named places (the source's own list, else well-known cities) and the outline of the area it covers. `GET /layers/{id}/overview`. |
+| `services/positions.py` | Every position of the 15 layers that load only near the view but whose list of places is known (`clusters` in the catalog). `GET /layers/{id}/positions`, with how far the layer's own answer reaches, so nothing is drawn twice. |
+| `earth/farpoints.js` | Those positions as points, and which of them the loaded layer replaces. `layers.js` draws them as clusters (`st.far`): `clusters="all"` stays clusters near the ground too, `"beside"` is then drawn in the layer's own way. |
+| `services/overviews.py` | What any other such layer shows from far away: named places (its own, else well-known cities) and the outline of the area it covers. `GET /layers/{id}/overview`. |
 | `earth/whereabouts.js` | Draws those marks and outlines, flies to them, and tells the layer list when a layer is out of view ("Show me"). |
 | `earth/photo-tiles.js` | Aerial photo tiles: kept in the browser (5,000 pictures, 60 days), ready-made USGS pictures while a slow US service draws, and the watch that names a source that is down. |
 | `earth/layermodel.js` | Pure functions the renderers share: imagery bands, tile URL templates, redraw signatures, the icon grid. |
@@ -222,8 +229,18 @@ Traps found this round:
   `busy.js` curls the corner mark while something loads, and lets it finish its round). The curling one has no
   filter, which browsers draw in coarse pixels: `scripts/build_loading_logo.py` turns the drawing `scripts/panopta-curl.svg`
   into one plain outline for each frame. Run that again after changing the drawing.
+- **Things that move** share one frame time (`motion.js`). Near the camera, satellites (`space.js`) and aircraft (`air.js`)
+  are placed in every frame, the rest a few times a second; the drawing rate follows how fast the nearest crosses the screen.
+  A selected satellite and its line both come from `orbit-path.js` (six-point curve through the server's samples), so the
+  line runs through it; a new stretch is fetched before the samples end. A new aircraft report is eased in (`easeFrom`),
+  and the flown line always ends at the aircraft. After a refresh the ring finds its thing again with `same-thing.js`.
 - **Bundled data refresh** (`app/services/refresh/`, status at `GET /api/v1/data/refresh`): cities, airports,
   landmarks, cameras, transit feeds and the map library's provider checks are rebuilt into `.cache/data`.
+  **Refresh data**, the pill beside MCP (`refresh.js`, `services/refresh/manual.py`), runs it at once in the same kind of
+  child process, after refreshing the layers on the map. A modal box shows each source and holds the page until it is over
+  or cancelled. A source read lately (a thirtieth of its interval) is not asked again. **Clean map** is the × in the map controls.
+  **Named landmarks** are refreshed weekly by what changed (`named_landmarks` in `refresh/places.py`): the places edited
+  since `meta.through`, plus every current id so that deleted ones go. Every 180 days the whole list is read, in bands.
 - **New map layers:** rail (OpenStreetMap, BTS, OpenRailwayMap styles), airfields and runways, bus and ferry
   routes, FAA airspace, pipelines, cables, official boundaries, Waymarked Trails, CyclOSM, OpenTopoMap and the
   World Bank shipping density map (`feeds/ways.py`, `feeds/gtfs_routes.py`, drawn by `ways.js`).

@@ -1,6 +1,10 @@
 """Opens every box of the app (panels, cards, bars) and measures it: nothing sticks out or is cut off, the box is inside
 the window and clear of the rows at the top and bottom, and its × is in its top right corner, also after scrolling."""
 
+import contextlib
+
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
 MEASURE = r"""([name, selector]) => {
   const box = [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
   if (!box) return [`${name}: did not open`];
@@ -66,6 +70,7 @@ MEASURE = r"""([name, selector]) => {
 }"""
 
 # A box slides in as it opens, on a slow computer long after it was asked to. It is measured where it comes to rest.
+SHOWN = """(selector) => [...document.querySelectorAll(selector)].some((node) => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')"""
 ARRIVED = """(selector) => [...document.querySelectorAll(selector)].every((box) => [...box.getAnimations({ subtree: true }), ...(box.parentElement?.getAnimations() ?? [])]
   .every((one) => one.playState !== 'running' || one.effect.getComputedTiming().endTime === Infinity))"""
 
@@ -107,6 +112,8 @@ def faults(page, width, height, look=None):
 
     def measure(name, selector):
         page.wait_for_timeout(350)
+        with contextlib.suppress(PlaywrightTimeout):  # a pin gets its place with the next drawn frame, late without a graphics card
+            page.wait_for_function(SHOWN, arg=selector, timeout=10000)
         page.wait_for_function(ARRIVED, arg=selector, timeout=5000)
         found.extend(page.evaluate(MEASURE, [name, selector]))
         if look:
