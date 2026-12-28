@@ -2867,6 +2867,7 @@ def the_mark_goes_along_with_what_it_marks(base, page, ctx):
 def the_orbit_runs_through_the_ridden_satellite(base, page, ctx):
     # Riding along: the line of the orbit goes through the satellite in every frame, others nearby move evenly past
     # it instead of jumping a few times a second, and what is docked to it has no icon of its own on top of the model.
+    # New data halfway changes none of that.
     import math
     period, start, tilt = 5560.0, time.time(), math.radians(51.6)
 
@@ -2895,11 +2896,14 @@ def the_orbit_runs_through_the_ridden_satellite(base, page, ctx):
         page.wait_for_timeout(2500)  # the blend from the icon's simpler path to the exact one
         seen = page.evaluate("""() => new Promise((resolve) => {
           const { Cesium: C, earth: { scene }, space, layers } = window.earth, off = [], steps = [];
-          const features = layers.features('sat-stations'), icons = layers.iconsOf('sat-stations');
-          const icon = (name) => { for (let i = 0; i < icons.length; i++) if (icons.get(i).id.feature.properties.title === name) return icons.get(i); };
-          let was = null;
+          const icon = (name) => { // looked up each time: a refresh makes new icons
+            const icons = layers.iconsOf('sat-stations');
+            for (let i = 0; i < icons.length; i++) if (icons.get(i).id.feature.properties.title === name) return icons.get(i);
+          };
+          let was = null, renewed = null;
           const stop = scene.postRender.addEventListener(() => {
-            const at = space.positionOf(features[0]);
+            if (steps.length === 12) layers.refresh('sat-stations').then(() => { renewed = steps.length; });
+            const at = space.positionOf(layers.features('sat-stations')[0]);
             for (let i = 0; i < scene.primitives.length; i++) {
               const lines = scene.primitives.get(i);
               if (lines instanceof C.PolylineCollection && lines.length === 1 && lines.get(0).positions.length > 300)
@@ -2908,12 +2912,12 @@ def the_orbit_runs_through_the_ridden_satellite(base, page, ctx):
             const apart = C.Cartesian3.distance(icon('Test neighbour').position, at);
             if (was !== null) steps.push(Math.abs(apart - was));
             was = apart;
-            if (steps.length === 24) { stop(); resolve({ off, steps, module: icon('Test module').show, neighbour: icon('Test neighbour').show }); }
+            if (renewed !== null && steps.length >= renewed + 12) { stop(); resolve({ off, steps, module: icon('Test module').show, neighbour: icon('Test neighbour').show }); }
           });
           setTimeout(() => { stop(); resolve({ off, steps }); }, 60000);
         })""")
         page.screenshot(path=str(OUT / "ride-on-the-line.png"))
-        assert len(seen["steps"]) == 24 and len(seen["off"]) >= 24, seen
+        assert len(seen["steps"]) >= 24 and len(seen["off"]) >= 24, seen
         assert max(seen["off"]) < 1, f"the line passes the satellite at {max(seen['off']):.0f} m"
         # Both fly the same way, so the distance between them hardly changes. An icon that waits for its turn is 690 m behind.
         assert max(seen["steps"]) < 60, f"the neighbour jumped {max(seen['steps']):.0f} m"
