@@ -1,7 +1,7 @@
 """Builders for the place lists: airports, cities, named landmarks and the designed-landmark catalog.
 
 The airport rules and the city query's filters (settlement classes, groupings, former places, dissolved units) are
-adapted from an MIT-licensed reference project; see THIRD_PARTY_NOTICES.md. Cities are read through QLever rather
+adapted from MIT-licensed work; see THIRD_PARTY_NOTICES.md. Cities are read through QLever rather
 than the Wikidata Query Service: it has no 60-second limit, so the whole population range is one query instead of
 dozens of bands. Named landmarks are merged: a refresh asks only for the places edited since the last one.
 """
