@@ -83,3 +83,15 @@ def test_workflows_name_only_checks_that_exist():
     checks = re.findall(r"^@check\ndef (\w+)", smoke, re.M)
     core = re.search(r'^CORE = """(.*?)"""', smoke, re.S | re.M)[1].split()
     assert len(checks) == len(set(checks)) and len(core) == len(set(core)) and set(core) <= set(checks)
+
+
+def test_a_slow_computer_does_not_fail_the_browser_checks_but_a_page_that_never_draws_does():
+    source = (ROOT / "scripts/smoke.py").read_text()
+    rule = re.search(r"^def broken\(results\):.*?(?=^def )", source, re.S | re.M)[0]
+    most = int(re.search(r"^SLOW_AT_MOST = (\d+)", source, re.M)[1])
+    space = {"SLOW_AT_MOST": most}
+    exec(rule, space)  # noqa: S102 - our own function, read without Playwright
+    slow, fine, wrong = ("a", None, "", 1.0), ("b", True, "", 1.0), ("c", False, "", 1.0)
+    assert not space["broken"]([fine, *[slow] * most])
+    assert space["broken"]([fine, *[slow] * (most + 1)])
+    assert space["broken"]([fine, wrong])

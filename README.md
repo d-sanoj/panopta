@@ -425,7 +425,7 @@ node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'        # browser
 uv run --with playwright==1.58.0 python scripts/smoke.py --only wind   # one check in a real browser
 ```
 
-GitHub runs the tests, 81 browser checks, a real MCP client, the Docker image, code scanning and a library audit on every push.
+GitHub runs the tests, 76 browser checks, a real MCP client, the Docker image, code scanning and a library audit on every push.
 
 ## Documentation
 
