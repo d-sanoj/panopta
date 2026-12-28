@@ -59,7 +59,7 @@ def test_every_bundled_library_is_audited_and_credited():
 def test_every_setting_is_explained():
     used = {name for path in (ROOT / "app").rglob("*.py")
             for name in re.findall(r'(?:environ(?:\.get)?[\[(]|getenv\()\s*"([A-Z][A-Z0-9_]+)"', path.read_text(encoding="utf-8"))}
-    explained = "".join((ROOT / name).read_text(encoding="utf-8") for name in (".env.example", "docs/CONNECT-THROUGH-MCP.md", "docs/HANDOFF.md"))
+    explained = "".join((ROOT / name).read_text(encoding="utf-8") for name in (".env.example", "docs/CONNECT-THROUGH-MCP.md", "docs/ARCHITECTURE.md"))
     assert len(used) > 30 and not [name for name in sorted(used) if name not in explained]
 
 
