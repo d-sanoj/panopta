@@ -9,7 +9,7 @@ import h3
 import httpx
 import pytest
 
-from app.services.feeds import world
+from app.services.feeds import rail, world
 from app.services.feeds.http import FeedError
 from feedkit import answer, by_title, run, valid
 
@@ -113,7 +113,7 @@ async def test_rail_operators(feed, monkeypatch):
                      "origName": "Washington", "destName": "Chicago", "velocity": 55.3, "heading": "NW"},
                     {"trainState": "Completed", "lat": 1, "lon": 1}]}
     finland = [{"trainNumber": 9, "location": {"coordinates": [24.9, 60.2]}, "speed": 80}]
-    (features, note), _ = await run(world.rail, feed, routes=[
+    (features, note), _ = await run(rail.rail, feed, routes=[
         ("GET", r"amtraker\.com", answer(amtrak)), ("GET", r"rata\.digitraffic\.fi", answer(finland)),
         ("GET", r"irishrail\.ie", answer(IRISH))])
     titles = by_title(valid(features, 4))
@@ -123,7 +123,7 @@ async def test_rail_operators(feed, monkeypatch):
     for name in ("norway_trains",):
         monkeypatch.setattr(extra, name, broken)
     with pytest.raises(FeedError, match="No rail operator"):
-        await run(world.rail, feed, routes=[("GET", r".*", answer("x", 500))])
+        await run(rail.rail, feed, routes=[("GET", r".*", answer("x", 500))])
 
 
 def test_distance_km():

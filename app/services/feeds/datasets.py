@@ -14,6 +14,7 @@ import math
 import os
 from datetime import UTC, datetime
 
+from app.services.feeds.geo import finite
 from app.services.feeds.http import FeedError
 
 EARTH_RADIUS_KM = 6371.0088
@@ -214,3 +215,17 @@ class Budget:
             return False
         self.stamps.append(now)
         return True
+
+
+def summarize_series(title, unit, rows):
+    series = []
+    for stamp, raw in rows:
+        when, value = parse_time(stamp), finite(raw)
+        if when and value is not None and value != -999 and abs(value) < 1e8:
+            series.append([iso(when), value])
+    if not series:
+        return {"title": title, "unit": unit, "points": []}
+    series.sort()
+    if len(series) > 180:
+        series = [series[round(i * (len(series) - 1) / 179)] for i in range(180)]
+    return {"title": title, "unit": unit, "points": series}

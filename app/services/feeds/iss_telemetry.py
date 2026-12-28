@@ -14,12 +14,15 @@ Follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md): the items, the update 
 and the signal and retry rules."""
 
 import asyncio
+import logging
 import os
 import urllib.parse
 from datetime import UTC, datetime
 from time import time
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 FEED = "https://push.lightstreamer.com/lightstreamer"
 PROTOCOL = "TLCP-2.4.0"
@@ -245,7 +248,8 @@ class Relay:
                     if await self._session(client) == "idle":
                         break
             except (httpx.HTTPError, ConnectionError, OSError) as error:
-                self.error = str(error)[:120] or type(error).__name__
+                logger.info("ISS telemetry: %s", error)
+                self.error = "the connection was lost" if isinstance(error, ConnectionError) else "no connection"
                 self._reset()
                 self.retry_at = time() + RETRY_LADDER[min(self.failures, len(RETRY_LADDER) - 1)]
                 self.failures += 1

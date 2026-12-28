@@ -10,8 +10,9 @@ from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
-from app.services.feeds.datasets import iso, parse_time, read_text
-from app.services.feeds.geo import collect, finite, json_data, point, shape
+from app.services.feeds import noncommercial
+from app.services.feeds.datasets import iso, parse_time, read_text, summarize_series
+from app.services.feeds.geo import card, collect, finite, json_data, point, shape
 from app.services.feeds.http import FeedError
 
 NWPS = "https://api.water.noaa.gov/nwps/v1/gauges"
@@ -34,10 +35,6 @@ def bounds(lat, lon, half=1):
 
 def bbox(lat, lon, half=1):
     return ",".join(f"{coord:.3f}" for coord in bounds(lat, lon, half))
-
-
-def card(name, identifier):
-    return {"_observation": name, "_observation_id": identifier}
 
 
 def latest(rows, field="time"):
@@ -240,20 +237,6 @@ async def invasive_aquatic(client, lat, lon):
     return collect(result[:220]), "A sample of USGS zebra mussel occurrence records. Reporting coverage varies."
 
 
-def summarize_series(title, unit, rows):
-    series = []
-    for stamp, raw in rows:
-        when, value = parse_time(stamp), finite(raw)
-        if when and value is not None and value != -999 and abs(value) < 1e8:
-            series.append([iso(when), value])
-    if not series:
-        return {"title": title, "unit": unit, "points": []}
-    series.sort()
-    if len(series) > 180:
-        series = [series[round(i * (len(series) - 1) / 179)] for i in range(180)]
-    return {"title": title, "unit": unit, "points": series}
-
-
 def waveform_series(payload):
     from pymseed import MS3TraceList
 
@@ -380,11 +363,9 @@ async def detail(client, provider, identifier):
                 "note": f"Ember electricity data for {country['name']}. Some rows are aggregates of other categories.",
                 "url": "https://ember-energy.org/data/yearly-electricity-data/", "link_label": "Open Ember yearly data"}
     if provider == "intermagnet":
-        from app.services.feeds.noncommercial import intermagnet_detail
-        return await intermagnet_detail(client, identifier)
+        return await noncommercial.intermagnet_detail(client, identifier)
     if provider == "meteostat":
-        from app.services.feeds.noncommercial import meteostat_detail
-        return await meteostat_detail(client, identifier)
+        return await noncommercial.meteostat_detail(client, identifier)
     raise FeedError("This observation type is unavailable.")
 
 

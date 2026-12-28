@@ -2,7 +2,7 @@ from functools import partial
 
 from app.models.layers import Layer, Source
 from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
-from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, observations, open_earth, open_space, power, public_media, seas, space_events
+from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, observations, open_earth, open_space, power, public_media, rail, seas, space_events
 from app.services.feeds import gtfs_routes, iss_telemetry, noncommercial, ways
 from app.services import overture
 
@@ -369,7 +369,7 @@ add("conflicts", "Conflict events", "News", "Global media coverage",
 add("rail", "Rail", "Transport", "US, Canada, Finland and Ireland",
     "Live trains from Amtrak, Fintraffic (Finland), Irish Rail, Renfe (Spain), Entur (Norway), KTMB (Malaysia) and Queensland Rail.",
     [("Amtraker", "https://amtraker.com/"), ("Fintraffic", "https://www.digitraffic.fi/en/railway-traffic/"),
-     ("Irish Rail", "https://api.irishrail.ie/realtime/")], loader=world.rail, refresh=60, color="#ffd479")
+     ("Irish Rail", "https://api.irishrail.ie/realtime/")], loader=rail.rail, refresh=60, color="#ffd479")
 add("bikeshare", "Bikeshare", "Transport", "Hundreds of cities worldwide",
     "Live dock and bike availability for the nearest bikeshare network.",
     [("CityBikes", "https://api.citybik.es/v2/")], loader=world.bikeshare, local=True, clusters="beside", min_zoom=10, refresh=120, color="#79e3ff")

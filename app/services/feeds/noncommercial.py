@@ -20,8 +20,8 @@ from pathlib import Path
 
 import httpx
 
-from app.services.feeds.datasets import column, distance_km, iso, nearest, overhead, parse_time, read_text, table
-from app.services.feeds.geo import collect, finite, json_data, point, shape
+from app.services.feeds.datasets import column, distance_km, iso, nearest, overhead, parse_time, read_text, table, summarize_series
+from app.services.feeds.geo import card, collect, finite, json_data, point, shape
 from app.services.feeds.http import FeedError
 
 PERSONAL = "Shown for personal, non-commercial use."
@@ -136,8 +136,6 @@ GIN = "https://imag-data.bgs.ac.uk/GIN_V1/GINServices"
 
 
 async def magnetic_observatories(client, *_):
-    from app.services.feeds.observations import card
-
     data = await json_data(client, GIN, {"Request": "GetCapabilities", "format": "json"})
     features = []
     for row in data.get("ObservatoryList") or []:
@@ -178,8 +176,6 @@ def iaga2002(text):
 
 
 async def intermagnet_detail(client, code):
-    from app.services.feeds.observations import summarize_series
-
     start = datetime.now(UTC).date() - timedelta(days=1)
     text = await read_text(client, GIN, {"Request": "GetData", "format": "iaga2002", "observatoryIagaCode": code,
                                          "samplesPerDay": "Minute", "dataStartDate": start.isoformat(), "dataDuration": 2,
@@ -354,8 +350,6 @@ async def _meteostat_list(client):
 
 
 async def weather_stations(client, lat, lon):
-    from app.services.feeds.observations import card
-
     stations = await _meteostat_list(client)
     features = []
     for s_lat, s_lon, station, name, country, region, elevation in nearest(stations, lat, lon, 400, 400):
@@ -380,8 +374,6 @@ def meteostat_hourly(text):
 
 
 async def meteostat_detail(client, station):
-    from app.services.feeds.observations import summarize_series
-
     now = datetime.now(UTC)
     rows = []
     for year in sorted({now.year, (now - timedelta(days=4)).year}):

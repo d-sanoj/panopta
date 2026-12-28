@@ -238,20 +238,6 @@ async def irish_rail(client):
     return collect(features)
 
 
-async def rail(client, *_):
-    from app.services.feeds import extra  # late import: extra builds on modules that import this one
-    operators = {"Amtrak": amtrak, "Finland": finland_trains, "Ireland": irish_rail, "Spain": extra.renfe_trains,
-                 "Norway": extra.norway_trains, "Malaysia": extra.ktmb_trains, "Queensland": extra.queensland_trains}
-    results = await gather(*(load(client) for load in operators.values()), return_exceptions=True)
-    features = [feature for result in results if not isinstance(result, Exception) for feature in result]
-    if all(isinstance(result, Exception) for result in results):
-        raise FeedError("No rail operator responded.")
-    failed = [name for name, result in zip(operators, results) if isinstance(result, Exception)]
-    note = ("Live trains from Amtrak (US/Canada), Fintraffic (Finland), Irish Rail, Renfe (Spain), Entur (Norway), "
-            "KTMB (Malaysia) and Queensland Rail.")
-    return features, note + (f" Unavailable now: {', '.join(failed)}." if failed else "")
-
-
 # Bikeshare (CityBikes aggregates GBFS and operator feeds) -------------------------------------
 
 def distance_km(lat_a, lon_a, lat_b, lon_b):

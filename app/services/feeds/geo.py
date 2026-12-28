@@ -89,3 +89,8 @@ def reported_at(row):
     answer that waited in a cache does not put it back to where it was."""
     age = row.get("seen_pos")
     return round(time() - (age if isinstance(age, (int, float)) and age > 0 else 0), 1)
+
+
+def card(name, identifier):
+    """The fields that tell the map which observation to open when the point is clicked."""
+    return {"_observation": name, "_observation_id": identifier}
