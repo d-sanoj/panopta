@@ -390,8 +390,7 @@ async def test_country_facts(feed, monkeypatch):
     async def refugees(client):
         return {"FRA": (100, 600_000, 0, 2025)}
 
-    from app.services.feeds import extra
-    monkeypatch.setattr(extra, "refugee_totals", refugees)
+    monkeypatch.setattr(more, "refugee_totals", refugees)
     result, _ = await run(more.country_facts, feed, "France", routes=[
         ("GET", r"/v2/country\?", answer(countries)), ("GET", r"/v2/country/FRA/indicator", answer(indicators))])
     assert result["capital"] == "Paris" and result["url"] == "https://data.worldbank.org/country/fr"

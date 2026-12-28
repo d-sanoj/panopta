@@ -674,8 +674,7 @@ async def country_facts(client, name):
         if value is not None:
             facts.append({"label": INDICATORS.get(item["indicator"]["id"], item["indicator"]["value"]), "value": _compact(value), "year": item.get("date")})
     try:
-        from app.services.feeds import extra
-        displaced = (await extra.refugee_totals(client)).get(row["id"])
+        displaced = (await refugee_totals(client)).get(row["id"])
     except Exception:
         displaced = None
     if displaced:
@@ -688,3 +687,24 @@ async def country_facts(client, name):
     return {"name": row["name"], "iso3": row["id"], "capital": row.get("capitalCity") or None,
             "income": (row.get("incomeLevel") or {}).get("value"), "facts": facts,
             "url": f"https://data.worldbank.org/country/{row['iso2Code'].lower()}"}
+
+
+# --- Refugees (UNHCR) for the country card -----------------------------------------------------
+async def refugee_totals(client):
+    """ISO3 -> (refugees from, refugees hosted, internally displaced, year), for the latest year published."""
+    async def load():
+        for year in (datetime.now(UTC).year - 1, datetime.now(UTC).year - 2):
+            origin, hosted = await asyncio.gather(
+                json_data(client, "https://api.unhcr.org/population/v1/population/", {"year": year, "coo_all": "true", "limit": 400}),
+                json_data(client, "https://api.unhcr.org/population/v1/population/", {"year": year, "coa_all": "true", "limit": 400}))
+            if origin.get("items"):
+                table = {}
+                for row in origin["items"]:
+                    table.setdefault(row.get("coo_iso"), [None, None, None, year])
+                    table[row["coo_iso"]][0] = finite(row.get("refugees"))
+                    table[row["coo_iso"]][2] = finite(row.get("idps"))
+                for row in hosted.get("items") or []:
+                    table.setdefault(row.get("coa_iso"), [None, None, None, year])[1] = finite(row.get("refugees"))
+                return table
+        return {}
+    return await client.cached(("unhcr",), 7 * 86400, load)

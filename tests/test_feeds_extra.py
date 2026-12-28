@@ -8,7 +8,7 @@ import json
 import pytest
 from google.transit import gtfs_realtime_pb2
 
-from app.services.feeds import extra, surface
+from app.services.feeds import extra, more, surface
 from app.services.feeds.http import FeedError
 from feedkit import answer, by_title, run, valid
 
@@ -237,7 +237,7 @@ async def test_refugee_totals_fall_back_a_year(feed):
             return answer({"items": [{"coo_iso": "SYR", "refugees": 6_000_000, "idps": 7_000_000}]})
         return answer({"items": [{"coa_iso": "TUR", "refugees": 3_000_000}, {"coa_iso": "SYR", "refugees": 10}]})
 
-    table, calls = await run(extra.refugee_totals, feed, routes=[("GET", r"api\.unhcr\.org", population)])
+    table, calls = await run(more.refugee_totals, feed, routes=[("GET", r"api\.unhcr\.org", population)])
     year = extra.datetime.now(extra.UTC).year - 2
     assert table["SYR"] == [6_000_000, 10, 7_000_000, year] and table["TUR"] == [None, 3_000_000, None, year]
     assert len(calls.calls) == 4
