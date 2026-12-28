@@ -266,7 +266,8 @@ def airfield_rows(airports, runways):
     return fields, strips
 
 
-@dataset("airfields", "Airfields and runways", ["places/airfields.json.gz"], 30, "OurAirports (public domain)")
+@dataset("airfields", "Airfields and runways", ["places/airfields.json.gz"], 30, "OurAirports (public domain)",
+         layers=["airfields", "runways"])
 def airfields(fetch, log):
     fields, strips = airfield_rows(read_csv(fetch.text(OURAIRPORTS + "airports.csv", timeout=120)),
                                    read_csv(fetch.text(OURAIRPORTS + "runways.csv", timeout=120)))

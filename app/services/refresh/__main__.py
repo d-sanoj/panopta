@@ -4,15 +4,18 @@
     uv run python -m app.services.refresh                   refresh everything now
     uv run python -m app.services.refresh airports cities   refresh only these
     uv run python -m app.services.refresh --due             only what is due (what the server runs by itself)
+    uv run python -m app.services.refresh --button          everything not read lately (what the Refresh data button runs)
     uv run python -m app.services.refresh --bundle NAME     write the result into app/data instead, to commit it
     uv run python -m app.services.refresh --reset           delete the refreshed copies and use the bundled ones again
 """
 
 import argparse
 import shutil
+import signal
 import sys
 
 from app.services import datastore, refresh
+from app.services.refresh import manual
 
 
 def show():
@@ -32,6 +35,7 @@ def main(argv=None):
     parser.add_argument("names", nargs="*", help="datasets to refresh (default: all)")
     parser.add_argument("--list", action="store_true", help="show every dataset and its state")
     parser.add_argument("--due", action="store_true", help="refresh only datasets whose time has come")
+    parser.add_argument("--button", action="store_true", help="refresh what was not read lately, and note the progress")
     parser.add_argument("--bundle", action="store_true", help="write into app/data (the committed copies)")
     parser.add_argument("--reset", action="store_true", help="remove the refreshed copies")
     options = parser.parse_args(argv)
@@ -47,8 +51,11 @@ def main(argv=None):
             parser.error("--bundle needs the datasets to write, by name.")
         # The same builders, aimed at the committed folder; the state file then lives there for this run only.
         datastore.FRESH = datastore.BUNDLED
+    # Stopped by the server: leave through the `finally` blocks, so that no half-made files stay behind.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        results = refresh.run(options.names or None, due_only=options.due, log=lambda text: print(text, flush=True))
+        results = refresh.run(options.names or None, due_only=options.due, skip_recent=options.button,
+                              progress=manual.note_progress if options.button else None, log=lambda text: print(text, flush=True))
     except refresh.RefreshError as error:
         print(error, file=sys.stderr)
         return 2

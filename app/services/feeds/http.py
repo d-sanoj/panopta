@@ -119,6 +119,11 @@ class FeedClient:
         return await self.cached(key, ttl, load, lambda value: value.model_copy(update={"stale": True}),
                                  ttl_of=lambda value: min(ttl, value.retry_after) if value.retry_after else ttl)
 
+    def forget_layers(self, ids):
+        """Drop the stored answers of these layers: the files they are read from have changed."""
+        for key in [key for key in self.cache if isinstance(key, tuple) and key and key[0] in ids]:
+            del self.cache[key]
+
     def peek(self, key):
         """The last value cached for a key, even past its refresh time, while it is still young enough to serve."""
         entry = self.cache.get(key)

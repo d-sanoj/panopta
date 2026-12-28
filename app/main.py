@@ -9,6 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.services import flight_history, refresh
+from app.services.refresh import manual
 from app.services.feeds import aviation
 from app.controllers import annotations, capabilities, clouds, globe, health, history, layers, mcp, media, pages, premium, streetview, tiles3d
 from app.core.config import VIEWS_DIR
@@ -42,7 +43,7 @@ async def lifespan(app: FastAPI):
     finally:
         warming.cancel()
         refreshing.cancel()
-        await gather(refreshing, return_exceptions=True)
+        await gather(refreshing, manual.BUTTON.cancel(), return_exceptions=True)
         app.state.flight_watches.stop()
         tasks = tuple(client.inflight.values())
         for task in tasks:

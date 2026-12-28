@@ -129,7 +129,7 @@ def _bundled_count(name):
 
 
 @dataset("datacenters", "Data centres (OpenStreetMap)", ["infrastructure/datacenters.geojsonl"], 30,
-         "OpenStreetMap via QLever (ODbL)")
+         "OpenStreetMap via QLever (ODbL)", layers=["datacenters"])
 def datacenters(fetch, log):
     features = osm_features(fetch, '{ ?osm osmkey:telecom "data_center" } UNION { ?osm osmkey:building "data_center" }',
                             extra=lambda tags: {"type": "data_center"})
@@ -140,7 +140,8 @@ def datacenters(fetch, log):
     return {"infrastructure/datacenters.geojsonl": _lines(features)}
 
 
-@dataset("dams", "Hydropower dams (OpenStreetMap)", ["infrastructure/dams.geojsonl"], 30, "OpenStreetMap via QLever (ODbL)")
+@dataset("dams", "Hydropower dams (OpenStreetMap)", ["infrastructure/dams.geojsonl"], 30, "OpenStreetMap via QLever (ODbL)",
+         layers=["dams"])
 def dams(fetch, log):
     # The layer is the dams that are also power stations, as in Open Infrastructure Map's power layer, plus every dam
     # already in the shipped list (reservoir and pumping dams from that map's other layers, and the hand-added ones),
@@ -223,7 +224,7 @@ def _camera_pack(name):
 
 
 @dataset("world-cameras", "Oregon road and Japan river cameras", ["camera-packs/world-image-cameras.json"], 7,
-         "Oregon DOT TripCheck inventory; MLIT river cameras (checked one by one)")
+         "Oregon DOT TripCheck inventory; MLIT river cameras (checked one by one)", layers=["world-cameras"])
 def world_cameras(fetch, log):
     oregon = tripcheck_rows(fetch.json(TRIPCHECK_LIST))
     if len(oregon) < 500:

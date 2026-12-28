@@ -13,8 +13,10 @@ or a manual run from the command line never overlaps another.
 
 import asyncio
 import contextlib
+import csv
 import fcntl
 import gzip
+import io
 import json
 import os
 import sys
@@ -37,6 +39,7 @@ RETRY_AFTER = timedelta(hours=6)
 START_DELAY = 120
 CHECK_EVERY = 3600
 RUN_LIMIT = 3 * 3600
+STOP_GRACE = 5  # seconds a stopped run has to clean up after itself
 
 
 class RefreshError(Exception):
@@ -51,15 +54,16 @@ class Dataset:
     every_days: float
     source: str
     build: object = field(repr=False)
+    layers: tuple = ()  # map layers that show it; the server forgets their stored answers when it changes
 
 
 DATASETS = {}
 
 
-def dataset(name, title, files, every_days, source):
+def dataset(name, title, files, every_days, source, layers=()):
     """Register a builder: a function (Fetcher, log) -> {data name: bytes}; an empty answer means nothing changed."""
     def register(build):
-        DATASETS[name] = Dataset(name, title, tuple(files), every_days, source, build)
+        DATASETS[name] = Dataset(name, title, tuple(files), every_days, source, build, tuple(layers))
         return build
     return register
 
@@ -150,6 +154,31 @@ class Fetcher:
             raise RefreshError(f"{_host(endpoint)} sent no query results.") from error
         return [{key: cell.get("value") for key, cell in row.items()} for row in bindings]
 
+    def table(self, endpoint, query, columns, *, timeout=600, max_bytes=200_000_000, attempts=3):
+        """The same rows asked for as CSV, a quarter of the size. An answer that breaks off part-way is asked for again."""
+        for attempt in range(1, attempts + 1):
+            body = self.text(endpoint, data={"query": query}, timeout=timeout, max_bytes=max_bytes, headers={"Accept": "text/csv"})
+            rows = _whole_table(body, columns)
+            if rows is not None:
+                return rows
+            if attempt < attempts:
+                time.sleep(10 * attempt)
+        raise RefreshError(f"{_host(endpoint)} sent an answer that broke off part-way.")
+
+
+def _whole_table(body, columns):
+    """The rows of a CSV answer as dicts, or None unless all of it arrived: an error in mid-answer leaves an odd line."""
+    if not body.endswith("\n"):
+        return None
+    try:
+        # A quoted field may hold a line break, so the text goes to the reader whole.
+        rows = list(csv.reader(io.StringIO(body, newline=""), strict=True))
+    except csv.Error:
+        return None
+    if not rows or rows[0] != list(columns) or any(len(row) != len(columns) for row in rows):
+        return None
+    return [dict(zip(columns, row, strict=True)) for row in rows[1:]]
+
 
 def _retry_after(value, fallback):
     try:
@@ -206,6 +235,13 @@ def is_due(item, record, now=None):
     return when is None or when <= (now or datetime.now(UTC))
 
 
+def is_recent(item, record, now=None):
+    """Whether its source was read so lately that asking again would only burden it: a thirtieth of its interval, an hour at least."""
+    last_ok = _parse(record.get("last_ok"))
+    return last_ok is not None and record.get("ok") is True and \
+        (now or datetime.now(UTC)) - last_ok < max(timedelta(hours=1), timedelta(days=item.every_days / 30))
+
+
 def status():
     """Every dataset: where its data comes from, which copy the app reads and when it is next asked again."""
     _load_builders()
@@ -235,11 +271,16 @@ def _load_builders():
 def _lock():
     datastore.FRESH.mkdir(parents=True, exist_ok=True)
     handle = open(datastore.FRESH / ".refresh.lock", "w")  # noqa: SIM115
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        handle.close()
-        raise RefreshError("Another refresh is already running.") from None
+    for attempt in range(5):
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            # `running` holds the lock for a moment while it looks, which is not another refresh.
+            if attempt == 4:
+                handle.close()
+                raise RefreshError("Another refresh is already running.") from None
+            time.sleep(0.1)
     try:
         yield
     finally:
@@ -278,8 +319,12 @@ def count_of(data):
     return None
 
 
-def run(names=None, *, force=False, due_only=False, log=print, fetcher=None):
-    """Refresh the named datasets (all when none are named). Returns {name: (ok, message)}."""
+def run(names=None, *, force=False, due_only=False, skip_recent=False, log=print, fetcher=None, progress=None):
+    """Refresh the named datasets (all when none are named). Returns {name: (ok, message)}.
+
+    `progress(name, state)` hears how each one goes: now, then updated, same, recent (not asked again) or failed.
+    """
+    progress = progress or (lambda _name, _state: None)
     _load_builders()
     unknown = [name for name in names or () if name not in DATASETS]
     if unknown:
@@ -295,6 +340,10 @@ def run(names=None, *, force=False, due_only=False, log=print, fetcher=None):
                 record = state.get(item.name, {})
                 if due_only and not force and not is_due(item, record):
                     continue
+                if skip_recent and is_recent(item, record):
+                    progress(item.name, "recent")
+                    continue
+                progress(item.name, "now")
                 started = time.monotonic()
                 record["last_try"] = datetime.now(UTC).isoformat(timespec="seconds")
                 log(f"{item.name}: asking {item.source}")
@@ -318,6 +367,7 @@ def run(names=None, *, force=False, due_only=False, log=print, fetcher=None):
                 state[item.name] = record
                 _save_state(state)
                 results[item.name] = (record["ok"], record["message"])
+                progress(item.name, "failed" if not record["ok"] else "updated" if record["message"].startswith("Updated") else "same")
                 log(f"{item.name}: {'ok' if record['ok'] else 'failed'}: {record['message']} ({record['seconds']} s)")
         finally:
             if own:
@@ -337,24 +387,29 @@ def anything_due():
     return any(is_due(item, state.get(item.name, {})) for item in DATASETS.values())
 
 
-async def _run_child():
+async def run_child(*options, limit=RUN_LIMIT):
+    """One run in a low-priority process of its own. Returns its exit code. Cancelling this stops the process too."""
     log_path = datastore.FRESH / LOG
     log_path.parent.mkdir(parents=True, exist_ok=True)
     # Keep the log short: the last run or two is all anyone reads.
     if log_path.exists() and log_path.stat().st_size > 512_000:
         log_path.write_bytes(log_path.read_bytes()[-128_000:])
     with log_path.open("ab") as output:
-        output.write(f"\n== {datetime.now(UTC).isoformat(timespec='seconds')} scheduled refresh\n".encode())
+        output.write(f"\n== {datetime.now(UTC).isoformat(timespec='seconds')} refresh {' '.join(options)}\n".encode())
         output.flush()
         process = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "app.services.refresh", "--due", cwd=str(APP_DIR.parent),
+            sys.executable, "-m", "app.services.refresh", *options, cwd=str(APP_DIR.parent),
             stdout=output, stderr=output, preexec_fn=lambda: os.nice(10))
         try:
-            await asyncio.wait_for(process.wait(), RUN_LIMIT)
+            return await asyncio.wait_for(process.wait(), limit)
         except (TimeoutError, asyncio.CancelledError):
             # A server that stops (or a run past its limit) takes its child with it; the lock frees with the process.
             with contextlib.suppress(ProcessLookupError):
                 process.terminate()
+                try:
+                    await asyncio.wait_for(process.wait(), STOP_GRACE)
+                except TimeoutError:
+                    process.kill()
             raise
 
 
@@ -366,7 +421,7 @@ async def schedule():
     while True:
         try:
             if anything_due() and not running():
-                await _run_child()
+                await run_child("--due")
         except TimeoutError:
             pass  # the refresh took too long and was stopped: it is due again next time
         except OSError as error:

@@ -149,7 +149,7 @@ def same_computer(request):
         raise HTTPException(403, "This works only on the computer Panopta runs on.")
 
 
-def _page(request):
+def own_page(request):
     """Only Panopta's own page may share or answer for a map."""
     same_computer(request)
     if request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}":
@@ -158,7 +158,7 @@ def _page(request):
 
 @router.post("/live/open", summary="Start sharing control of this map and get a code to read out")
 async def open_live(request: Request, body: Opened | None = None) -> dict:
-    _page(request)
+    own_page(request)
     try:
         return LIVE.open(body.before if body else None)
     except CapabilityError as error:
@@ -167,7 +167,7 @@ async def open_live(request: Request, body: Opened | None = None) -> dict:
 
 @router.post("/live/next", summary="Wait for the next command for this map, and hear whether an app has connected")
 async def next_live(request: Request, body: SessionKey) -> dict:
-    _page(request)
+    own_page(request)
     try:
         waiting = asyncio.ensure_future(LIVE.next(body.session))
         # A tab that closed or crashed stops waiting; its wait is given up at once, so a command sent to it is known to be lost.
@@ -183,7 +183,7 @@ async def next_live(request: Request, body: SessionKey) -> dict:
 
 @router.post("/live/report", summary="Say what this map did with a command")
 async def report_live(request: Request, body: Report) -> dict:
-    _page(request)
+    own_page(request)
     if len(json.dumps(body.result)) > 200_000:
         raise HTTPException(422, "The report is too large.")
     try:
@@ -198,7 +198,7 @@ MOST_PICTURE = 4_000_000  # bytes
 
 @router.post("/live/picture", summary="Leave a picture of this map for the app connected to it")
 async def keep_live_picture(request: Request, x_live_session: Annotated[str, Header(max_length=64)]) -> dict:
-    _page(request)
+    own_page(request)
     data = bytearray()
     async for part in request.stream():
         data += part
@@ -223,7 +223,7 @@ async def see_live(request: Request, body: Seen) -> Response:
 
 @router.post("/live/job", summary="Everything of a job as one file, for the person at the map to save")
 async def save_live_job(request: Request, body: JobKey) -> dict:
-    _page(request)
+    own_page(request)
     try:
         return LIVE.saved(body.session, body.job)
     except CapabilityError as error:
@@ -234,7 +234,7 @@ async def save_live_job(request: Request, body: JobKey) -> dict:
 
 @router.post("/live/close", summary="Stop sharing control of this map")
 async def close_live(request: Request, body: SessionKey) -> dict:
-    _page(request)
+    own_page(request)
     return {"closed": LIVE.close(body.session)}
 
 
