@@ -5,3 +5,7 @@ __pycache__
 .git
 .env
 .DS_Store
+.claude
+.mcp.json
+assets
+docs
