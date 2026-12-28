@@ -3,7 +3,7 @@
 The airport rules and the city query's filters (settlement classes, groupings, former places, dissolved units) are
 adapted from an MIT-licensed reference project; see THIRD_PARTY_NOTICES.md. Cities are read through QLever rather
 than the Wikidata Query Service: it has no 60-second limit, so the whole population range is one query instead of
-dozens of bands.
+dozens of bands. Named landmarks are merged: a refresh asks only for the places edited since the last one.
 """
 
 import csv
@@ -12,7 +12,7 @@ import io
 import json
 import math
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.services import datastore
 from app.services.refresh import RefreshError, dataset
@@ -480,17 +480,21 @@ def cities(fetch, log, min_population=15000):
 
 # Named landmarks (for finding places by name) --------------------------------------------------------------------
 
+# A river can have a point at its source and one at its mouth: MIN takes the same one every time, SAMPLE any of them.
 LANDMARK_QUERY = """
-PREFIX wd: <http://www.wikidata.org/entity/>
 PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX schema: <http://schema.org/>
 PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
-SELECT ?item ?label (SAMPLE(?coord) AS ?point) (MAX(?links) AS ?n) (GROUP_CONCAT(DISTINCT ?typeLabel; separator="|") AS ?kinds)
-       (SAMPLE(?iso) AS ?country) (GROUP_CONCAT(DISTINCT ?alias; separator="|") AS ?aliases) WHERE {
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT ?item ?label (MIN(?coord) AS ?point) (MAX(?links) AS ?n) (GROUP_CONCAT(DISTINCT ?typeLabel; separator="|") AS ?kinds)
+       (MIN(?iso) AS ?country) (GROUP_CONCAT(DISTINCT ?alias; separator="|") AS ?aliases)
+       (MAX(?edited) AS ?changed) WHERE {
   ?item wdt:P625 ?coord .
   ?item wikibase:sitelinks ?links .
-  FILTER(?links >= %(min)d)
+  FILTER(%(which)s)
+  ?item schema:dateModified ?edited .
   ?item rdfs:label ?label . FILTER(LANG(?label) = "en")
   OPTIONAL { ?item wdt:P31 ?type . ?type rdfs:label ?typeLabel . FILTER(LANG(?typeLabel) = "en") }
   OPTIONAL { ?item wdt:P17 ?land . ?land wdt:P297 ?iso }
@@ -498,6 +502,25 @@ SELECT ?item ?label (SAMPLE(?coord) AS ?point) (MAX(?links) AS ?n) (GROUP_CONCAT
 }
 GROUP BY ?item ?label
 """
+LANDMARK_COLUMNS = ("item", "label", "point", "n", "kinds", "country", "aliases", "changed")
+LANDMARK_IDS = """
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wikibase: <http://wikiba.se/ontology#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?item WHERE {
+  ?item wdt:P625 ?coord .
+  ?item wikibase:sitelinks ?links .
+  FILTER(?links >= %(min)d)
+  ?item rdfs:label ?label . FILTER(LANG(?label) = "en")
+}
+"""
+# The whole list is asked for in bands of sitelinks: one that breaks off is asked for again without the others.
+LANDMARK_BANDS = (8, 9, 11, 15, 25, None)
+LANDMARK_FILE = "places/landmarks.json.gz"
+# A place's date does not move when only the name of its type or its country's code changes, so all is read now and then.
+WHOLE_EVERY = timedelta(days=180)
+OVERLAP = timedelta(days=1)  # edits can reach the source out of order
+UNKNOWN_OVERLAP = timedelta(days=14)  # a list built before this date was kept: the source may have been days behind
 
 # Wikidata's subclass tree is too tangled to filter by class (it files "observation tower" under administrative
 # areas), so settlements and administrative areas are recognised by the names of their own types. Broad words such as
@@ -542,7 +565,8 @@ def landmark_rows(bindings, city_ids):
         item = _qid(binding["item"])
         if not (-90 <= lat <= 90 and -180 <= lon <= 180) or item in city_ids:
             continue
-        kinds = [kind for kind in (binding.get("kinds") or "").split("|") if kind]
+        # The source lists a place's types in any order; sorted, the one shown stays the same.
+        kinds = sorted(kind for kind in (binding.get("kinds") or "").split("|") if kind)
         if is_settlement(kinds):
             continue
         aliases = [alias for alias in (binding.get("aliases") or "").split("|") if alias and len(alias) <= 60][:8]
@@ -552,25 +576,81 @@ def landmark_rows(bindings, city_ids):
             continue
         rows.append([" ".join(binding["label"].split()), round(lat, 5), round(lon, 5), links, (kinds or [""])[0],
                      binding.get("country") or "", item, aliases])
-    return sorted(rows, key=lambda row: -row[3])
+    return _by_fame(rows)
 
 
-@dataset("named-landmarks", "Named landmarks for search", ["places/landmarks.json.gz"], 60, "Wikidata via QLever (CC0)")
+def _by_fame(rows):
+    # Equally known places keep one order, whichever way they came in.
+    return sorted(rows, key=lambda row: (-row[3], int(row[6][1:])))
+
+
+def _whole_landmarks(fetch, min_links):
+    """Every place with its details, band by band."""
+    found = []
+    starts = [min_links, *[edge for edge in LANDMARK_BANDS[:-1] if edge > min_links], None]
+    for low, high in zip(starts, starts[1:], strict=False):
+        which = f"?links >= {low}" + (f" && ?links < {high}" if high else "")
+        found += fetch.table(WIKIDATA, LANDMARK_QUERY % {"which": which}, LANDMARK_COLUMNS, timeout=300)
+    return found
+
+
+def _changed_landmarks(fetch, min_links, since):
+    """The places edited since then with their details, and the ids of all there are now."""
+    which = f'?links >= {min_links} && ?edited >= "{since:%Y-%m-%dT%H:%M:%SZ}"^^xsd:dateTime'
+    changed = fetch.table(WIKIDATA, LANDMARK_QUERY % {"which": which}, LANDMARK_COLUMNS, timeout=300)
+    ids = fetch.table(WIKIDATA, LANDMARK_IDS % {"min": min_links}, ("item",), timeout=300)
+    return changed, {_qid(row["item"]) for row in ids}
+
+
+def _landmarks_known(min_links):
+    """The list in use as (rows, read up to, last read whole), or None when it cannot be built on."""
+    try:
+        current = datastore.read_json(LANDMARK_FILE)
+        meta, rows = current["meta"], current["rows"]
+        if meta["minSitelinks"] != min_links or not rows:
+            return None
+        built = datetime.fromisoformat(meta["built"])
+        through = datetime.fromisoformat(meta["through"]) - OVERLAP if "through" in meta else built - UNKNOWN_OVERLAP
+        return rows, through, datetime.fromisoformat(meta.get("whole") or meta["built"])
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
+
+
+@dataset("named-landmarks", "Named landmarks for search", [LANDMARK_FILE], 7, "Wikidata via QLever (CC0)")
 def named_landmarks(fetch, log, min_links=8):
-    bindings = fetch.sparql(WIKIDATA, LANDMARK_QUERY % {"min": min_links}, timeout=900)
+    """Only what was edited since the last time is asked for and merged in; now and then the whole list is read again."""
+    now = datetime.now(UTC)
+    known = _landmarks_known(min_links)
     city_ids = {row[5] for row in datastore.read_json("places/cities.json")["rows"]}
-    rows = landmark_rows(bindings, city_ids)
+    if known and now - known[2] < WHOLE_EVERY:
+        old, since, whole = known
+        bindings, there = _changed_landmarks(fetch, min_links, since)
+        edited = {_qid(binding["item"]) for binding in bindings}
+        fresh = landmark_rows(bindings, city_ids)
+        kept = [row for row in old if row[6] in there and row[6] not in edited and row[6] not in city_ids]
+        rows = _by_fame(kept + fresh)
+        before, after = {row[6]: row for row in old}, {row[6]: row for row in rows}
+        log(f"{len(bindings):,} places edited since {since:%Y-%m-%d}: {len(after.keys() - before.keys()):,} landmarks new, "
+            f"{sum(before[key] != after[key] for key in before.keys() & after.keys()):,} changed, "
+            f"{len(before.keys() - after.keys()):,} gone")
+    else:
+        whole, since = now, None
+        bindings = _whole_landmarks(fetch, min_links)
+        rows = landmark_rows(bindings, city_ids)
     present = {row[6] for row in rows}
     missing = [f"{name} ({qid})" for qid, name in MUST_HAVE_LANDMARKS.items() if qid not in present]
     if missing:
         raise RefreshError("Well-known landmarks are missing: " + ", ".join(missing))
-    if _shrinks("places/landmarks.json.gz", len(rows), 0.9):
+    if _shrinks(LANDMARK_FILE, len(rows), 0.9):
         raise RefreshError(f"Only {len(rows):,} landmarks came back; keeping the current list.")
+    # The source's own newest edit, not this computer's clock: the source can be behind.
+    through = max((binding["changed"] for binding in bindings), default=None)
+    if through is None:
+        through = (since + OVERLAP).isoformat(timespec="seconds")
     payload = {"meta": {"source": "Wikidata (https://www.wikidata.org) via QLever", "license": "CC0 1.0",
-                        "built": datetime.now(UTC).isoformat(timespec="seconds"), "minSitelinks": min_links,
-                        "count": len(rows),
+                        "built": now.isoformat(timespec="seconds"), "through": through,
+                        "whole": whole.isoformat(timespec="seconds"), "minSitelinks": min_links, "count": len(rows),
                         "columns": ["name", "lat", "lon", "sitelinks", "kind", "country", "wikidata", "aliases"]},
                "rows": rows}
     log(f"{len(rows):,} landmarks")
-    return {"places/landmarks.json.gz": gzip.compress(_json_bytes(_keep_built("places/landmarks.json.gz", payload)), 9,
-                                                      mtime=0)}
+    return {LANDMARK_FILE: gzip.compress(_json_bytes(_keep_built(LANDMARK_FILE, payload)), 9, mtime=0)}

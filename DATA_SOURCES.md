@@ -379,7 +379,7 @@ Code: `app/services/feeds/noncommercial.py`.
 | Satellite sizes | [CelesTrak SATCAT](https://celestrak.org/satcat/search.php) radar cross-section (daily CSV), plus published dimensions for the ISS, Tiangong, Hubble and Starlink | Radar cross-section understates spacecraft with large solar arrays |
 | Datacenters, dams | Bundled [OpenStreetMap](https://www.openstreetmap.org/copyright) extracts (`app/data/infrastructure/`) | ODbL |
 | Cities | Bundled city list (`app/data/places/CITIES.md`) | CC0 |
-| Landmarks | Bundled [Wikidata](https://www.wikidata.org/) names, English aliases and coordinates, exported through [QLever](https://qlever.dev/wikidata) with `scripts/build_landmarks.py` | CC0 |
+| Landmarks | Bundled [Wikidata](https://www.wikidata.org/) names, English aliases and coordinates, exported through [QLever](https://qlever.dev/wikidata) with `scripts/build_landmarks.py`; refreshed weekly with only what changed | CC0 |
 | Airports | Bundled [OurAirports](https://ourairports.com/data/) list (`app/data/places/AIRPORTS.md`) | Public domain |
 | Tallinn and world camera packs | Bundled catalogs (`app/data/camera-packs/`) built from City of Tallinn, ODOT TripCheck and MLIT public camera listings | Each camera's license is in its card |
 

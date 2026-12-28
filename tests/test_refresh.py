@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -198,6 +199,148 @@ def test_landmark_rows_leave_out_settlements_cities_and_other_worlds():
                                   row("Q4", "tower", point="<http://moon> Point(1 1)"), row("Q5", "bridge")], {"Q5"})
     assert [r[6] for r in found] == ["Q1", "Q3"]
     assert found[0][0] == "Tower" and found[0][7] == ["A"]
+
+
+# Named landmarks: only what changed ----------------------------------------------------------------------------------
+
+def _csv(columns, rows):
+    return ",".join(columns) + "\n" + "".join(",".join(row) + "\n" for row in rows)
+
+
+def _place(item, label, links=90, changed="2026-12-20T10:00:00Z", kinds="tower"):
+    return (f"http://www.wikidata.org/entity/{item}", label, "POINT(2.29 48.85)", str(links), kinds, "FR", "", changed)
+
+
+class Wikidata:
+    """Answers the landmark queries from a list of places, as the source would, and remembers what it was asked."""
+
+    def __init__(self, there):
+        self.there, self.asked, self.broken = there, [], 0
+
+    def __call__(self, request):
+        query = httpx.QueryParams(request.content.decode())["query"]
+        self.asked.append(query)
+        assert request.headers["accept"] == "text/csv"
+        if "SELECT DISTINCT ?item" in query:
+            return httpx.Response(200, text=_csv(["item"], [row[:1] for row in self.there]))
+        since = re.search(r'edited >= "([^"]+)"', query)
+        low, high = int(re.search(r"links >= (\d+)", query)[1]), re.search(r"links < (\d+)", query)
+        rows = [row for row in self.there if int(row[3]) >= low and not (high and int(row[3]) >= int(high[1]))
+                and not (since and row[7] < since[1])]
+        text = _csv(places.LANDMARK_COLUMNS, rows)
+        if self.broken:
+            self.broken -= 1
+            text = text[:-30] + "\n!!!!>># An error has occurred\n"
+        return httpx.Response(200, text=text)
+
+
+@pytest.fixture
+def wikidata(fresh, monkeypatch):
+    """The five places that must be there, a bundled list with them, and a source to refresh from."""
+    known = [_place(item, name, changed="2026-11-01T00:00:00Z") for item, name in places.MUST_HAVE_LANDMARKS.items()]
+    more = [_place(f"Q{n}", f"Tower {n}", links=8 + n % 30, changed="2026-11-01T00:00:00Z") for n in range(20000, 20040)]
+    source = Wikidata(known + more)
+    (datastore.BUNDLED / "places").mkdir()
+    (datastore.BUNDLED / "places/cities.json").write_text('{"rows": []}')
+    source.fetch = refresh.Fetcher(transport=httpx.MockTransport(source), pause=0)
+
+    def update():
+        files = places.named_landmarks(source.fetch, source.log.append)
+        for name, data in files.items():
+            refresh._write_atomic(datastore.FRESH / name, data)
+        return datastore.read_json(places.LANDMARK_FILE)
+    source.log, source.update = [], update
+    yield source
+    source.fetch.close()
+
+
+def names(payload):
+    return {row[6]: row[0] for row in payload["rows"]}
+
+
+def test_the_first_landmarks_are_read_whole_in_bands_that_leave_no_gap(wikidata):
+    payload = wikidata.update()
+    assert len(payload["rows"]) == len(wikidata.there) == 45
+    assert len(wikidata.asked) == 5 and "?links < " not in wikidata.asked[-1]
+    assert payload["meta"]["through"] == "2026-11-01T00:00:00Z"
+    assert [row[3] for row in payload["rows"]] == sorted((row[3] for row in payload["rows"]), reverse=True)
+
+
+def test_later_only_what_was_edited_is_asked_for_and_merged(wikidata):
+    first = wikidata.update()
+    wikidata.asked.clear()
+    there = {row[0].rsplit("/", 1)[1]: row for row in wikidata.there}
+    there["Q20001"] = _place("Q20001", "Renamed", changed="2026-12-20T10:00:00Z")
+    there["Q20002"] = _place("Q20002", "Now a town", changed="2026-12-19T10:00:00Z", kinds="town")
+    there["Q20050"] = _place("Q20050", "Brand new", changed="2026-12-21T10:00:00Z")
+    del there["Q20003"]  # deleted, or too little known by now: no edit tells
+    wikidata.there = list(there.values())
+    second = wikidata.update()
+    assert len(wikidata.asked) == 2 and '?edited >= "2026-10-31T00:00:00Z"' in wikidata.asked[0]
+    found = names(second)
+    assert found["Q20001"] == "Renamed" and found["Q20050"] == "Brand new" and not {"Q20002", "Q20003"} & found.keys()
+    assert len(found) == 44 and found["Q20004"] == "Tower 20004"
+    assert second["meta"]["through"] == "2026-12-21T10:00:00Z" and second["meta"]["whole"] == first["meta"]["whole"]
+    assert "1 landmarks new, 1 changed, 2 gone" in " ".join(wikidata.log)
+
+
+def test_merging_gives_the_same_list_as_reading_it_whole(wikidata):
+    wikidata.update()
+    wikidata.there = [_place("Q20050", "New", links=12), *wikidata.there[:20], *wikidata.there[23:]]
+    merged = wikidata.update()["rows"]
+    (datastore.FRESH / places.LANDMARK_FILE).unlink()
+    assert wikidata.update()["rows"] == merged
+
+
+def test_a_bundled_list_without_a_date_is_asked_for_from_well_before_it_was_built(wikidata):
+    payload = wikidata.update()
+    built = datetime.now(UTC) - timedelta(days=30)
+    payload["meta"] = {"minSitelinks": 8, "built": built.isoformat(timespec="seconds")}
+    (datastore.FRESH / places.LANDMARK_FILE).write_bytes(gzip.compress(json.dumps(payload).encode()))
+    wikidata.asked.clear()
+    after = wikidata.update()
+    assert f'?edited >= "{built - timedelta(days=14):%Y-%m-%d}' in wikidata.asked[0]
+    assert len(after["rows"]) == 45  # nothing was edited: the list stays, and so does the date to ask from
+    assert after["meta"]["through"].startswith(f"{built - timedelta(days=13):%Y-%m-%d}")
+
+
+def test_the_whole_list_is_read_again_after_half_a_year(wikidata):
+    payload = wikidata.update()
+    payload["meta"]["whole"] = (datetime.now(UTC) - timedelta(days=181)).isoformat(timespec="seconds")
+    (datastore.FRESH / places.LANDMARK_FILE).write_bytes(gzip.compress(json.dumps(payload).encode()))
+    wikidata.asked.clear()
+    wikidata.update()
+    assert len(wikidata.asked) == 5
+
+
+def test_an_answer_that_breaks_off_is_asked_for_again_and_never_saved(wikidata):
+    wikidata.broken = 2
+    assert len(wikidata.update()["rows"]) == 45
+    assert len(wikidata.asked) == 7  # one band three times, the other four once
+    wikidata.broken = 99
+    before = (datastore.FRESH / places.LANDMARK_FILE).read_bytes()
+    with pytest.raises(refresh.RefreshError, match="broke off"):
+        wikidata.update()
+    assert (datastore.FRESH / places.LANDMARK_FILE).read_bytes() == before
+
+
+def test_a_source_that_lost_most_places_changes_nothing(wikidata):
+    wikidata.update()
+    wikidata.there = wikidata.there[:20]
+    with pytest.raises(refresh.RefreshError, match="keeping the current list"):
+        wikidata.update()
+    wikidata.there = wikidata.there[1:]
+    with pytest.raises(refresh.RefreshError, match="missing"):
+        wikidata.update()
+
+
+@pytest.mark.parametrize("text", ["", "a,b\n1,2", "a,b\n1\n", "a,c\n1,2\n", 'a,b\n1,"2\n', "<html>\n"])
+def test_a_table_that_is_not_whole_is_refused(text):
+    assert refresh._whole_table(text, ("a", "b")) is None
+
+
+def test_a_table_keeps_commas_quotes_and_line_breaks():
+    assert refresh._whole_table('a,b\n"x, ""y""","1\n2"\n', ("a", "b")) == [{"a": 'x, "y"', "b": "1\n2"}]
 
 
 def test_landmark_models_refuse_unexpected_paths():
