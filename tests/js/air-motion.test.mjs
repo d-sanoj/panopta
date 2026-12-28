@@ -112,12 +112,21 @@ test("a new report takes over without a jump, across the date line too, and ends
 });
 
 test("the flown line drops only fixes the aircraft has yet to reach", () => {
-  const plane = { at: 100, track: 90 }, here = [1, 0];
+  const plane = { at: 100, since: 100, track: 90 }, here = [1, 0];
   const leg = [[50, 1.5, 0, 0], [100, 0.9, 0, 0], [110, 0.95, 0, 0], [120, 1.1, 0, 0]];
   // The first lies ahead, but it is older than the report: the aircraft turned round since.
   assert.deepEqual(passedFixes(leg, here, plane).map((row) => row[0]), [50, 100, 110]);
   assert.equal(passedFixes(leg.slice(0, 3), here, plane).length, 3);
   assert.deepEqual(passedFixes([], here, plane), []);
+});
+
+test("a recent fix ahead of an aircraft whose report has no time is left out until it is passed", () => {
+  const properties = { "ICAO address": "abc123", "Track (°)": 90, "Ground speed (kt)": 505 }, now = Date.now() / 1000;
+  const report = (extra) => planeFrom({ geometry: { coordinates: [87.7, 55.19] }, properties: { ...properties, ...extra } });
+  const leg = [[now - 100, 87.58, 55.19, 0], [now - 25, 87.67, 55.19, 0], [now - 4, 87.82, 55.19, 0]];
+  assert.equal(passedFixes(leg, [87.7, 55.19], report({})).length, 2);
+  assert.equal(passedFixes(leg, [87.9, 55.19], report({})).length, 3);
+  assert.equal(passedFixes(leg, [87.7, 55.19], report({ _at: now })).length, 3); // a dated report is newer: it turned round
 });
 
 test("a long gap between fixes is filled along the great circle at an even climb", () => {

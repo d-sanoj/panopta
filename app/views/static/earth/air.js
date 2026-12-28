@@ -113,11 +113,12 @@ export function fixIsBehind(fix, here, heading) {
 
 /**
  * The fixes of a leg that the aircraft has already passed, given where it is drawn (`here`). Those older than the
- * report it moves on from stay, whichever way it has turned since. Newer ones can lie ahead of it for a moment.
+ * report it moves on from stay, whichever way it has turned since. Newer ones can lie ahead of it for a moment, and
+ * so can recent ones when the report does not say when it was true (`since`).
  */
 export function passedFixes(leg, here, plane) {
   let n = leg.length;
-  while (n && leg[n - 1][0] >= plane.at && !fixIsBehind(leg[n - 1], here, plane.track)) n--;
+  while (n && leg[n - 1][0] >= plane.since && !fixIsBehind(leg[n - 1], here, plane.track)) n--;
   return n === leg.length ? leg : leg.slice(0, n);
 }
 
@@ -839,7 +840,7 @@ export function createAir(earth, layers, { api, say }) {
     if (!last || Date.now() / 1000 - last[0] > TRACK_GAP_S) return [];
     const here = now3(), { plane } = follow;
     const [lon, lat] = Number.isFinite(plane.track) ? travel(here[0], here[1], trackAt(plane, frameTime()) + 180, 34) : here;
-    if (last[0] >= plane.at && !fixIsBehind(last, [lon, lat], plane.track)) return []; // the tail is not past it yet
+    if (last[0] >= plane.since && !fixIsBehind(last, [lon, lat], plane.track)) return []; // the tail is not past it yet
     return lifted(trailLine([last, [0, lon, lat, here[2]]]));
   }
 
