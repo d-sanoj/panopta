@@ -1120,6 +1120,7 @@ def street_roads_stay_crisp(base, page, ctx):
 def concise_feature_and_flight_details(base, page, ctx):
     registry = "**/api/v1/aircraft/abc123"
     track = "**/api/v1/aircraft/abc123/track"
+    reports = "**/api/v1/capabilities/query_layer"  # where it is now: a real aircraft may be flying with this address
     now = time.time()
     page.route(registry, lambda route: route.fulfill(json={"details": {"Registration": "N842PT", "Manufacturer": "Airbus"}}))
     page.route(track, lambda route: route.fulfill(json={"path": [
@@ -1127,6 +1128,7 @@ def concise_feature_and_flight_details(base, page, ctx):
         [now - 25, 87.67, 55.19, 11887, 90],
         [now - 4, 87.80, 55.19, 11887, 90],  # newer than the report the flight starts from, so ahead of the aircraft
     ]}))
+    page.route(reports, lambda route: route.fulfill(status=404, json={"detail": "Nothing to report."}))
     try:
         page.goto(base + "/?buildings=0&c=55.19,87.7,13,90,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
@@ -1176,6 +1178,7 @@ def concise_feature_and_flight_details(base, page, ctx):
     finally:
         page.unroute(registry)
         page.unroute(track)
+        page.unroute(reports)
     return "destination and approximate arrival stay visible, secondary details expand, and Chase draws only valid flown fixes"
 
 
