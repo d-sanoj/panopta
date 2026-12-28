@@ -55,11 +55,12 @@ async def test_gtfs_realtime_trains(feed, loader, pattern, operator):
 
 
 async def test_norway_trains(feed):
-    data = {"data": {"vehicles": [{"location": {"latitude": 59.9, "longitude": 10.75}, "line": {"publicCode": "R10", "lineName": "Drammen - Lillehammer"},
+    data = {"data": {"vehicles": [{"vehicleId": "75-12", "location": {"latitude": 59.9, "longitude": 10.75}, "line": {"publicCode": "R10", "lineName": "Drammen - Lillehammer"},
                                    "bearing": 12.5, "codespace": {"codespaceId": "VYG"}},
                                   {"location": {}, "codespace": {"codespaceId": "XXX"}}]}}
     features, calls = await run(extra.norway_trains, feed, routes=[("POST", r"api\.entur\.io", answer(data))])
     [train] = valid(features)
+    assert train.properties["_vehicle"] == "Vy:75-12"  # nine trains can share one line name
     assert train.properties["title"] == "Vy R10" and calls.calls[0].request.headers["ET-Client-Name"] == "panopta"
     assert "vehicles(mode: RAIL)" in json.loads(calls.calls[0].request.content)["query"]
 

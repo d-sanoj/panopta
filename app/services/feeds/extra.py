@@ -94,7 +94,8 @@ async def norway_trains(client):
         operator = ENTUR_OPERATORS.get((row.get("codespace") or {}).get("codespaceId"), "Norwegian rail")
         features.append(point(place.get("longitude"), place.get("latitude"), f"{operator} {line.get('publicCode') or ''}".strip(),
             f"{line.get('lineName') or 'Train'} · live GPS", url="https://entur.no/",
-            **{"Operator": operator, "Line": line.get("publicCode"), "Track (°)": finite(row.get("bearing")), "Updated": row.get("lastUpdated")}))
+            **{"Operator": operator, "Line": line.get("publicCode"), "Track (°)": finite(row.get("bearing")), "Updated": row.get("lastUpdated"),
+               "_vehicle": f"{operator}:{row['vehicleId']}" if row.get("vehicleId") else None}))
     return collect(features)
 
 

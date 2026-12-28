@@ -42,6 +42,7 @@ import { createResults } from "./results.js";
 import { createViewshed } from "./viewshed.js";
 import { createAnnotations } from "./annotations.js";
 import { createTacticalDisplay } from "./tactical.js";
+import { findAgain } from "./same-thing.js";
 import { createTransitTrail } from "./transit-trail.js";
 import { createNavigation } from "./nav.js";
 import { createWeather } from "./weather.js";
@@ -271,7 +272,7 @@ async function boot() {
   // --- Selection ----------------------------------------------------------------------------------
   // The selection ring copies the place of whatever it marks just before each frame, so it never settles
   // at another height than the icon inside it, however the terrain under them sharpens.
-  let ring = null; // { collection, billboard, target, icon, from }
+  let ring = null; // { collection, billboard, target, feature (the target as last reported), icon, from }
   // Zooming through an airborne symbol must use its altitude, not the
   // ground hundreds of kilometres behind it.
   nav.selectedPoint = () => ring?.placed && ["satellite", "aircraft"].includes(ring.target.kind)
@@ -293,19 +294,24 @@ async function boot() {
 
   const ringGround = new Cesium.Cartographic(), ringSpot = new Cesium.Cartesian3();
   function ringPosition() {
-    const { kind, key, layer, feature } = ring.target;
+    const { kind, key, layer } = ring.target;
     // Something a connected app drew may be in no layer that is on: the drawing knows where it is.
     const drawnAt = ring.target.spot && (kind === "aircraft" || kind === "satellite") ? ring.target.spot() : null;
     if (drawnAt) return Number.isFinite(drawnAt.lon) ? Cesium.Cartesian3.fromDegrees(drawnAt.lon, drawnAt.lat, drawnAt.height || 0, undefined, ringSpot) : null;
     if (kind === "aircraft") return air.positionOf(key, true, layer.id);
-    if (kind === "satellite") return space.positionOf(feature, true);
-    if (kind === "sky") return sky.positionOf(feature.sky);
-    // A redraw (new data, another zoom) replaces the layer's icons: find this one again, once per redraw.
-    const drawn = layer?.id ? layers.iconsOf(layer.id) : null;
-    if (drawn !== ring.from || (ring.icon && !drawn.contains(ring.icon))) {
-      ring.from = drawn;
-      ring.icon = drawn ? layers.iconOf(layer.id, feature) : null;
+    if (kind === "satellite") return space.positionOf(ring.target.feature, true);
+    if (kind === "sky") return sky.positionOf(ring.target.feature.sky);
+    // New data can bring the thing at another place, and any redraw (another zoom, too) replaces the layer's icons:
+    // find both again, once per change.
+    const from = layer?.id ? [layers.state(layer.id)?.features ?? null, ...layers.drawnAs(layer.id)] : [];
+    if (from.length !== ring.from?.length || from.some((part, i) => part !== ring.from[i])
+        || (ring.icon && !from.slice(1).some((icons) => icons.contains(ring.icon)))) {
+      ring.from = from;
+      const now = from.length ? findAgain(ring.feature, from[0]) : null;
+      if (now) { ring.feature = now; if (ring.billboard.id) ring.billboard.id = { ...ring.billboard.id, feature: now }; }
+      ring.icon = from.length ? layers.iconOf(layer.id, ring.feature) : null;
     }
+    const { feature } = ring;
     if (ring.icon) return ring.icon._clampedPosition ?? ring.icon.position;
     if (ring.target.spot) { const now = ring.target.spot(); return now && Number.isFinite(now.lon) ? Cesium.Cartesian3.fromDegrees(now.lon, now.lat, now.height || 0, undefined, ringSpot) : null; }
     // No icon of its own (inside a cluster, or a heat map): the ground at its coordinates.
@@ -335,12 +341,15 @@ async function boot() {
     clearRing();
     const collection = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
     const id = target.layer?.id && target.feature ? { layerId: target.layer.id, feature: target.feature, kind: target.kind, key: target.key } : undefined;
-    ring = { collection, target, icon: null, from: undefined,
+    ring = { collection, target, feature: target.feature, icon: null, from: undefined,
       billboard: collection.add({ image: icons.selection(), width: icons.SELECTION, height: icons.SELECTION, disableDepthTestDistance: TO_HORIZON, id }) };
     placeRing();
     paceRing();
     scene.requestRender();
   }
+
+  /** A thing on a card as its layer last reported it: a bus has moved on since it was selected. */
+  const latest = (feature) => (ring?.target.feature === feature && ring.feature) || feature;
 
   function flyToFeature(feature, layer) {
     const g = feature.geometry;
@@ -410,7 +419,7 @@ async function boot() {
     if (kind === "sky") return [];
     if (VESSEL_LAYERS.has(layer.id)) return [
       { label: "Bridge view", primary: true, run: () => bridge.start(layer, feature) },
-      { label: "Fly here", run: () => flyToFeature(feature, layer) },
+      { label: "Fly here", run: () => flyToFeature(latest(feature), layer) },
     ];
     if (kind === "satellite") {
       return [
@@ -433,7 +442,7 @@ async function boot() {
       ];
     }
     if (kind === "building") return [];
-    return [{ label: layer.category === "Cameras" ? "Fly to the camera" : "Fly here", primary: true, run: () => flyToFeature(feature, layer) }];
+    return [{ label: layer.category === "Cameras" ? "Fly to the camera" : "Fly here", primary: true, run: () => flyToFeature(latest(feature), layer) }];
   }
 
   function buildingTarget({ properties, footprint, address }, coordinates, isLandmark = false) {
@@ -498,7 +507,7 @@ async function boot() {
   };
   function selectionSpec() {
     if (!selected?.layer?.id || !selected.feature) return null;
-    const point = selected.feature.geometry?.type === "Point" ? selected.feature.geometry.coordinates.slice(0, 2) : null;
+    const { geometry } = latest(selected.feature), point = geometry?.type === "Point" ? geometry.coordinates.slice(0, 2) : null;
     return { layer: selected.layer.id, kind: selected.kind ?? "feature", key: keyOfFeature(selected.feature),
       title: String(selected.feature.properties?.title ?? "").slice(0, 120), point };
   }

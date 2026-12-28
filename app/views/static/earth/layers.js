@@ -12,6 +12,7 @@ import { getJSON } from "./net.js";
 import { createWatch, firstZoom, photoProvider, watchProvider } from "./photo-tiles.js";
 import { featureKind, glyphFor } from "./glyphmap.js";
 import { assignColors, kindColor } from "./palette.js";
+import { sameSpot } from "./same-thing.js";
 import { AGGREGATE, FAR_LIFT, LIFT_BELOW, STYLE_NAMES, findValueKey, normalize, planFor, rampAt, rampStops, stylesFor, timeOf, valueOf } from "./stylemodel.js";
 import { createStyler } from "./styles.js";
 
@@ -606,7 +607,11 @@ export function createLayers(earth, { api, say }) {
   // The icons a layer is drawn with now: its own, its clusters', or a specialist renderer's.
   function iconsOf(id) {
     const st = states.get(id);
-    return st?.billboards ?? st?.agg?.billboards ?? st?.agg?.icons ?? st?.renderer?.billboards?.(st) ?? null;
+    return st?.billboards ?? st?.agg?.billboards ?? st?.agg?.icons ?? st?.renderer?.billboards?.(st) ?? st?.far?.agg?.icons ?? null;
+  }
+  // The same, with the discs of a grouped layer: from afar a point with no neighbours is a disc of its own.
+  function drawnAs(id) {
+    return [iconsOf(id), states.get(id)?.agg?.current].filter(Boolean);
   }
   let liftTimer = 0;
   const liftSoon = () => { clearTimeout(liftTimer); liftTimer = setTimeout(() => liftNearView(), 120); };
@@ -892,16 +897,11 @@ export function createLayers(earth, { api, say }) {
     filtered: () => [...states.values()].filter((st) => st.selected && (st.filter || st.pinned)),
     // The icon drawn for a feature (and its collection), so a marker can share its exact placement.
     iconsOf,
+    drawnAs,
     iconOf(layerId, feature) {
-      const collection = iconsOf(layerId);
-      if (!collection) return null;
-      const [lon, lat] = feature.geometry?.coordinates ?? [];
-      const title = feature.properties?.title;
-      for (let i = 0; i < collection.length; i++) {
-        const billboard = collection.get(i);
-        const other = billboard.id?.feature;
-        if (!other) continue;
-        if (other === feature || (other.properties?.title === title && other.geometry?.coordinates?.[0] === lon && other.geometry?.coordinates?.[1] === lat)) return billboard;
+      for (const collection of drawnAs(layerId)) for (let i = 0; i < collection.length; i++) {
+        const billboard = collection.get(i), other = billboard.id?.feature;
+        if (other && sameSpot(feature, other)) return billboard;
       }
       return null;
     },
