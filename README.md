@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/views/static/earth/panopta.svg" alt="Panopta logo" width="132">
+  <img src="app/views/static/earth/panopta-loading.svg" alt="Panopta logo" width="140">
 </p>
 
 <h1 align="center">Panopta</h1>
@@ -450,5 +450,3 @@ Panopta stands on open data and open source: thank you to everyone behind the [s
 
 Panopta is a non-commercial project. Some sources allow only non-commercial use; they are
 [listed separately](DATA_SOURCES.md#non-commercial-and-special-terms). A licence for Panopta's own code has not been chosen yet.
-
-<p align="center"><img src="app/views/static/earth/panopta.svg" alt="" width="36"></p>
