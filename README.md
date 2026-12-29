@@ -249,14 +249,14 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 <table>
   <tr>
     <td width="50%" valign="top">
-      <p align="center"><b>Hong Kong</b></p>
-      <img src="assets/readme/hong-kong.webp" alt="Hong Kong's towers between harbour and hills" width="100%">
-      <p align="center"><sub>Buildings on real terrain</sub></p>
+      <p align="center"><b>Las Vegas</b></p>
+      <img src="assets/readme/sphere.webp" alt="Circling the Las Vegas Sphere while the Earth turns on its screen" width="100%">
+      <p align="center"><sub>The Sphere, playing the Earth</sub></p>
     </td>
     <td width="50%" valign="top">
-      <p align="center"><b>Las Vegas</b></p>
-      <img src="assets/readme/sphere.webp" alt="The Las Vegas Sphere showing the Earth" width="100%">
-      <p align="center"><sub>The Sphere, playing the Earth</sub></p>
+      <p align="center"><b>Grand Canyon</b></p>
+      <img src="assets/readme/grand-canyon.webp" alt="The camera gliding over the cliffs of the Grand Canyon" width="100%">
+      <p align="center"><sub>Terrain and satellite imagery</sub></p>
     </td>
   </tr>
   <tr>
