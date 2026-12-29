@@ -214,7 +214,7 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
     </td>
     <td width="50%" valign="top">
       <p align="center"><b>Traffic on every road</b></p>
-      <img src="assets/readme/traffic.webp" alt="Cars moving around the towers and roundabouts of Dubai" width="100%">
+      <img src="assets/readme/traffic.webp" alt="Cars on the wide roads around Dubai's Museum of the Future" width="100%">
       <p align="center"><sub>A simulation that keeps lanes, queues and turns, by local time of day</sub></p>
     </td>
   </tr>
