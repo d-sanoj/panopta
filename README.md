@@ -278,18 +278,6 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
       <p align="center"><sub>Controlled airspace in 3D</sub></p>
     </td>
     <td width="50%" valign="top">
-      <p align="center"><b>Satellites</b></p>
-      <img src="assets/readme/satellites.webp" alt="The ring of geostationary satellites around the Earth" width="100%">
-      <p align="center"><sub>The geostationary ring, 35,786 km up</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <p align="center"><b>New York</b></p>
-      <img src="assets/readme/manhattan.webp" alt="Lower Manhattan with One World Trade Center" width="100%">
-      <p align="center"><sub>Lower Manhattan</sub></p>
-    </td>
-    <td width="50%" valign="top">
       <p align="center"><b>Rain and lightning</b></p>
       <img src="assets/readme/radar.webp" alt="Rain radar and lightning over the east of the United States" width="100%">
       <p align="center"><sub>Live radar over North America</sub></p>
