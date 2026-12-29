@@ -12,6 +12,8 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
+import httpx
+
 from app.core.config import APP_DIR, DATA_DIR
 from app.services import datastore
 from app.models.layers import Layer, Source
@@ -330,9 +332,11 @@ async def read_json(client, url, params, max_bytes):
 # --- GeoParquet (one file, or files partitioned across an S3-style bucket) ------------------------
 # Adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md): list the bucket, read each file's footer
 # with a range request for the bounding box in its "geo" metadata, then read only the files that
-# overlap the view, only the columns the entry shows. The footer index is saved for a week.
+# overlap the view, and of them only the blocks near it and the columns the entry shows: a city's file can hold
+# 30 MB, of which a view needs one or two. The footer index is saved for a week.
 MAX_PARTITIONS = 4
 FOOTER_BYTES = 64 * 1024
+NEAR_BYTES = 64 * 1024  # two pieces closer than this are read as one
 
 
 def geo_bbox(metadata):
@@ -352,14 +356,19 @@ def geo_bbox(metadata):
 
 
 async def footer_of(client, url, size):
-    """The Parquet footer from the end of a remote file, read into a sparse buffer pyarrow can parse."""
+    """The Parquet footer from the end of a remote file."""
+    return (await sparse_of(client, url, size))[1]
+
+
+async def sparse_of(client, url, size):
+    """A buffer as long as a remote file with only the footer filled in, which pyarrow can parse, and that footer."""
     import pyarrow.parquet as pq
 
     tail = min(size, FOOTER_BYTES)
     data = await client.read(url, max_bytes=tail + 1024, headers={"Range": f"bytes={size - tail}-{size - 1}",
                                                                    "User-Agent": "Panopta/0.1"})
     if len(data) == size:
-        buffer = data
+        buffer = bytearray(data)
     else:
         if len(data) != tail:
             raise FeedError("The provider sent a short answer for a file footer.")
@@ -374,7 +383,7 @@ async def footer_of(client, url, size):
         buffer[size - tail:] = data
         buffer[:4] = b"PAR1"
     try:
-        return pq.read_metadata(BytesIO(bytes(buffer)))
+        return buffer, pq.read_metadata(BytesIO(bytes(buffer)))
     except Exception as error:  # noqa: BLE001 - pyarrow's own error types; a non-Parquet file is not worth retrying
         raise FeedError("A file in this dataset is not Parquet.") from error
 
@@ -396,11 +405,54 @@ async def list_partitions(client, source):
     return objects
 
 
-async def partition_index(entry, client):
+def blocks_near(metadata, box):
+    """The blocks (row groups) of a file that can hold a point of the box; one that does not say where it lies counts."""
+    def near(block):
+        reach = {}
+        for number in range(block.num_columns):
+            column = block.column(number)
+            if column.path_in_schema in ("bbox.xmin", "bbox.ymin", "bbox.xmax", "bbox.ymax") and column.statistics and column.statistics.has_min_max:
+                reach[column.path_in_schema[5:]] = (column.statistics.min, column.statistics.max)
+        return len(reach) < 4 or (reach["xmin"][0] <= box[2] and reach["xmax"][1] >= box[0]
+                                  and reach["ymin"][0] <= box[3] and reach["ymax"][1] >= box[1])
+
+    return [number for number in range(metadata.num_row_groups) if not box or near(metadata.row_group(number))]
+
+
+async def read_blocks(client, url, buffer, metadata, blocks, columns, limit_bytes):
+    """Fill the buffer of sparse_of with these columns of these blocks."""
+    pieces = []
+    for number in blocks:
+        block = metadata.row_group(number)
+        for place in range(block.num_columns):
+            column = block.column(place)
+            if column.path_in_schema.split(".")[0] in columns:
+                start = min(at for at in (column.dictionary_page_offset, column.data_page_offset) if at)
+                pieces.append([start, start + column.total_compressed_size])
+    runs = []
+    for start, end in sorted(pieces):
+        if runs and start - runs[-1][1] <= NEAR_BYTES:
+            runs[-1][1] = max(runs[-1][1], end)
+        else:
+            runs.append([start, end])
+    if sum(end - start for start, end in runs) > limit_bytes:
+        raise FeedError("This dataset holds too much here to read at once.")
+
+    async def one(start, end):
+        data = await client.read(url, max_bytes=end - start + 1024, headers={"Range": f"bytes={start}-{end - 1}", "User-Agent": "Panopta/0.1"})
+        if len(data) != end - start:
+            raise FeedError("The provider sent a short answer for a part of a file.")
+        buffer[start:end] = data
+
+    await asyncio.gather(*(one(start, end) for start, end in runs))
+
+
+async def partition_index(entry, client, fresh=False):
+    """Every file of the dataset with its size and place. `fresh` builds it anew: the provider replaced its files."""
     path = CACHE_DIR / f"{entry['id']}-index.json"
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
-        if time.time() - saved["built"] < 7 * 86400 and saved["partitions"]:
+        if not fresh and time.time() - saved["built"] < 7 * 86400 and saved["partitions"]:
             return saved["partitions"]
     except (OSError, ValueError, KeyError, TypeError):
         pass  # no usable index was saved: it is built below
@@ -428,7 +480,7 @@ async def partition_index(entry, client):
         path.write_text(json.dumps({"built": time.time(), "partitions": found}), encoding="utf-8")
         return found
 
-    return await client.cached(("library-index", entry["id"]), 3600, build)
+    return await client.cached(("library-index", entry["id"], fresh), 3600, build)
 
 
 def wkb_point(value):
@@ -447,44 +499,68 @@ def wkb_point(value):
 
 
 async def load_geoparquet(entry, client, lat, lon, limit, limit_bytes):
-    import pyarrow.parquet as pq
-
-    source, display = entry["source"], entry.get("display", {})
+    source = entry["source"]
     span = 0.02 if source.get("view", {}).get("maxAltitudeM", 15000) <= 4000 else 0.08
     box = [lon - span * 1.6, lat - span, lon + span * 1.6, lat + span] if lat is not None else None
-    if source.get("partitions"):
-        index = await partition_index(entry, client)
-        overlap = lambda b: max(0, min(b[2], box[2]) - max(b[0], box[0])) * max(0, min(b[3], box[3]) - max(b[1], box[1]))  # noqa: E731
-        files = sorted((p for p in index if overlap(p["bbox"]) > 0), key=lambda p: -overlap(p["bbox"]) / max(1e-12, (p["bbox"][2] - p["bbox"][0]) * (p["bbox"][3] - p["bbox"][1])))[:MAX_PARTITIONS]
-        if not files:
-            return []
-    else:
-        files = [{"url": source["url"], "size": None}]
-    features = []
+    if not source.get("partitions"):
+        return await read_geoparquet(entry, client, [{"url": source["url"], "size": None}], box, limit, limit_bytes)
+    try:
+        return await read_geoparquet(entry, client, files_near(await partition_index(entry, client), box), box, limit, limit_bytes)
+    except (FeedError, httpx.HTTPStatusError):
+        # The provider may have replaced its files since the index was saved: their sizes and names are then wrong.
+        return await read_geoparquet(entry, client, files_near(await partition_index(entry, client, fresh=True), box), box, limit, limit_bytes)
+
+
+def files_near(index, box):
+    """The files that overlap the box, those that lie mostly inside it first."""
+    def share(bbox):
+        across = max(0, min(bbox[2], box[2]) - max(bbox[0], box[0])) * max(0, min(bbox[3], box[3]) - max(bbox[1], box[1]))
+        return across / max(1e-12, (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]))
+
+    return sorted((part for part in index if share(part["bbox"]) > 0), key=lambda part: -share(part["bbox"]))[:MAX_PARTITIONS]
+
+
+async def read_geoparquet(entry, client, files, box, limit, limit_bytes):
+    import pyarrow.parquet as pq
+
+    display, only = entry.get("display", {}), entry["source"].get("only") or {}
+    found = []
     for item in files:
-        if item["size"] and item["size"] > limit_bytes:
-            continue
-        data = await client.read(item["url"], max_bytes=limit_bytes, headers={"User-Agent": "Panopta/0.1"})
-        try:
-            file = pq.ParquetFile(BytesIO(data))
-        except Exception as error:  # noqa: BLE001 - pyarrow raises its own error types for a bad file
-            raise FeedError("A file in this dataset could not be read as Parquet.") from error
-        column, _ = geo_bbox(file.metadata)
-        column = column or "geometry"
-        names = set(file.schema_arrow.names)
-        wanted = [name for name in dict.fromkeys([column, display.get("label"), *display.get("fields", []),
-                                                  (display.get("colorBy") or {}).get("field")]) if name and name in names]
+        if item["size"]:
+            data, metadata = await sparse_of(client, item["url"], item["size"])
+        else:
+            data = await client.read(item["url"], max_bytes=limit_bytes, headers={"User-Agent": "Panopta/0.1"})
+            try:
+                metadata = pq.read_metadata(BytesIO(data))
+            except Exception as error:  # noqa: BLE001 - pyarrow raises its own error types for a bad file
+                raise FeedError("A file in this dataset could not be read as Parquet.") from error
+        column = geo_bbox(metadata)[0] or "geometry"
+        names = set(metadata.schema.to_arrow_schema().names)
         if column not in names:
             raise FeedError("This dataset has no geometry column.")
-        for row in file.read(columns=wanted).to_pylist():
+        wanted = [name for name in dict.fromkeys([column, display.get("label"), *display.get("fields", []),
+                                                  (display.get("colorBy") or {}).get("field"), *only]) if name and name in names]
+        blocks = blocks_near(metadata, box)
+        if not blocks:
+            continue
+        if item["size"]:
+            await read_blocks(client, item["url"], data, metadata, blocks, wanted, limit_bytes)
+        try:
+            rows = pq.ParquetFile(BytesIO(bytes(data))).read_row_groups(blocks, columns=wanted).to_pylist()
+        except Exception as error:  # noqa: BLE001 - as above
+            raise FeedError("A file in this dataset could not be read as Parquet.") from error
+        for row in rows:
+            if any(row.get(name, value) != value for name, value in only.items()):
+                continue
             spot = wkb_point(row.pop(column, None))
             if not spot or (box and not (box[0] <= spot[0] <= box[2] and box[1] <= spot[1] <= box[3])):
                 continue
-            features.append(native_feature(entry, {"type": "Feature", "properties": row,
-                                                   "geometry": {"type": "Point", "coordinates": list(spot)}}))
-            if len(features) >= limit:
-                return collect(features)
-    return collect(features)
+            found.append((spot, {name: value for name, value in row.items() if name not in only}))
+    if box and len(found) > limit:  # too many to show: those nearest the middle of the view, not whichever were read first
+        across, up = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        found.sort(key=lambda one: ((one[0][0] - across) / (box[2] - box[0])) ** 2 + ((one[0][1] - up) / (box[3] - box[1])) ** 2)
+    return collect(native_feature(entry, {"type": "Feature", "properties": row, "geometry": {"type": "Point", "coordinates": list(spot)}})
+                   for spot, row in found[:limit])
 
 
 def feature_rows(payload):

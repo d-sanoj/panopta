@@ -849,6 +849,9 @@
           "listUrl": "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop?list-type=2&prefix=addresscloud/epc/geoparquet-local-authority/",
           "keyBase": "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/"
         },
+        "only": {
+          "IS_LATEST": true
+        },
         "fetch": "browser-direct",
         "view": {
           "maxAltitudeM": 4000,

@@ -270,3 +270,61 @@ async def test_partition_listing_failures(feed, tmp_path, monkeypatch):
     with pytest.raises(FeedError, match="bounding box"):
         await run(load, feed, entry(id="nogeo", source=source), 1.0, 1.0,
                   routes=[("GET", r"bucket\.example/$", answer(listing)), ("GET", r"bucket\.example/a\.parquet", ranged(plain))])
+
+
+def blocks_file(groups):
+    """A file in blocks that each say where they lie: `groups` is a list of lists of (lon, lat, name, latest)."""
+    sink = io.BytesIO()
+    every = [row for group in groups for row in group]
+    geo = {"primary_column": "geometry", "columns": {"geometry": {"bbox": [min(r[0] for r in every), min(r[1] for r in every), max(r[0] for r in every), max(r[1] for r in every)]}}}
+    tables = [pa.table({"geometry": [wkb(x, y) for x, y, *_ in group], "name": [r[2] for r in group], "latest": [r[3] for r in group],
+                        "unused": [str(i) * 90 for i, _ in enumerate(group)],
+                        "bbox": [{"xmin": x, "ymin": y, "xmax": x, "ymax": y} for x, y, *_ in group]}).replace_schema_metadata({b"geo": json.dumps(geo).encode()}) for group in groups]
+    with pq.ParquetWriter(sink, tables[0].schema) as out:
+        for table in tables:
+            out.write_table(table)
+    return sink.getvalue()
+
+
+def bucket_of(files):
+    def bucket(request):
+        if request.url.path == "/":
+            return answer("<ListBucketResult>" + "".join(f"<Contents><Key>{name}</Key><Size>{len(body)}</Size></Contents>" for name, body in files.items()) + "</ListBucketResult>")
+        return ranged(files[request.url.path.strip("/")])(request)
+    return bucket
+
+
+HOMES = {"format": "geoparquet", "url": "https://bucket.example/", "only": {"latest": True},
+         "partitions": {"listUrl": "https://bucket.example/", "keyBase": "https://bucket.example/"}}
+
+
+async def test_only_the_blocks_near_the_view_are_read(feed, tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(library, "FOOTER_BYTES", 64)
+    monkeypatch.setattr(library, "NEAR_BYTES", 0)
+    here = [(10.0 + i * 1e-5, 50.0 + i * 1e-6, f"home {i}", i % 2 == 0) for i in range(400)]
+    far = [(11.0 + i * 1e-5, 50.0 + i * 1e-6, f"far {i}", True) for i in range(4000)]
+    body = blocks_file([far, here])
+    # The whole file is over the limit of the entry; the part near the view is not.
+    source = {**HOMES, "maxBytes": len(body) // 4}
+    (features, _), calls = await run(load, feed, entry(id="blocks", source=source), 50.0, 10.0, routes=[("GET", r"bucket\.example", bucket_of({"a.parquet": body}))])
+    assert [f.properties["title"] for f in features] == [f"home {i}" for i in range(0, 400, 2)]  # the older ones stay out
+    assert "latest" not in features[0].properties and "unused" not in features[0].properties
+    assert all("Range" in call.request.headers for call in calls.calls if call.request.url.path != "/")
+    feed.cache.clear()
+    (few, _), _ = await run(load, feed, entry(id="blocks", source={**source, "maxFeatures": 3}), 50.0002, 10.002, routes=[("GET", r"bucket\.example", bucket_of({"a.parquet": body}))])
+    assert {f.properties["title"] for f in few} == {"home 200", "home 198", "home 202"}  # nearest the middle, not the first read
+    feed.cache.clear()
+    with pytest.raises(FeedError, match="too much here"):
+        await run(load, feed, entry(id="blocks", source={**HOMES, "maxBytes": 100}), 50.0, 10.0, routes=[("GET", r"bucket\.example", bucket_of({"a.parquet": body}))])
+
+
+async def test_files_the_provider_replaced_are_found_again(feed, tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(library, "FOOTER_BYTES", 64)
+    old, new = blocks_file([[(10.0, 50.0, "old", True), (10.001, 50.001, "too", False)]]), blocks_file([[(10.0 + i * 1e-6, 50.0 + i * 1e-6, f"new {i}", True) for i in range(900)]])
+    (features, _), _ = await run(load, feed, entry(id="moved", source=HOMES), 50.0, 10.0, routes=[("GET", r"bucket\.example", bucket_of({"a.parquet": old}))])
+    assert [f.properties["title"] for f in features] == ["old"]
+    feed.cache.clear()
+    (features, _), _ = await run(load, feed, entry(id="moved", source=HOMES), 50.0, 10.0, routes=[("GET", r"bucket\.example", bucket_of({"a.parquet": new}))])
+    assert len(features) == 900 and json.loads((tmp_path / "moved-index.json").read_text())["partitions"][0]["size"] == len(new)
