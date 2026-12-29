@@ -1,0 +1,1180 @@
+{
+ "base": [
+  {
+   "who": [
+    {
+     "text": "Esri World Imagery",
+     "url": "https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9"
+    },
+    {
+     "text": " up close, "
+    },
+    {
+     "text": "Sentinel-2 cloudless 2023 by EOX",
+     "url": "https://cloudless.eox.at/"
+    },
+    {
+     "text": " from afar"
+    }
+   ],
+   "use": "Satellite imagery",
+   "terms": [
+    {
+     "text": "Esri terms with credit; EOX: CC BY-NC-SA 4.0, contains modified Copernicus Sentinel data"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "OpenFreeMap",
+     "url": "https://openfreemap.org/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "OpenMapTiles",
+     "url": "https://openmaptiles.org/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "OpenStreetMap",
+     "url": "https://www.openstreetmap.org/copyright"
+    }
+   ],
+   "use": "Street map",
+   "terms": [
+    {
+     "text": "ODbL; style credits in "
+    },
+    {
+     "text": "THIRD_PARTY_NOTICES.md",
+     "url": "https://github.com/d-sanoj/panopta/blob/main/THIRD_PARTY_NOTICES.md"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Natural Earth",
+     "url": "https://www.naturalearthdata.com/"
+    }
+   ],
+   "use": "First picture of the globe, borders",
+   "terms": [
+    {
+     "text": "Public domain"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "NASA Earth Observatory",
+     "url": "https://earthobservatory.nasa.gov/"
+    }
+   ],
+   "use": "Blue Marble",
+   "terms": [
+    {
+     "text": "NASA, with credit"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Terrain Tiles on AWS",
+     "url": "https://registry.opendata.aws/terrain-tiles/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "Re:Earth Terrain",
+     "url": "https://terrain.reearth.land/"
+    },
+    {
+     "text": " as the second choice"
+    }
+   ],
+   "use": "Terrain and sea floor",
+   "terms": [
+    {
+     "text": "Credits of each source",
+     "url": "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "USGS 3DEP",
+     "url": "https://www.usgs.gov/3d-elevation-program"
+    },
+    {
+     "text": " in the United States, "
+    },
+    {
+     "text": "LINZ",
+     "url": "https://registry.opendata.aws/nz-elevation/"
+    },
+    {
+     "text": " in New Zealand"
+    }
+   ],
+   "use": "Terrain at 1 metre",
+   "terms": [
+    {
+     "text": "Public domain; CC BY 4.0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Overture Maps",
+     "url": "https://docs.overturemaps.org/"
+    },
+    {
+     "text": ", OpenStreetMap through OpenFreeMap; heights where both lack one: "
+    },
+    {
+     "text": "Google Open Buildings 2.5D",
+     "url": "https://sites.research.google/gr/open-buildings/temporal/"
+    }
+   ],
+   "use": "Buildings",
+   "terms": [
+    {
+     "text": "ODbL and CDLA Permissive 2.0; CC BY 4.0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Landmarks",
+     "url": "https://github.com/alexwohlbruck/landmarks"
+    }
+   ],
+   "use": "Landmark models and placements",
+   "terms": [
+    {
+     "text": "Models CC0 1.0, placements ODbL"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "PLATEAU",
+     "url": "https://www.mlit.go.jp/plateau/"
+    },
+    {
+     "text": " (Japan), "
+    },
+    {
+     "text": "3DBAG",
+     "url": "https://docs.3dbag.nl/en/copyright/"
+    },
+    {
+     "text": " (Netherlands), "
+    },
+    {
+     "text": "swissBUILDINGS3D",
+     "url": "https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices"
+    },
+    {
+     "text": " (Switzerland)"
+    }
+   ],
+   "use": "National 3D buildings",
+   "terms": [
+    {
+     "text": "Open data with credit"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Hong Kong Lands Department",
+     "url": "https://p1hosting.csdi.gov.hk/csdi-webpage/apidoc/3d-visualisation-map-api"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "City of Helsinki",
+     "url": "https://www.hel.fi/en/decision-making/information-on-helsinki/maps-and-geospatial-data/helsinki-3d"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "Métropole de Lyon",
+     "url": "https://www.data.gouv.fr/datasets/photomaillage-3d-de-la-metropole-de-lyon"
+    }
+   ],
+   "use": "Photographed city models",
+   "terms": [
+    {
+     "text": "Open data with credit"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Google",
+     "url": "https://developers.google.com/maps/documentation/tile/3d-tiles"
+    },
+    {
+     "text": ", also through "
+    },
+    {
+     "text": "Cesium ion",
+     "url": "https://cesium.com/platform/cesium-ion/"
+    }
+   ],
+   "use": "Photorealistic 3D cities (with a key)",
+   "terms": [
+    {
+     "text": "Google Maps Platform terms, Cesium ion terms"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bundled lists first, then "
+    },
+    {
+     "text": "Photon",
+     "url": "https://photon.komoot.io/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "Nominatim",
+     "url": "https://nominatim.org/"
+    },
+    {
+     "text": ", the "
+    },
+    {
+     "text": "US Census geocoder",
+     "url": "https://geocoding.geo.census.gov/"
+    },
+    {
+     "text": " and Overture's addresses"
+    }
+   ],
+   "use": "Addresses and places",
+   "terms": [
+    {
+     "text": "ODbL; public domain; per address source"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Astronomy Engine",
+     "url": "https://github.com/cosinekitty/astronomy"
+    }
+   ],
+   "use": "Sun, Moon and planets",
+   "terms": [
+    {
+     "text": "MIT; computed on this server"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Esri Wayback",
+     "url": "https://livingatlas.arcgis.com/wayback/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "NASA GIBS",
+     "url": "https://nasa-gibs.github.io/gibs-api-docs/"
+    },
+    {
+     "text": " (HLS, VIIRS), EOX yearly mosaics; "
+    },
+    {
+     "text": "Planet",
+     "url": "https://www.planet.com/"
+    },
+    {
+     "text": " and "
+    },
+    {
+     "text": "Sentinel Hub",
+     "url": "https://dataspace.copernicus.eu/"
+    },
+    {
+     "text": " with a key"
+    }
+   ],
+   "use": "Dated imagery",
+   "terms": [
+    {
+     "text": "Each provider's terms, credited on the map"
+    }
+   ]
+  }
+ ],
+ "special": [
+  {
+   "who": [
+    {
+     "text": "Gravitational-wave alerts"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "GraceDB public alerts",
+     "url": "https://gracedb.ligo.org/superevents/public/"
+    },
+    {
+     "text": " (LIGO, Virgo, KAGRA). Significant alerts only; each is drawn where its most likely sky position (the densest pixel of its multi-order sky map) was straight overhead when the wave arrived, with the likely source from its p_astro file. Sky maps are cached a week per event."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Neutron monitors (cosmic rays)"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "NMDB",
+     "url": "https://www.nmdb.eu/"
+    },
+    {
+     "text": " NEST service, one ASCII request for about 40 stations every 30 minutes (mirror: previ.obspm.fr). Free for non-commercial use. Station positions are the towns and bases they stand in."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Magnetic observatories"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "INTERMAGNET",
+     "url": "https://intermagnet.org/"
+    },
+    {
+     "text": " via the "
+    },
+    {
+     "text": "Edinburgh node",
+     "url": "https://imag-data.bgs.ac.uk/GIN_V1"
+    },
+    {
+     "text": ", CC BY-NC 4.0. The observatory list loads weekly; an observatory's last two days of minute data load when it is opened."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bird song detections"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "BirdWeather",
+     "url": "https://app.birdweather.com/"
+    },
+    {
+     "text": " GraphQL API (BirdNET detections), up to four pages of 250 stations every 30 minutes. No published terms."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Whale-listening buoys"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "WHOI Robots4Whales",
+     "url": "https://robots4whales.whoi.edu/"
+    },
+    {
+     "text": " detections as served by the "
+    },
+    {
+     "text": "MARACOOS ERDDAP",
+     "url": "https://erddap.maracoos.org/erddap/"
+    },
+    {
+     "text": " (CC0): the list of detection datasets, then the last three days of each platform that reported this week."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Hydrothermal vents"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "InterRidge Vents Database 3.4",
+     "url": "https://doi.org/10.1594/PANGAEA.917894"
+    },
+    {
+     "text": " (Beaulieu and Szafrański 2020), listed by InterRidge as CC BY-NC-SA 4.0. A copy ships in app/data/hydrothermal-vents.csv.gz, so the layer needs no network."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Food insecurity (IPC)"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "FEWS NET",
+     "url": "https://fews.net/"
+    },
+    {
+     "text": " Data Warehouse, current-situation IPC phases from the newest classification (searched month by month for up to eight months, then cached a day). Credited as FEWS NET's "
+    },
+    {
+     "text": "use and attribution policy",
+     "url": "https://help.fews.net/fdp/data-and-information-use-and-attribution-policy"
+    },
+    {
+     "text": " asks; FEWS NET does not endorse the map."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Weather stations (Meteostat)"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "Meteostat",
+     "url": "https://meteostat.net/"
+    },
+    {
+     "text": " station list (Parquet, cached a week) and, when a station is opened, its hourly CSV for the year. CC BY 4.0."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "ISS live telemetry"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "NASA ISSLive",
+     "url": "https://www.nasa.gov/international-space-station/"
+    },
+    {
+     "text": " Lightstreamer feed, relayed from one shared server session that opens on demand and closes when idle (app/services/feeds/iss_telemetry.py). No published terms; on by default, ISS_TELEMETRY_ENABLED=0 switches it off."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Internet censorship tests"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "OONI",
+     "url": "https://ooni.org/data/"
+    },
+    {
+     "text": " aggregation API, one request every six hours for last week's website tests per country. CC BY-NC-SA 4.0."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "GhostMaps"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "S2 Underground",
+     "url": "https://github.com/s2underground/GhostMaps"
+    },
+    {
+     "text": ", CC BY-NC-SA 4.0. Pinned to one commit at a time."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Airspace worldwide (with a key)"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "openAIP",
+     "url": "https://www.openaip.net/"
+    },
+    {
+     "text": ", CC BY-NC 4.0."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Fishing activity (with a key)"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "Global Fishing Watch",
+     "url": "https://globalfishingwatch.org/our-apis/"
+    },
+    {
+     "text": ", non-commercial use."
+    }
+   ]
+  }
+ ],
+ "bundled": [
+  {
+   "who": [
+    {
+     "text": "NASA 3D Resources",
+     "url": "https://science.nasa.gov/3d-resources/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "Space Curiosity",
+     "url": "https://github.com/JaswanthKS/spacecraft-models"
+    },
+    {
+     "text": ", and models made for Panopta with "
+    },
+    {
+     "text": "Tripo AI",
+     "url": "https://www.tripo3d.ai/"
+    }
+   ],
+   "use": "3D models of spacecraft, power stations, dams, buoys, icebergs, rockets and more",
+   "terms": [
+    {
+     "text": "NASA material, CC BY 4.0, and free to share with Panopta. Every file is listed in "
+    },
+    {
+     "text": "CREDITS.md",
+     "url": "https://github.com/d-sanoj/panopta/blob/main/app/views/static/models/CREDITS.md"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "routing.openstreetmap.de",
+     "url": "https://routing.openstreetmap.de/"
+    },
+    {
+     "text": " (OSRM, FOSSGIS)"
+    }
+   ],
+   "use": "Walk, bike and drive routes with steps",
+   "terms": [
+    {
+     "text": "OpenStreetMap data, ODbL; fair-use public service"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Element 84 Earth Search",
+     "url": "https://earth-search.aws.element84.com/v1"
+    },
+    {
+     "text": " · Copernicus Sentinel-2 L2A"
+    }
+   ],
+   "use": "Recent imagery previews",
+   "terms": [
+    {
+     "text": "Copernicus data terms, attribution required"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "NOAA GFS 1°",
+     "url": "https://nomads.ncep.noaa.gov/"
+    },
+    {
+     "text": " via NOMADS or "
+    },
+    {
+     "text": "ECMWF IFS",
+     "url": "https://www.ecmwf.int/en/forecasts/datasets/open-data"
+    },
+    {
+     "text": " via indexed GRIB ranges"
+    }
+   ],
+   "use": "Global wind, temperature and pressure",
+   "terms": [
+    {
+     "text": "NOAA US government data. ECMWF CC BY 4.0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "NOAA nowCOAST",
+     "url": "https://nowcoast.noaa.gov/"
+    },
+    {
+     "text": " WMS TIME"
+    }
+   ],
+   "use": "Weather timeline frames",
+   "terms": [
+    {
+     "text": "U.S. government public data"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Public "
+    },
+    {
+     "text": "Overpass API",
+     "url": "https://wiki.openstreetmap.org/wiki/Overpass_API"
+    },
+    {
+     "text": " mirrors (mail.ru, overpass-api.de, kumi, private.coffee)"
+    }
+   ],
+   "use": "OSM place queries, ALPR, installations",
+   "terms": [
+    {
+     "text": "ODbL; mirrors can be busy"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "CelesTrak",
+     "url": "https://celestrak.org/"
+    },
+    {
+     "text": " GP elements, SGP4"
+    }
+   ],
+   "use": "Satellite orbits and passes",
+   "terms": [
+    {
+     "text": "Cached two hours on disk to respect download limits"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Virtual Radar Server standing data",
+     "url": "https://www.virtualradarserver.co.uk/FlightRoutes.aspx"
+    },
+    {
+     "text": " for arcs on every flight (daily SQLite download); "
+    },
+    {
+     "text": "adsbdb",
+     "url": "https://www.adsbdb.com/"
+    },
+    {
+     "text": " for the selected flight"
+    }
+   ],
+   "use": "Flight routes",
+   "terms": [
+    {
+     "text": "Published schedule routes, not live flight plans; a route is shown only when the aircraft sits near its path"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "CelesTrak SATCAT",
+     "url": "https://celestrak.org/satcat/search.php"
+    },
+    {
+     "text": " radar cross-section (daily CSV), plus published dimensions for the ISS, Tiangong, Hubble and Starlink"
+    }
+   ],
+   "use": "Satellite sizes",
+   "terms": [
+    {
+     "text": "Radar cross-section understates spacecraft with large solar arrays"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bundled "
+    },
+    {
+     "text": "OpenStreetMap",
+     "url": "https://www.openstreetmap.org/copyright"
+    },
+    {
+     "text": " extracts (app/data/infrastructure/)"
+    }
+   ],
+   "use": "Datacenters, dams",
+   "terms": [
+    {
+     "text": "ODbL"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bundled city list (app/data/places/CITIES.md)"
+    }
+   ],
+   "use": "Cities",
+   "terms": [
+    {
+     "text": "CC0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bundled "
+    },
+    {
+     "text": "Wikidata",
+     "url": "https://www.wikidata.org/"
+    },
+    {
+     "text": " names, English aliases and coordinates, exported through "
+    },
+    {
+     "text": "QLever",
+     "url": "https://qlever.dev/wikidata"
+    },
+    {
+     "text": " with scripts/build_landmarks.py; refreshed weekly with only what changed"
+    }
+   ],
+   "use": "Landmarks",
+   "terms": [
+    {
+     "text": "CC0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bundled "
+    },
+    {
+     "text": "OurAirports",
+     "url": "https://ourairports.com/data/"
+    },
+    {
+     "text": " list (app/data/places/AIRPORTS.md)"
+    }
+   ],
+   "use": "Airports",
+   "terms": [
+    {
+     "text": "Public domain"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "World Bank Open Data",
+     "url": "https://data.worldbank.org/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "UNHCR Refugee Data Finder",
+     "url": "https://www.unhcr.org/refugee-statistics/"
+    }
+   ],
+   "use": "Country card",
+   "terms": [
+    {
+     "text": "CC BY 4.0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Unicode CLDR",
+     "url": "https://cldr.unicode.org/"
+    }
+   ],
+   "use": "Country names",
+   "terms": [
+    {
+     "text": "Unicode License v3"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "An MIT-licensed project, credited in "
+    },
+    {
+     "text": "THIRD_PARTY_NOTICES.md",
+     "url": "https://github.com/d-sanoj/panopta/blob/main/THIRD_PARTY_NOTICES.md"
+    }
+   ],
+   "use": "Aircraft, ship and car models",
+   "terms": [
+    {
+     "text": "MIT"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bundled catalog (app/data/camera-packs/) built from ODOT TripCheck and MLIT public camera listings"
+    }
+   ],
+   "use": "World camera pack",
+   "terms": [
+    {
+     "text": "Each camera's license is in its card"
+    }
+   ]
+  }
+ ],
+ "libraries": [
+  {
+   "who": [
+    {
+     "text": "CesiumJS",
+     "url": "https://cesium.com/platform/cesiumjs/"
+    }
+   ],
+   "use": "The globe",
+   "terms": [
+    {
+     "text": "Apache License 2.0",
+     "url": "https://github.com/d-sanoj/panopta/blob/main/app/views/static/vendor/cesium/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "hls.js",
+     "url": "https://github.com/video-dev/hls.js"
+    }
+   ],
+   "use": "Live video",
+   "terms": [
+    {
+     "text": "Apache License 2.0",
+     "url": "https://github.com/d-sanoj/panopta/blob/main/app/views/static/vendor/hls-LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "polygon-clipping",
+     "url": "https://github.com/mfogel/polygon-clipping"
+    },
+    {
+     "text": " and its dependencies"
+    }
+   ],
+   "use": "Cutting and joining areas",
+   "terms": [
+    {
+     "text": "MIT",
+     "url": "https://github.com/d-sanoj/panopta/blob/main/app/views/static/vendor/polygon-clipping/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "@jtarrio/webrtlsdr",
+     "url": "https://github.com/jtarrio/webrtlsdr"
+    },
+    {
+     "text": " 3.0.7, Copyright 2024 Jacobo Tarrio Barreiro"
+    }
+   ],
+   "use": "Radio receiver in the browser",
+   "terms": [
+    {
+     "text": "Apache License 2.0",
+     "url": "https://github.com/d-sanoj/panopta/blob/main/app/views/static/vendor/webrtlsdr/LICENSE"
+    }
+   ]
+  }
+ ],
+ "packages": [
+  {
+   "who": [
+    {
+     "text": "FastAPI",
+     "url": "https://pypi.org/project/fastapi/"
+    }
+   ],
+   "use": "Web server",
+   "terms": [
+    {
+     "text": "MIT"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "mcp",
+     "url": "https://pypi.org/project/mcp/"
+    }
+   ],
+   "use": "Connection to MCP clients",
+   "terms": [
+    {
+     "text": "MIT"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "httpx",
+     "url": "https://pypi.org/project/httpx/"
+    }
+   ],
+   "use": "Requests to the sources",
+   "terms": [
+    {
+     "text": "BSD 3-Clause"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "astronomy-engine",
+     "url": "https://pypi.org/project/astronomy-engine/"
+    }
+   ],
+   "use": "Sun, Moon and planets",
+   "terms": [
+    {
+     "text": "MIT"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "sgp4",
+     "url": "https://pypi.org/project/sgp4/"
+    }
+   ],
+   "use": "Satellite orbits",
+   "terms": [
+    {
+     "text": "MIT"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "gtfs-realtime-bindings",
+     "url": "https://pypi.org/project/gtfs-realtime-bindings/"
+    }
+   ],
+   "use": "Live transit feeds",
+   "terms": [
+    {
+     "text": "Apache License 2.0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "h3",
+     "url": "https://pypi.org/project/h3/"
+    }
+   ],
+   "use": "Hexagon grids",
+   "terms": [
+    {
+     "text": "Apache License 2.0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "h5py",
+     "url": "https://pypi.org/project/h5py/"
+    }
+   ],
+   "use": "Scientific data files",
+   "terms": [
+    {
+     "text": "BSD 3-Clause"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "pyarrow",
+     "url": "https://pypi.org/project/pyarrow/"
+    }
+   ],
+   "use": "Large data tables",
+   "terms": [
+    {
+     "text": "Apache License 2.0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "pymseed",
+     "url": "https://pypi.org/project/pymseed/"
+    }
+   ],
+   "use": "Seismic records",
+   "terms": [
+    {
+     "text": "Apache License 2.0"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "pyproj",
+     "url": "https://pypi.org/project/pyproj/"
+    }
+   ],
+   "use": "Map projections",
+   "terms": [
+    {
+     "text": "MIT"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "rasterio",
+     "url": "https://pypi.org/project/rasterio/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "rio-tiler",
+     "url": "https://pypi.org/project/rio-tiler/"
+    }
+   ],
+   "use": "Raster maps",
+   "terms": [
+    {
+     "text": "BSD 3-Clause"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "mgrs",
+     "url": "https://pypi.org/project/mgrs/"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "openlocationcode",
+     "url": "https://pypi.org/project/openlocationcode/"
+    }
+   ],
+   "use": "Grid references and plus codes",
+   "terms": [
+    {
+     "text": "MIT; Apache License 2.0"
+    }
+   ]
+  }
+ ]
+}

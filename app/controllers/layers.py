@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import API_PREFIX
 from app.models.layers import Feature, Layer, LayerSnapshot
-from app.services import ais_replay, overviews, positions, rasters
+from app.services import ais_replay, credits, overviews, positions, rasters
 from app.services.selections import ResultSets
 from app.services import address_text, addresses, aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
 from app.services import recent_imagery as latest
@@ -36,6 +36,11 @@ Longitude = Annotated[float, Query(ge=-180, le=180)]
 @router.get("/layers", summary="List map layers and source terms")
 async def list_layers() -> list[Layer]:
     return [*LAYERS.values(), *library.LAYERS.values()]
+
+
+@router.get("/credits", summary="Credit every source, model and library with its terms")
+async def list_credits() -> list[dict]:
+    return credits.sections()
 
 
 @router.get("/library", summary="Browse the bundled map library and provider terms")
