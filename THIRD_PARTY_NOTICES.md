@@ -1,5 +1,7 @@
 # Third-party notices
 
+Panopta's own code is under the [MIT License](LICENSE). What is listed here was made by others and keeps their terms.
+
 ## MIT License
 
 Parts of Panopta's code, the vehicle models in `app/views/static/models/fleet/` and the Data Library catalog
@@ -27,11 +29,32 @@ are adapted from software released under the MIT License:
 
 ## Bundled libraries
 
-- polygon-clipping and its dependencies: `app/views/static/vendor/polygon-clipping/LICENSE.txt`.
-- CesiumJS, Apache License 2.0: `app/views/static/vendor/cesium/LICENSE.md`.
-- hls.js, Apache License 2.0: `app/views/static/vendor/hls-LICENSE.txt`.
-- @jtarrio/webrtlsdr 3.0.7, Copyright 2024 Jacobo Tarrio Barreiro, Apache License 2.0:
-  `app/views/static/vendor/webrtlsdr/LICENSE`.
+| Used for | Library | Licence |
+|---|---|---|
+| The globe | [CesiumJS](https://cesium.com/platform/cesiumjs/) | [Apache License 2.0](app/views/static/vendor/cesium/LICENSE.md) |
+| Live video | [hls.js](https://github.com/video-dev/hls.js) | [Apache License 2.0](app/views/static/vendor/hls-LICENSE.txt) |
+| Cutting and joining areas | [polygon-clipping](https://github.com/mfogel/polygon-clipping) and its dependencies | [MIT](app/views/static/vendor/polygon-clipping/LICENSE.txt) |
+| Radio receiver in the browser | [@jtarrio/webrtlsdr](https://github.com/jtarrio/webrtlsdr) 3.0.7, Copyright 2024 Jacobo Tarrio Barreiro | [Apache License 2.0](app/views/static/vendor/webrtlsdr/LICENSE) |
+
+## Python packages
+
+Installed from PyPI, not copied into this repository. Each brings its own licence text, and so do the packages that it needs.
+
+| Used for | Package | Licence |
+|---|---|---|
+| Web server | [FastAPI](https://pypi.org/project/fastapi/) | MIT |
+| Connection to MCP clients | [mcp](https://pypi.org/project/mcp/) | MIT |
+| Requests to the sources | [httpx](https://pypi.org/project/httpx/) | BSD 3-Clause |
+| Sun, Moon and planets | [astronomy-engine](https://pypi.org/project/astronomy-engine/) | MIT |
+| Satellite orbits | [sgp4](https://pypi.org/project/sgp4/) | MIT |
+| Live transit feeds | [gtfs-realtime-bindings](https://pypi.org/project/gtfs-realtime-bindings/) | Apache License 2.0 |
+| Hexagon grids | [h3](https://pypi.org/project/h3/) | Apache License 2.0 |
+| Scientific data files | [h5py](https://pypi.org/project/h5py/) | BSD 3-Clause |
+| Large data tables | [pyarrow](https://pypi.org/project/pyarrow/) | Apache License 2.0 |
+| Seismic records | [pymseed](https://pypi.org/project/pymseed/) | Apache License 2.0 |
+| Map projections | [pyproj](https://pypi.org/project/pyproj/) | MIT |
+| Raster maps | [rasterio](https://pypi.org/project/rasterio/), [rio-tiler](https://pypi.org/project/rio-tiler/) | BSD 3-Clause |
+| Grid references and plus codes | [mgrs](https://pypi.org/project/mgrs/), [openlocationcode](https://pypi.org/project/openlocationcode/) | MIT; Apache License 2.0 |
 
 ## 3D models
 
