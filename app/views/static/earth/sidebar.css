@@ -150,7 +150,6 @@ body.layout-new {
   background: var(--accent); color: #241c11; border-radius: 24px;
 }
 .layout-new .statusbar { left: auto; right: 74px; top: 25px; bottom: auto; height: 40px; gap: 12px; font-size: 11px; }
-.layout-new .credits-box[open] #credits { bottom: auto; top: 50px; width: min(520px, 70vw); }
 /* Clean view leaves only its own button, in the corner. */
 body.layout-new > .workspace-focus { display: grid; place-items: center; position: fixed; top: 12px; right: 20px;
   width: 42px; height: 42px; cursor: pointer; z-index: 24; border-radius: 50%; opacity: .6; color: var(--accent);
@@ -264,19 +263,17 @@ body.layout-new.has-clock-bar .toasts { bottom: 292px; }
   background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
   top: 12px; height: 42px; padding: 0; gap: 8px;
 }
-.layout-new .statusbar > span:not(:empty), .layout-new .credits-box > summary {
+.layout-new .statusbar > span:not(:empty), .layout-new .credits-button {
   display: flex; align-items: center; height: 42px; padding: 0 16px; border-radius: 21px;
   background: var(--sheen), var(--glass); border: 1px solid var(--rim); border-top-color: #e1f2ff63;
   box-shadow: inset 0 1px 3px #ffffff12, 0 10px 32px #0003;
   backdrop-filter: blur(10px) saturate(135%); -webkit-backdrop-filter: blur(10px) saturate(135%);
 }
-.layout-new .credits-box > summary { width: 42px; padding: 0; justify-content: center; border-radius: 50%; font-size: 0; }
-.layout-new .credits-box > summary::before { content: "i"; font: italic 600 18px Georgia, "Times New Roman", serif; }
-.layout-new .credits-box > summary:hover { color: var(--accent); }
-.layout-new .credits-box[open] #credits { right: 0; }
+.layout-new .credits-button { width: 42px; padding: 0; justify-content: center; border-radius: 50%; color: inherit; font: italic 600 18px Georgia, "Times New Roman", serif; cursor: pointer; }
+.layout-new .credits-button:hover { color: var(--accent); }
 
 /* Every pill uses the same glass. */
-.layout-new :is(#camera-readout > span, .statusbar > span:not(:empty), .credits-box > summary, #search, .brand, .search-results) {
+.layout-new :is(#camera-readout > span, .statusbar > span:not(:empty), .credits-button, #search, .brand, .search-results) {
   background: var(--sheen), var(--glass); border: 1px solid var(--rim); border-top-color: #ffffff70;
   box-shadow: inset 0 1px 0 #ffffff45, inset 0 -1px 0 #ffffff12, inset 0 0 18px #ffffff08, 0 10px 32px #0004;
   backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost);

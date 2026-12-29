@@ -373,11 +373,43 @@ body.is-following .info-panel { display: none; }
   color: #202020; font: 11px var(--font);
 }
 #map-attribution a { color: inherit; }
-.credits-box { position: relative; }
-.credits-box summary { cursor: pointer; list-style: none; }
-.credits-box[open] #credits { position: absolute; bottom: 24px; right: 0; width: min(560px, 90vw); max-height: 50vh; overflow: auto; padding: 10px 12px; border-radius: 10px; background: var(--glass-strong); border: 1px solid var(--line); font: 11.5px var(--font); color: var(--muted); }
-#credits .cesium-credit-lightbox-overlay { display: none; }
+/* Data credits: a glass box below its button. Cesium writes its credits into #credits: a line, and a list it would show in
+   a window of its own. */
+.credits-box { position: fixed; inset: 64px 20px auto auto; margin: 0; box-sizing: border-box; width: 420px; max-height: calc(100dvh - 140px); padding: 18px 0 0; overflow: hidden;
+  border: 1px solid var(--rim); border-radius: 20px; background: var(--sheen), var(--glass); color: var(--text); font: 13px/1.4 var(--font);
+  -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); box-shadow: inset 0 1px 0 #ffffff45, 0 18px 50px #0008; outline: none; }
+.credits-box[open] { display: flex; flex-direction: column; }
+.credits-box::backdrop { background: #0007; }
+.credits-box > :is(h2, p, input) { flex: none; margin: 0 18px; }
+.credits-box h2 { font-size: 16px; }
+.credits-box p { color: var(--muted); }
+.credits-box > p { margin: 4px 18px 12px; }
+.credits-box > input { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: #ffffff12; color: inherit; font: inherit; }
+.credits-scroll { flex: 1; min-height: 0; margin-top: 12px; padding: 0 18px 18px; overflow: auto; overscroll-behavior: contain; }
+.credits-box a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+.credits-box a:hover { color: var(--accent); }
+.credits-now { padding-bottom: 12px; }
+.credits-now h3 { margin: 0 0 4px; font-size: 13px; font-weight: 500; }
+#credits { color: var(--muted); font-size: 12px; }
+#credits .cesium-widget-credits { display: block !important; position: static; padding: 0; font-size: inherit; text-shadow: none; color: inherit; }
+#credits .cesium-credit-lightbox-overlay { display: block !important; position: static; height: auto; background: none; }
+#credits .cesium-credit-lightbox { min-height: 0; margin: 0 !important; background: none; color: inherit; }
+#credits .cesium-credit-lightbox > ul { padding: 0; list-style: none; font-size: inherit; }
+#credits .cesium-credit-lightbox > ul > li { padding: 2px 0 0; }
+#credits :is(.cesium-credit-lightbox-title, .cesium-credit-lightbox-close, .cesium-credit-expand-link) { display: none !important; }
+#credits :is(.cesium-credit-wrapper, .cesium-credit-lightbox) a { color: inherit; }
 #credits img { max-height: 16px; vertical-align: middle; }
+.credits-list details { border-top: 1px solid var(--line); }
+.credits-list summary { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; cursor: pointer; list-style: none; }
+.credits-list summary::-webkit-details-marker { display: none; }
+.credits-list summary b { font-weight: 500; }
+.credits-list summary span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.credits-list details[open] > summary b { color: var(--accent); }
+.credits-list ul { margin: 0; padding: 0 0 8px; list-style: none; }
+.credits-list li { padding: 6px 0; overflow-wrap: anywhere; }
+.credits-list li > * { display: block; font-style: normal; font-weight: 500; }
+.credits-list li > :is(span, i) { color: var(--muted); font-size: 12px; font-weight: 400; }
+@media (prefers-reduced-transparency: reduce) { .credits-box { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; } }
 .toasts { position: fixed; bottom: calc(var(--status) + 14px); left: 50%; transform: translateX(-50%); z-index: 40; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
 .toast { margin: 0; padding: 8px 14px; border-radius: 10px; background: var(--glass-strong); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow) 40%, transparent); font-size: 13px; animation: rise 0.2s ease; transition: opacity 0.4s; max-width: 70vw; }
 .toast.is-out { opacity: 0; }

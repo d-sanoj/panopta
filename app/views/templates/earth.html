@@ -90,8 +90,18 @@
 
   <footer class="statusbar">
     <span id="status-clock"></span>
-    <details class="credits-box"><summary data-control="app.credits" title="Data credits and sources" aria-label="Data credits">Data credits</summary><div id="credits"></div></details>
+    <button data-control="app.credits" type="button" class="credits-button" title="Data credits and sources" aria-label="Data credits" aria-haspopup="dialog">i</button>
   </footer>
+  <dialog id="credits-box" class="credits-box" aria-labelledby="credits-title">
+    <h2 id="credits-title">Data credits</h2>
+    <button data-control="app.credits-close" type="button" class="icon-button box-close" aria-label="Close">×</button>
+    <p>Everyone whose data, models and code Panopta uses. Each keeps its own terms.</p>
+    <input data-control="app.credits-find" type="search" placeholder="Find a source" aria-label="Find a source" autocomplete="off">
+    <div class="credits-scroll">
+      <section class="credits-now"><h3>On the map now</h3><div id="credits"></div></section>
+      <div class="credits-list"></div>
+    </div>
+  </dialog>
 
   <script type="module" src="{{ url_for('static', path='earth/main.js') }}?v={{ asset_revision }}"></script>
 </body>

@@ -229,6 +229,7 @@ export async function createScene(container, config) {
     infoBox: false,
     selectionIndicator: false,
     creditContainer: document.querySelector("#credits"),
+    creditViewport: document.querySelector("#credits"), // its longer list too: both stand in the Data credits box
     // Speed: no multisampling (FXAA instead), no order-independent translucency, and draw a frame only
     // when something changed: the camera moved, tiles arrived, or a layer asked (see the render governor).
     msaaSamples: 1,
@@ -409,9 +410,6 @@ export async function createScene(container, config) {
   // Device pixels, capped: a Retina screen at full 2x costs four times the pixels of 1x for little gain on a
   // moving globe, so 1.5x is the default (the Globe panel can raise it).
   viewer.resolutionScale = Math.min(1.5, window.devicePixelRatio || 1) / (window.devicePixelRatio || 1);
-  // Hide Cesium's own credit lightbox styling; credits show in the status bar.
-  viewer.cesiumWidget.creditContainer.classList.add("earth-credits");
-
   // Terrain: Cesium World Terrain with a token; otherwise AWS Terrain Tiles (pre-built, ~0.2 s a tile),
   // then Re:Earth (on-demand meshes, slow on a cache miss), flat if nothing answers. The Globe panel can
   // choose Re:Earth first (earth.preferReearth).

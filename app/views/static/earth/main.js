@@ -15,6 +15,7 @@ import { createGeoImport } from "./geoimport.js";
 import { createAisReplay } from "./aisreplay.js";
 import { createShortcuts } from "./shortcuts.js";
 import { createClear } from "./clear.js";
+import { createCredits } from "./credits.js";
 import { createRefresh } from "./refresh.js";
 import { createWorldClock, createClockUI } from "./clock.js";
 import { createHistory } from "./history.js";
@@ -699,6 +700,7 @@ async function boot() {
   const shortcuts = createShortcuts({ earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness: { toggle: toggleAwareness }, droneCheck, radioTuner, sonar }, { say });
   createClear({ control, layers, nav, info, timemachine, workspace: control.workspace });
   createRefresh({ api, layers });
+  createCredits({ api, scene: earth.viewer.scene });
   // Handy from the browser console while developing.
   window.earth = { get ring() { return ring; }, earth, layers, whereabouts, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, sites, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }
