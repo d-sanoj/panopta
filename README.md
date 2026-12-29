@@ -118,8 +118,8 @@ made over MCP with real data, live or historical.
     </td>
     <td width="50%" valign="top">
       <p align="center"><b>“Show this week's earthquakes in the order they happened”</b></p>
-      <img src="assets/readme/mcp-timeline.webp" alt="Earthquakes appearing one after another around Indonesia above a timeline" width="100%">
-      <p align="center"><sub>A timeline to play, pause and drag</sub></p>
+      <img src="assets/readme/mcp-timeline.webp" alt="Glowing rings spread from each earthquake on a turning globe while the days count up" width="100%">
+      <p align="center"><sub>Seven days in ten seconds: bigger when stronger, purple when deep</sub></p>
     </td>
   </tr>
 </table>
