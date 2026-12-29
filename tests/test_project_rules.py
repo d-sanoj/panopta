@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tomllib
 
 import pytest
 
@@ -54,6 +55,16 @@ def test_every_bundled_library_is_audited_and_credited():
     assert bundled == {"cesium", "hls", "polygon-clipping", "webrtlsdr"}, "a new library also goes into .github/vendored-js/package.json"
     credits = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert all(f"vendor/{name}" in credits for name in bundled)
+
+
+def test_the_licence_is_said_the_same_everywhere():
+    text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert text.startswith("MIT License\n\nCopyright (c) ") and "WITHOUT WARRANTY OF ANY KIND" in text
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["license"] == "MIT" and all((ROOT / name).is_file() for name in project["license-files"])
+    assert "[MIT License](LICENSE)" in (ROOT / "README.md").read_text(encoding="utf-8")
+    # The licence of the code that was adapted asks that its notice goes along with every copy, the image too.
+    assert "COPY LICENSE THIRD_PARTY_NOTICES.md" in (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
 def test_every_setting_is_explained():

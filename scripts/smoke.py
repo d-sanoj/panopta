@@ -2934,6 +2934,32 @@ def the_orbit_runs_through_the_ridden_satellite(base, page, ctx):
 
 
 @check
+def data_credits_name_every_source(base, page, ctx):
+    # The "i" at the top right: what is on the map now, then every source in sections with links and terms, and a search.
+    page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    box = page.locator("#credits-box")
+    page.locator(".credits-button").click()
+    box.locator("summary", has_text="Globe, buildings and search").wait_for(timeout=10000)
+    page.wait_for_function("document.querySelector('#credits').innerText.trim().length > 20", timeout=20000)
+    page.screenshot(path=str(OUT / "data-credits.png"))
+    sections = box.locator("details").count()
+    assert sections >= 15, f"only {sections} sections"
+    box.locator("summary", has_text="Hazards").click()
+    assert box.get_by_role("link", name="USGS", exact=True).first.is_visible()
+    box.locator("input").fill("celestrak")
+    page.wait_for_function("!document.querySelector('.credits-list').innerText.includes('Hazards')", timeout=5000)
+    assert box.get_by_role("link", name="CelesTrak").first.is_visible(), "a section with a match opens"
+    box.locator("input").fill("no such source")
+    box.get_by_text("Nothing here has that name.").wait_for(timeout=5000)
+    page.keyboard.press("Escape")
+    if box.is_visible():  # the first Escape empties the search field in some browsers
+        page.keyboard.press("Escape")
+    assert not box.is_visible()
+    return f"{sections} sections"
+
+
+@check
 def refresh_data_blocks_the_page_until_it_is_over(base, page, ctx):
     # The pill beside MCP opens a box at the side that shows each source. Nothing behind it can be used and Escape does not
     # close it while it runs; Cancel stops it. The × that cleans the map is among the map controls. No source is really asked.
@@ -6379,7 +6405,7 @@ places_api sky_api page_loads camera_ring_and_outline
 shared_annotation_board map_library library_formats added_transit_providers view_context analysis_workflows
 google_street_view_setup share_current_view aircraft_card_cockpit place_names_and_marks
 bridge_and_orbital_views king_county_cameras map_feature_brackets transit_vehicle_trail building_street_address fleet_models
-the_mark_goes_along_with_what_it_marks refresh_data_blocks_the_page_until_it_is_over smart_layers geo_import landmark_roofs
+the_mark_goes_along_with_what_it_marks refresh_data_blocks_the_page_until_it_is_over data_credits_name_every_source smart_layers geo_import landmark_roofs
 procedural_city_detail every_control_is_named satellite_swath iss_telemetry languages military_context sea_marks_and_pistes
 browser_sdr matching_glass_toolbars street_view imagery_compare traffic_vehicle_models
 spain_dgt_cameras ais_replay seafloor_3d google_3d_tiles_budget vehicle_models device_budget interface_language keys_panel

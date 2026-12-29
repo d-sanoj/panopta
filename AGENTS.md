@@ -29,14 +29,14 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
   Coverage: `uv run --with pytest-cov pytest -q --cov=app --cov-report=term-missing`.
 - Browser-module unit tests (pure functions; `scene.js` and Cesium are stubbed by the loader hook):
   `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'`. Add tests there for new pure logic.
-- Four files are written by scripts, never by hand. Run the script after such a change and commit what it writes; GitHub fails when
+- Five files are written by scripts, never by hand. Run the script after such a change and commit what it writes; GitHub fails when
   one is out of date:
 
   | Changed | Run |
   |---|---|
   | An interface text | `uv run python scripts/extract_strings.py` |
   | A button, switch or other control | `node scripts/controls_report.mjs` |
-  | A layer or its source | `uv run python scripts/data_sources.py` |
+  | A layer, its source, or a table of `DATA_SOURCES.md` or `THIRD_PARTY_NOTICES.md` | `uv run python scripts/data_sources.py` |
   | A 3D model | `uv run python scripts/model_credits.py` |
 
 - What GitHub runs on every push: `.github/workflows/ci.yml`, `security.yml` and `codeql.yml`. The browser checks there are the names in
@@ -50,7 +50,8 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
 
 1. **UI and visual design are the owner's call.** Propose a design and build what the owner chooses. Never bring in another project's
    layout, styling or name. Code, models or data adapted from elsewhere need a licence that allows it, and their credit in
-   `THIRD_PARTY_NOTICES.md` (3D models: `app/views/static/models/CREDITS.md`).
+   `THIRD_PARTY_NOTICES.md` (3D models: `app/views/static/models/CREDITS.md`). Panopta's own code is under the MIT License (`LICENSE`).
+   Credit every source, also one that asks for nothing: a layer names it in `sources`, everything else goes in a table of `DATA_SOURCES.md`.
 2. **Keyless first.** Every feature must work without an account. A key may only add or upgrade
    (document it in `.env.example`, `app/services/keys.py` and `API_KEYS.md`).
 3. **Never print, log or commit key values.** `.env`, `.mcp.json` and `.claude/` are git-ignored and stay so. Keep the owner's name, email and

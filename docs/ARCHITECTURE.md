@@ -140,6 +140,10 @@ search box, MCP and [`DATA_SOURCES.md`](../DATA_SOURCES.md) (`uv run python scri
 
 ### Data that is kept
 
+- **Data credits** (`services/credits.py`, `GET /api/v1/credits`, `earth/credits.js`): what a layer, transit feed, map library entry, key or 3D
+  model says about itself, plus the tables of `DATA_SOURCES.md` and `THIRD_PARTY_NOTICES.md`, which `scripts/data_sources.py` copies to
+  `app/data/credits.json`. Cesium writes what is on the map now into `#credits`, inside the same box. `tests/test_credits.py` fails when the
+  server reads a host that nobody is credited for.
 - **Bundled data refresh** (`app/services/refresh/`, status at `GET /api/v1/data/refresh`): cities, airports,
   landmarks, cameras, transit feeds and the map library's provider checks are rebuilt into `.cache/data`.
   **Refresh data**, the pill beside MCP (`refresh.js`, `services/refresh/manual.py`), runs it at once in the same kind of
