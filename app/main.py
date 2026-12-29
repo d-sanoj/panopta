@@ -52,7 +52,7 @@ async def lifespan(app: FastAPI):
         await client.http.aclose()
 
 
-app = FastAPI(title="Globe API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Globe API", version="0.1.0", lifespan=lifespan, license_info={"name": "MIT", "identifier": "MIT"})
 
 
 @app.exception_handler(Exception)

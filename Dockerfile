@@ -11,6 +11,7 @@ WORKDIR /srv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY app ./app
 RUN useradd --create-home --uid 10001 globe && mkdir -p /srv/.cache && chown globe /srv/.cache
 USER globe
