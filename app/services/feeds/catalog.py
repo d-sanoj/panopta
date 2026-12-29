@@ -41,8 +41,8 @@ def local_precision(identifier, library=False):
     return LOCAL_PRECISION.get(identifier, 20 if library else 4)
 
 
-def ref(identifier, name, category, coverage, access, why, url):
-    add(identifier, name, category, coverage, why, [(name, url)], access=access)
+def ref(identifier, name, category, coverage, access, why, url, sources=None):
+    add(identifier, name, category, coverage, why, sources or [(name, url)], access=access)
 
 
 def keyed(identifier, name, category, coverage, description, sources, variable, key, *, paid=False, **options):
@@ -52,12 +52,12 @@ def keyed(identifier, name, category, coverage, description, sources, variable, 
         add(identifier, name, category, coverage, description, sources, access=f"{kind} ({variable})", **options)
     else:
         ref(identifier, name, category, coverage, f"{kind}: add {variable} to .env",
-            f"{description} Get a {'paid' if paid else 'free'} key, add {variable} to .env and restart.", sources[0][1])
+            f"{description} Get a {'paid' if paid else 'free'} key, add {variable} to .env and restart.", sources[0][1], sources)
 
 
 add("flights", "All airborne aircraft", "Flights & space", "Worldwide, live near the map center",
     "Every airborne aircraft OpenSky tracks worldwide, with live community ADS-B positions around the map center. Coverage varies over oceans and remote areas.",
-    [("OpenSky Network", "https://opensky-network.org/"), ("adsb.lol", "https://www.adsb.lol/"), ("adsbdb", "https://www.adsbdb.com/"),
+    [("OpenSky Network", "https://opensky-network.org/"), ("adsb.lol", "https://www.adsb.lol/"), ("adsb.fi", "https://adsb.fi/"), ("adsbdb", "https://www.adsbdb.com/"),
      ("Planespotters", "https://www.planespotters.net/")],
     loader=aviation.flights, local=True, refresh=30, min_zoom=0, color="#68e0ef")
 add("satellites", "Brightest satellites", "Flights & space", "Global",
@@ -369,7 +369,9 @@ add("conflicts", "Conflict events", "News", "Global media coverage",
 add("rail", "Rail", "Transport", "US, Canada, Finland and Ireland",
     "Live trains from Amtrak, Fintraffic (Finland), Irish Rail, Renfe (Spain), Entur (Norway), KTMB (Malaysia) and Queensland Rail.",
     [("Amtraker", "https://amtraker.com/"), ("Fintraffic", "https://www.digitraffic.fi/en/railway-traffic/"),
-     ("Irish Rail", "https://api.irishrail.ie/realtime/")], loader=rail.rail, refresh=60, color="#ffd479")
+     ("Irish Rail", "https://api.irishrail.ie/realtime/"), ("Renfe", "https://data.renfe.com/"), ("Entur", "https://developer.entur.org/"),
+     ("KTMB, data.gov.my", "https://developer.data.gov.my/realtime-api/gtfs-realtime"),
+     ("Queensland Rail, Translink", "https://translink.com.au/about-translink/open-data")], loader=rail.rail, refresh=60, color="#ffd479")
 add("bikeshare", "Bikeshare", "Transport", "Hundreds of cities worldwide",
     "Live dock and bike availability for the nearest bikeshare network.",
     [("CityBikes", "https://api.citybik.es/v2/")], loader=world.bikeshare, local=True, clusters="beside", min_zoom=10, refresh=120, color="#79e3ff")

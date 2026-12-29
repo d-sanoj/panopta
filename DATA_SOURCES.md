@@ -1,12 +1,14 @@
 # Data sources
 
-Every source Panopta uses, with who runs it and on what terms. In the app, **Data credits** (the *i* at the top right) says the same.
+Every source Panopta uses, with who runs it and on what terms, also those that ask for no credit. In the app, **Data credits** (the *i*
+at the top right) says the same: the tables below are its text.
 
 <p align="center"><img src="assets/data-sources/submarine-cables.webp" alt="Submarine cables and their landing points around Europe, Africa and Asia" width="820"></p>
 
 - **Keyless first.** Nearly everything works without an account. The few layers that wait for a key are in [API_KEYS.md](API_KEYS.md).
 - **Coverage, speed and terms differ.** An empty layer can mean that nothing is there or that nobody watches there; its card says which.
 - **Some things are computed, not measured.** Satellites stand at predicted positions; wind, air quality and the traffic simulation are models.
+- **The [MIT License](LICENSE) covers Panopta's code only**, never the data: each source keeps its own terms.
 - **Not for navigation**, flight planning or emergencies.
 
 [Layers](#layers) · [Globe, buildings and search](#globe-buildings-and-search) · [Non-commercial and special terms](#non-commercial-and-special-terms) ·
@@ -26,7 +28,7 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 
 | Layer | Where | Renewed | Access | Source |
 |---|---|---|---|---|
-| All airborne aircraft | Worldwide, live near the map center | 30 s | Keyless | [OpenSky Network](https://opensky-network.org/), [adsb.lol](https://www.adsb.lol/), [adsbdb](https://www.adsbdb.com/), [Planespotters](https://www.planespotters.net/) |
+| All airborne aircraft | Worldwide, live near the map center | 30 s | Keyless | [OpenSky Network](https://opensky-network.org/), [adsb.lol](https://www.adsb.lol/), [adsb.fi](https://adsb.fi/), [adsbdb](https://www.adsbdb.com/), [Planespotters](https://www.planespotters.net/) |
 | Brightest satellites | Global | 15 s | Keyless | [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) |
 | International Space Station | Global | 25 s | Keyless | [CelesTrak](https://celestrak.org/), [NASA](https://www.nasa.gov/international-space-station/) |
 | ISS live telemetry | ISS | 15 s | No published terms; personal use | [NASA ISSLive (no published terms)](https://www.nasa.gov/international-space-station/), [CelesTrak](https://celestrak.org/) |
@@ -85,7 +87,7 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 | OSRM directions | Worldwide where mapped | Built in | Built in: directions | [OSRM directions](https://routing.openstreetmap.de/) |
 | TomTom traffic flow | Provider coverage | 5 min | Optional metered service | [TomTom traffic flow](https://developer.tomtom.com/traffic-api/documentation/product-information/introduction) |
 | California lane closures | California, United States | 10 min | Keyless | [Caltrans Lane Closure System](https://cwwp2.dot.ca.gov/documentation/lcs/lcs.htm) |
-| Rail | US, Canada, Finland and Ireland | 1 min | Keyless | [Amtraker](https://amtraker.com/), [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/), [Irish Rail](https://api.irishrail.ie/realtime/) |
+| Rail | US, Canada, Finland and Ireland | 1 min | Keyless | [Amtraker](https://amtraker.com/), [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/), [Irish Rail](https://api.irishrail.ie/realtime/), [Renfe](https://data.renfe.com/), [Entur](https://developer.entur.org/), [KTMB, data.gov.my](https://developer.data.gov.my/realtime-api/gtfs-realtime), [Queensland Rail, Translink](https://translink.com.au/about-translink/open-data) |
 | Bikeshare | Hundreds of cities worldwide | 2 min | Keyless | [CityBikes](https://api.citybik.es/v2/) |
 | US airport delays | United States | 5 min | Keyless | [FAA NAS Status](https://nasstatus.faa.gov/) |
 | Finland road speeds | Finland | 2 min | Keyless | [Fintraffic Digitraffic (CC BY 4.0)](https://www.digitraffic.fi/en/road-traffic/) |
@@ -105,13 +107,13 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 | US and Canada rail network | United States, Canada and Mexico border lines | 7 days | Keyless | [US DOT BTS North American Rail Network (public domain)](https://geodata.bts.gov/datasets/usdot::north-american-rail-network-lines/about) |
 | Bus routes | Cities with open timetables | 5 min | Keyless | [Operators' GTFS timetables](https://gtfs.org/), [Mobility Database](https://mobilitydatabase.org/) |
 | Bus routes (OpenStreetMap) | Worldwide where mapped, near the view | 1 day | Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) |
-| Bus routes (Transitland) | Worldwide where operators publish timetables | 5 min | Free key: add TRANSITLAND_API_KEY to .env | [Bus routes (Transitland)](https://www.transit.land/) |
+| Bus routes (Transitland) | Worldwide where operators publish timetables | 5 min | Free key: add TRANSITLAND_API_KEY to .env | [Transitland](https://www.transit.land/) |
 | Ferry routes | Worldwide where mapped | 1 day | Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) |
 | Small airfields, heliports and seaplane bases | Worldwide | 7 days | Keyless | [OurAirports (public domain)](https://ourairports.com/data/) |
 | Runways | Worldwide | 7 days | Keyless | [OurAirports (public domain)](https://ourairports.com/data/) |
 | Runways, taxiways and aprons (OpenStreetMap) | Worldwide where mapped, near the view | 1 day | Keyless | [OpenStreetMap contributors (ODbL)](https://www.openstreetmap.org/copyright) |
 | US controlled airspace | United States | 1 day | Keyless | [FAA Aeronautical Data Delivery Service (public domain)](https://adds-faa.opendata.arcgis.com/) |
-| Airspace worldwide (openAIP) | Worldwide | 5 min | Free key: add OPENAIP_API_KEY to .env | [Airspace worldwide (openAIP)](https://www.openaip.net/) |
+| Airspace worldwide (openAIP) | Worldwide | 5 min | Free key: add OPENAIP_API_KEY to .env | [openAIP (CC BY-NC 4.0)](https://www.openaip.net/) |
 | Belgian rail departures | Belgium and cross-border stations | 1 day | Keyless | [iRail](https://docs.irail.be/) |
 
 </details>
@@ -140,7 +142,7 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 | Canada weather alerts | Canada | 15 min | Keyless | [Environment and Climate Change Canada](https://api.weather.gc.ca/) |
 | England flood warnings | England | 15 min | Keyless | [Environment Agency (OGL)](https://environment.data.gov.uk/flood-monitoring/doc/reference) |
 | Earthquakes (EMSC) | Global, fastest in Europe | 5 min | Keyless | [EMSC](https://www.seismicportal.eu/) |
-| Ongoing disasters (ReliefWeb) | Worldwide | 5 min | Free key: add RELIEFWEB_APPNAME to .env | [Ongoing disasters (ReliefWeb)](https://apidoc.reliefweb.int/) |
+| Ongoing disasters (ReliefWeb) | Worldwide | 5 min | Free key: add RELIEFWEB_APPNAME to .env | [ReliefWeb](https://apidoc.reliefweb.int/) |
 | Germany weather warnings | Germany, by district | 15 min | Keyless | [Deutscher Wetterdienst](https://www.dwd.de/) |
 | Ireland weather warnings | Ireland | 15 min | Keyless | [Met Éireann (CC BY 4.0)](https://www.met.ie/about-us/specialised-services/open-data) |
 | Disaster damage mapping (Copernicus) | Worldwide | 30 min | Keyless | [Copernicus Emergency Management Service](https://rapidmapping.emergency.copernicus.eu/) |
@@ -181,7 +183,7 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 | Radiation readings | Worldwide where volunteers measure | 30 min | Keyless | [Safecast (CC0)](https://safecast.org/data/) |
 | Air quality sensors | Worldwide, densest in Europe | 5 min | Keyless | [Sensor.Community (ODbL)](https://sensor.community/) |
 | Tide gauges | US coasts and Great Lakes, near the map center | 10 min | Keyless | [NOAA Tides & Currents](https://tidesandcurrents.noaa.gov/) |
-| PurpleAir sensors | Worldwide, near the map center | 5 min | Free key: add PURPLEAIR_API_KEY to .env | [PurpleAir sensors](https://develop.purpleair.com/) |
+| PurpleAir sensors | Worldwide, near the map center | 5 min | Free key: add PURPLEAIR_API_KEY to .env | [PurpleAir](https://develop.purpleair.com/) |
 | German river levels | Germany's federal waterways | 15 min | Keyless | [WSV Pegelonline](https://www.pegelonline.wsv.de/) |
 | Rain radar (worldwide) | About 100 countries with weather radar | Map tiles | Keyless | [RainViewer](https://www.rainviewer.com/api.html) |
 | Weather stations (Meteostat) | Around the map center | 1 day | Keyless | [Meteostat (CC BY 4.0)](https://meteostat.net/) |
@@ -211,8 +213,8 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 | Baltic AIS vessels | Fintraffic receiver coverage | 2 min | Keyless | [Fintraffic / Finnish Transport Infrastructure Agency](https://www.digitraffic.fi/en/marine-traffic/) |
 | River gage heights | United States, regional view | 15 min | Keyless | [USGS Water Data API](https://api.waterdata.usgs.gov/docs/ogcapi) |
 | Norway AIS vessels | Norwegian coast | 2 min | Keyless | [Norwegian Coastal Administration (NLOD)](https://kystdatahuset.no/) |
-| Fishing activity | Worldwide oceans | 5 min | Free key: add GFW_API_TOKEN to .env | [Fishing activity](https://globalfishingwatch.org/our-apis/) |
-| Bird sightings | Worldwide, near the map center | 5 min | Free key: add EBIRD_API_KEY to .env | [Bird sightings](https://documenter.getpostman.com/view/664302/S1ENwy59) |
+| Fishing activity | Worldwide oceans | 5 min | Free key: add GFW_API_TOKEN to .env | [Global Fishing Watch](https://globalfishingwatch.org/our-apis/) |
+| Bird sightings | Worldwide, near the map center | 5 min | Free key: add EBIRD_API_KEY to .env | [eBird](https://documenter.getpostman.com/view/664302/S1ENwy59) |
 | Argo floats | World ocean | 6 hours | Keyless | [Argo GDAC (Ifremer)](https://argo.ucsd.edu/data/) |
 | Coral bleaching alerts | Tropical seas | Map tiles | Keyless | [NOAA Coral Reef Watch](https://coralreefwatch.noaa.gov/product/5km/) |
 | Waves and currents | World ocean, near the map center | 1 hour | Keyless | [Open-Meteo Marine (CC BY 4.0, non-commercial)](https://open-meteo.com/en/docs/marine-weather-api) |
@@ -277,9 +279,9 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 | Ontario 511 cameras (live video) | Ontario, Canada | 5 min | Free key: add ON511_API_KEY to .env | [Ontario 511 cameras (live video)](https://511on.ca/developers/doc) |
 | Wildfire cameras (California) | California and Nevada | 10 min | Keyless | [ALERTCalifornia, UC San Diego](https://alertcalifornia.org/) |
 | Volcano cameras | Alaska, Hawaii, Cascades and more | 15 min | Keyless | [USGS Volcano Hazards Program](https://volcview.wr.usgs.gov/ashcam-gui/) |
-| YouTube live streams | Worldwide, near the map center | 5 min | Free key: add YOUTUBE_API_KEY to .env | [YouTube live streams](https://developers.google.com/youtube/v3/docs/search/list) |
-| National park webcams | US national parks | 5 min | Free key: add NPS_API_KEY to .env | [National park webcams](https://www.nps.gov/subjects/developer/api-documentation.htm) |
-| Windy webcams | Worldwide, near the map center | 5 min | Free key: add WINDY_API_KEY to .env | [Windy webcams](https://api.windy.com/webcams) |
+| YouTube live streams | Worldwide, near the map center | 5 min | Free key: add YOUTUBE_API_KEY to .env | [YouTube Data API](https://developers.google.com/youtube/v3/docs/search/list) |
+| National park webcams | US national parks | 5 min | Free key: add NPS_API_KEY to .env | [National Park Service API](https://www.nps.gov/subjects/developer/api-documentation.htm) |
+| Windy webcams | Worldwide, near the map center | 5 min | Free key: add WINDY_API_KEY to .env | [Windy Webcams API](https://api.windy.com/webcams) |
 | Texas highway cameras | Texas, statewide | 1 hour | Keyless | [Texas Department of Transportation](https://its.txdot.gov/) |
 | Catalonia road cameras | Catalonia, Spain | 1 day | Keyless | [Generalitat de Catalunya (open data)](https://www.gencat.cat/transit/opendata/) |
 | Iceland road cameras | Iceland | 1 day | Keyless | [Vegagerðin](https://www.vegagerdin.is/) |
@@ -325,7 +327,7 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 | GDELT mapped news | Global media coverage | 15 min | Keyless | [GDELT](https://www.gdeltproject.org/data.html) |
 | Local headlines | Locality search worldwide | 10 min | Keyless | [Google News](https://news.google.com/), [Photon](https://photon.komoot.io/) |
 | Conflict events | Global media coverage | 15 min | Keyless | [GDELT](https://www.gdeltproject.org/data.html) |
-| Liveuamap conflict events | Worldwide, last 24 hours | 5 min | Paid key: add LIVEUAMAP_API_KEY to .env | [Liveuamap conflict events](https://liveuamap.com/) |
+| Liveuamap conflict events | Worldwide, last 24 hours | 5 min | Paid key: add LIVEUAMAP_API_KEY to .env | [Liveuamap](https://liveuamap.com/) |
 | World News API | Worldwide, near the map center | 5 min | Free key: add WORLDNEWSAPI_KEY to .env | [World News API](https://worldnewsapi.com/docs/) |
 | GhostMaps: Common Intelligence Picture | Regions S2 Underground covers | 1 min | CC BY-NC-SA 4.0 · non-commercial use only | [S2 Underground GhostMaps](https://github.com/s2underground/GhostMaps), [Licence: CC BY-NC-SA 4.0 (non-commercial)](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | GhostMaps: Intelligence picture, last 30 days | Regions S2 Underground covers | 1 min | CC BY-NC-SA 4.0 · non-commercial use only | [S2 Underground GhostMaps](https://github.com/s2underground/GhostMaps), [Licence: CC BY-NC-SA 4.0 (non-commercial)](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
@@ -365,8 +367,8 @@ still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.m
 | Texas grid demand | Texas | 5 min | Keyless | [ERCOT](https://www.ercot.com/gridmktinfo/dashboards) |
 | US grid demand | United States | 1 hour | Keyless (shared DEMO_KEY; add EIA_API_KEY for more) | [US EIA Grid Monitor](https://www.eia.gov/opendata/) |
 | Internet probes | Global | 6 hours | Keyless | [RIPE NCC](https://atlas.ripe.net/) |
-| EV chargers | Worldwide, near the map center | 5 min | Free key: add OPENCHARGEMAP_API_KEY to .env | [EV chargers](https://openchargemap.org/site/develop/api) |
-| Cell towers | Worldwide, near the map center | 5 min | Free key: add OPENCELLID_API_KEY to .env | [Cell towers](https://opencellid.org/) |
+| EV chargers | Worldwide, near the map center | 5 min | Free key: add OPENCHARGEMAP_API_KEY to .env | [Open Charge Map](https://openchargemap.org/site/develop/api) |
+| Cell towers | Worldwide, near the map center | 5 min | Free key: add OPENCELLID_API_KEY to .env | [OpenCelliD](https://opencellid.org/) |
 | France fuel prices | France | 30 min | Keyless | [Ministère de l'Économie (Licence Ouverte)](https://www.prix-carburants.gouv.fr/rubrique/opendata/) |
 | Power plants | Worldwide | 30 days | Keyless | [WRI Global Power Plant Database (CC BY 4.0)](https://datasets.wri.org/dataset/globalpowerplantdatabase) |
 | European power mix | 38 European countries | 1 min | Keyless | [Energy-Charts, Fraunhofer ISE (CC BY 4.0)](https://api.energy-charts.info/) |
@@ -574,6 +576,9 @@ you use Panopta in a business.** The weather layers from Open-Meteo are free for
 | Cities | Bundled city list (`app/data/places/CITIES.md`) | CC0 |
 | Landmarks | Bundled [Wikidata](https://www.wikidata.org/) names, English aliases and coordinates, exported through [QLever](https://qlever.dev/wikidata) with `scripts/build_landmarks.py`; refreshed weekly with only what changed | CC0 |
 | Airports | Bundled [OurAirports](https://ourairports.com/data/) list (`app/data/places/AIRPORTS.md`) | Public domain |
+| Country card | [World Bank Open Data](https://data.worldbank.org/), [UNHCR Refugee Data Finder](https://www.unhcr.org/refugee-statistics/) | CC BY 4.0 |
+| Country names | [Unicode CLDR](https://cldr.unicode.org/) | Unicode License v3 |
+| Aircraft, ship and car models | An MIT-licensed project, credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | MIT |
 | World camera pack | Bundled catalog (`app/data/camera-packs/`) built from ODOT TripCheck and MLIT public camera listings | Each camera's license is in its card |
 
 ## Live transit
