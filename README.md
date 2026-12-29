@@ -202,8 +202,8 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
     </td>
     <td width="50%" valign="top">
       <p align="center"><b>Ride the space station</b></p>
-      <img src="assets/readme/iss-ride.webp" alt="The International Space Station passing over Florida and Cuba" width="100%">
-      <p align="center"><sub>Any of 16,000 satellites, at its real place in orbit</sub></p>
+      <img src="assets/readme/iss-ride.webp" alt="The International Space Station close up, its solar wings turning past above the blue edge of the Earth" width="100%">
+      <p align="center"><sub>As a detailed model at its real place in orbit, like any of 16,000 satellites</sub></p>
     </td>
   </tr>
   <tr>
