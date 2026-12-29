@@ -54,7 +54,7 @@ made over MCP with real data, live or historical.
     <td width="50%" valign="top">
       <p align="center"><b>“Show me flights from India to Japan”</b></p>
       <img src="assets/readme/mcp-flights.webp" alt="Arcs from Indian airports to Japan over a dark globe, with aircraft on them" width="100%">
-      <p align="center"><sub>337 ways to fly, direct or with one stop, and the 34 aircraft on them right now</sub></p>
+      <p align="center"><sub>337 ways to fly, direct or with one stop, and the 26 aircraft on them right now</sub></p>
     </td>
     <td width="50%" valign="top">
       <p align="center"><b>“How hard did the ground shake in Turkey in February 2023?”</b></p>
