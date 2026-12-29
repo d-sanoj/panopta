@@ -6395,12 +6395,19 @@ sidebar_row_shortcuts sidebar_group_toggles bubbles_keep_their_size_when_the_glo
 far_clusters_split_and_become_the_layer
 """.split()
 
+# Of those, the ones that also read somebody else's live service. It can be down, or answer with less, for no fault of the app:
+# a failure here is told as a warning and does not fail the push. What the app makes of an answer is tested in tests/, offline.
+LIVE = """
+camera_ring_and_outline library_formats view_context share_current_view aircraft_card_cockpit king_county_cameras map_feature_brackets
+spain_dgt_cameras seafloor_3d cockpit_map_and_briefing satellites_mean_every_satellite
+""".split()
+
 
 def chosen(options):
     """The checks asked for. A name that fits nothing stops the run: a renamed check would otherwise be left out in silence."""
     names = [fn.__name__ for fn in CHECKS]
     unknown = [word for word in options.only or [] if not any(word in name for name in names)]
-    unknown += [name for name in [*CORE, *options.skip] if name not in names]
+    unknown += [name for name in [*CORE, *LIVE, *options.skip] if name not in names]
     if unknown:
         sys.exit(f"No check is called {', '.join(unknown)}. Look for its new name in scripts/smoke.py.")
     checks = [fn for fn in CHECKS if fn.__name__ not in options.skip
@@ -6456,9 +6463,9 @@ def main():
                     page.screenshot(path=str(OUT / f"failed-{name}.jpg"), type="jpeg", quality=60, timeout=20000)
                     drawing = True
                 slow = last and SOFTWARE_GL and isinstance(error, PlaywrightTimeout) and not drawing
-                print(f"{'SLOW' if slow else 'FAIL' if last else 'AGAIN'}  {name}: {said}", flush=True)
+                print(f"{'SLOW' if slow else 'LIVE' if last and name in LIVE else 'FAIL' if last else 'AGAIN'}  {name}: {said}", flush=True)
                 if last:
-                    results.append((name, None if slow else False, said, time.monotonic() - started))
+                    results.append((name, None if slow else "live" if name in LIVE else False, said, time.monotonic() - started))
                 # A check that stopped halfway leaves a resized window, reduced motion or faked answers behind, and
                 # the checks after it would fail for that. They start again on a page like the first one.
                 page.close()
@@ -6486,13 +6493,15 @@ def report(results, level):
     for name, ok, note, _ in results:
         if ok is None:
             print(f"::warning title=Smoke check {name}: this computer drew too slowly to tell::{one_line(note)}")
+        elif ok == "live":
+            print(f"::warning title=Smoke check {name} failed, and it reads a live service::{one_line(note)}")
         elif not ok:
             print(f"::{level} title=Smoke check {name} failed::{one_line(note)}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         passed = sum(ok is True for _, ok, _, _ in results)
         lines = [f"### Smoke checks: {passed} of {len(results)} passed", "", "| | Check | Result | Seconds |", "|---|---|---|---|"]
-        lines += [f"| {'✅' if ok else '🐢' if ok is None else '❌'} | {name} | {one_line(note)[:160]} | {seconds:.0f} |" for name, ok, note, seconds in results]
+        lines += [f"| {'✅' if ok is True else '🐢' if ok is None else '🌐' if ok == 'live' else '❌'} | {name} | {one_line(note)[:160]} | {seconds:.0f} |" for name, ok, note, seconds in results]
         with open(summary, "a", encoding="utf-8") as out:
             out.write("\n".join(lines) + "\n")
 

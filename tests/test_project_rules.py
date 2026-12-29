@@ -95,3 +95,4 @@ def test_a_slow_computer_does_not_fail_the_browser_checks_but_a_page_that_never_
     assert not space["broken"]([fine, *[slow] * most])
     assert space["broken"]([fine, *[slow] * (most + 1)])
     assert space["broken"]([fine, wrong])
+    assert not space["broken"]([fine, *[("d", "live", "", 1.0)] * 9])  # somebody else's service was down

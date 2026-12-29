@@ -251,6 +251,7 @@ Workflows live in `.github/workflows/`:
 - The browser checks of every push are the names in `CORE` in `scripts/smoke.py`, in six parts, each failed one tried twice
   more. One that runs out of time on a page that can no longer give a picture is marked slow (🐢) and only warns; more than two of
   them in a part fail it. Add a check there only when it does not depend on somebody else's service and passes every time without a graphics card.
+  The checks named in `LIVE` do read a live service: when one fails it warns (🌐) and does not fail the push.
   A name that no longer exists stops the run. Everything else, the heavy 3D checks included, runs weekly with `--report-only`.
 - On Linux `scripts/smoke.py` renders with SwiftShader; `SMOKE_GPU=software` does the same on a Mac, where it takes every
   processor core: do not run many checks that way there. `--keyless` shows the map as without a Cesium key.

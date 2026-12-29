@@ -40,7 +40,7 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
   | A 3D model | `uv run python scripts/model_credits.py` |
 
 - What GitHub runs on every push: `.github/workflows/ci.yml`, `security.yml` and `codeql.yml`. The browser checks there are the names in
-  `CORE` in `scripts/smoke.py`: only add one that passes every time without a graphics card and without somebody else's service.
+  `CORE` in `scripts/smoke.py`: only add one that passes every time without a graphics card and without somebody else's service. One that must read a live service also goes in `LIVE`, where a failure only warns.
 - End to end (server must be running): `uv run --with playwright==1.58.0 python scripts/smoke.py`
   (headless Chromium with GPU flags; prints one line per check and exits non-zero on failure). Add a check
   there for every feature you build. Look at the screenshots it writes to `scripts/out/` before saying a
