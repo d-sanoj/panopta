@@ -209,8 +209,8 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
   <tr>
     <td width="50%" valign="top">
       <p align="center"><b>3D buildings everywhere</b></p>
-      <img src="assets/readme/new-york.webp" alt="Lower Manhattan with charcoal buildings and coloured landmarks" width="100%">
-      <p align="center"><sub>Real heights and roofs, and landmarks as detailed models</sub></p>
+      <img src="assets/readme/hong-kong.webp" alt="The camera gliding along Hong Kong's towers between harbour and hills" width="100%">
+      <p align="center"><sub>Real heights and roofs on real terrain, here Hong Kong</sub></p>
     </td>
     <td width="50%" valign="top">
       <p align="center"><b>Traffic on every road</b></p>
