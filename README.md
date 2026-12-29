@@ -11,6 +11,7 @@
   <img src="https://img.shields.io/badge/API%20keys%20needed-none-F2C14D?style=flat-square&labelColor=111111" alt="No API keys needed">
   <img src="https://img.shields.io/badge/MCP-61%20tools-F2C14D?style=flat-square&labelColor=111111&logo=modelcontextprotocol&logoColor=white" alt="61 MCP tools">
   <img src="https://img.shields.io/badge/Python-3.13-F2C14D?style=flat-square&labelColor=111111&logo=python&logoColor=white" alt="Python 3.13">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-F2C14D?style=flat-square&labelColor=111111" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/FastAPI-111111?style=flat-square&logo=fastapi&logoColor=F2C14D" alt="FastAPI">
   <img src="https://img.shields.io/badge/CesiumJS-111111?style=flat-square&logo=cesium&logoColor=F2C14D" alt="CesiumJS">
 </p>
@@ -434,7 +435,9 @@ GitHub runs the tests, 76 browser checks, a real MCP client, the Docker image, c
 ## Credits and licence
 
 Panopta stands on open data and open source: thank you to everyone behind the [sources](DATA_SOURCES.md), the
-[libraries](THIRD_PARTY_NOTICES.md) and the [3D models](app/views/static/models/CREDITS.md).
+[libraries](THIRD_PARTY_NOTICES.md) and the [3D models](app/views/static/models/CREDITS.md). In the app, the *i* at the top right
+lists them all.
 
-Panopta is a non-commercial project. Some sources allow only non-commercial use; they are
-[listed separately](DATA_SOURCES.md#non-commercial-and-special-terms). A licence for Panopta's own code has not been chosen yet.
+Panopta's own code is under the [MIT License](LICENSE). The licence covers the code only: data, imagery, 3D models and libraries keep the
+terms of their makers. Panopta is a non-commercial project, and some sources allow only non-commercial use; they are
+[listed separately](DATA_SOURCES.md#non-commercial-and-special-terms).
