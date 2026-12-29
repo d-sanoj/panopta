@@ -226,7 +226,7 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
     </td>
     <td width="50%" valign="top">
       <p align="center"><b>The wind of the whole planet</b></p>
-      <img src="assets/readme/wind.webp" alt="Wind streaks swirling over the North Atlantic" width="100%">
+      <img src="assets/readme/wind.webp" alt="Wind streaks curling into storms over the southern Indian Ocean" width="100%">
       <p align="center"><sub>Live forecast wind, by speed, temperature or pressure</sub></p>
     </td>
   </tr>
