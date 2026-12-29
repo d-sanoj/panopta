@@ -301,16 +301,16 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 
 | Topic | What you find |
 |---|---|
-| ✈️ **Air and space** | Every tracked aircraft with its route and trail, 16,000 satellites with orbits and passes, the ISS with live telemetry, launches, airspace, meteors, the Sun, Moon and planets |
-| 🚢 **Sea and land** | Ships, trains, ferries, 60 transit operators, bike and scooter sharing, railways, runways, bus routes, traffic simulation |
-| 🌋 **Hazards** | Earthquakes, volcanoes, fires, floods, tsunamis, storms with their forecast cones, landslides, official warnings |
-| 🌦️ **Weather** | Radar, lightning, clouds, animated global wind, air quality, aurora, a timeline of the last hours |
-| 📷 **Cameras** | Road, wildfire, volcano and river cameras, many with live video, projected onto the globe |
-| 🏙️ **3D world** | Buildings everywhere, landmark models, national and photographed city models, 3D vehicles and spacecraft |
-| 🛰️ **Imagery** | New satellite pictures of any place, a time machine back to 2014, before and after with a swipe |
-| ⚡ **Infrastructure** | Power plants, wind turbines, dams, data centres, pipelines, submarine cables, internet outages |
-| 📻 **Media** | 22,000 radio stations with a tuner, news on the map, NASA and ESA broadcasts |
-| 🧰 **Tools** | Directions, address search worldwide, file import (GeoJSON, KML, GPX), world clock, drone check, share links, 15 languages |
+| **Air and space** | Every tracked aircraft with its route and trail, 16,000 satellites with orbits and passes, the ISS with live telemetry, launches, airspace, meteors, the Sun, Moon and planets |
+| **Sea and land** | Ships, trains, ferries, 60 transit operators, bike and scooter sharing, railways, runways, bus routes, traffic simulation |
+| **Hazards** | Earthquakes, volcanoes, fires, floods, tsunamis, storms with their forecast cones, landslides, official warnings |
+| **Weather** | Radar, lightning, clouds, animated global wind, air quality, aurora, a timeline of the last hours |
+| **Cameras** | Road, wildfire, volcano and river cameras, many with live video, projected onto the globe |
+| **3D world** | Buildings everywhere, landmark models, national and photographed city models, 3D vehicles and spacecraft |
+| **Imagery** | New satellite pictures of any place, a time machine back to 2014, before and after with a swipe |
+| **Infrastructure** | Power plants, wind turbines, dams, data centres, pipelines, submarine cables, internet outages |
+| **Media** | 22,000 radio stations with a tuner, news on the map, NASA and ESA broadcasts |
+| **Tools** | Directions, address search worldwide, file import (GeoJSON, KML, GPX), world clock, drone check, share links, 15 languages |
 
 The whole list: [FEATURES.md](FEATURES.md).
 
