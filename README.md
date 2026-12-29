@@ -197,7 +197,7 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
   <tr>
     <td width="50%" valign="top">
       <p align="center"><b>Fly along with any aircraft</b></p>
-      <img src="assets/readme/flight-view.webp" alt="An airliner seen from behind, high above fields" width="100%">
+      <img src="assets/readme/flight-view.webp" alt="An airliner over the Alps, the camera swinging from behind it to its side" width="100%">
       <p align="center"><sub>Chase, cockpit or free camera, with its route, height and speed</sub></p>
     </td>
     <td width="50%" valign="top">
