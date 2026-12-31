@@ -7,7 +7,7 @@
 <p align="center"><b>The whole world, live, on one globe. Ask your AI app a question and watch the answer appear on it.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/layers-390-F2C14D?style=flat-square&labelColor=111111" alt="390 layers">
+  <img src="https://img.shields.io/badge/layers-396-F2C14D?style=flat-square&labelColor=111111" alt="396 layers">
   <img src="https://img.shields.io/badge/API%20keys%20needed-none-F2C14D?style=flat-square&labelColor=111111" alt="No API keys needed">
   <img src="https://img.shields.io/badge/MCP-61%20tools-F2C14D?style=flat-square&labelColor=111111&logo=modelcontextprotocol&logoColor=white" alt="61 MCP tools">
   <img src="https://img.shields.io/badge/Python-3.13-F2C14D?style=flat-square&labelColor=111111&logo=python&logoColor=white" alt="Python 3.13">
@@ -37,7 +37,7 @@ Turn layers on by hand, or connect an AI app through [MCP](https://modelcontextp
 
 | At a glance | |
 |---|---|
-| **390 layers** | From [public sources](DATA_SOURCES.md) in 13 groups, each with its provider and terms |
+| **396 layers** | From [public sources](DATA_SOURCES.md) in 13 groups, each with its provider and terms |
 | **No key, no account** | Everything here works without one; [optional keys](API_KEYS.md) add a few extras |
 | **Any MCP client** | 61 tools to search, compare, draw and work every switch of the map |
 | **Runs at home** | No tracking, no built-in AI, nothing sent to an AI service by Panopta |
@@ -96,7 +96,7 @@ made over MCP with real data, live or historical.
     <td width="50%" valign="top">
       <p align="center"><b>“Show me every satellite around the Earth”</b></p>
       <img src="assets/readme/mcp-satellites.webp" alt="The Earth inside a shell of blue dots with a ring of pink satellites far outside" width="100%">
-      <p align="center"><sub>16,000 objects at their true height: low orbit, navigation, geostationary</sub></p>
+      <p align="center"><sub>About 20,000 objects at their true height: low orbit, navigation, geostationary</sub></p>
     </td>
   </tr>
   <tr>
@@ -204,7 +204,7 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
     <td width="50%" valign="top">
       <p align="center"><b>Ride the space station</b></p>
       <img src="assets/readme/iss-ride.webp" alt="The International Space Station close up, its solar wings turning past above the blue edge of the Earth" width="100%">
-      <p align="center"><sub>As a detailed model at its real place in orbit, like any of 16,000 satellites</sub></p>
+      <p align="center"><sub>As a detailed model at its real place in orbit, like any of 20,000 satellites</sub></p>
     </td>
   </tr>
   <tr>
@@ -240,7 +240,7 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
     <td width="50%" valign="top">
       <p align="center"><b>Find and switch on any layer</b></p>
       <img src="assets/readme/layers.webp" alt="Searching for earthquakes in the layer panel and switching them on" width="100%">
-      <p align="center"><sub>Search 390 layers by name or topic</sub></p>
+      <p align="center"><sub>Search 396 layers by name or topic</sub></p>
     </td>
   </tr>
 </table>
@@ -290,8 +290,8 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 
 | Topic | What you find |
 |---|---|
-| **Air and space** | Every tracked aircraft with its route and trail, 16,000 satellites with orbits and passes, the ISS with live telemetry, launches, airspace, meteors, the Sun, Moon and planets |
-| **Sea and land** | Ships, trains, ferries, 60 transit operators, bike and scooter sharing, railways, runways, bus routes, traffic simulation |
+| **Air and space** | Every tracked aircraft with its route and trail, 20,000 satellites with orbits and passes, the ISS with live telemetry, launches, airspace and meteors |
+| **Sea and land** | Ships, trains, ferries, 358 live transit feeds, bike and scooter sharing, railways, runways, bus routes, traffic simulation |
 | **Hazards** | Earthquakes, volcanoes, fires, floods, tsunamis, storms with their forecast cones, landslides, official warnings |
 | **Weather** | Radar, lightning, clouds, animated global wind, air quality, aurora, a timeline of the last hours |
 | **Cameras** | Road, wildfire, volcano and river cameras, many with live video, projected onto the globe |

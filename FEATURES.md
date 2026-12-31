@@ -41,6 +41,9 @@ More: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 | **One real globe** | Satellite imagery and terrain from space down to a street, with names of countries, seas and places |
 | **Search** | Places and addresses worldwide, coordinates, call signs of flights, and layers. Each address says whether it is exact |
 | **Two places at once** | Type `Dallas and New York` to pin both, with the distance and flight time |
+| **Click to fly there** | A click on anything goes to it. Aircraft and satellites stay where they are, with their path or orbit |
+| **Lit up on the ground** | A selected country, airport, dam, port or building, or the area of a warning, shines in its true outline; a spot gets a ring |
+| **Heat maps you can click** | One thing is selected, a crowded spot opens up, and maps of ship traffic, people and land cover tell the number at the spot |
 | **2D, 3D, north, orbit** | Tilt, turn north up, circle a point, or see the whole Earth with one key |
 | **Links** | Share copies the view with its layers, dates and selection |
 | **Clean map** | The × in the map controls takes away layers, drawings and the selection |
@@ -57,29 +60,30 @@ More: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 | **Photorealistic cities** 🔑 | Google's 3D cities, also through Cesium ion |
 | **Terrain** | Worldwide; down to one metre in the United States and New Zealand |
 | **Sea floor** | Take the water away and see trenches and ridges |
-| **3D models** | Aircraft by type, ships, trains, buses, 33 spacecraft, and sites such as wind turbines and dams ([credits](app/views/static/models/CREDITS.md)) |
+| **3D models** | Over 200 aircraft and helicopter types, ships, trains, buses, about 200 spacecraft and rocket stages, launch rockets, and what stands on the map: wind turbines, dams, cameras, chargers, masts, measuring stations ([credits](app/views/static/models/CREDITS.md)) |
 
 ## Aircraft, satellites and ships
 
 | Feature | What it does |
 |---|---|
-| **Live aircraft** | Worldwide, and every few seconds near the view, with photo, type, operator and registration |
+| **Live aircraft** | Worldwide, and every few seconds near the view, with photo, type, operator and registration. Challenger, Legacy and Praetor jets are drawn as their exact version where it is known |
 | **Routes and trails** | Where a flight came from, where it goes and the path it has flown |
 | **Flight view** | Chase, cockpit or free camera, with the aircraft in 3D and its height, speed and course |
 | **Military and emergency flights** | Shown apart, with the emergency codes 7500, 7600 and 7700 in red |
-| **Satellites** | About 16,000 objects at their true height, by class: stations, imaging, weather, navigation, Starlink, debris |
+| **Satellites** | About 20,000 objects at their true height, by class: stations, imaging, weather, navigation, Starlink, debris. TESS and the James Webb telescope stand at their real distance, far beyond the others |
+| **Docked ships** | The card of a space station lists the ships docked there; each opens with its own model and orbit |
 | **Orbits and passes** | The orbit of a satellite, the ground it sees, and when it next rises over a place |
+| **Zoom to a satellite** | Zooming in on a selected satellite stays with it as it flies, down to its 3D model, and out again to the whole Earth |
 | **Ride along** | Follow a satellite in orbit; the space station with NASA's live telemetry and video |
 | **Launches** | Coming and recent launches with pad, rocket and mission |
 | **Airspace** | Controlled and restricted airspace in 3D, and temporary flight restrictions |
 | **Ships** | The Baltic, Norway and Washington's ferries live, with a view from the bridge; replay of a historical ship file |
-| **Sun, Moon and planets** | At their real places, with day, night and the Moon's phase |
 
 ## Transport and traffic
 
 | Feature | What it does |
 |---|---|
-| **Buses, trams, trains, ferries** | Live from 60 transit operators and several national railways |
+| **Buses, trams, trains, ferries** | Live from 358 transit feeds in 22 countries and several national railways |
 | **Bikes and scooters** | Stations and free vehicles from shared systems worldwide |
 | **Railways, runways, bus routes** | Railway lines drawn as tracks, runways with their real outline, bus lines in their colours |
 | **Traffic simulation** | Vehicles on every road, that keep lanes, queue and turn, by road class and local time |
@@ -99,6 +103,7 @@ More: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 | **Wind** | The whole planet's wind moving, coloured by speed, temperature or pressure, from two forecast models |
 | **Air, sun and space** | Air quality, aurora, geomagnetic storms, meteors, radiation readings, weather balloons |
 | **Water** | River gauges, tide gauges, buoys, waves and currents |
+| **Buoys and beacons** | The channel, cardinal, danger and special marks of a harbour in 3D, with their colour, shape and light. Not for navigation |
 
 ## Cameras and street level
 
@@ -117,7 +122,7 @@ More: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 | **Recent pictures** | The newest clear Sentinel-2 scenes of any place |
 | **Time machine** | High-resolution pictures back to 2014, yearly mosaics since 2018, daily satellite views |
 | **Before and after** | Two dates side by side with a swipe |
-| **Data Library** | 94 more maps: relief, land cover, geology, seas, history, statistics and others |
+| **Data Library** | 90 more maps and data sets, read straight from the agencies that make them: aerial photos, relief, geology, seas, infrastructure, hazards and others |
 | **More of Sentinel, and Planet** 🔑 | Burn scars, plant health, radar through clouds; monthly pictures of the whole Earth |
 
 ## Infrastructure and places

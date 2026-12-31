@@ -56,9 +56,12 @@ def test_library_transit_models_and_keys_are_credited(sections):
     assert len(sections["library"]) == len(library.REGISTER["entries"])
     assert all(row["terms"] for row in sections["library"])
     assert len(sections["transit"]) == len(surface.transit_catalog())
-    models = [path.relative_to(credits.MODELS.parent).with_suffix("").as_posix() for folder in ("space", "sites")
-              for path in (credits.MODELS.parent / folder).glob("*.glb")]
-    assert len(sections["models"]) == len(models) == len(json.loads(credits.MODELS.read_text(encoding="utf-8")))
+    made = json.loads(credits.MODELS.read_text(encoding="utf-8"))
+    ours = [name for name, one in made.items() if one["author"] == "Made for Panopta"]
+    assert len(made) == sum(1 for folder in ("space", "satellites", "sites", "fleet") for _ in (credits.MODELS.parent / folder).rglob("*.glb"))
+    # Everyone else's models have a row each; the hundreds of its own share one that counts them.
+    assert len(sections["models"]) == len(made) - len(ours) + 1
+    assert sections["models"][0]["use"].startswith(f"{len(ours)} ")
     assert {words(row["who"]) for row in sections["keys"]} == {key.provider for key in KEYS}
 
 

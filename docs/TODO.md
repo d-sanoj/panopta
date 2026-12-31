@@ -15,8 +15,8 @@ Prove a finished task with a check in `scripts/smoke.py` and look at its picture
 ## Known faults
 
 - [ ] Pictures of US national parks do not load: their addresses arrive with the host written twice.
-- [ ] The Amsterdam camera layer is refused by its source (HTTP 406).
-- [ ] The Moon layer fails: NASA's Dial-A-Moon address now answers with a web page. Canada's active fires were moved (HTTP 404).
+- [ ] Natural Resources Canada has taken its fire service offline for security. The active fires use Esri Canada's copy meanwhile, which rests from
+      November to March: look whether the national service is back.
 - [ ] `flight_replay` needs worldwide positions at most six minutes apart, so it fails when the day's free OpenSky requests are nearly used up.
 
 ## Globe

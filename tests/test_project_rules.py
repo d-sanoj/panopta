@@ -83,7 +83,7 @@ def test_links_between_the_documents_work(tracked):
 
 def test_no_new_module_fetches_around_the_shared_reader():
     # getJSON in net.js turns every failure into a readable message. These read pictures, tiles, models or a file instead.
-    allowed = {"above-sea.js", "aisreplay.js", "buildings.js", "busy.js", "designed-landmarks.js", "fleetset.js", "net.js", "scene.js",
+    allowed = {"above-sea.js", "aisreplay.js", "buildings.js", "busy.js", "carmodels.js", "designed-landmarks.js", "fleetset.js", "net.js", "scene.js",
                "street-map-worker.js", "street-relief-worker.js", "street-tiles.js", "terrain-worker.js", "terrain.js", "traffic-worker.js"}
     fetching = {path.name for path in EARTH.rglob("*.js") if re.search(r"(?<![.\w])fetch\(", re.sub(r"^\s*//.*$", "", path.read_text(encoding="utf-8"), flags=re.M))}
     assert fetching <= allowed, f"use getJSON from net.js in {sorted(fetching - allowed)}"

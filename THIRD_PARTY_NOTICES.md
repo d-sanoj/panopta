@@ -2,31 +2,6 @@
 
 Panopta's own code is under the [MIT License](LICENSE). What is listed here was made by others and keeps their terms.
 
-## MIT License
-
-Parts of Panopta's code, the vehicle models in `app/views/static/models/fleet/` and the Data Library catalog
-are adapted from software released under the MIT License:
-
-    Copyright (c) 2026 Bilawal Sidhu
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE.
-
 ## Bundled libraries
 
 | Used for | Library | Licence |
@@ -45,7 +20,6 @@ Installed from PyPI, not copied into this repository. Each brings its own licenc
 | Web server | [FastAPI](https://pypi.org/project/fastapi/) | MIT |
 | Connection to MCP clients | [mcp](https://pypi.org/project/mcp/) | MIT |
 | Requests to the sources | [httpx](https://pypi.org/project/httpx/) | BSD 3-Clause |
-| Sun, Moon and planets | [astronomy-engine](https://pypi.org/project/astronomy-engine/) | MIT |
 | Satellite orbits | [sgp4](https://pypi.org/project/sgp4/) | MIT |
 | Live transit feeds | [gtfs-realtime-bindings](https://pypi.org/project/gtfs-realtime-bindings/) | Apache License 2.0 |
 | Hexagon grids | [h3](https://pypi.org/project/h3/) | Apache License 2.0 |
@@ -62,6 +36,8 @@ Each model file carries its own credit, and [`app/views/static/models/CREDITS.md
 all with their makers, sources and changes. The app shows the credit in the card of the thing itself and under Data credits
 while a model is on the map.
 
+- Aircraft, helicopters, 175 kinds of satellites and rocket stages, ships, trains, road vehicles, buoys, named rockets and the things in streets and fields: made for
+  Panopta, under its own MIT License.
 - Spacecraft by Space Curiosity ([spacecuriosity.com](https://spacecuriosity.com)), from
   [spacecraft-models](https://github.com/JaswanthKS/spacecraft-models), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
   some of them based on NASA models. Panopta scaled, simplified and compressed them.
@@ -117,11 +93,9 @@ Country names in `app/data/places/countries.json` come from the Unicode Common L
 as built into Node.js (`scripts/build_countries.mjs`), under the
 [Unicode License v3](https://www.unicode.org/license.txt). Copyright © 1991-2026 Unicode, Inc.
 
-The data refresh (`app/services/refresh/`) rebuilds the bundled snapshots on the user's machine. Its airport
-rules and city filters (settlement classes, groupings of settlements, former and dissolved places) are adapted from
-the MIT-licensed project above. It reads Wikidata (CC0) and OpenStreetMap (ODbL 1.0, © OpenStreetMap contributors)
-through the [QLever](https://qlever.dev) endpoints of the University of Freiburg, OurAirports (public domain), and
-the [Mobility Database](https://mobilitydatabase.org) catalog by MobilityData to follow moved transit feeds and find
+The data refresh (`app/services/refresh/`) rebuilds the bundled lists on the user's machine. It reads Wikidata (CC0) and OpenStreetMap (ODbL 1.0, © OpenStreetMap contributors)
+through the [QLever](https://qlever.dev) endpoints of the University of Freiburg, OurAirports (public domain), the river cameras
+of the Tokyo Metropolitan Government (CC BY 4.0), and the [Mobility Database](https://mobilitydatabase.org) catalog by MobilityData to follow moved transit feeds and find
 open ones; each feed keeps its provider's licence, linked from its row.
 
 The outlines of countries, states, seas, ranges and other areas in `app/data/boundaries.json.gz` are packed from

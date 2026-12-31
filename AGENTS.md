@@ -75,7 +75,7 @@ Open http://localhost:4173 (globe) or /docs (API). Only one server may hold port
   only through `resolvePlace` in `net.js`.
 - Comments explain why, in plain sentences. Match the existing style; keep files cohesive.
 - One yellow, the logo's: `var(--accent)` in CSS, `ACCENT` from `palette.js` in modules.
-- `sky.js` is the shared GPU line renderer (`LinePrimitive`), not astronomy; planets live in `planets.js`.
+- `sky.js` is the shared GPU line renderer (`LinePrimitive`), not a picture of the sky.
 - Everything that moves on the map takes its position from one place (`motion.js`, `air.js`, `orbit-path.js`), so a symbol, its ring and
   its line never part.
 

@@ -63,7 +63,7 @@
      "url": "https://www.naturalearthdata.com/"
     }
    ],
-   "use": "First picture of the globe, borders",
+   "use": "First picture of the globe, borders, outlines of selected countries and states",
    "terms": [
     {
      "text": "Public domain"
@@ -279,20 +279,6 @@
    "terms": [
     {
      "text": "ODbL; public domain; per address source"
-    }
-   ]
-  },
-  {
-   "who": [
-    {
-     "text": "Astronomy Engine",
-     "url": "https://github.com/cosinekitty/astronomy"
-    }
-   ],
-   "use": "Sun, Moon and planets",
-   "terms": [
-    {
-     "text": "MIT; computed on this server"
     }
    ]
   },
@@ -601,7 +587,7 @@
      "url": "https://www.tripo3d.ai/"
     }
    ],
-   "use": "3D models of spacecraft, power stations, dams, buoys, icebergs, rockets and more",
+   "use": "3D models of space stations, crew and cargo ships, NASA satellites, power stations, dams, weather buoys, icebergs, wrecks and more",
    "terms": [
     {
      "text": "NASA material, CC BY 4.0, and free to share with Panopta. Every file is listed in "
@@ -609,6 +595,50 @@
     {
      "text": "CREDITS.md",
      "url": "https://github.com/d-sanoj/panopta/blob/main/app/views/static/models/CREDITS.md"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Made for Panopta"
+    }
+   ],
+   "use": "3D models of aircraft, helicopters, satellites, ships, trains, road vehicles, buoys, rockets and street objects",
+   "terms": [
+    {
+     "text": "Panopta's own, MIT License. Airliners and private aircraft wear Panopta's paint, not that of the airline or owner"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "FAA Aircraft Characteristics Database",
+     "url": "https://www.faa.gov/airports/engineering/aircraft_char_database"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "EASA type certificates",
+     "url": "https://www.easa.europa.eu/en/document-library/type-certificates"
+    },
+    {
+     "text": ", "
+    },
+    {
+     "text": "IALA buoyage guidance",
+     "url": "https://www.iala.int/"
+    },
+    {
+     "text": ", and the makers' published dimensions"
+    }
+   ],
+   "use": "Sizes that those models follow",
+   "terms": [
+    {
+     "text": "Measurements are facts; credited all the same"
     }
    ]
   },
@@ -700,7 +730,7 @@
      "text": " mirrors (mail.ru, overpass-api.de, kumi, private.coffee)"
     }
    ],
-   "use": "OSM place queries, ALPR, installations",
+   "use": "OSM place queries, outlines of airports, dams, ports and other sites, ALPR, installations, buoys and beacons",
    "terms": [
     {
      "text": "ODbL; mirrors can be busy"
@@ -721,6 +751,40 @@
    "terms": [
     {
      "text": "Cached two hours on disk to respect download limits"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "NASA JPL Horizons",
+     "url": "https://ssd-api.jpl.nasa.gov/doc/horizons.html"
+    }
+   ],
+   "use": "Positions of TESS and the James Webb telescope",
+   "terms": [
+    {
+     "text": "US government data; asked every three days"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bundled list (app/data/jet-versions.json) made from the "
+    },
+    {
+     "text": "FAA Aircraft Registry",
+     "url": "https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download"
+    },
+    {
+     "text": " with scripts/build_jet_versions.py; it holds addresses and versions, no owners"
+    }
+   ],
+   "use": "Which Challenger, Legacy or Praetor a jet is",
+   "terms": [
+    {
+     "text": "Public domain"
     }
    ]
   },
@@ -768,20 +832,31 @@
   {
    "who": [
     {
-     "text": "Bundled "
+     "text": "Bundled lists (app/data/infrastructure/) made from "
     },
     {
      "text": "OpenStreetMap",
      "url": "https://www.openstreetmap.org/copyright"
     },
     {
-     "text": " extracts (app/data/infrastructure/)"
+     "text": ", for dams also "
+    },
+    {
+     "text": "Wikidata",
+     "url": "https://www.wikidata.org/"
+    },
+    {
+     "text": ", through "
+    },
+    {
+     "text": "QLever",
+     "url": "https://qlever.dev/"
     }
    ],
    "use": "Datacenters, dams",
    "terms": [
     {
-     "text": "ODbL"
+     "text": "OpenStreetMap ODbL; Wikidata CC0"
     }
    ]
   },
@@ -883,30 +958,68 @@
   {
    "who": [
     {
-     "text": "An MIT-licensed project, credited in "
+     "text": "CEOS Missions, Instruments and Measurements database",
+     "url": "https://database.eohandbook.com/"
     },
     {
-     "text": "THIRD_PARTY_NOTICES.md",
-     "url": "https://github.com/d-sanoj/panopta/blob/main/THIRD_PARTY_NOTICES.md"
+     "text": ", "
+    },
+    {
+     "text": "eoPortal",
+     "url": "https://www.eoportal.org/"
+    },
+    {
+     "text": " and the operators' own pages; each row of app/data/imaging-sensors.json links its page"
     }
    ],
-   "use": "Aircraft, ship and car models",
+   "use": "What imaging satellites see: width, detail and tilt of their cameras and radars",
    "terms": [
     {
-     "text": "MIT"
+     "text": "CEOS CC BY 4.0; measurements are facts, credited all the same"
     }
    ]
   },
   {
    "who": [
     {
-     "text": "Bundled catalog (app/data/camera-packs/) built from ODOT TripCheck and MLIT public camera listings"
+     "text": "Mobility Database",
+     "url": "https://mobilitydatabase.org/"
+    },
+    {
+     "text": " catalog by MobilityData"
     }
    ],
-   "use": "World camera pack",
+   "use": "Places and terms of transit feeds",
    "terms": [
     {
-     "text": "Each camera's license is in its card"
+     "text": "Each feed keeps its operator's terms"
+    }
+   ]
+  },
+  {
+   "who": [
+    {
+     "text": "Bundled list (app/data/cameras/) made from the "
+    },
+    {
+     "text": "ODOT TripCheck",
+     "url": "https://www.tripcheck.com/"
+    },
+    {
+     "text": " inventory and the "
+    },
+    {
+     "text": "river camera list",
+     "url": "https://catalog.data.metro.tokyo.lg.jp/dataset/t000014d0000000028"
+    },
+    {
+     "text": " of the Tokyo Metropolitan Government, whose live video is on YouTube"
+    }
+   ],
+   "use": "Oregon and Tokyo cameras",
+   "terms": [
+    {
+     "text": "TripCheck is public; Tokyo CC BY 4.0"
     }
    ]
   }
@@ -1019,20 +1132,6 @@
    "terms": [
     {
      "text": "BSD 3-Clause"
-    }
-   ]
-  },
-  {
-   "who": [
-    {
-     "text": "astronomy-engine",
-     "url": "https://pypi.org/project/astronomy-engine/"
-    }
-   ],
-   "use": "Sun, Moon and planets",
-   "terms": [
-    {
-     "text": "MIT"
     }
    ]
   },

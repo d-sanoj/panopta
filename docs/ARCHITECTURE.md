@@ -18,7 +18,7 @@ app/controllers/           HTTP routes, all under /api/v1 (pages.py serves the g
 app/services/feeds/        one module per family of upstream feeds; http.py = FeedClient (httpx, LRU cache,
                            in-flight de-duplication, stale-on-error); catalog.py = the layer registry
 app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
-                           ephemeris (Astronomy Engine), buildings (OSM roofs), keys (key registry)
+                           buildings (OSM roofs), keys (key registry)
 app/data/                  bundled data: cities, airports, camera packs, infrastructure, transit sources
 app/mcp_server.py          MCP server, 61 tools, all on the shared capabilities; served by the web app at /mcp, or alone over stdio or HTTP
 app/controllers/mcp.py     /mcp and the add-on for the Claude app (services/addon.py, data/addon/); this computer only
@@ -32,7 +32,6 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   layers.js     layer engine (fetch, refresh, draw billboards/lines/polygons, filters, lift to terrain)
   air.js        aircraft (billboards, 3D models near the camera, follow cam, route bows)
   space.js      satellites (SGP4 positions from the server, orbits, ride-along)
-  planets.js    Sun, Moon, planets from /sky
   map-control.js  what a connected app can do with the open map (ACTIONS table); results.js shows matches in the right-hand box
   connect.js    the MCP pill and its drop: copy or replace the prompt, the connection's state, its steps and drawings; live.js (the link to the server),
                 liquid.js (the glass drop's shape, springs and light) and liquid-worker.js (the thread it is drawn on)
@@ -41,7 +40,7 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   nav.js        zoom/tilt controls, 2D/3D toggle, directions
   ui.js         drawers, settings, keys panel, foot-of-map pills (sidebar.js lists the layers, workspace-dock.js is the dock)
   info.js, viewshed.js, timemachine.js, weather.js, traffic.js(+worker), buildings.js, terrain.js(+worker),
-  scenes.js (share links, orbit), optics.js, models.js, icons.js, sky.js (GPU line renderer, NOT astronomy)
+  scenes.js (share links, orbit), optics.js, models.js, icons.js, sky.js (GPU line renderer)
   boot.js       boot stages on the splash (timings in window.earth.boot)
   map-tools.js  the map's own tools; globe-results.js (results kept, followed and watched), visuals.js (runs an app's own code),
                 visual-sandbox.js (the worker it runs in), label-places.js (labels that do not overlap),
@@ -59,10 +58,13 @@ search box, MCP and [`DATA_SOURCES.md`](../DATA_SOURCES.md) (`uv run python scri
 |---|---|
 | `feeds/datasets.py` | Shared helpers: CSV tables with folded headers (`table`, `column`), time parsing, Maidenhead grid squares. |
 | `feeds/aviation_hazards.py` | SIGMETs, G-AIRMETs (AWC), gliders (OGN), pilot reports (opt-in). |
-| `feeds/space_events.py` | Fireballs (JPL), meteors (GMN), SatNOGS stations, astronaut photos, the Moon, solar storms (DONKI), neutrino alerts (IceCube via AMON), magnetic poles (NOAA WMM), ionosphere (opt-in). |
+| `feeds/space_events.py` | Fireballs (JPL), meteors (GMN), SatNOGS stations, astronaut photos, solar storms (DONKI), neutrino alerts (IceCube via AMON), magnetic poles (NOAA WMM), ionosphere (opt-in). |
 | `feeds/disasters.py` | Copernicus EMS activations, NSW fires, avalanche danger, US Drought Monitor, Japan and New Zealand quakes, NZ volcanoes, smoke plumes (opt-in). |
 | `feeds/power.py` | Europe power mix (Fraunhofer ISE's Energy-Charts), wind turbines (USWTDB, local, zoom 8+). |
 | `feeds/networks.py` | Radio spots (PSKReporter), Tor relays, BGP route collectors. |
+| `feeds/orbits.py`, `feeds/far_spacecraft.py` | Satellites. CelesTrak's CSV form, since its two-line form ends at number 99,999. TESS and James Webb are in no element list: their JPL Horizons tables answer the same calls as an SGP4 satellite (`Track`). `dock()` ties ships to their station. |
+| `feeds/seamarks.py` | Buoys and beacons (OpenStreetMap, local, zoom 10+). `earth/seamarks.js` picks the model by shape and colour, never by side: red is port in most of the world, starboard in the Americas and Japan. |
+| `services/jet_versions.py` | Which jet of a shared type code (CL60, E545, E550) an address is. The feeds' own names are often wrong here; the serial number decides. |
 | `feeds/seas.py` | Argo floats, marine forecast, ocean gliders, marine life (OBIS), ports, icebergs. |
 | `feeds/heritage.py` | Meteorite landings, ancient places (Pleiades), languages, night-sky brightness. |
 | `feeds/noncommercial.py` | Personal-use layers: bird song (BirdWeather), internet censorship (OONI), magnetic observatories (INTERMAGNET), neutron monitors (NMDB), hydrothermal vents (InterRidge, bundled), weather stations (Meteostat), whale-listening buoys (WHOI via MARACOOS), food insecurity (FEWS NET), gravitational-wave alerts (GraceDB). |
@@ -95,9 +97,12 @@ search box, MCP and [`DATA_SOURCES.md`](../DATA_SOURCES.md) (`uv run python scri
 - A city, national or worldwide 3D model that refuses, takes over 30 s or keeps failing tile by tile is replaced by the generated
   buildings (`unavailable` and `standInHere` in `scene.js`), and tried again every two minutes while the camera moves there.
 - **3D models.** `fleet.js` (aircraft, ships, transit), `spacecraft.js` (satellites) and `sitemodels.js` (power stations, dams, buoys,
-  icebergs and more) draw them near the camera; `model-card.js` shows the same model in the info card. Files are in
-  `static/models/`, in metres, nose along +X and top along +Y, with their credits inside. After adding one, run
-  `scripts/model_credits.py`.
+  cameras, chargers, rockets and more) draw them near the camera; `model-card.js` shows the same model in the info card. Files are
+  in `static/models/`, in metres, top along +Y, with their credits inside: in `space/`, `satellites/` and `sites/` the nose is along +X, in
+  `fleet/` along +Z. `fleet/types.json` says which aircraft types, ship sizes and transit modes each model stands for, and
+  `fleet/catalog.json` how large it is. After adding one, run `scripts/model_credits.py`.
+- **Traffic.** `vehicles3d.js` draws every simulated vehicle in a few instanced calls: simple shapes (`boxmodels.js`) far off, and
+  within 450 m the detailed models (`carmodels.js`), fetched when there is traffic to see.
 - `robust.js` sets the budget for the device (tile caches and model counts), retries imagery and terrain, and steps detail down and
   back up with the frame rate.
 
@@ -114,6 +119,18 @@ search box, MCP and [`DATA_SOURCES.md`](../DATA_SOURCES.md) (`uv run python scri
 - **The globe draws only on request.** Anything that needs frames to finish (tiles being unpacked, a moving layer) holds a pace in
   `earth.governor` and lets it go when done.
 - **Count and average views** are nested round bubbles on a fixed tile grid that split as you zoom.
+
+### Selecting and zooming
+
+- **A click** (`main.js`) selects, lights up the ground and flies there. `sites.js` (no Cesium, tested alone) says for each layer how near
+  to go, how large the ring is and which outline to ask for; `highlight.js` draws it. A flight never takes anybody farther away than
+  they are. Aircraft and satellites are selected without a flight.
+- **Outlines**: `GET /api/v1/outline` (`services/outlines.py`) answers from the bundled borders, OpenStreetMap or Nominatim, kept for 30
+  days. "No outline" is an answer, not an error: the ring stays.
+- **Heat maps**: one made of things is searched for the thing under the pointer. A density map that comes as pictures asks its source for the
+  number: `GET /api/v1/density/{layer}` (`services/density.py`).
+- **Zooming on what moves** (`nav.js`, limits in `reach.js`): each step reads the position anew. Within 3,000 km of a selected satellite the
+  camera takes hold of it (`space.hold`) and slides it to the middle; beyond 6,000 km it lets go.
 
 ### Places and addresses
 
@@ -144,6 +161,11 @@ search box, MCP and [`DATA_SOURCES.md`](../DATA_SOURCES.md) (`uv run python scri
   model says about itself, plus the tables of `DATA_SOURCES.md` and `THIRD_PARTY_NOTICES.md`, which `scripts/data_sources.py` copies to
   `app/data/credits.json`. Cesium writes what is on the map now into `#credits`, inside the same box. `tests/test_credits.py` fails when the
   server reads a host that nobody is credited for.
+- **Data Library** (`app/data/map-library.json`, `services/library.py`): one flat entry per map or data set, with its terms and credit. The
+  comments at the top of `library.py` say what an entry may hold; `check_entry` turns down a wrong one with the reason. Data is read on the
+  server (ArcGIS, GeoJSON, CSV, JSON, GeoParquet), tiles go straight to the browser.
+- **Transit feeds** (`app/data/transit-feeds.json`, `services/refresh/transit.py`): built from the Mobility Database. Only feeds whose
+  terms are in `transit-licences.json` and that answer now are listed; to add one, read its terms and write them there.
 - **Bundled data refresh** (`app/services/refresh/`, status at `GET /api/v1/data/refresh`): cities, airports,
   landmarks, cameras, transit feeds and the map library's provider checks are rebuilt into `.cache/data`.
   **Refresh data**, the pill beside MCP (`refresh.js`, `services/refresh/manual.py`), runs it at once in the same kind of
@@ -206,6 +228,7 @@ after that the answer must say what is not right.
 | MCP tools | `app/mcp_server.py` |
 | Query engine | `app/views/static/earth/queries.js`, `query-sandbox.js`, `profile.js` |
 | Drawing sandbox and the 36 blocks | `visual-sandbox.js`, `sandbox/*.js` (order in `sandbox/parts.json`) |
+| The light on aircraft, ships and public transport, the same at every hour | `modellight.js` |
 | Drawings on the globe, measuring, 3D models | `visuals.js`, `visual-check.js`, `visual-models.js`, `above-sea.js` |
 | Tools as the page runs them | `map-tools.js`, `live.js`, `connect.js` |
 | Everyday questions and their score | `tests/questions/questions.json`, `readings.json`, `scripts/score.py` (understanding), `scripts/score_live.py` (data, visual, answer on the live map) |
@@ -276,6 +299,7 @@ Workflows live in `.github/workflows/`:
 - LINZ's own tile service needs a key at most zooms; the public COGs on AWS do not.
 - The GloFAS API needs a Copernicus account; its WMS does not.
 - Terrascope's WorldCover WMTS resets connections from here; the AWS COGs work.
+- `geo.point()` keeps only plain values: set a list or a dict (`_docked`, `_mark`) on `feature.properties` afterwards.
 - `space.js` claims any layer whose features carry "Altitude (km)"; use another key for heights.
 - Big tables (meteorites, Pleiades, languages, night sky, Argo, ports, meteors) parse in a worker thread
   (`asyncio.to_thread`); parsing them on the event loop stalled every other request for up to 2 s.
@@ -284,8 +308,7 @@ Workflows live in `.github/workflows/`:
 - ERDDAP's WMS 1.1.1 wants `srs=EPSG:4326` with a lon/lat bbox: the template token `{bbox-epsg-4326}` makes
   `layers.js` use a geographic tiling scheme.
 - `sky.js` is imported by air.js, space.js and weather.js for `LinePrimitive`: never overwrite it.
-- Cesium cannot place geometry at the Earth's centre: never show an entity before its position is set
-  (the Moon crashed rendering this way).
+- Cesium cannot place geometry at the Earth's centre: never show an entity before its position is set.
 - `Feature.geometry` (app/models/layers.py) is a dict, not an object.
 - WebKit reports a JSON parse of an HTML/text error page as "The string did not match the expected
   pattern": always use `getJSON`.
@@ -295,6 +318,5 @@ Workflows live in `.github/workflows/`:
   the visible ones when the camera is low.
 - Nominatim needs `accept-language=en`, at most one request a second, and caching (done in /regions).
 - The STAC datetime must be RFC3339 (`…T00:00:00Z/..`).
-- Planet/sky positions update in `scene.preRender`; with request-render mode, force a render when testing.
 - The intro flight overrides `camera.setView` for about 5 s after load: wait or `cancelFlight()` in tests.
 - A module named like a route function shadows it (`recent_imagery` was imported `as latest`).

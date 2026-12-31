@@ -61,12 +61,12 @@ def layer_rows(layers) -> list[dict]:
 def library_rows() -> list[dict]:
     rows = []
     for entry in library.REGISTER["entries"]:
-        credit, licence = entry.get("attribution") or {}, entry.get("licence") or {}
-        provider, asked = entry["provider"], credit.get("text") or ""
-        who = [said(asked if provider.casefold() in asked.casefold() else provider, credit.get("url"))]
-        if asked and who[0]["text"] != asked and asked.casefold() not in provider.casefold():
-            who += [said(" · "), said(asked)]
-        rows.append(row(who, entry["title"], [said(licence["name"], licence.get("url"))] if licence.get("name") else []))
+        provider, credit = entry["provider"], entry["credit"]
+        # The credit a provider asks for often names it already; saying it twice helps nobody.
+        who = [said(credit, entry.get("credit_url"))]
+        if provider.casefold() not in credit.casefold():
+            who = [said(provider, entry.get("credit_url")), said(" · "), said(credit)]
+        rows.append(row(who, entry["title"], [said(entry["licence"], entry.get("licence_url"))]))
     return sorted(rows, key=lambda one: one["who"][0]["text"].casefold())
 
 
@@ -83,9 +83,11 @@ def key_rows() -> list[dict]:
 
 
 def model_rows() -> list[dict]:
-    models = json.loads(MODELS.read_text(encoding="utf-8"))
-    return [row([said(made["author"], made["source"])], made["title"], [said(f"{made['license']}. {made['changes']}")])
-            for made in sorted(models.values(), key=lambda made: made["title"].casefold())]
+    models = json.loads(MODELS.read_text(encoding="utf-8")).values()
+    ours = [made for made in models if made["author"] == "Made for Panopta"]  # hundreds: one row says it
+    return [row([said("Panopta", ours[0]["source"])], f"{len(ours)} aircraft, satellites, ships, trains, road vehicles, buoys, rockets and other models", [said(ours[0]["license"])])
+            for _ in ours[:1]] + [row([said(made["author"], made["source"])], made["title"], [said(f"{made['license']}. {made['changes']}")])
+            for made in sorted((made for made in models if made not in ours), key=lambda made: made["title"].casefold())]
 
 
 def sections() -> list[dict]:
