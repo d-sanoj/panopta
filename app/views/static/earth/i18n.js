@@ -171,7 +171,7 @@ export function startI18n() {
 export function localePicker() {
   const select = control("app.language", document.createElement("select"));
   select.className = "locale-picker";
-  select.setAttribute("aria-label", "Interface language");
+  select.setAttribute("aria-label", "Language of the menus");
   select.dataset.noI18n = "";
   for (const entry of LOCALES) select.append(new Option(entry.name, entry.id, false, entry.id === locale));
   select.addEventListener("change", async () => { select.value = await setLocale(select.value); });
