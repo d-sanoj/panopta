@@ -1,4 +1,3 @@
-from asyncio import gather
 from datetime import UTC, datetime, timedelta
 import json
 import math
@@ -132,9 +131,9 @@ async def aurora(client, *_):
     return collect(rows), "Forecast probabilities of 15% and above sampled on a two-degree grid."
 
 
-@datastore.follows("transit-sources.json")
+@datastore.follows("transit-feeds.json")
 def transit_catalog():
-    return datastore.read_json("transit-sources.json")
+    return datastore.read_json("transit-feeds.json")
 
 
 def distance_km(lat_a, lon_a, lat_b, lon_b):
@@ -144,17 +143,35 @@ def distance_km(lat_a, lon_a, lat_b, lon_b):
     return 12742 * math.asin(min(1, math.sqrt(value)))
 
 
+# A view this close to where a feed's vehicles run still shows some of them.
+TRANSIT_NEAR_KM = 10
+TRANSIT_FEEDS = 24       # asked for one view at most: as many as the client has connections
+TRANSIT_WAIT = 9         # seconds; a slower feed fills the cache for the next request
+TRANSIT_VEHICLES = 5000  # read from one feed at most
+TRANSIT_PARKED = 2 * 3600  # a position this much older than its feed is of a vehicle put away
+SAME_VEHICLE_KM = 1.5
+
+
+def transit_distance_km(row, lat, lon):
+    """How far a point is from the area a feed serves; 0 inside it. A list without boxes has circles."""
+    if not row.get("box"):
+        return max(0, distance_km(lat, lon, row["lat"], row["lon"]) - row["radius"])
+    south, west, north, east = row["box"]
+    return distance_km(lat, lon, min(max(lat, south), north), min(max(lon, west), east))
+
+
 def transit_sources(lat, lon):
-    nearby = [(distance_km(lat, lon, row["lat"], row["lon"]), row) for row in transit_catalog()]
-    # The hand-checked feeds come before ones a refresh added from the Mobility Database catalog.
-    covering = sorted(((bool(row.get("catalog")), km, row) for km, row in nearby if km <= row["radius"]), key=lambda item: item[:2])
-    return [row for *_, row in covering][:3]
+    """The feeds to ask for a view: those that serve it, then its neighbours, the most local ones first."""
+    near = sorted(((transit_distance_km(row, lat, lon), row["radius"], row["id"], row) for row in transit_catalog()),
+                  key=lambda item: (item[0] > 0, item[1], item[2]))
+    return [row for away, *_, row in near if away <= TRANSIT_NEAR_KM][:TRANSIT_FEEDS]
 
 
 async def transit(client, lat, lon):
     providers = transit_sources(lat, lon)
     if not providers:
         return [], "No registered vehicle-position feed near this view. Try a city listed in the transit catalog.", None, True
+
     async def fetch_provider(provider):
         async def fresh():
             return await load_transit(client, provider), False
@@ -162,46 +179,77 @@ async def transit(client, lat, lon):
         return await client.cached(("transit-positions", provider["id"]), 25, fresh,
                                    lambda previous: (previous[0], True))
 
-    results = await gather(*(fetch_provider(provider) for provider in providers), return_exceptions=True)
-    features, names, failures, stale = [], [], [], []
-    for provider, result in zip(providers, results, strict=True):
-        if isinstance(result, Exception):
-            failures.append(provider["name"])
-        else:
-            rows, cached = result
-            features.extend(rows)
-            names.append(provider["name"])
-            if cached:
-                stale.append(provider["name"])
-    if not names:
+    results, finished = await client.gather_within(TRANSIT_WAIT, [fetch_provider(provider) for provider in providers])
+    answered = [(provider["name"], *result) for provider, result in zip(providers, results, strict=True) if result]
+    missing = [provider["name"] for provider, result in zip(providers, results, strict=True) if not result]
+    if not answered and finished:
         raise FeedError("The nearby transit sources could not be reached.")
-    note = "Sources: " + ", ".join(names) + "."
-    if failures:
-        note += " Temporarily unavailable: " + ", ".join(failures) + "."
-    if stale:
-        note += " Showing cached positions: " + ", ".join(stale) + "."
-    return features, note, None, bool(failures)
+    stale = [name for name, _, cached in answered if cached]
+    silent = [name for name, rows, _ in answered if rows is None]
+    parts = [("Sources", [name for name, rows, _ in answered if rows is not None]), ("Sent an empty answer, so perhaps nothing is running", silent), ("Temporarily unavailable" if finished else "Not answered yet", missing),
+             ("Showing cached positions", stale)]
+    note = " ".join(f"{label}: {', '.join(dict.fromkeys(names))}." for label, names in parts if names)
+    # Feeds still being read are in the cache a moment later, so the browser is told to ask again soon.
+    return without_doubles(rows or [] for _, rows, _ in answered), note, None if finished else 5, bool(missing or silent)
+
+
+def without_doubles(feeds):
+    """The vehicles of several feeds in one list. A bus that a city and its region both report is one bus."""
+    kept, seen = [], {}
+    for rows in feeds:
+        own = []
+        for row in rows:
+            lon, lat = row.geometry["coordinates"][:2]
+            vehicle = str(row.properties.get("Vehicle ID") or "").partition(":")[2]
+            key = vehicle, row.properties.get("Route")
+            if vehicle and any(distance_km(lat, lon, *place) <= SAME_VEHICLE_KM for place in seen.get(key, ())):
+                continue
+            own.append((key, (lat, lon)))
+            kept.append(row)
+        # Compared with other feeds only: within one feed a coupled tram may well repeat its number.
+        for key, place in own:
+            seen.setdefault(key, []).append(place)
+    return kept
+
+
+# What trackers without a fix send: zero, and the zero of the French national grid turned into degrees. Both lie in the sea.
+NOT_POSITIONS = (0.0, 0.0), (-5.984, -1.363)
+
+
+def is_position(position):
+    """Whether a GTFS-Realtime position is a place on Earth, not the filler of a tracker that knows none (or NaN)."""
+    lat, lon = position.latitude, position.longitude
+    return (-90 <= lat <= 90 and -180 <= lon <= 180
+            and all(abs(lat - no_lat) > 0.005 or abs(lon - no_lon) > 0.005 for no_lat, no_lon in NOT_POSITIONS))
 
 
 async def load_transit(client, provider):
+    """The vehicles of one feed. None for an answer without anything in it: some operators send that while nothing drives,
+    others when their system is down, so it must not count as "no vehicles"."""
+    body = await client.read(provider["url"], max_bytes=8_000_000, headers=provider.get("headers"))
+    if not body:
+        return None
     feed = gtfs_realtime_pb2.FeedMessage()
     try:
-        feed.ParseFromString(await client.read(provider["url"], max_bytes=5_000_000, headers=provider.get("headers")))
+        feed.ParseFromString(body)
     except DecodeError as error:
         raise FeedError("Transit source did not return GTFS-Realtime.") from error
     if not feed.IsInitialized():
         raise FeedError("Incomplete GTFS-Realtime feed.")
+    # Routes that another layer shows already, such as the main line trains in Entur's feed.
+    elsewhere = set(provider.get("without_routes") or ())
     rows = []
-    for entity in feed.entity[:2500]:
-        vehicle = entity.vehicle
-        if not vehicle.HasField("position"):
+    for entity in feed.entity:
+        vehicle, coords = entity.vehicle, entity.vehicle.position
+        if len(rows) >= TRANSIT_VEHICLES:
+            break
+        if not vehicle.HasField("position") or not is_position(coords):
             continue
-        coords = vehicle.position
-        if coords.longitude == 0 and coords.latitude == 0:
+        if vehicle.timestamp and feed.header.timestamp - vehicle.timestamp > TRANSIT_PARKED:
             continue
         route = vehicle.trip.route_id
-        if provider["id"] == "entur-norway" and route.split(":")[0] in {"VYG", "GJB", "SJN", "FLT", "GOA", "NSB", "VYT", "FLB"}:
-            continue  # Mainline rail is already covered by the separate Rail layer.
+        if route.split(":")[0] in elsewhere:
+            continue
         rows.append(point(coords.longitude, coords.latitude, f"{provider['name']} · {route or 'Vehicle'}", provider["region"],
             url=provider["license_url"], **{"Operator": provider["credit"], "Mode": provider.get("mode"), "Route": route, "Vehicle": vehicle.vehicle.label,
              "Vehicle ID": f"{provider['id']}:{vehicle.vehicle.id or entity.id}" if vehicle.vehicle.id or entity.id else None,

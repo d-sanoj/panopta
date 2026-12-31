@@ -1,10 +1,9 @@
-"""Builders for the catalogs: OpenStreetMap data centres and dams, still-image cameras, transit feeds, map library.
+"""Builders for the catalogs: OpenStreetMap data centres and dams, still and live cameras, and which map library providers answer.
 
 OpenStreetMap features are read through QLever's OSM endpoint, which answers worldwide tag queries in seconds; the
-public Overpass servers often turn whole-planet queries away. Japan's river cameras have no public index, so that list is
-curated: its refresh asks every camera once and leaves out the ones whose image is gone, so a camera that comes back
-returns at the next refresh. The map library is curated too; its refresh records which
-providers still answer, and the library shows a note on any that failed two checks in a row.
+public Overpass servers often turn whole-planet queries away. Only a middle point and the few tags a card shows are
+asked for, so the lists stay small and no contact details ever come in. The map library is a list of agencies' own services; its refresh records
+which of them still answer, and the library shows a note on any that failed two checks in a row.
 """
 
 import csv
@@ -14,7 +13,6 @@ import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -23,293 +21,233 @@ from app.services.refresh import RefreshError, dataset
 
 OSM = "https://qlever.dev/api/osm-planet"
 OSM_PREFIXES = ("PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>\n"
-                "PREFIX geo: <http://www.opengis.net/ont/geosparql#>\n")
-KEY_PREFIX = "https://www.openstreetmap.org/wiki/Key:"
-# Contact details are left out of the published copy: the map never shows them, and they identify people.
-CONTACT_KEY = re.compile(r"(^|:)(e-?mail|phone|fax|mobile|whatsapp|telegram)($|:)|^contact:", re.I)
-CONTACT_TEXT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d ()./-]{7,}\d")
-FREE_TEXT = {"note", "description", "fixme", "FIXME", "comment"}
+                "PREFIX geo: <http://www.opengis.net/ont/geosparql#>\n"
+                "PREFIX geof: <http://www.opengis.net/def/function/geosparql/>\n")
+FEET = 0.3048
+POINT = re.compile(r"POINT\s*\(\s*(-?[\d.]+)\s+(-?[\d.]+)", re.I)
+
+
+def _packed(columns, rows):
+    """A list as the names of its columns once and one short line a row: small to ship and readable in a diff."""
+    lines = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
+    return f'{{"columns":{json.dumps(columns)},\n"rows":[\n{lines}\n]}}\n'.encode()
+
+
+def _shipped_count(name):
+    try:
+        return len(datastore.read_json(name)["rows"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
 
 
 # OpenStreetMap ---------------------------------------------------------------------------------------------------
 
-def parse_wkt(text):
-    """A GeoJSON geometry from the WKT QLever gives (POINT, LINESTRING, POLYGON and their MULTI forms)."""
-    text = (text or "").strip().strip('"')
-    text = re.sub(r'"?\^\^<[^>]+>$', "", text).strip('"')
-    match = re.match(r"^\s*(MULTIPOLYGON|POLYGON|MULTILINESTRING|LINESTRING|MULTIPOINT|POINT)\s*(\(.*\))\s*$", text, re.I | re.S)
+def osm_points(fetch, where, tags):
+    """What matches a pattern on ?osm, as dicts: `ref` ("way/12"), `lon`, `lat` and the asked `tags` ({name: OSM key})."""
+    names = list(tags)
+    asked = " ".join(f"OPTIONAL {{ ?osm osmkey:{key} ?{name} }}" for name, key in tags.items())
+    query = (f"{OSM_PREFIXES}SELECT ?osm (geof:centroid(?shape) AS ?at) {' '.join('?' + name for name in names)} WHERE {{ "
+             f"{{ SELECT DISTINCT ?osm WHERE {{ {where} }} }} ?osm geo:hasGeometry/geo:asWKT ?shape . {asked} }}")
+    found = {}
+    for row in fetch.table(OSM, query, ["osm", "at", *names]):
+        ref = re.search(r"(node|way|relation)/\d+$", row["osm"])
+        at = POINT.search(row["at"])
+        if ref and at:
+            found[ref[0]] = {"ref": ref[0], "lon": round(float(at[1]), 5), "lat": round(float(at[2]), 5),
+                             **{name: " ".join(row[name].split()) for name in names}}
+    return list(found.values())
+
+
+def apart_km(one, other):
+    """Kilometres between two places near each other (flat, which is enough for finding doubles)."""
+    east = (one["lon"] - other["lon"]) * math.cos(math.radians(one["lat"]))
+    return 111.2 * math.hypot(east, one["lat"] - other["lat"])
+
+
+def without_doubles(places, same, reach_km):
+    """One entry for a thing drawn in several pieces: of those `same` names alike and `reach_km` apart, the best described."""
+    groups, kept = {}, []
+    for place in sorted(places, key=lambda place: (-sum(1 for value in place.values() if value != ""), place["ref"])):
+        name = same(place)
+        near = groups.setdefault(name, []) if name else []
+        if any(apart_km(place, other) <= reach_km for other in near):
+            continue
+        near.append(place)
+        kept.append(place)
+    return kept
+
+
+def metres(text):
+    """A height tag as metres: "74", "73,9 m" and "28 ft" are understood, anything else is None."""
+    match = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(m|metres|meters|ft|feet|'|)", (text or "").strip().lower())
     if not match:
         return None
-    kind, body = match[1].upper(), match[2]
-
-    def coords(chunk):
-        pairs = []
-        for pair in chunk.strip().strip("()").split(","):
-            parts = pair.split()
-            if len(parts) < 2:
-                continue
-            pairs.append([round(float(parts[0]), 7), round(float(parts[1]), 7)])
-        return pairs
-
-    def groups(chunk, depth):
-        # Split "(a),(b)" at the given nesting depth into its parts.
-        out, level, start = [], 0, None
-        for index, char in enumerate(chunk):
-            if char == "(":
-                level += 1
-                if level == depth:
-                    start = index
-            elif char == ")":
-                if level == depth and start is not None:
-                    out.append(chunk[start:index + 1])
-                level -= 1
-        return out
-
-    try:
-        if kind == "POINT":
-            point = coords(body)
-            return {"type": "Point", "coordinates": point[0]} if point else None
-        if kind in ("LINESTRING", "MULTIPOINT"):
-            return {"type": "LineString" if kind == "LINESTRING" else "MultiPoint", "coordinates": coords(body)}
-        if kind in ("POLYGON", "MULTILINESTRING"):
-            rings = [coords(ring) for ring in groups(body, 2)]
-            return {"type": "Polygon" if kind == "POLYGON" else "MultiLineString", "coordinates": rings}
-        polygons = [[coords(ring) for ring in groups(polygon, 2)] for polygon in groups(body[1:-1], 1)]
-        return {"type": "MultiPolygon", "coordinates": polygons}
-    except ValueError:
-        return None
+    value = float(match[1].replace(",", ".")) * (FEET if match[2] in ("ft", "feet", "'") else 1)
+    return round(value, 1) if 0 < value < 400 else None  # the tallest dam on Earth is a little over 300 m
 
 
-def osm_ref(uri):
-    """("way", 123) from https://www.openstreetmap.org/way/123."""
-    match = re.search(r"openstreetmap\.org/(node|way|relation)/(\d+)", uri or "")
-    return (match[1], int(match[2])) if match else (None, None)
+def _osm_list(name, columns, places, least, what, log):
+    old = _shipped_count(name)
+    if len(places) < max(least, 0.85 * old):
+        raise RefreshError(f"Only {len(places):,} {what} came back (now {old:,}); keeping the current copy.")
+    log(f"{len(places):,} {what} (was {old:,})")
+    rows = [[place[column] for column in columns] for place in places]
+    for row in rows:
+        while row[-1] == "":
+            row.pop()  # most tags are missing: an empty tail need not be written
+    return {name: _packed(columns, sorted(rows, key=lambda row: (row[0].split("/")[0], int(row[0].split("/")[1]))))}
 
 
-def public_tags(tags):
-    """Tags without contact details, and free-text notes that carry an address or a number."""
-    return {key: value for key, value in tags.items()
-            if not CONTACT_KEY.search(key) and not (key in FREE_TEXT and CONTACT_TEXT.search(value))}
-
-
-def osm_features(fetch, where, *, extra=None):
-    """Features matching a SPARQL pattern on ?osm: their geometry and their public tags."""
-    shapes = fetch.sparql(OSM, OSM_PREFIXES + f"SELECT ?osm ?wkt WHERE {{ {where} ?osm geo:hasGeometry/geo:asWKT ?wkt }}",
-                          timeout=600)
-    tags = fetch.sparql(OSM, OSM_PREFIXES + f"SELECT ?osm ?key ?value WHERE {{ {where} ?osm ?key ?value . "
-                                            f'FILTER(STRSTARTS(STR(?key), "{KEY_PREFIX}")) }}', timeout=600)
-    by_osm = {}
-    for row in tags:
-        by_osm.setdefault(row["osm"], {})[row["key"][len(KEY_PREFIX):]] = row["value"]
-    features, seen = [], set()
-    for row in shapes:
-        kind, number = osm_ref(row["osm"])
-        geometry = parse_wkt(row.get("wkt"))
-        if not kind or not geometry or row["osm"] in seen:
-            continue
-        seen.add(row["osm"])
-        osm_id = -number if kind == "relation" else number
-        found = public_tags(by_osm.get(row["osm"], {}))
-        properties = {"id": len(features) + 1, "tags": found, "osm_id": osm_id, "osm_type": kind}
-        properties.update((extra or (lambda _tags: {}))(found))
-        features.append({"id": osm_id, "type": "Feature", "geometry": geometry, "properties": properties})
-    features.sort(key=lambda feature: (feature["properties"]["osm_type"], feature["properties"]["osm_id"]))
-    return features
-
-
-def _lines(features):
-    return "".join(json.dumps(feature, ensure_ascii=False, separators=(",", ":")) + "\n" for feature in features).encode()
-
-
-def _bundled_count(name):
-    try:
-        return len(datastore.read_lines(name))
-    except (OSError, ValueError):
-        return 0
-
-
-@dataset("datacenters", "Data centres (OpenStreetMap)", ["infrastructure/datacenters.geojsonl"], 30,
+@dataset("datacenters", "Data centres (OpenStreetMap)", ["infrastructure/datacenters.json"], 30,
          "OpenStreetMap via QLever (ODbL)", layers=["datacenters"])
 def datacenters(fetch, log):
-    features = osm_features(fetch, '{ ?osm osmkey:telecom "data_center" } UNION { ?osm osmkey:building "data_center" }',
-                            extra=lambda tags: {"type": "data_center"})
-    old = _bundled_count("infrastructure/datacenters.geojsonl")
-    if len(features) < 0.85 * old:
-        raise RefreshError(f"Only {len(features):,} data centres came back (now {old:,}); keeping the current copy.")
-    log(f"{len(features):,} data centres (was {old:,})")
-    return {"infrastructure/datacenters.geojsonl": _lines(features)}
+    found = osm_points(fetch, '{ ?osm osmkey:telecom "data_center" } UNION { ?osm osmkey:building "data_center" }', {
+        "name": "name", "english": "name:en", "operator": "operator", "owner": "owner", "website": "website",
+        "power": "input:electricity", "start": "start_date"})
+    for place in found:
+        place["name"] = place["english"] or place["name"]
+    # A site and the building on it are often both mapped, under one name.
+    places = without_doubles(found, lambda place: place["name"].casefold(), 0.3)
+    return _osm_list("infrastructure/datacenters.json", ["ref", "lon", "lat", "name", "operator", "owner", "website", "power", "start"],
+                     places, 3000, "data centres", log)
 
 
-@dataset("dams", "Hydropower dams (OpenStreetMap)", ["infrastructure/dams.geojsonl"], 30, "OpenStreetMap via QLever (ODbL)",
-         layers=["dams"])
+WIKIDATA = "https://qlever.dev/api/wikidata"
+# Dams (Q12323 and its kinds) that Wikipedias in three languages or more write about, with their height in metres and power in watts.
+KNOWN_DAMS = """PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX p: <http://www.wikidata.org/prop/>
+PREFIX psn: <http://www.wikidata.org/prop/statement/value-normalized/>
+PREFIX wikibase: <http://wikiba.se/ontology#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item (SAMPLE(?at) AS ?place) (SAMPLE(?label) AS ?name) (MAX(?articles) AS ?links) (MAX(?high) AS ?height) (MAX(?watt) AS ?watts) WHERE {
+  { SELECT DISTINCT ?item WHERE { ?item wdt:P31/wdt:P279* wd:Q12323 } }
+  ?item wdt:P625 ?at . ?item wikibase:sitelinks ?articles . FILTER(?articles >= 3)
+  MINUS { ?item wdt:P576 ?ended }
+  OPTIONAL { ?item rdfs:label ?label . FILTER(LANG(?label) = "en") }
+  OPTIONAL { ?item p:P2048/psn:P2048/wikibase:quantityAmount ?high }
+  OPTIONAL { ?item p:P2109/psn:P2109/wikibase:quantityAmount ?watt }
+} GROUP BY ?item"""
+WIDELY_KNOWN = 5  # articles in this many languages put a dam on the map even where OpenStreetMap does not mark one
+
+
+def known_dams(fetch):
+    """Those dams by Wikidata id: name, position, number of articles, height and output."""
+    found = {}
+    for row in fetch.table(WIKIDATA, KNOWN_DAMS, ["item", "place", "name", "links", "height", "watts"]):
+        at = POINT.search(row["place"])
+        if not at:
+            continue
+        watts = float(row["watts"] or 0)
+        found[row["item"].rsplit("/", 1)[1]] = {
+            "name": row["name"], "lon": round(float(at[1]), 5), "lat": round(float(at[2]), 5), "links": int(row["links"]),
+            "height": metres(str(round(float(row["height"]), 1))) if row["height"] else None,
+            "output": f"{watts / 1e6:,.4g} MW" if 1e5 <= watts < 1e9 else f"{round(watts / 1e6):,} MW" if watts >= 1e9 else ""}
+    return found
+
+
+def notable_dams(mapped, known):
+    """The dams for a world map, from OpenStreetMap's (as `osm_points` gives them) and the widely known ones of Wikidata.
+
+    OpenStreetMap has over 270,000 dams, mostly farm ponds. One belongs here when it makes power, when an encyclopedia
+    writes about it, or when it has a name and is "large" as the International Commission on Large Dams counts it: 15 m.
+    """
+    places = []
+    for dam in mapped:
+        article = known.get(dam["wikidata"], {})
+        height = metres(dam["tall"]) or article.get("height")
+        if not (dam["power"] in ("plant", "generator") or dam["wikipedia"] or article or dam["name"] and height and height >= 15):
+            continue
+        output = next((text for text in (dam["plant"], dam["generator"]) if re.match(r"\d", text)), "") or article.get("output", "")
+        places.append({**dam, "name": dam["english"] or article.get("name") or dam["name"], "height": height or "", "output": output})
+    # A long dam is drawn as several lines, or as its wall and its outline.
+    places = without_doubles(places, lambda dam: dam["wikidata"] or dam["name"].casefold(), 3)
+    places = without_doubles(places, lambda dam: dam["name"].casefold(), 3)
+    drawn, cells = {dam["wikidata"] for dam in places}, {}
+    for dam in places:
+        cells.setdefault((math.floor(dam["lon"] * 20), math.floor(dam["lat"] * 20)), []).append(dam)
+    blank = dict.fromkeys(("operator", "owner", "website", "start"), "")
+    for item, dam in known.items():
+        if item in drawn or dam["links"] < WIDELY_KNOWN or not dam["name"]:
+            continue
+        x, y = math.floor(dam["lon"] * 20), math.floor(dam["lat"] * 20)
+        near = (other for i in (-1, 0, 1) for j in (-1, 0, 1) for other in cells.get((x + i, y + j), ()))
+        if not any(apart_km(dam, other) < 2 for other in near):
+            places.append({**blank, **dam, "ref": f"wikidata/{item[1:]}", "height": dam["height"] or ""})
+    return places
+
+
+@dataset("dams", "Notable dams", ["infrastructure/dams.json"], 30, "OpenStreetMap (ODbL) and Wikidata (CC0) via QLever", layers=["dams"])
 def dams(fetch, log):
-    # The layer is the dams that are also power stations, as in Open Infrastructure Map's power layer, plus every dam
-    # already in the shipped list (reservoir and pumping dams from that map's other layers, and the hand-added ones),
-    # read again so their names and outlines stay current. One deleted from OpenStreetMap drops out.
-    shipped = [json.loads(line)["id"] for line in (datastore.BUNDLED / "infrastructure" / "dams.geojsonl").open()
-               if line.strip()]
-    known = " ".join(f"<https://www.openstreetmap.org/{'relation' if osm_id < 0 else 'way'}/{abs(osm_id)}>"
-                     for osm_id in shipped if isinstance(osm_id, int))
-    where = ('{ ?osm osmkey:waterway "dam" . ?osm osmkey:power ?power . FILTER(?power IN ("plant", "generator")) } '
-             f"UNION {{ VALUES ?osm {{ {known} }} }}")
-    features = osm_features(fetch, where, extra=lambda tags: {
-        "name": tags.get("name", ""), "output": tags.get("plant:output:electricity") or tags.get("generator:output:electricity", ""),
-        "source": tags.get("plant:source") or tags.get("generator:source", "")})
-    old = _bundled_count("infrastructure/dams.geojsonl")
-    if len(features) < 0.75 * old:
-        raise RefreshError(f"Only {len(features):,} dams came back (now {old:,}); keeping the current copy.")
-    log(f"{len(features):,} dams (was {old:,})")
-    return {"infrastructure/dams.geojsonl": _lines(features)}
+    known = known_dams(fetch)
+    if len(known) < 2000:
+        raise RefreshError(f"Wikidata listed only {len(known):,} dams; keeping the current copy.")
+    keys = ("power", "wikipedia", "wikidata", "height")
+    mapped = osm_points(fetch, '?osm osmkey:waterway "dam" . ' + " UNION ".join(f"{{ ?osm osmkey:{key} ?any }}" for key in keys), {
+        "name": "name", "english": "name:en", "operator": "operator", "owner": "owner", "website": "website", "tall": "height",
+        "plant": "plant:output:electricity", "generator": "generator:output:electricity", "start": "start_date",
+        "power": "power", "wikipedia": "wikipedia", "wikidata": "wikidata"})
+    return _osm_list("infrastructure/dams.json", ["ref", "lon", "lat", "name", "height", "output", "operator", "owner", "website", "start"],
+                     notable_dams(mapped, known), 2500, "dams", log)
 
 
 # Cameras ---------------------------------------------------------------------------------------------------------
 
 TRIPCHECK_LIST = "https://www.tripcheck.com/Scripts/map/data/cctvinventory.js"
-TRIPCHECK_IMAGES = "https://www.tripcheck.com/roadcams/cams/"
-MLIT_IMAGES = "https://cam.river.go.jp/cam/now/"
+TOKYO_PACKAGE = "https://catalog.data.metro.tokyo.lg.jp/api/3/action/package_show"
+TOKYO_DATASET = "t000014d0000000028"  # "Positions of the river monitoring cameras", CC BY 4.0
+YOUTUBE_LINK = re.compile(r"https://(?:youtu\.be/|www\.youtube\.com/(?:watch\?v=|live/))([\w-]{11})(?:[?&].*)?")
 
 
-def tripcheck_rows(payload):
-    """Oregon DOT's camera inventory (an ArcGIS feature set) as camera-pack rows."""
-    rows = []
+def _place_in(row, lat, lon, box):
+    """A row's position when it is a number inside [south, west, north, east], else None."""
+    try:
+        at = float(row.get(lat)), float(row.get(lon))
+    except (TypeError, ValueError):
+        return None
+    return (round(at[0], 5), round(at[1], 5)) if box[0] <= at[0] <= box[2] and box[1] <= at[1] <= box[3] else None
+
+
+def oregon_cameras(payload):
+    """Rows of Oregon DOT's camera inventory (an ArcGIS feature set): ["oregon", number, name, lat, lon, picture file]."""
+    rows = {}
     for feature in payload.get("features") or []:
         item = feature.get("attributes") or {}
-        filename, lat, lon = item.get("filename"), item.get("latitude"), item.get("longitude")
-        if not isinstance(filename, str) or not re.fullmatch(r"[^/?#]+\.jpe?g", filename, re.I):
-            continue
-        if not (isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and 41 <= lat <= 47 and -125 <= lon <= -116):
-            continue
-        url = TRIPCHECK_IMAGES + filename
-        rows.append({"id": f"world-or-{item.get('cameraId')}", "name": " ".join(str(item.get("title") or filename).split()),
-                     "city": "Oregon", "cityId": "oregon", "provider": "TripCheck (ODOT)", "lat": round(lat, 6),
-                     "lon": round(lon, 6), "feedType": "image", "sourceKind": "tripcheck-odot",
-                     "license": "Oregon DOT TripCheck public CCTV inventory", "credit": "Oregon Department of Transportation",
-                     "url": url, "snapshotUrl": url, "frameRefreshMs": 300000})
-    unique = {row["id"]: row for row in rows}
-    return sorted(unique.values(), key=lambda row: row["id"])
+        picture, at = str(item.get("filename") or ""), _place_in(item, "latitude", "longitude", (41, -125, 47, -116))
+        if at and re.fullmatch(r"[^/\\?#]+\.jpe?g", picture, re.I):
+            name = " ".join(str(item.get("title") or picture.rsplit(".", 1)[0]).split())
+            rows[picture] = ["oregon", str(item.get("cameraId")), name, *at, picture]
+    return sorted(rows.values(), key=lambda row: (row[2], row[1]))
 
 
-def alive(fetch, rows, *, workers=4, give_up=0.25):
-    """The rows whose image still answers. Only 404 and 410 count as gone; if many fail, the provider is down."""
-    def check(row):
-        url = row.get("snapshotUrl") or row.get("url")
-        try:
-            response = fetch.http.head(quote(url, safe=":/?=&%"), timeout=httpx.Timeout(20, connect=10))
-            if response.status_code == 405:
-                response = fetch.http.get(url, timeout=httpx.Timeout(20, connect=10), headers={"Range": "bytes=0-0"})
-            return response.status_code
-        except httpx.HTTPError:
-            return None
-
-    # Ask a few first: a provider that does not answer at all is reported in seconds, not after every camera times out.
-    sample = rows[:8]
-    with ThreadPoolExecutor(workers) as pool:
-        first = list(pool.map(check, sample))
-        if sample and all(code is None for code in first):
-            raise RefreshError("The camera images could not be reached; the provider looks down.")
-        codes = first + list(pool.map(check, rows[len(sample):]))
-    unreachable = sum(1 for code in codes if code is None or code >= 500)
-    if rows and unreachable > give_up * len(rows):
-        raise RefreshError(f"{unreachable} of {len(rows)} camera images could not be reached; the provider looks down.")
-    gone = [row for row, code in zip(rows, codes, strict=True) if code in (404, 410)]
-    if rows and len(gone) > give_up * len(rows):
-        raise RefreshError(f"{len(gone)} of {len(rows)} camera images are missing at once; keeping the list until that settles.")
-    return [row for row, code in zip(rows, codes, strict=True) if code not in (404, 410)], len(gone)
+def tokyo_cameras(table):
+    """Rows of Tokyo's river camera list (CSV): ["tokyo", number, "station (river)", lat, lon, YouTube id]."""
+    rows = []
+    for item in csv.DictReader(io.StringIO(table.lstrip("\ufeff"))):
+        video = YOUTUBE_LINK.fullmatch((item.get("URL（動画）") or "").strip())
+        at = _place_in(item, "緯度", "経度", (35, 138.5, 36, 140.2))
+        station, river = (item.get("観測所名（映像監視局）") or "").strip(), (item.get("河川名") or "").strip()
+        if video and at and station:
+            rows.append(["tokyo", (item.get("番号") or "").strip(), f"{station} ({river})" if river else station, *at, video[1]])
+    return rows
 
 
-def _camera_pack(name):
-    """The curated list as shipped (not the last refreshed copy), so a camera that comes back returns."""
-    return json.loads((datastore.BUNDLED / "camera-packs" / name).read_text(encoding="utf-8"))
-
-
-@dataset("world-cameras", "Oregon road and Japan river cameras", ["camera-packs/world-image-cameras.json"], 7,
-         "Oregon DOT TripCheck inventory; MLIT river cameras (checked one by one)", layers=["world-cameras"])
+@dataset("world-cameras", "Oregon road and Tokyo river cameras", ["cameras/oregon-tokyo.json"], 7,
+         "Oregon DOT TripCheck inventory; Tokyo Metropolitan Government open data (CC BY 4.0)", layers=["world-cameras"])
 def world_cameras(fetch, log):
-    oregon = tripcheck_rows(fetch.json(TRIPCHECK_LIST))
+    oregon = oregon_cameras(fetch.json(TRIPCHECK_LIST))
     if len(oregon) < 500:
         raise RefreshError(f"TripCheck listed only {len(oregon)} cameras; keeping the current list.")
-    japan = [row for row in _camera_pack("world-image-cameras.json") if row.get("sourceKind") == "mlit-river"
-             and str(row.get("url", "")).startswith(MLIT_IMAGES)]
-    japan, gone = alive(fetch, japan)
-    log(f"{len(oregon):,} Oregon cameras, {len(japan):,} Japan river cameras ({gone} gone)")
-    rows = oregon + japan
-    return {"camera-packs/world-image-cameras.json": json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()}
-
-
-# Transit ---------------------------------------------------------------------------------------------------------
-
-MOBILITY_CATALOG = "https://files.mobilitydatabase.org/feeds_v2.csv"
-
-
-def _norm(url):
-    parts = urlsplit((url or "").strip())
-    return f"{parts.netloc.lower()}{parts.path.rstrip('/')}?{parts.query}"
-
-
-def _bbox(row):
-    try:
-        south, north = float(row["location.bounding_box.minimum_latitude"]), float(row["location.bounding_box.maximum_latitude"])
-        west, east = float(row["location.bounding_box.minimum_longitude"]), float(row["location.bounding_box.maximum_longitude"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    if not (-90 <= south < north <= 90 and -180 <= west < east <= 180):
-        return None
-    return south, west, north, east
-
-
-def transit_rows(curated, catalog):
-    """The curated feeds with moved addresses followed, plus the catalog's other open vehicle-position feeds."""
-    by_id = {row.get("id"): row for row in catalog}
-    by_url = {_norm(row.get("urls.direct_download")): row for row in catalog if row.get("data_type") == "gtfs_rt"}
-    moved = 0
-    rows = []
-    for item in curated:
-        found = by_url.get(_norm(item["url"]))
-        target = by_id.get(found.get("redirect.id")) if found and found.get("status") in ("deprecated", "inactive") else None
-        if (target and target.get("urls.direct_download", "").startswith("https://")
-                and target.get("urls.authentication_type", "0") in ("", "0")):
-            item = {**item, "url": target["urls.direct_download"]}
-            moved += 1
-        rows.append(item)
-    listed = {_norm(row["url"]) for row in rows}
-    added = []
-    for row in catalog:
-        url = row.get("urls.direct_download") or ""
-        kinds = set(re.split(r"[|, ]+", row.get("entity_type") or ""))
-        if (row.get("data_type") != "gtfs_rt" or "vp" not in kinds or row.get("status") not in ("", "active")
-                or row.get("urls.authentication_type") not in ("", "0") or not url.startswith("https://")
-                or not row.get("urls.license") or _norm(url) in listed):
-            continue
-        box = _bbox(row)
-        if not box:
-            continue
-        south, west, north, east = box
-        lat, lon = (south + north) / 2, (west + east) / 2
-        reach = math.hypot((north - south) * 111, (east - west) * 111 * math.cos(math.radians(lat))) / 2
-        if reach > 1500:
-            continue  # a whole-continent feed is too broad to pick by distance
-        provider = " ".join((row.get("provider") or row.get("name") or row["id"]).split())[:80]
-        region = ", ".join(part for part in (row.get("location.municipality"), row.get("location.subdivision_name"),
-                                             row.get("location.country_code")) if part)
-        added.append({"id": f"mdb-{row['id']}", "name": provider, "region": region or provider, "url": url,
-                      "license": "Provider licence (see link)", "license_url": row["urls.license"],
-                      "lat": round(lat, 4), "lon": round(lon, 4), "radius": int(min(800, max(40, reach + 25))),
-                      "credit": provider, "catalog": "Mobility Database"})
-        listed.add(_norm(url))
-    return rows + sorted(added, key=lambda row: row["id"]), moved, len(added)
-
-
-@dataset("transit", "Transit vehicle-position feeds", ["transit-sources.json"], 14,
-         "Curated list, checked against the Mobility Database catalog")
-def transit(fetch, log):
-    text = fetch.text(MOBILITY_CATALOG, timeout=120, max_bytes=40_000_000)
-    catalog = list(csv.DictReader(io.StringIO(text)))
-    if len(catalog) < 1000 or "urls.direct_download" not in (catalog[0] if catalog else {}):
-        raise RefreshError("The Mobility Database catalog came back incomplete.")
-    curated = json.loads((datastore.BUNDLED / "transit-sources.json").read_text(encoding="utf-8"))
-    rows, moved, added = transit_rows(curated, catalog)
-    log(f"{len(rows)} feeds: {moved} moved, {added} added from the catalog")
-    return {"transit-sources.json": json.dumps(rows, ensure_ascii=False, indent=1).encode()}
+    # The catalog names the current file, whose address changes with the year.
+    package = fetch.json(TOKYO_PACKAGE, params={"id": TOKYO_DATASET}).get("result") or {}
+    tables = [item.get("url") for item in package.get("resources") or [] if str(item.get("format")).upper() == "CSV"]
+    if not tables or not str(tables[-1]).startswith("https://"):
+        raise RefreshError("Tokyo's open data catalog no longer names a camera list; keeping the current list.")
+    tokyo = tokyo_cameras(fetch.text(tables[-1]))
+    if len(tokyo) < 60:
+        raise RefreshError(f"Tokyo listed only {len(tokyo)} river cameras; keeping the current list.")
+    log(f"{len(oregon):,} Oregon road cameras, {len(tokyo):,} Tokyo river cameras")
+    return {"cameras/oregon-tokyo.json": _packed(["source", "id", "name", "lat", "lon", "media"], oregon + tokyo)}
 
 
 # Map library -----------------------------------------------------------------------------------------------------
@@ -323,26 +261,23 @@ def tile_numbers(lon, lat, zoom):
 
 
 def probe_url(entry):
-    """One request that shows whether an entry's provider still answers: a tile in the middle of its coverage, its
-    service description, or its first bytes."""
-    source = entry["source"]
-    url = source["url"]
-    bbox = (entry.get("coverage") or {}).get("bbox") or [-10, 35, 10, 55]
-    lon, lat = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
-    if entry["kind"] == "tiles":
-        zoom = max(source.get("minZoom", 0), min(source.get("maxZoom", 12), 10))
-        x, y = tile_numbers(lon, lat, zoom)
-        if source["format"] == "bbox":
-            size = 40075016.68557849 / 2 ** zoom
-            west, north = -20037508.342789244 + x * size, 20037508.342789244 - y * size
-            return url.replace("{bbox-epsg-3857}", f"{west},{north - size},{west + size},{north}")
-        return (url.replace("{z}", str(zoom)).replace("{x}", str(x)).replace("{y}", str(y))
-                .replace("{-y}", str(2 ** zoom - 1 - y)).replace("{reverseY}", str(2 ** zoom - 1 - y))
-                .replace("{s}", "a"))
-    if source.get("format") == "arcgis":
-        return url.rstrip("/") + "?f=json"
-    if source.get("format") == "geoparquet" and isinstance(source.get("partitions"), dict):
-        return source["partitions"]["listUrl"]
+    """One request that shows whether an entry's provider still answers: a picture from the middle of its area, the
+    description of its service, or the first bytes of its file."""
+    url = entry["url"]
+    if entry["type"] != "tiles":
+        if entry.get("format") == "arcgis":
+            return url.rstrip("/") + "?f=json"
+        return (entry.get("files") or {}).get("list_url", url)
+    west, south, east, north = entry.get("box") or (-10, 35, 10, 55)
+    first, last = entry.get("zoom") or (0, 18)
+    zoom = max(first, min(last, 10))
+    x, y = tile_numbers((west + east) / 2, (south + north) / 2, zoom)
+    size = 40075016.68557849 / 2 ** zoom
+    left, top = x * size - 20037508.342789244, 20037508.342789244 - y * size
+    flipped = str(2 ** zoom - 1 - y)
+    for mark, value in {"{z}": str(zoom), "{x}": str(x), "{y}": str(y), "{-y}": flipped, "{reverseY}": flipped,
+                        "{bbox-epsg-3857}": f"{left},{top - size},{left + size},{top}"}.items():
+        url = url.replace(mark, value)
     return url
 
 
@@ -361,8 +296,10 @@ def library_health(fetch, log):
             with fetch.http.stream("GET", url, timeout=httpx.Timeout(25, connect=10)) as response:
                 next(response.iter_bytes(), b"")
                 return response.status_code
-        except httpx.HTTPError:
-            return None
+        except httpx.HTTPError as error:
+            # A server that leaves a link out of its certificate chain is refused here, while browsers, which ask for the
+            # pictures, look the link up themselves. It did answer.
+            return 0 if entry["type"] == "tiles" and "unable to get local issuer" in str(error) else None
 
     with ThreadPoolExecutor(6) as pool:
         codes = list(pool.map(check, entries))

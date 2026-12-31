@@ -83,16 +83,29 @@ async def test_aurora_samples_a_two_degree_grid(feed):
     assert sorted(f.geometry["coordinates"][0] for f in valid(features, 2)) == [-160, -2]
 
 
-def test_transit_sources_pick_the_nearest_within_radius():
-    boston = surface.transit_sources(42.36, -71.06)
-    assert boston and boston[0]["id"] == "mbta" and len(boston) <= 3
+def test_transit_sources_serve_the_view():
+    assert any("mbta.com" in row["url"] for row in surface.transit_sources(42.36, -71.06))
     assert surface.transit_sources(-80, 0) == []
+    # No view is served by more feeds than are asked for it.
+    assert all(len(surface.transit_sources(row["lat"], row["lon"])) < surface.TRANSIT_FEEDS for row in surface.transit_catalog())
     assert surface.distance_km(0, 0, 0, 180) == pytest.approx(math.pi * 6371, rel=1e-3)
 
 
-def vehicle_feed(*, route="Red", lat=42.36, lon=-71.06, speed=10.0, bearing=370.0):
+def test_transit_sources_go_from_local_to_national(monkeypatch):
+    rows = [{"id": "country", "lat": 50, "lon": 10, "radius": 400, "box": [47, 6, 53, 14]},
+            {"id": "city", "lat": 50, "lon": 10, "radius": 20, "box": [49.9, 9.9, 50.1, 10.1]},
+            {"id": "neighbour", "lat": 50, "lon": 10.3, "radius": 10, "box": [49.9, 10.12, 50.1, 10.4]},
+            {"id": "far", "lat": 60, "lon": 10, "radius": 20, "box": [59.9, 9.9, 60.1, 10.1]},
+            {"id": "circle", "lat": 50.05, "lon": 10, "radius": 30}]  # a list written before the boxes came
+    monkeypatch.setattr(surface, "transit_catalog", lambda: rows)
+    assert [row["id"] for row in surface.transit_sources(50, 10)] == ["city", "circle", "country", "neighbour"]
+
+
+def vehicle_feed(*, route="Red", lat=42.36, lon=-71.06, speed=10.0, bearing=370.0, asked=None):
     message = gtfs_realtime_pb2.FeedMessage()
     message.header.gtfs_realtime_version = "2.0"
+    if asked:
+        message.header.timestamp = asked
     entity = message.entity.add(id="e1")
     entity.vehicle.position.latitude, entity.vehicle.position.longitude = lat, lon
     entity.vehicle.position.speed, entity.vehicle.position.bearing = speed, bearing
@@ -106,17 +119,24 @@ def vehicle_feed(*, route="Red", lat=42.36, lon=-71.06, speed=10.0, bearing=370.
 
 
 async def test_load_transit(feed):
-    provider = next(row for row in surface.transit_catalog() if row["id"] == "mbta")
+    provider = next(row for row in surface.transit_catalog() if row["url"].startswith("https://cdn.mbta.com"))
     rows, _ = await run(surface.load_transit, feed, provider, routes=[("GET", r"cdn\.mbta\.com", answer(vehicle_feed()))])
     [bus] = valid(rows)
     assert bus.properties["title"] == "MBTA · Red" and bus.properties["Speed (km/h)"] == 36.0
-    assert bus.properties["Vehicle ID"] == "mbta:v1" and "Heading (°)" not in bus.properties  # 370° is not a bearing
+    assert bus.properties["Vehicle ID"] == f"{provider['id']}:v1" and "Heading (°)" not in bus.properties  # 370° is not a bearing
     with pytest.raises(FeedError, match="GTFS-Realtime"):
         await run(surface.load_transit, feed, provider, routes=[("GET", r"cdn\.mbta\.com", answer(b"\xff\xfe<html>"))])
 
 
+async def test_load_transit_leaves_out_what_is_not_driving(feed):
+    provider = {"id": "a", "name": "Alpha", "region": "R", "url": "https://a.example/vp.pb", "license_url": "https://a.example", "credit": "A"}
+    for body, found in ((b"", None), (vehicle_feed(lat=95), 0), (vehicle_feed(lat=-5.98386, lon=-1.36308), 0), (vehicle_feed(asked=1796900000 + 60), 1), (vehicle_feed(asked=1796900000 + 86_400), 0)):
+        rows, _ = await run(surface.load_transit, feed, provider, routes=[("GET", r"a\.example", answer(body))])
+        assert rows is None if found is None else len(rows) == found
+
+
 async def test_entur_skips_mainline_rail(feed):
-    provider = {"id": "entur-norway", "name": "Entur", "region": "Norway", "url": "https://api.entur.io/x.pb", "license_url": "https://entur.no", "credit": "Entur"}
+    provider = {"id": "entur", "name": "Entur", "region": "Norway", "without_routes": ["VYG", "GJB"], "url": "https://api.entur.io/x.pb", "license_url": "https://entur.no", "credit": "Entur"}
     rows, _ = await run(surface.load_transit, feed, provider, routes=[("GET", r"api\.entur\.io", answer(vehicle_feed(route="VYG:Line:R10", lat=59.9, lon=10.7)))])
     assert rows == []
     rows, _ = await run(surface.load_transit, feed, provider, routes=[("GET", r"api\.entur\.io", answer(vehicle_feed(route="RUT:Line:31", lat=59.9, lon=10.7)))])
@@ -130,6 +150,14 @@ async def test_transit_merges_sources_and_reports_failures(feed, monkeypatch):
     (features, note, _, partial), _ = await run(surface.transit, feed, 42.36, -71.06, routes=[
         ("GET", r"a\.example", answer(vehicle_feed())), ("GET", r"b\.example", answer("x", 503))])
     assert len(valid(features)) == 1 and note == "Sources: Alpha. Temporarily unavailable: Beta." and partial
+    feed.cache.clear()
+    (features, note, _, partial), _ = await run(surface.transit, feed, 42.36, -71.06, routes=[
+        ("GET", r"a\.example", answer(vehicle_feed())), ("GET", r"b\.example", answer(vehicle_feed(lat=42.361)))])
+    assert len(valid(features)) == 1 and note == "Sources: Alpha, Beta." and not partial  # the same bus in both
+    feed.cache.clear()
+    # An empty answer may mean that nothing runs or that the system is down: never a certain zero.
+    (features, note, _, partial), _ = await run(surface.transit, feed, 42.36, -71.06, routes=[("GET", r"\.example", answer(b""))])
+    assert features == [] and note == "Sent an empty answer, so perhaps nothing is running: Alpha, Beta." and partial
     feed.cache.clear()
     with pytest.raises(FeedError, match="could not be reached"):
         await run(surface.transit, feed, 42.36, -71.06, routes=[("GET", r"\.example", answer("x", 500))])
