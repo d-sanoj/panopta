@@ -8,10 +8,7 @@ it needs no WebSocket library.
 On by default, for the owner's personal, non-commercial use: the feed publishes no terms of use, and the
 operator can switch it off with ISS_TELEMETRY_ENABLED=0 (the route then answers {"configured": false}). The
 session opens on the first request and closes again after two minutes with no one asking, so nothing contacts
-the feed until someone opens the ISS telemetry panel or layer.
-
-Follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md): the items, the update decoding
-and the signal and retry rules."""
+the feed until someone opens the ISS telemetry panel or layer."""
 
 import asyncio
 import logging

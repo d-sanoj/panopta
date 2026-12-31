@@ -3,7 +3,9 @@
 import io
 import zipfile
 
+import httpx
 import pytest
+import respx
 
 from app.services.feeds import ghostmaps as g
 from app.services.feeds.http import FeedError
@@ -66,3 +68,112 @@ def test_head_and_poll_settings():
     assert g.head_from_advertisement(advert) == "a" * 40
     assert g.head_from_advertisement("nothing") is None
     assert g.poll_seconds("2") == 5 and g.poll_seconds("30") == 30 and g.poll_seconds("x") == 15
+
+
+# The repository ---------------------------------------------------------------------------------------------------
+
+KINETIC = "Incident Response Products for ATAK (KMZs and Documents)/Iran 2026/Iran Kinetic Events/Iran_Kinetic_Events_December_1_2026_v1.kmz"
+REFS = f"{g.REPO_URL}.git/info/refs"
+FIRST, SECOND = "a" * 40, "b" * 40
+
+
+def advertisement(commit):
+    return httpx.Response(200, text=f"001e# service=git-upload-pack\n0000015b{commit} HEAD\0multi_ack\n")
+
+
+def listing(data, **more):
+    return httpx.Response(200, json={"tree": [{"type": "blob", "path": KINETIC, "sha": g._blob_sha(data), "size": len(data)},
+                                              {"type": "blob", "path": "README.md", "sha": "c" * 40, "size": 9}]} | more)
+
+
+def tree_url(commit):
+    return f"https://api.github.com/repos/{g.REPO}/git/trees/{commit}"
+
+
+@pytest.fixture
+def kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(g, "CACHE", tmp_path / "ghostmaps")
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    return tmp_path / "ghostmaps"
+
+
+async def test_only_a_new_commit_costs_a_listing_and_a_file_is_fetched_once(feed, kept):
+    data = kmz()
+    with respx.mock(assert_all_called=False) as router:
+        router.get(url__startswith=REFS).mock(return_value=advertisement(FIRST))
+        tree = router.get(url__startswith=tree_url(FIRST)).mock(return_value=listing(data))
+        raw = router.get(url__startswith="https://raw.githubusercontent.com/").mock(return_value=httpx.Response(200, content=data))
+        found = await g.catalog(feed)
+        assert found["commit"] == FIRST and [product["id"] for product in found["products"]] == ["iran-kinetic"]
+        assert await g.kmz(feed, FIRST, found["products"][0]) == data
+        feed.cache.clear()  # as after a restart
+        assert (await g.catalog(feed))["commit"] == FIRST
+        assert await g.kmz(feed, FIRST, found["products"][0]) == data
+        assert tree.call_count == 1 and raw.call_count == 1
+    assert {path.name for path in kept.iterdir()} == {g.LISTING, g._blob_sha(data) + ".kmz"}
+
+
+async def test_the_last_listing_serves_while_github_does_not_answer(feed, kept):
+    data = kmz()
+    with respx.mock(assert_all_called=False) as router:
+        refs = router.get(url__startswith=REFS).mock(return_value=httpx.Response(503))
+        with pytest.raises(FeedError):
+            await g.catalog(feed)  # nothing kept yet
+        feed.cache.clear()
+        refs.mock(return_value=advertisement(FIRST))
+        router.get(url__startswith=tree_url(FIRST)).mock(return_value=listing(data))
+        await g.catalog(feed)
+        feed.cache.clear()
+        refs.mock(return_value=advertisement(SECOND))  # a new commit, and the hourly limit is spent
+        refused = router.get(url__startswith=tree_url(SECOND)).mock(return_value=httpx.Response(403))
+        found = await g.catalog(feed)
+        assert found["commit"] == FIRST and found["products"]
+        await g.catalog(feed)
+        assert refused.call_count == 1
+
+
+async def test_a_shortened_listing_is_not_kept(feed, kept):
+    with respx.mock(assert_all_called=False) as router:
+        router.get(url__startswith=REFS).mock(return_value=advertisement(FIRST))
+        router.get(url__startswith=tree_url(FIRST)).mock(return_value=listing(kmz(), truncated=True))
+        with pytest.raises(FeedError):
+            await g.catalog(feed)
+    assert not (kept / g.LISTING).exists()
+
+
+async def test_a_token_that_ran_out_is_left_away(feed, kept, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    with respx.mock(assert_all_called=False) as router:
+        router.get(url__startswith=REFS).mock(return_value=advertisement(FIRST))
+        tree = router.get(url__startswith=tree_url(FIRST))
+        tree.mock(side_effect=lambda request: httpx.Response(401) if "authorization" in request.headers else listing(kmz()))
+        assert (await g.catalog(feed))["products"]
+        assert tree.call_count == 2
+
+
+async def test_a_damaged_file_is_refused_and_a_damaged_copy_fetched_again(feed, kept):
+    data = kmz()
+    product = {"path": KINETIC, "sha": g._blob_sha(data)}
+    with respx.mock(assert_all_called=False) as router:
+        raw = router.get(url__startswith="https://raw.githubusercontent.com/").mock(return_value=httpx.Response(200, content=data[:-9]))
+        with pytest.raises(FeedError, match="did not arrive whole"):
+            await g.kmz(feed, FIRST, product)
+        assert not kept.exists()
+        kept.mkdir()
+        (kept / f"{product['sha']}.kmz").write_bytes(b"half")
+        raw.mock(return_value=httpx.Response(200, content=data))
+        assert await g.kmz(feed, FIRST, product) == data
+        assert (kept / f"{product['sha']}.kmz").read_bytes() == data
+
+
+def test_a_product_never_takes_files_of_another_folder():
+    size = {"type": "blob", "sha": "d" * 40}
+    assert g.build_catalog([size | {"path": KINETIC, "size": g.MAX_FILE_BYTES + 1}]) == []
+    assert g.build_catalog([size | {"path": KINETIC.replace("Iran 2026", "Iran 2027"), "size": 10}]) == []
+
+
+@pytest.mark.parametrize(("name", "edition"), [
+    ("Yemen FLOT June_02_2026.kmz", ("2026-06-02", 0)), ("Map_Sep_5_2025_v3.kmz", ("2025-09-05", 3)),
+    ("Map August 24, 2026.kmz", ("2026-08-24", 0)), ("Map_December_28_2026_Export_6.kmz", ("2026-12-28", 6)), ("Map.kmz", (None, 0))])
+def test_the_ways_a_file_name_states_its_edition(name, edition):
+    assert g.edition_of(name) == edition

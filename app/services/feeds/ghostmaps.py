@@ -1,28 +1,28 @@
-"""S2 Underground GhostMaps: open-source intelligence map products (KMZ) from a public GitHub repository.
+"""Map products that S2 Underground publishes as KMZ files in the public GitHub repository GhostMaps.
 
-Licence: CC BY-NC-SA 4.0 ("S2 Underground © 2025 by S2A1"). Non-commercial use only, with
-attribution, and shares must keep the same licence. Every layer says so in its access line and credit.
-
-The repository is not ours, so nothing pushes changes: the branch head is read from git's smart-HTTP
-ref advertisement (half a kilobyte, outside GitHub's REST rate limit) at most every
-GHOSTMAPS_POLL_SECONDS (default 15, at least 5). Only a new commit costs REST calls (one tree listing,
-cached on disk by commit). Each product's newest edition is fetched by a commit-pinned raw URL and kept
-on disk by blob sha, then read here into GeoJSON features: KML placemarks with their name, folder,
-time, colour and plain-text description. Adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md)
-and src/layers/ghostMaps/catalog.js (MIT); the KML reader is Panopta's own.
+Each product is one map layer that follows the newest edition in its folder. A look at the repository costs one small
+request to git's own address; its files are only listed again after a new commit, and a file is only fetched when its
+contents are new. The data is licensed CC BY-NC-SA 4.0: non-commercial use, with credit.
 """
 
+import asyncio
+import hashlib
 import io
 import json
 import os
-import pathlib
 import re
+import tempfile
 import zipfile
-from datetime import UTC, datetime
+from contextlib import suppress
+from datetime import date
 from html import unescape
+from pathlib import Path
 from urllib.parse import quote
 from xml.etree import ElementTree
 
+import httpx
+
+from app.core.config import APP_DIR
 from app.services.feeds.geo import collect, shape
 from app.services.feeds.http import FeedError
 
@@ -30,138 +30,195 @@ REPO = "s2underground/GhostMaps"
 REPO_URL = f"https://github.com/{REPO}"
 LICENCE_URL = "https://creativecommons.org/licenses/by-nc-sa/4.0/"
 CREDIT = "S2 Underground GhostMaps © S2A1, CC BY-NC-SA 4.0 (non-commercial)"
-CACHE = pathlib.Path(__file__).resolve().parents[3] / ".cache" / "ghostmaps"
-MAX_FILE_BYTES = 50 * 1024 * 1024
-MAX_INFLATED = 120 * 1024 * 1024
-MAX_FEATURES = 20000
+MAX_FILE_BYTES = 50_000_000
+MAX_INFLATED = 120_000_000
+MAX_FEATURES = 20_000
+CACHE = APP_DIR.parent / ".cache" / "ghostmaps"
+LISTING = "listing.json"
 
 
-def poll_seconds(raw=None):
-    raw = os.getenv("GHOSTMAPS_POLL_SECONDS", "") if raw is None else raw
-    try:
-        return max(5, int(float(raw)))
-    except (TypeError, ValueError):
-        return 15
+# --- Products -----------------------------------------------------------------------------------
+def _series(folder, name):
+    """The files of one product: this folder itself (not the ones below it, such as an archive) and this start of a name.
+    Both are matched whole, so a folder that is renamed leaves its product without files instead of with others."""
+    return re.compile(rf"{re.escape(folder)}/{re.escape(name)}[^/]*\.km[zl]", re.I)
 
 
-ARCGIS = "ArcGIS Data for ATAK (KMZs)/"
-INCIDENTS = "Incident Response Products for ATAK (KMZs and Documents)/"
-# Curated products, each a series of dated uploads whose newest edition wins. Patterns match whole
-# paths, so a renamed folder makes a product drop out instead of matching something else.
-PRODUCTS = [
-    ("cip", "Common Intelligence Picture", re.compile(rf"^{re.escape(ARCGIS)}Common Intelligence Picture/Master Database/[^/]+\.kmz$", re.I), "#ff6b6b"),
-    ("cip-30d", "Intelligence picture, last 30 days", re.compile(rf"^{re.escape(ARCGIS)}Common Intelligence Picture/30-Day Pulls/[^/]+\.kmz$", re.I), "#ff9f43"),
-    ("border-crisis", "Border crisis map", re.compile(rf"^{re.escape(ARCGIS)}Border Crisis Map/S2Underground_Border_Crisis_Map[^/]*\.kmz$", re.I), "#feca57"),
-    ("iran-cip", "Iran intelligence picture", re.compile(rf"^{re.escape(INCIDENTS)}Iran[^/]*/Iran Common Intelligence Picture/[^/]+\.kmz$", re.I), "#48dbfb"),
-    ("iran-kinetic", "Iran kinetic events", re.compile(rf"^{re.escape(INCIDENTS)}Iran[^/]*/Iran Kinetic Events/[^/]+\.kmz$", re.I), "#ee5253"),
-    ("yemen-flot", "Yemen front line", re.compile(rf"^{re.escape(INCIDENTS)}Yemen[^/]*/Yemen FLOT[^/]*\.kmz$", re.I), "#10ac84"),
-]
+_ATAK = "ArcGIS Data for ATAK (KMZs)"
+_INCIDENTS = "Incident Response Products for ATAK (KMZs and Documents)"
+# (id, title, files, layer colour)
+PRODUCTS = (
+    ("cip", "Common Intelligence Picture",
+     _series(f"{_ATAK}/Common Intelligence Picture/Master Database", "S2Underground_Common_Intelligence_Picture"), "#ff6b6b"),
+    ("cip-30d", "Intelligence picture, last 30 days",
+     _series(f"{_ATAK}/Common Intelligence Picture/30-Day Pulls", "S2Underground_Common_Intelligence_Picture_Last_30_Days"), "#ff9f43"),
+    ("border-crisis", "Border crisis map", _series(f"{_ATAK}/Border Crisis Map", "S2Underground_Border_Crisis_Map"), "#feca57"),
+    ("iran-cip", "Iran intelligence picture", _series(f"{_INCIDENTS}/Iran 2026/Iran Common Intelligence Picture", "Iran_CIP"), "#48dbfb"),
+    ("iran-kinetic", "Iran kinetic events", _series(f"{_INCIDENTS}/Iran 2026/Iran Kinetic Events", "Iran_Kinetic_Events"), "#ee5253"),
+    ("yemen-flot", "Yemen front line", _series(f"{_INCIDENTS}/Yemen 2026", "Yemen FLOT"), "#10ac84"),
+)
 
-MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-DATE_IN_NAME = re.compile(r"(january|february|march|april|may|june|july|august|september|sept|october|november|december|"
-                          r"jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)[ _-]?(\d{1,2})(?:st|nd|rd|th)?[ ,_-]+(20\d\d)", re.I)
-EDITION = re.compile(r"(?:[ _-]export)?[ _-]v?(\d{1,3})$", re.I)
+MONTHS = {name: number for number, name in
+          enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+# "June_02_2026", "Sep_5_2025", "August 24, 2026": an English month, a day and a year with any of the repository's separators.
+NAMED_DATE = re.compile(r"(?<![a-z])([a-z]{3,9})[ _-]+(\d{1,2}),?[ _-]+(20\d\d)(?!\d)", re.I)
+# "_v2", "_Export_v1" and "_Export_6" number the editions of one day.
+EDITION = re.compile(r"[ _-](?:export[ _-]*v?|v)(\d{1,4})(?![a-z0-9])", re.I)
 
 
-def edition_of(path):
-    """(date, edition) written in an S2 file name; undated names sort below every dated one."""
-    stem = re.sub(r"\.km[lz]$", "", path.rsplit("/", 1)[-1], flags=re.I)
-    match = DATE_IN_NAME.search(stem)
+def edition_of(name):
+    """(date as YYYY-MM-DD or None, edition number) that a file name states. A date that does not exist is none."""
     when = None
-    if match:
-        try:
-            when = datetime(int(match[3]), MONTHS.index(match[1][:3].lower()) + 1, int(match[2]), tzinfo=UTC)
-        except ValueError:
-            when = None
-    tail = stem[match.end():] if match else stem
-    found = EDITION.search(tail)
-    return when, int(found[1]) if found else 0
+    for month, day, year in NAMED_DATE.findall(name):
+        with suppress(KeyError, ValueError):
+            when = date(int(year), MONTHS[month[:3].lower()], int(day)).isoformat()
+    numbers = EDITION.findall(name)
+    return when, int(numbers[-1]) if numbers else 0
 
 
 def build_catalog(tree):
-    """The newest edition of each curated product in a repository tree listing."""
-    products = []
-    for product_id, title, pattern, colour in PRODUCTS:
-        candidates = [item for item in tree if item.get("type") == "blob" and pattern.match(item.get("path", ""))
-                      and "/archive/" not in item["path"].lower() and int(item.get("size") or 0) <= MAX_FILE_BYTES]
-        if not candidates:
+    """The products that have a usable file in a git tree listing, each with its newest edition."""
+    newest = {}
+    for item in tree:
+        path, size = item.get("path") or "", item.get("size") or 0
+        if item.get("type") != "blob" or not 0 < size <= MAX_FILE_BYTES:
             continue
+        for identifier, _title, files, _colour in PRODUCTS:
+            if files.fullmatch(path):
+                name = path.rsplit("/", 1)[1]
+                when, number = edition_of(name)
+                order = (when or "", number, name)
+                if identifier not in newest or order > newest[identifier][0]:
+                    newest[identifier] = order, item
+                break
+    return [{"id": identifier, "title": title, "color": colour, "edition": newest[identifier][0][0] or None,
+             "path": newest[identifier][1]["path"], "sha": newest[identifier][1]["sha"], "size": newest[identifier][1]["size"]}
+            for identifier, title, _files, colour in PRODUCTS if identifier in newest]
 
-        def rank(item):
-            when, number = edition_of(item["path"])
-            return (when is not None, when or datetime.min.replace(tzinfo=UTC), number, item["path"])
 
-        best = max(candidates, key=rank)
-        when, _ = edition_of(best["path"])
-        products.append({"id": product_id, "title": title, "color": colour, "path": best["path"], "sha": best["sha"],
-                         "size": int(best.get("size") or 0), "edition": when.date().isoformat() if when else None})
-    return products
+# --- The repository -----------------------------------------------------------------------------
+def poll_seconds(value=None):
+    """How long to wait between looks for a new commit: 15 seconds unless set otherwise, never under 5."""
+    try:
+        return max(5, int(os.getenv("GHOSTMAPS_POLL_SECONDS", "") if value is None else value))
+    except ValueError:
+        return 15
 
 
 def head_from_advertisement(text):
-    for line in text.splitlines():
-        match = re.search(r"([0-9a-f]{40}) (?:HEAD|refs/heads/main)", line)
-        if match:
-            return match[1]
-    return None
+    """The commit HEAD points at in git's list of refs, which always names it first; None when it is not there."""
+    found = re.search(r"([0-9a-f]{40}) HEAD[\0\n]", text)
+    return found[1] if found else None
 
 
 async def head(client):
+    """The newest commit, from the address every `git fetch` starts at: it does not count against the API's hourly limit."""
     async def load():
-        raw = await client.read(f"{REPO_URL}.git/info/refs", {"service": "git-upload-pack"}, max_bytes=64 * 1024,
-                                headers={"User-Agent": "Panopta/0.1"})
-        sha = head_from_advertisement(raw.decode("latin-1"))
-        if not sha:
-            raise FeedError("GitHub did not say which commit GhostMaps is on.")
-        return sha
-    return await client.cached(("ghostmaps", "head"), poll_seconds(), load)
+        body = await client.read(f"{REPO_URL}.git/info/refs", {"service": "git-upload-pack"}, max_bytes=2_000_000)
+        commit = head_from_advertisement(body.decode("latin-1"))
+        if not commit:
+            raise FeedError("GitHub did not say which commit GhostMaps is at.")
+        return commit
+
+    return await client.cached(("ghostmaps-head",), poll_seconds(), load)
 
 
-def _github_headers():
+def _save(path, data):
+    """Write beside the file and move it into place, so that a crash leaves the old file or the new one, never a half.
+    A disk that cannot be written to only costs the next download."""
+    part = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False) as out:
+            part = Path(out.name)
+            out.write(data)
+        part.replace(path)
+    except OSError:
+        if part:
+            with suppress(OSError):
+                part.unlink(missing_ok=True)
+
+
+def _kept_listing():
+    """The last listing as {"commit", "files"}, or None."""
+    try:
+        kept = json.loads((CACHE / LISTING).read_text(encoding="utf-8"))
+        return kept if isinstance(kept["commit"], str) and isinstance(kept["files"], list) else None
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
+
+
+async def _list_files(client, commit):
+    """One REST call for every file of a commit. Only the map files are kept."""
+    url = f"https://api.github.com/repos/{REPO}/git/trees/{commit}"
+    headers = {"Accept": "application/vnd.github+json"}
     token = os.getenv("GITHUB_TOKEN", "").strip()
-    return {"Accept": "application/vnd.github+json", "User-Agent": "Panopta/0.1", **({"Authorization": f"Bearer {token}"} if token else {})}
+    try:
+        body = await client.read(url, {"recursive": 1}, max_bytes=8_000_000,
+                                 headers={**headers, "Authorization": f"Bearer {token}"} if token else headers)
+    except httpx.HTTPStatusError as error:
+        if not token or error.response.status_code != 401:
+            raise
+        # A token that has run out must not take away what works without one.
+        body = await client.read(url, {"recursive": 1}, max_bytes=8_000_000, headers=headers)
+    answer = json.loads(body)
+    if answer.get("truncated") or not isinstance(answer.get("tree"), list):
+        raise FeedError("GitHub sent only part of the list of GhostMaps files.")
+    return [{key: item.get(key) for key in ("type", "path", "sha", "size")} for item in answer["tree"]
+            if str(item.get("path")).lower().endswith((".kmz", ".kml")) and re.fullmatch(r"[0-9a-f]{40}", str(item.get("sha")))]
+
+
+def _sweep(products):
+    """Remove kept files that no product uses any more, and parts an interrupted write left behind."""
+    wanted = {LISTING, *(product["sha"] + ".kmz" for product in products)}
+    with suppress(OSError):
+        for path in CACHE.iterdir():
+            if path.is_file() and path.name not in wanted:
+                path.unlink(missing_ok=True)
 
 
 async def catalog(client):
-    """The current products, rebuilt only when the branch head moves."""
-    sha = await head(client)
-    saved = CACHE / "catalog.json"
-    try:
-        known = json.loads(saved.read_text(encoding="utf-8"))
-        if known.get("commit") == sha:
-            return known
-    except (OSError, ValueError):
-        known = None
+    """{"commit", "products"} of the newest commit; of the last one known while GitHub does not answer."""
+    async def load(commit):
+        files = await _list_files(client, commit)
+        _save(CACHE / LISTING, json.dumps({"commit": commit, "files": files}).encode())
+        _sweep(build_catalog(files))
+        return {"commit": commit, "files": files}
 
-    async def load():
-        try:
-            listing = json.loads(await client.read(f"https://api.github.com/repos/{REPO}/git/trees/{sha}", {"recursive": "1"},
-                                                   max_bytes=16 * 1024 * 1024, headers=_github_headers()))
-        except Exception as error:  # noqa: BLE001 - rate limits and outages: keep the last catalogue if there is one
-            if known:
-                return known
-            raise FeedError("GitHub did not list the GhostMaps files (it may be rate-limiting; try again later, "
-                            "or set GITHUB_TOKEN).") from error
-        if not isinstance(listing.get("tree"), list):
-            raise FeedError("GitHub returned an unreadable GhostMaps file list.")
-        result = {"commit": sha, "checked": datetime.now(UTC).isoformat(), "products": build_catalog(listing["tree"])}
-        CACHE.mkdir(parents=True, exist_ok=True)
-        saved.write_text(json.dumps(result), encoding="utf-8")
-        return result
-    return await client.cached(("ghostmaps", "catalog", sha), 3600, load)
+    kept = _kept_listing()
+    try:
+        commit = await head(client)
+        # The cache remembers a refusal for some minutes, so a spent hourly limit is not asked about at every look.
+        listing = kept if kept and kept["commit"] == commit else \
+            await client.cached(("ghostmaps-files", commit), 86400, lambda: load(commit))
+    except FeedError:
+        if not kept:
+            raise
+        listing = kept
+    return {"commit": listing["commit"], "products": build_catalog(listing["files"])}
+
+
+def _blob_sha(data):
+    """The name git gives these contents, which tells a whole file from a damaged one."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
 
 
 async def kmz(client, commit, product):
-    """A product file, from disk by blob sha or once from the commit-pinned raw URL."""
-    path = CACHE / f"{product['sha']}.kmz"
-    try:
-        return path.read_bytes()
-    except OSError:
-        pass
-    url = f"https://raw.githubusercontent.com/{REPO}/{commit}/{quote(product['path'])}"
-    data = await client.read(url, max_bytes=MAX_FILE_BYTES, headers={"User-Agent": "Panopta/0.1"})
-    CACHE.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    """The bytes of a product's file: the copy kept on disk, else fetched once from the commit it belongs to."""
+    kept = CACHE / f"{product['sha']}.kmz"
+
+    def read_kept():
+        with suppress(OSError):
+            data = kept.read_bytes()
+            return data if _blob_sha(data) == product["sha"] else None
+
+    data = await asyncio.to_thread(read_kept)
+    if data is None:
+        data = await client.read(f"https://raw.githubusercontent.com/{REPO}/{commit}/{quote(product['path'])}",
+                                 max_bytes=MAX_FILE_BYTES, timeout=60)
+        if _blob_sha(data) != product["sha"]:
+            raise FeedError("The GhostMaps file did not arrive whole.")
+        await asyncio.to_thread(_save, kept, data)
     return data
 
 
