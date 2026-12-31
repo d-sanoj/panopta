@@ -173,3 +173,51 @@ test("a new prompt names the page's last sharing, so its job goes on", async () 
   assert.deepEqual(sent.filter((one) => one.path === "/live/open").map((one) => one.body), [{}, { before: "s1" }]);
   await until(() => heard.ends.length > 1);
 });
+
+// --- The conversation -------------------------------------------------------------------------------------------
+
+const talking = (version, messages = [], state = "listening") => ({ json: { command: null, connected: true, talk: { version, state, messages } } });
+
+test("what is said reaches the page once, and it says how far it has heard", async () => {
+  const said = [], sent = server({ ...opened(), "/live/next": [talking(2, [{ id: 1 }]), talking(3, [{ id: 2 }])] });
+  const live = createLiveLink({ api: "/api/v1", carryOut: async () => ({ ok: true }), onEnd() {}, onTalk: (talk) => said.push(talk) });
+  await live.open();
+  await until(() => sent.filter(({ path }) => path === "/live/next").length === 3);
+  assert.deepEqual(sent.filter(({ path }) => path === "/live/next").map(({ body }) => body.heard), [0, 2, 3]);
+  assert.deepEqual(said.map(({ whole, messages }) => [whole, messages[0].id]), [[true, 1], [false, 2]]);
+  await live.ask("hello");
+  assert.deepEqual(sent.at(-1), { path: "/live/ask", body: { session: "s1", text: "hello" } });
+  live.close();
+  await assert.rejects(live.ask("hello"), /has ended/);
+});
+
+test("Stop drops the commands that still wait for their turn", async () => {
+  const change = [{ tool: "move_camera", arguments: {} }];
+  const sent = server({ ...opened(), "/live/next": [command("r1", change), command("r2", change)] });
+  let finish;
+  const { live, heard } = link({ carryOut: () => new Promise((resolve) => { finish = () => resolve({ ok: true }); }) });
+  await live.open();
+  await until(() => sent.filter(({ path }) => path === "/live/next").length === 3 && heard.ran.length === 1);
+  await live.halt();
+  finish();
+  await settle();
+  assert.equal(heard.ran.length, 1);
+  assert.equal(sent.some(({ path }) => path === "/live/halt"), true);
+  live.close();
+});
+
+test("a page that reloads goes on with its connection, if the server still has it", async () => {
+  const sent = server({ ...opened(), "/live/back": [{ json: { session: "s1" } }, { status: 410, json: { detail: "Sharing has ended." } }] });
+  const { live } = link();
+  await live.open();
+  const key = live.leave();
+  assert.equal(key, "s1");
+  assert.equal(live.on, false);
+  assert.deepEqual(sent.find(({ path }) => path === "/live/close").body, { session: "s1", coming_back: true });
+  const { live: next, heard } = link();
+  assert.equal(await next.back(key), true);
+  assert.deepEqual(heard.connected, [true]);
+  next.close();
+  assert.equal(await next.back(key), false);
+  assert.equal(next.leave(), null);
+});

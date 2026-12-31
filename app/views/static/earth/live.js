@@ -1,6 +1,7 @@
 // Lets an MCP client on this computer control this map for a while (services/live.py). Nothing runs until the person
 // asks to share; then the page waits for commands, uses the map's tools (map-tools.js) as it asks, each where the person
-// can see it, and reports what happened. Stopping, closing the tab or half an hour ends it.
+// can see it, and reports what happened. The other way goes what the person types in Panopta's own chat (ask.js): the
+// client waits for it, and its answers come back here. Stopping, closing the tab or half an hour without use ends it.
 import { getJSON } from "./net.js";
 
 const body = (value) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
@@ -8,8 +9,8 @@ const body = (value) => ({ method: "POST", headers: { "content-type": "applicati
 /** What to paste into the AI app. It works in one that has Panopta's MCP tools and in one that has only a terminal, so
  * nobody has to set anything up first. Short, because the answer brings the instructions and tools. For a model, so
  * always in English. `base` is this page's own address. */
-export const connectPrompt = (code, base) => `Connect to my Panopta map, which is open on this computer, then do what I ask on it.
-If you have Panopta's MCP tools: call connect_globe with code ${code}, then control_globe.
+export const connectPrompt = (code, base) => `Connect to my Panopta map, which is open on this computer, and keep listening there: I type what I want in Panopta's own chat, and read your answers there.
+If you have Panopta's MCP tools: call connect_globe with code ${code}, then next_request to wait for what I type, and control_globe to work the map.
 If you do not, nothing needs installing. Run this in the terminal, and its answer explains the rest:
 curl -s -X POST "${base}/api/v1/live/connect?terminal=true" -H "content-type: application/json" -d '{"code":"${code}"}'`;
 
@@ -28,10 +29,11 @@ const AT_ONCE = 3;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, onJob = () => {}, pause = wait }) {
+export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, onJob = () => {}, onTalk = () => {}, pause = wait }) {
   let session = null, last = null; // `last`: the key of this page's last sharing, so its unfinished job goes on under a new prompt
   /** `onConnected(on)` hears when an app has used the code, and when its half hour is over or it left. `onJob(job)` hears
-   * how far the app's present job is, whenever that changes. */
+   * how far the app's present job is, whenever that changes. `onTalk({ state, messages, whole })` hears what is new
+   * in the conversation, or all of it (`whole`), and whether the app is arriving, listening, working or away. */
 
   /** The app waits for this answer, and asking again never runs a command twice: a lost report would leave it waiting
    * on something that already happened. So a report that does not arrive is sent again, and one too large is cut down. */
@@ -48,7 +50,8 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, o
     }
   }
 
-  async function work(mine, command) {
+  async function work(mine, command, halts) {
+    if (halts !== mine.halts) return; // the person pressed Stop before its turn came, and the server has answered it
     const result = await carryOut(command, mine.key).catch((error) => ({ ok: false, code: "failed", note: error.message }));
     // A report that never arrives ends in the server saying the map did not answer; the map itself goes on.
     await report(mine, command.request_id, result).catch(() => {});
@@ -56,12 +59,13 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, o
 
   /** Commands that look run a few at a time, beside those that change the map, which run one after another. */
   function hand(mine, command) {
-    if (!onlyLooks(command)) { mine.turn = mine.turn.then(() => session === mine && work(mine, command)); return; }
+    const { halts } = mine;
+    if (!onlyLooks(command)) { mine.turn = mine.turn.then(() => session === mine && work(mine, command, halts)); return; }
     mine.waiting.push(command);
     const next = () => {
       if (session !== mine || mine.looking >= AT_ONCE || !mine.waiting.length) return;
       mine.looking++;
-      void work(mine, mine.waiting.shift()).finally(() => { mine.looking--; next(); });
+      void work(mine, mine.waiting.shift(), mine.halts).finally(() => { mine.looking--; next(); });
     };
     next();
   }
@@ -70,11 +74,12 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, o
     let misses = 0;
     while (session === mine) {
       try {
-        const { command, connected, job } = await getJSON(`${api}/live/next`, { ...body({ session: mine.key }), signal: AbortSignal.any([mine.stop.signal, AbortSignal.timeout(40000)]) });
+        const { command, connected, job, talk } = await getJSON(`${api}/live/next`, { ...body({ session: mine.key, heard: mine.heard }), signal: AbortSignal.any([mine.stop.signal, AbortSignal.timeout(40000)]) });
         misses = 0;
         if (session !== mine) continue;
         if (Boolean(connected) !== mine.connected) onConnected(mine.connected = Boolean(connected));
         if (job && JSON.stringify(job) !== mine.job) { mine.job = JSON.stringify(job); onJob(job); }
+        if (talk) { const whole = !mine.heard; mine.heard = talk.version; onTalk({ ...talk, whole }); }
         if (!command || session !== mine) continue;
         hand(mine, command);
       } catch (error) {
@@ -86,24 +91,53 @@ export function createLiveLink({ api, carryOut, onEnd, onConnected = () => {}, o
     }
   }
 
+  /** Start waiting for commands on a sharing the server knows under this key. */
+  function begin(key, connected = false) {
+    const mine = session = { key, stop: new AbortController(), connected, turn: Promise.resolve(), waiting: [], looking: 0, job: "", heard: 0, halts: 0 };
+    last = key;
+    void listen(mine);
+  }
+  const tell = (path, more, limit = 15000) => {
+    if (!session) throw new Error("the connection has ended");
+    return getJSON(`${api}/live/${path}`, { ...body({ session: session.key, ...more }), signal: AbortSignal.timeout(limit) });
+  };
+
   return {
+    /** Send what the person typed to the connected app. */
+    async ask(text) { return tell("ask", { text }); },
+    /** Stop what the app is doing for the last question. */
+    async halt() {
+      if (session) { session.halts++; session.waiting.length = 0; }
+      return tell("halt", {});
+    },
+    /** The page goes away, perhaps only to reload. Returns the key with which back() goes on. */
+    leave() {
+      if (!session) return null;
+      const { key, stop } = session;
+      session = null;
+      stop.abort();
+      getJSON(`${api}/live/close`, { ...body({ session: key, coming_back: true }), keepalive: true }).catch(() => {});
+      return key;
+    },
+    /** Go on with the connection this page had before it was reloaded. Returns whether it is still there. */
+    async back(key) {
+      try { await getJSON(`${api}/live/back`, { ...body({ session: key }), signal: AbortSignal.timeout(15000) }); } catch { return false; }
+      begin(key, true);
+      onConnected(true);
+      return true;
+    },
     /** Leave a picture of the map with the server, for the connected app to fetch. Returns its id. */
     upload(blob) {
       if (!session) throw new Error("the connection has ended");
       return getJSON(`${api}/live/picture`, { method: "POST", headers: { "content-type": "image/jpeg", "x-live-session": session.key }, body: blob, signal: AbortSignal.timeout(20000) });
     },
     /** Every file of the present job, for the person to keep. The server forgets it after half an hour. */
-    job() {
-      if (!session) throw new Error("the connection has ended");
-      return getJSON(`${api}/live/job`, { ...body({ session: session.key }), signal: AbortSignal.timeout(15000) });
-    },
+    async job() { return tell("job", {}); },
     get on() { return Boolean(session); },
     async open() {
       this.close();
       const made = await getJSON(`${api}/live/open`, body(last ? { before: last } : {}));
-      last = made.session;
-      const mine = session = { key: made.session, stop: new AbortController(), connected: false, turn: Promise.resolve(), waiting: [], looking: 0, job: "" };
-      void listen(mine);
+      begin(made.session);
       return made;
     },
     close() {
