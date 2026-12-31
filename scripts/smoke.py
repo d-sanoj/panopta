@@ -690,9 +690,10 @@ def library_formats(base, page, ctx):
 def added_transit_providers(base, page, ctx):
     status, data = api(base, "/api/v1/transit/sources")
     assert status == 200
-    ids = {entry["id"] for entry in data}
-    assert {"entur-norway", "miway-mississauga", "adelaide-metro"} <= ids
-    return f"{len(ids)} feeds including Entur, MiWay and Adelaide Metro"
+    names = {entry["name"] for entry in data}
+    assert {"Entur", "MiWay", "Adelaide Metro"} <= names, sorted(names)[:20]
+    assert len({entry["id"] for entry in data}) == len(data), "two feeds share an id"
+    return f"{len(data)} feeds including Entur, MiWay and Adelaide Metro"
 
 
 @check
@@ -1720,7 +1721,7 @@ def geo_import(base, page, ctx):
       return { list, remote, left: window.earth.imports.files.length, toast: document.querySelector("#toasts")?.textContent ?? "" };
     }""")
     assert result["list"] == ["gpx:2", "kml:1", "geojson:1"], result
-    assert not result["remote"] and result["left"] == 0 and "not GeoJSON" in result["toast"], result
+    assert not result["remote"] and result["left"] == 0 and "holds no GeoJSON" in result["toast"], result
     return "GPX, KML and GeoJSON drawn, remote KML link ignored, bad JSON refused, files removed"
 
 
