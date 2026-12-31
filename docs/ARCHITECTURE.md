@@ -20,10 +20,10 @@ app/services/feeds/        one module per family of upstream feeds; http.py = Fe
 app/services/              places (bundled gazetteer), recent_imagery (STAC/CMR + rio-tiler),
                            buildings (OSM roofs), keys (key registry)
 app/data/                  bundled data: cities, airports, camera packs, infrastructure, transit sources
-app/mcp_server.py          MCP server, 61 tools, all on the shared capabilities; served by the web app at /mcp, or alone over stdio or HTTP
+app/mcp_server.py          MCP server, 62 tools, all on the shared capabilities; served by the web app at /mcp, or alone over stdio or HTTP
 app/controllers/mcp.py     /mcp and the add-on for the Claude app (services/addon.py, data/addon/); this computer only
 app/services/map_tools.py  the tools and actions of an open map, as a connected app is told them; jobs.py and rules.py (the steps of a job)
-app/services/capabilities.py  one registry of abilities for MCP and the app; live.py shares an open map
+app/services/capabilities.py  one registry of abilities for MCP and the app; live.py shares an open map, talk.py keeps what is said on it
 app/services/tracks.py     vessel trails recorded from the AIS layers (for get_vessel_track)
 app/views/templates/earth.html   the only page
 app/views/static/earth/    the browser app (ES modules, no build step)
@@ -33,7 +33,7 @@ app/views/static/earth/    the browser app (ES modules, no build step)
   air.js        aircraft (billboards, 3D models near the camera, follow cam, route bows)
   space.js      satellites (SGP4 positions from the server, orbits, ride-along)
   map-control.js  what a connected app can do with the open map (ACTIONS table); results.js shows matches in the right-hand box
-  connect.js    the MCP pill and its drop: copy or replace the prompt, the connection's state, its steps and drawings; live.js (the link to the server),
+  connect.js    the MCP pill and its drop: copy or replace the prompt, and the connection; ask.js (the chat with the connected app: its steps, drawings and answers); live.js (the link to the server),
                 liquid.js (the glass drop's shape, springs and light) and liquid-worker.js (the thread it is drawn on)
   searchbox.js  the search box; basic.js (places and one layer's switch)
   net.js        getJSON (safe JSON fetch) and resolvePlace (geocode)
@@ -181,6 +181,14 @@ Panopta has no AI of its own. An app reaches the open map through MCP: `connect_
 prompt, then `control_globe`. The page carries out each tool call (`connect.js`, `map-tools.js`) and says what really
 happened. [Connecting through MCP](CONNECT-THROUGH-MCP.md) describes the tools, what stays with the person and how to check it.
 
+**The chat.** What the person types in `ask.js` waits in `talk.py` until the app asks for it: a server cannot call an MCP client,
+so the client waits (`next_request`, or `POST /live/listen` for a terminal). One wait at a time counts, the newest. A question the
+app took and never answered is handed out once more. The page hears what is new with its long poll (`/live/next`, `heard`). A
+reload keeps the connection for 40 seconds: the page writes its key to `sessionStorage` as it goes and takes it out as it comes back.
+
+**Trap: who has hung up.** `request.is_disconnected()` is never true behind the "http" middleware of `main.py`. Long waits use
+`while_there` in `controllers/capabilities.py` instead; without it a wait nobody listens to any more swallows a question.
+
 **Jobs.** Anything that needs data or a drawing goes through a job: `open_job`, then the question, plan, queries, design,
 drawing, review and answer, each checked before the next opens (`services/jobs.py`, `services/rules.py`). The app's code runs in two closed sandboxes: queries in
 `query-sandbox.js` (in a process of its own) and drawings in `visual-sandbox.js`. A command that takes longer
@@ -222,7 +230,7 @@ after that the answer must say what is not right.
 | Kinds of request and lanes | `app/services/intents.py` |
 | Rules of every gate, the 36 forms | `app/services/rules.py` |
 | Job engine, scratchpad, who may use which tool | `app/services/jobs.py` |
-| Live connection and its routes | `app/services/live.py`, `app/controllers/capabilities.py` |
+| Live connection, its chat and its routes | `app/services/live.py`, `app/services/talk.py`, `app/controllers/capabilities.py` |
 | Everyday words to layers, what a complete answer has | `app/services/meanings.py`, `meanings_data.json` |
 | Texts the AI app reads (GUIDE, QUERY, CODE, BLOCKS), tool schemas | `app/services/map_tools.py` |
 | Specialists' briefs, the critic included | `app/services/specialists.py` |
@@ -231,7 +239,7 @@ after that the answer must say what is not right.
 | Drawing sandbox and the 36 blocks | `visual-sandbox.js`, `sandbox/*.js` (order in `sandbox/parts.json`) |
 | The light on aircraft, ships and public transport, the same at every hour | `modellight.js` |
 | Drawings on the globe, measuring, 3D models | `visuals.js`, `visual-check.js`, `visual-models.js`, `above-sea.js` |
-| Tools as the page runs them | `map-tools.js`, `live.js`, `connect.js` |
+| Tools as the page runs them | `map-tools.js`, `live.js`, `connect.js`, `ask.js` |
 | Everyday questions and their score | `tests/questions/questions.json`, `readings.json`, `scripts/score.py` (understanding), `scripts/score_live.py` (data, visual, answer on the live map) |
 | The 36 blocks on live data | `scripts/live_blocks.py` |
 
@@ -240,7 +248,7 @@ job is kept 30 minutes after its last use, 24 jobs a connection, 120 files and 1
 
 ### What must stay true
 
-- No AI model, chat or voice inside Panopta. No ready-made drawing styles: a block gives shape and motion, the look is the app's.
+- No AI model or voice inside Panopta. The chat box only passes words between the person and the app they connected. No ready-made drawing styles: a block gives shape and motion, the look is the app's.
 - The app's code never reaches the network, the page, files or keys.
 - "Show" never moves the person's view. Only their own words, or a press on a drawing's button, do.
 - An estimate is called an estimate, a source that is down is never a count of zero, and no number is told without a source.

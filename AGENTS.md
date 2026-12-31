@@ -1,7 +1,8 @@
 # Panopta: instructions for coding agents
 
 Panopta is a live 3D globe (FastAPI + CesiumJS) of aircraft, ships, satellites, weather, hazards, cameras,
-news and imagery, which any MCP client can work. Panopta has no AI, chat or voice of its own, and never gets one back.
+news and imagery, which any MCP client can work. Panopta has no AI, model or voice of its own, and never gets one back:
+its chat box (`ask.js`) only passes what is typed to the MCP client the person connected, and shows its answers.
 Repo: `github.com/d-sanoj/panopta`, public. The default branch is `main`; current work happens on `duetedits_feature`.
 
 | Read | For |

@@ -22,7 +22,8 @@ Panopta has no AI of its own. An app you already use connects, reads the data an
 | Feature | What it does |
 |---|---|
 | **Copy one prompt** | The yellow MCP button gives you a prompt to paste into your AI app. Its code works once, within five minutes |
-| **61 tools** | Search, count, rank, compare and combine every layer inside real borders; routes, passes, briefs, tracks |
+| **Ask in Panopta** | Once connected, a chat opens beside the map. What you type goes to your AI app, and its steps, drawings and answers show there. It folds into the MCP button, and Stop stops the work |
+| **62 tools** | Search, count, rank, compare and combine every layer inside real borders; routes, passes, briefs, tracks |
 | **The app draws** | It writes its own code for every answer, in a closed sandbox, from 36 building blocks or from nothing |
 | **Steps with checks** | Question, plan, queries, design, drawing, review, answer. Panopta checks each step before the next one opens |
 | **A team of specialists** | One helper for each kind of data, all at the same time, on a model the app chooses |
@@ -30,7 +31,7 @@ Panopta has no AI of its own. An app you already use connects, reads the data an
 | **Follow-ups** | “Make it blue”, “only the large ones”: an answer can be read, changed and taken over |
 | **Click for details** | Everything drawn opens the same card as in a normal layer |
 | **Live drawings** | A drawing can follow moving things and keep itself current |
-| **You decide** | A card shows what the app is doing. Disconnect at any time; after half an hour it ends by itself |
+| **You decide** | The chat shows what the app is doing. Disconnect at any time; unused for half an hour, the connection ends by itself |
 
 More: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 

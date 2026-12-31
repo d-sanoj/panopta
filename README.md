@@ -9,7 +9,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/layers-386-F2C14D?style=flat-square&labelColor=111111" alt="386 layers">
   <img src="https://img.shields.io/badge/API%20keys%20needed-none-F2C14D?style=flat-square&labelColor=111111" alt="No API keys needed">
-  <img src="https://img.shields.io/badge/MCP-61%20tools-F2C14D?style=flat-square&labelColor=111111&logo=modelcontextprotocol&logoColor=white" alt="61 MCP tools">
+  <img src="https://img.shields.io/badge/MCP-62%20tools-F2C14D?style=flat-square&labelColor=111111&logo=modelcontextprotocol&logoColor=white" alt="62 MCP tools">
   <img src="https://img.shields.io/badge/Python-3.13-F2C14D?style=flat-square&labelColor=111111&logo=python&logoColor=white" alt="Python 3.13">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-F2C14D?style=flat-square&labelColor=111111" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/FastAPI-111111?style=flat-square&logo=fastapi&logoColor=F2C14D" alt="FastAPI">
@@ -39,7 +39,7 @@ Turn layers on by hand, or connect an AI app through [MCP](https://modelcontextp
 |---|---|
 | **386 layers** | From [public sources](DATA_SOURCES.md) in 13 groups, each with its provider and terms |
 | **No key, no account** | Everything here works without one; [optional keys](API_KEYS.md) add a few extras |
-| **Any MCP client** | 61 tools to search, compare, draw and work every switch of the map |
+| **Any MCP client** | 62 tools to search, compare, draw and work every switch of the map |
 | **Runs at home** | No tracking, no built-in AI, nothing sent to an AI service by Panopta |
 
 ---
@@ -135,7 +135,7 @@ Everything drawn can be clicked for its details. **Clean map** (the × in the ma
       <br>
       <b>1.</b> Press the yellow <b>MCP</b> button on the map.<br><br>
       <b>2.</b> Press <b>Copy prompt</b> and paste it into your AI app on the same computer, such as Claude Code. Nothing else has to be set up.<br><br>
-      <b>3.</b> Ask. The app has the map for half an hour, or until you press <b>Disconnect</b>.<br><br>
+      <b>3.</b> The chat opens beside the map. Type there: your AI app does the work and answers in it, until you press <b>Disconnect</b>.<br><br>
       <sub>The code in the prompt works once, within five minutes.</sub>
     </td>
     <td width="58%"><img src="assets/readme/mcp-connect.webp" alt="Pressing the MCP button: the menu drips open like a drop of glass and the app connects" width="100%"></td>
@@ -399,7 +399,7 @@ app/
 ├── services/             search, places, jobs for connected apps, refresh of the stored lists
 │   └── feeds/            one module for each family of sources
 ├── data/                 bundled lists: cities, airports, landmarks, outlines
-├── mcp_server.py         the MCP server, 61 tools
+├── mcp_server.py         the MCP server, 62 tools
 └── views/static/earth/   the globe: layers, aircraft, satellites, buildings, weather …
     └── sandbox/          the building blocks for an app's own drawings
 assets/                   pictures of these documents

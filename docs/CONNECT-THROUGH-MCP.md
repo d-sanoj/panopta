@@ -1,7 +1,7 @@
 # Connecting through MCP
 
 Panopta has no assistant of its own. An MCP client you already use (Claude Code, for example) works the map,
-with every tool, action and setting the map has. This page says how to connect one, what it can do and how it is built.
+with every tool, action and setting the map has, and you can talk with it on the map itself. This page says how to connect one, what it can do and how it is built.
 
 ## Connect one
 
@@ -20,8 +20,26 @@ with every tool, action and setting the map has. This page says how to connect o
      `control_globe` with up to eight tool calls at a time.
    - An app that has a terminal but not the tools (Claude Code, for example) runs the command in the prompt. The answer
      holds the same instructions and tools, and the command that uses them. The app may ask you to allow it.
-3. The button then has a green ring. Pressed, it says **Connected**, and a small card lists what the client does and draws.
-   Hiding that does not end the connection. **Disconnect**, closing the tab, or half an hour does.
+3. A chat opens beside the map. It lists what the client does and draws. **–** folds it into the MCP button, which then has a
+   green ring, and a dot when an answer came; the button opens it again. **Disconnect**, closing the tab, or half an hour
+   without use ends the connection. Reloading the page does not.
+
+## Ask in Panopta
+
+Type in the chat, and the client does it on the map and answers there. The conversation also stays in the client, where you can
+go on typing as before: a question from Panopta shows there as something the client received, not as a message of yours.
+
+| It says | Meaning |
+|---|---|
+| Listening | The client waits for your next question |
+| Working | It has your question. **Stop** ends the work, and it listens again |
+| Not listening | It has ended its turn. Your question is kept; any message in the client, such as "go on", starts it again |
+
+Keep the client's chat open. How long it listens depends on the client. One that can run a command in the background (Claude Code)
+waits up to an hour at a time, for almost nothing. Others call `next_request` about once a minute, which uses a little of your plan each time, so
+they rest after ten minutes without a question. The conversation is kept in memory only, and goes when the server stops.
+
+## Other ways to connect
 
 A chat without a terminal needs the tools. For the Claude app, press the arrow beside **Copy prompt**, then **Add Panopta to
 the Claude app**, open the downloaded file and press Install; new chats then have them. For other clients, give them the address
@@ -41,7 +59,7 @@ uv run python -m app.mcp_server               # a client starts it and talks ove
 uv run python -m app.mcp_server --http 4174   # http://127.0.0.1:4174/mcp, this computer only
 ```
 
-All forms offer the same 61 tools. The HTTP forms listen on loopback and refuse other host names and web pages. Unknown
+All forms offer the same 62 tools. The HTTP forms listen on loopback and refuse other host names and web pages. Unknown
 arguments are refused, and a failure carries its reason.
 
 ## Three things an app can do
@@ -76,7 +94,7 @@ verified, and, for what is not possible, why. `GET /api/v1/capabilities/layers` 
 flowchart TB
   C[MCP client] --> S["MCP server: app/mcp_server.py"]
   S -->|questions about data| Q["Registry: app/services/capabilities.py"]
-  S -->|tool calls for a map you shared| P["Paired tab: live.py, live.js, connect.js"] --> D["The tools: map-tools.js"]
+  S -->|tool calls for a map you shared| P["Paired tab: live.py, talk.py, live.js, connect.js, ask.js"] --> D["The tools: map-tools.js"]
   D --> Q
   Q --> W["One search: workspace.py, scopes.py"]
   D --> V["Globe: globe-results.js, visuals.js, visual-sandbox.js"]
@@ -90,6 +108,7 @@ same list, so what an app was told and what is accepted are the same.
 | Tool | What it does |
 |---|---|
 | `look_at_map`, `find_capability`, `describe_layer` | What is on the map; everything Panopta has, by meaning; a layer's fields and ranges |
+| `next_request` (MCP tool) | Sends the answer to the person's last question to the map's chat, and waits for the next one |
 | `query_data`, `read_rows` | Search, count, filter, rank and group (also by country). Never changes the map |
 | `flight_paths` | Every published way to fly between two places: direct flights, connections with one layover on one airline, their paths, and the aircraft on them now |
 | `earthquake` | Which earthquake is meant (by place, time or strength), and its layers: shaken ground, outlines, fault, towns, aftershocks |
@@ -158,10 +177,10 @@ Limits: 100,000 characters of code, 6 visuals at a time, 200 three-dimensional t
 set up, and code that does not answer for 8 seconds is stopped. A mistake comes back with its line number, and the app is told
 how much of the view the canvas covers.
 
-A click on anything the code marks with `touch` opens the same detail card as a layer does. **Clean map**, beside the MCP button,
+A click on anything the code marks with `touch` opens the same detail card as a layer does. **Clean map**, the × among the map controls,
 takes away drawings, results, pins, the route and every layer, and offers to undo that.
 
-Each visual is also a list in the connection panel, with its legend and a button for each named thing, so the keyboard and a
+Each visual is also a list in the chat, with its legend and a button for each named thing, so the keyboard and a
 screen reader reach it. The code is told when the system asks for reduced motion.
 
 ### Names that do not collide
@@ -217,10 +236,11 @@ The registry refuses to start with a duplicate name or an input that accepts unk
 |---|---|
 | `uv run pytest -q` | Outlines against a second method, searches, the search box, sharing and MCP, all offline |
 | `node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'` | Arguments, the camera rule, what code gets and may use, results, parallel work and undo |
-| `scripts/smoke.py --only mcp_pill connected_app two_countries strongest_two satellites_mean wrong_requests search_finds` | The same in a real browser, with fixed data (`scripts/fixed_globe.py`) |
+| `scripts/smoke.py --only mcp_pill the_chat connected_app two_countries strongest_two satellites_mean wrong_requests search_finds` | The same in a real browser, with fixed data (`scripts/fixed_globe.py`) |
 | `uv run python scripts/mcp_check.py` | A real MCP client over stdio and HTTP, with live data |
 | `scripts/smoke.py --only prompt_works_without` | The copied prompt, followed with terminal commands only, draws on the map |
 | `scripts/smoke.py --only a_job_goes a_drawing_moves_the_view` | A whole job from the words to the answer; a drawing that moves the view only after a press, handles that hold the globe, ships and satellites as 3D models |
 | `uv run pytest -q tests/test_stress_fixes.py tests/test_live_routes.py` | A map lost in the middle of a command, slow pages waited for, one command over several trips, gates that cost no extra round |
 | `uv run pytest -q tests/test_mcp_*.py` | The MCP server under attack, offline: every tool with hostile, wrong and huge arguments against a fake globe and the real app; raw and broken JSON-RPC over HTTP and stdio; only this computer and no web page may connect; every way Panopta and its upstreams can fail, and that a failure is never reported as none found; hundreds of calls at once; and pairing with an open map end to end (codes, guessing, expiry, a closed tab, a slow map, repeated requests) |
+| `uv run pytest -q tests/test_talk.py` | The chat, offline: no question lost or taken twice, Stop, a reload, an app that stops waiting |
 | `uv run python scripts/source_health.py` | Which sources answer right now; writes [SOURCE-HEALTH.md](SOURCE-HEALTH.md) |
