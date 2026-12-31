@@ -46,7 +46,7 @@ async function handle(message) {
     say({ id, result: answer?.result ?? { tools } });
   } else if (method === "tools/call") {
     try {
-      const answer = await ask(message, 130000);
+      const answer = await ask(message, 310000);
       say(answer.error ? { id, error: answer.error } : { id, result: answer.result });
     } catch (error) {
       if (error === "cancelled") return; // the client no longer waits for this

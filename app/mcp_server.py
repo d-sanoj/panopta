@@ -62,6 +62,7 @@ server = MCPServer(
         "To change a map that is already open, its owner must allow it: they press the yellow MCP button beside the search box, then Copy prompt, and give you the prompt or the code in it, which works once, within five minutes. "
         "Then connect_globe gives you the map's own tools, and control_globe uses them. Every request begins with open_job, which says what kind it is in the person's own words; the job then leads you from step to step and checks each. "
         "What is seen on the map is always code you write (run_code): Panopta has no ready-made markers. "
+        "The person types in Panopta's own chat: once connected, wait there with next_request, and answer with its reply, instead of ending your turn. "
         "Work as a lead with specialists: for each kind of data a request needs, start a sub-agent, all at the same time, and have it call get_specialist first. Choose the model yourself; a fast, mid-sized one "
         "is right, never your largest. Report only what the map says was done."
     ),
@@ -257,7 +258,8 @@ async def list_capabilities() -> dict[str, Any]:
 # --- One open map, shared by the person at it ------------------------------------------------------------
 
 @tool("Connect to a Panopta map that is open in a browser. The person presses the yellow MCP button, then Copy prompt, and pastes it to you, with a code in it. "
-      "Returns a connection for control_globe, which works for 30 minutes on that map only, with the map's tools, their arguments and how to work with them.", changes=True)
+      "Returns a connection for control_globe, which works on that map only, until half an hour after its last use, with the map's tools, their arguments and how to work with them. "
+      "The person then types in Panopta itself: keep_listening in the answer says how to wait for that.", changes=True)
 async def connect_globe(code: str) -> dict[str, Any]:
     return await call("POST", "/live/connect", json={"code": code})
 
@@ -300,6 +302,14 @@ async def get_specialist(specialist: str) -> dict[str, Any]:
 @tool("What a connected map shows now: the camera, layers, results and drawings with their ids, and what is selected or followed.")
 async def globe_state(connection: str) -> dict[str, Any]:
     return (await call("POST", "/live/run", json={"connection": connection, "request_id": uuid4().hex, "calls": []})).get("state") or {}
+
+
+@tool("Wait for what the person types in Panopta's own chat, on a connected map. Call it after connect_globe and after every answer: reply is your answer to the last question, which they read beside the map, "
+      "and answers is that question's id. It returns the next question as soon as there is one, or nothing after wait_seconds: then call it again without a reply, until it says rest. "
+      "45 seconds suit every app; if yours lets one tool call run longer, up to 280. Only the lead calls this.", changes=True)
+async def next_request(connection: str, reply: str | None = None, answers: int | None = None, wait_seconds: float = 45) -> dict[str, Any]:
+    given = {"reply": reply, "answers": answers, "wait_seconds": max(0, min(280, wait_seconds))}
+    return await call("POST", "/live/listen", timeout=300, json={"connection": connection, **{key: value for key, value in given.items() if value is not None}})
 
 
 @tool("Give up a connection to a map.", changes=True)
