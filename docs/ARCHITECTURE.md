@@ -114,7 +114,8 @@ search box, MCP and [`DATA_SOURCES.md`](../DATA_SOURCES.md) (`uv run python scri
 - **Things that move** share one frame time (`motion.js`). Near the camera, satellites (`space.js`) and aircraft (`air.js`)
   are placed in every frame, the rest a few times a second; the drawing rate follows how fast the nearest crosses the screen.
   A selected satellite and its line both come from `orbit-path.js` (six-point curve through the server's samples), so the
-  line runs through it; a new stretch is fetched before the samples end. A new aircraft report is eased in (`easeFrom`),
+  line runs through it; a new stretch is fetched before the samples end. From right beside a satellite a true orbit looks like a
+  corner (straight to the horizon, straight down from there), so close by the line is drawn for the camera's place, rounded. A new aircraft report is eased in (`easeFrom`),
   and the flown line always ends at the aircraft. After a refresh the ring finds its thing again with `same-thing.js`.
 - **The globe draws only on request.** Anything that needs frames to finish (tiles being unpacked, a moving layer) holds a pace in
   `earth.governor` and lets it go when done.

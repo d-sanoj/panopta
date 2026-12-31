@@ -14,7 +14,7 @@ function orbit(a, e, inclination) {
     const x = a * (Math.cos(E) - e), y = a * Math.sqrt(1 - e * e) * Math.sin(E);
     return [x, y * Math.cos(inclination), y * Math.sin(inclination)];
   };
-  return { period: (2 * Math.PI) / n, inertial };
+  return { period: (2 * Math.PI) / n, inertial, radius: a };
 }
 function toGeodetic([x, y, z]) {
   const p = Math.hypot(x, y);
@@ -95,4 +95,68 @@ test("the arrowheads lie on the line and point the way the satellite flies", () 
   const a = path.at(EPOCH, spot()), b = path.at(EPOCH + 1000, spot()), step = apart(a, b);
   assert.ok(fromLine(point, path.line(EPOCH)) < 300);
   assert.ok((forward.x * (b.x - a.x) + forward.y * (b.y - a.y) + forward.z * (b.z - a.z)) / step > 0.99);
+});
+
+// What the camera sees of a line: the sharpest turn between two pieces on its way over the screen, in degrees.
+const looked = (p, eye) => { const v = [p.x - eye.x, p.y - eye.y, p.z - eye.z], size = Math.hypot(...v); return v.map((n) => n / size); };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function sharpest(line, eye) {
+  let worst = 0;
+  const seen = line.map((p) => looked(p, eye)).filter((v, i, all) => !i || dot(v, all[i - 1]) < Math.cos(1e-4));
+  for (let i = 2; i < seen.length; i++) {
+    const [a, b, c] = seen.slice(i - 2, i + 1), way = (from, to) => { const along = dot(to, b) - dot(from, b), v = to.map((n, k) => n - from[k] - b[k] * along), size = Math.hypot(...v) || 1; return v.map((n) => n / size); };
+    worst = Math.max(worst, Math.acos(Math.max(-1, Math.min(1, dot(way(a, b), way(b, c))))) * 180 / Math.PI);
+  }
+  return worst;
+}
+function beside(path, time, metres) {
+  const here = path.at(time, spot()), then = path.at(time + 1000, spot()), size = Math.hypot(here.x, here.y, here.z);
+  const up = [here.x / size, here.y / size, here.z / size], way = looked(then, here);
+  const side = [up[1] * way[2] - up[2] * way[1], up[2] * way[0] - up[0] * way[2], up[0] * way[1] - up[1] * way[0]];
+  const [x, y, z] = side.map((n, i) => 0.8 * n - 0.45 * way[i] + 0.4 * up[i]);
+  return { x: here.x + x * metres, y: here.y + y * metres, z: here.z + z * metres };
+}
+
+test("beside a satellite its orbit is a curve, not a corner, and still runs through it", () => {
+  for (const shape of [orbit(6.796e6, 0.0003, 0.9), orbit(2.956e7, 0.0002, 0.97), orbit(4.2164e7, 0.0001, 0.001), orbit(2.656e7, 0.7, 1.1)]) {
+    const path = ringOf(shape);
+    for (const share of [-0.3, 0, 0.21]) for (const metres of [5, 60, 3000]) {
+      const time = EPOCH + share * shape.period * 1000, eye = beside(path, time, metres), here = path.at(time, spot());
+      const line = path.line(time, [], eye), turnOf = sharpest(line, eye), corner = sharpest(path.line(time), eye);
+      assert.ok(line.every((p) => Number.isFinite(p.x + p.y + p.z)));
+      assert.ok(turnOf < 16 && turnOf < corner / 3, `a turn of ${turnOf}° at ${metres} m, where the true line turns ${corner}°`);
+      assert.ok(fromLine(here, line) < 1e-3, `${fromLine(here, line)} m from its line`);
+      for (let k = 0; k < 8; k++) {
+        const point = spot(), forward = spot();
+        path.mark((k + 0.5) / 8, time, point, forward, eye);
+        const near = Math.min(...line.slice(1).map((p, i) => { // as seen: the angle to the nearest piece
+          const to = looked(point, eye), a = looked(line[i], eye), b = looked(p, eye), n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], size = Math.hypot(...n);
+          const piece = Math.acos(Math.min(1, dot(a, b)));
+          return size && Math.max(Math.acos(Math.min(1, dot(to, a))), Math.acos(Math.min(1, dot(to, b)))) <= piece * 1.05 + 1e-3 ? Math.abs(Math.asin(dot(to, n) / size)) : 9;
+        }));
+        assert.ok(near < 0.01, `arrowhead ${k} is ${near} rad beside the line at ${metres} m`);
+      }
+    }
+  }
+});
+
+test("on the way out the curve has no kink either", () => {
+  for (const shape of [orbit(6.796e6, 0.0003, 0.9), orbit(2.956e7, 0.0002, 0.97), orbit(4.2164e7, 0.0001, 0.001)]) {
+    const path = ringOf(shape);
+    for (const share of [0.002, 0.005, 0.01, 0.02, 0.03, 0.05]) {
+      const eye = beside(path, EPOCH, share * shape.radius), turnOf = sharpest(path.line(EPOCH, [], eye), eye);
+      assert.ok(turnOf < 16, `a turn of ${turnOf}° at ${share} of the radius`);
+    }
+  }
+});
+
+test("from far away the line is the true orbit, and it changes over without a jump", () => {
+  const high = orbit(2.956e7, 0.0002, 0.97), path = ringOf(high), far = beside(path, EPOCH, 5e6), fine = path.line(EPOCH);
+  for (const p of path.line(EPOCH, [], far)) assert.ok(fromLine(p, fine) < 1500, `${fromLine(p, fine)} m from the true orbit`);
+  let before = null;
+  for (let metres = 2000; metres < 4e6; metres *= 1.02) {
+    const eye = beside(path, EPOCH, metres), line = path.line(EPOCH, [], eye).map((p) => looked(p, eye));
+    if (before) for (let i = 0; i < line.length; i += 7) assert.ok(dot(line[i], before[i]) > Math.cos(0.06), `a jump at ${Math.round(metres)} m`);
+    before = line;
+  }
 });

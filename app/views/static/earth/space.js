@@ -370,7 +370,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
         ringLines = scene.primitives.add(new Cesium.PolylineCollection());
         ringMarks = scene.primitives.add(new Cesium.BillboardCollection({ scene }));
         const path = orbitPath(data.ring, Number(data.ring_epoch) * 1000, Number(data.ring_seconds));
-        const ringPositions = path ? path.line(clockNow(), Array.from({ length: 400 }, () => new Cesium.Cartesian3()))
+        const ringPositions = path ? path.line(clockNow(), Array.from({ length: 400 }, () => new Cesium.Cartesian3()), viewer.camera.positionWC)
           : Cesium.Cartesian3.fromDegreesArrayHeights(data.ring.flat());
         if (path) course = { norad, feature, path, points: ringPositions };
         ringLines.add({
@@ -461,11 +461,11 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       if (own !== classRings.own) { if (classRings.own) classRings.own.show = true; if (own) own.show = false; classRings.own = own; }
     }
     if (course) {
-      const now = clockNow(), { path, points } = course;
-      ringLines.get(0).positions = path.line(now, points);
+      const now = clockNow(), { path, points } = course, eye = viewer.camera.positionWC;
+      ringLines.get(0).positions = path.line(now, points, eye);
       for (let k = 0; k < ringMarks.length; k++) {
         const mark = ringMarks.get(k);
-        path.mark((k + 0.5) / ringMarks.length, now, markSpot, mark.forward ??= new Cesium.Cartesian3());
+        path.mark((k + 0.5) / ringMarks.length, now, markSpot, mark.forward ??= new Cesium.Cartesian3(), eye);
         mark.position = markSpot;
       }
       if (!renewing && Math.abs(path.phase(now)) > 0.35 && performance.now() > renewAt) void renewOrbit();
@@ -526,7 +526,6 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     classRings = null;
     scene.requestRender();
   }
-  scene.preRender.addEventListener(turnRing);
 
   // The satellite being ridden as a 3D model of itself or of its kind (spacecraft.js), held at a minimum size on screen,
   // facing along its path with its Earth-facing side down. The models are made once per kind and kept.
@@ -763,7 +762,8 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   scene.preRender.addEventListener(() => {
     if (shownSat?.model) placeSatellite();
     if (docked.length || riding) hideDocked();
-    aimMarks(ringMarks); // the camera has its place by now
+    turnRing(); // the camera has its place by now: the orbit is drawn for it
+    aimMarks(ringMarks);
     aimMarks(classRings?.marks);
   });
   orbitalPanel.querySelector("[aria-label]").addEventListener("click", stopRide);
