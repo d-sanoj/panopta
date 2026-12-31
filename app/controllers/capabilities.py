@@ -20,6 +20,7 @@ from app.services.feeds.catalog import LAYERS
 from app.services.feeds.http import FeedError
 from app.services.grid_coordinates import CoordinateError
 from app.services.live import LIVE
+from app.services.talk import MOST_QUESTION, MOST_REPLY
 
 router = APIRouter(prefix=API_PREFIX, tags=["Capabilities"])
 
@@ -58,6 +59,25 @@ async def classify_layers() -> list[dict]:
     return [capabilities.classify(info) for info in (*LAYERS.values(), *library.LAYERS.values())]
 
 
+class Gone(Exception):
+    """Whoever asked has hung up."""
+
+
+async def while_there(request, work):
+    """What `work` returns, as long as the one who asked is still there; if not, it is given up and Gone is raised.
+    Request.is_disconnected() never says so behind an "http" middleware, so this waits for the hang-up itself. The
+    body has been read by then, and nothing else can come."""
+    work, hung_up = asyncio.ensure_future(work), asyncio.ensure_future(request.receive())
+    try:
+        await asyncio.wait({work, hung_up}, return_when=asyncio.FIRST_COMPLETED)
+        if not work.done():
+            raise Gone
+        return work.result()
+    finally:
+        work.cancel()
+        hung_up.cancel()
+
+
 @router.post("/capabilities/{name}", summary="Run one capability")
 async def run_capability(request: Request, name: str, arguments: dict[str, Any], surface: Literal["mcp", "app"] = "app"):
     async def read(layer_id, lat, lon, day=None):
@@ -75,19 +95,16 @@ async def run_capability(request: Request, name: str, arguments: dict[str, Any],
             raise FeedError(str(error.detail)) from error
 
     context = capabilities.Context(request.app.state.feed_client, read, _info, _results(request), find_place)
-    task = asyncio.ensure_future(REGISTRY.call(name, arguments, context, surface))
     try:
         # A caller that has given up should not keep a search running.
-        while not (await asyncio.wait({task}, timeout=0.5))[0]:
-            if await request.is_disconnected():
-                raise HTTPException(499, "The request was cancelled.")
+        found = await while_there(request, REGISTRY.call(name, arguments, context, surface))
         # Written in one step: FastAPI's own encoder visits every value in Python, about a second for a query that reads all
         # 20,000 satellites, and while it does, no other request moves.
-        return Response(to_json(task.result(), by_alias=True, inf_nan_mode="null"), media_type="application/json")
+        return Response(to_json(found, by_alias=True, inf_nan_mode="null"), media_type="application/json")
+    except Gone as error:
+        raise HTTPException(499, "The request was cancelled.") from error
     except CapabilityError as error:
         raise refuse(error) from error
-    finally:
-        task.cancel()
 
 
 # --- Controlling one open map ----------------------------------------------------------------------------
@@ -98,6 +115,18 @@ class Opened(ClosedModel):
 
 class SessionKey(ClosedModel):
     session: Annotated[str, Field(max_length=64)]
+
+
+class Closing(SessionKey):
+    coming_back: bool = False  # the page may only be reloading
+
+
+class Waiting(SessionKey):
+    heard: Annotated[int, Field(ge=0)] | None = None  # how far the page knows the conversation
+
+
+class Asked(SessionKey):
+    text: Annotated[str, Field(max_length=MOST_QUESTION * 2)]  # talk.py says in plain words when it is too long
 
 
 class Report(SessionKey):
@@ -111,6 +140,12 @@ class Code(ClosedModel):
 
 class Connection(ClosedModel):
     connection: Annotated[str, Field(max_length=64)]
+
+
+class Listening(Connection):
+    reply: Annotated[str, Field(max_length=MOST_REPLY)] | None = None
+    answers: int | None = None  # the id of the question it answers
+    wait_seconds: Annotated[float, Field(ge=0, le=3600)] = 45
 
 
 class Seen(Connection):
@@ -166,17 +201,14 @@ async def open_live(request: Request, body: Opened | None = None) -> dict:
 
 
 @router.post("/live/next", summary="Wait for the next command for this map, and hear whether an app has connected")
-async def next_live(request: Request, body: SessionKey) -> dict:
+async def next_live(request: Request, body: Waiting) -> dict:
     own_page(request)
     try:
-        waiting = asyncio.ensure_future(LIVE.next(body.session))
         # A tab that closed or crashed stops waiting; its wait is given up at once, so a command sent to it is known to be lost.
-        while not (await asyncio.wait({waiting}, timeout=1))[0]:
-            if await request.is_disconnected():
-                waiting.cancel()
-                return {"command": None}
-        command = waiting.result()
-        return {"command": command, "connected": LIVE.connected(body.session), "job": LIVE.job(body.session)}
+        command = await while_there(request, LIVE.next(body.session, body.heard))
+        return {"command": command, "connected": LIVE.connected(body.session), "job": LIVE.job(body.session), "talk": LIVE.talk(body.session, body.heard or 0)}
+    except Gone:
+        return {"command": None}
     except CapabilityError as error:
         raise refuse(error) from error
 
@@ -233,9 +265,48 @@ async def save_live_job(request: Request, body: JobKey) -> dict:
 
 
 @router.post("/live/close", summary="Stop sharing control of this map")
-async def close_live(request: Request, body: SessionKey) -> dict:
+async def close_live(request: Request, body: Closing) -> dict:
     own_page(request)
-    return {"closed": LIVE.close(body.session)}
+    return {"closed": (LIVE.leave if body.coming_back else LIVE.close)(body.session)}
+
+
+@router.post("/live/back", summary="Go on sharing this map after its page was reloaded")
+async def back_live(request: Request, body: SessionKey) -> dict:
+    own_page(request)
+    try:
+        return LIVE.back(body.session)
+    except CapabilityError as error:
+        raise refuse(error) from error
+
+
+@router.post("/live/ask", summary="Send what the person typed on the map to the app connected to it")
+async def ask_live(request: Request, body: Asked) -> dict:
+    own_page(request)
+    try:
+        return LIVE.ask(body.session, body.text)
+    except CapabilityError as error:
+        raise refuse(error) from error
+
+
+@router.post("/live/halt", summary="Stop what the connected app is doing for the person's last question")
+async def halt_live(request: Request, body: SessionKey) -> dict:
+    own_page(request)
+    try:
+        return LIVE.halt(body.session)
+    except CapabilityError as error:
+        raise refuse(error) from error
+
+
+@router.post("/live/listen", summary="Answer the person's last question on a connected map, and wait for the next one")
+async def listen_live(request: Request, body: Listening) -> dict:
+    same_computer(request)
+    try:
+        # An app that stopped waiting must not take a question with it.
+        return await while_there(request, LIVE.listen(body.connection, body.reply, body.wait_seconds, body.answers))
+    except Gone:
+        return {"question": None}
+    except CapabilityError as error:
+        raise refuse(error) from error
 
 
 @router.post("/live/connect", summary="Exchange a code from an open map for a connection to it")
@@ -245,8 +316,9 @@ async def connect_live(request: Request, body: Code, terminal: bool = False) -> 
         # Everything a model needs to work the map well comes with the connection, so nothing has to be looked up first.
         held = LIVE.claim(body.code)
         # An app without Panopta's MCP tools can work the map from a terminal: it is told how, with its connection filled in.
-        by_hand = {"use_the_tools": map_tools.by_terminal(f"{request.url.scheme}://{request.url.netloc}", held["connection"])} if terminal else {}
-        return {**held, **by_hand, "how_to_work": map_tools.GUIDE, "specialists": specialists.team(), "tools": map_tools.schemas()}
+        base = f"{request.url.scheme}://{request.url.netloc}"
+        by_hand = {"use_the_tools": map_tools.by_terminal(base, held["connection"])} if terminal else {}
+        return {**held, **by_hand, "keep_listening": map_tools.listening(base, held["connection"], terminal), "how_to_work": map_tools.GUIDE, "specialists": specialists.team(), "tools": map_tools.schemas()}
     except CapabilityError as error:
         raise refuse(error) from error
 
@@ -269,7 +341,11 @@ async def run_live(request: Request, body: Command) -> dict:
             raise CapabilityError("invalid_arguments", "That is too much for one request. Send less at a time.")
 
         async def carry(session, send):
-            return await jobs.carry(session.desk, command, send, partial(real_place, request.app.state.feed_client))
+            done = await jobs.carry(session.desk, command, send, partial(real_place, request.app.state.feed_client))
+            for call in done.get("calls") or ():
+                if call and call.get("ok") and isinstance(call.get("result"), dict) and (told := call["result"].get("tell_the_person")):
+                    session.talk.draft = told["text"]  # shown to the person even if the app forgets to send it
+            return done
 
         return await LIVE.run(body.connection, body.request_id, command, carry)
     except CapabilityError as error:
