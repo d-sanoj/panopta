@@ -200,7 +200,8 @@ async def flyby_path(client, designation, when):
         data = await read_jpl(client, HORIZONS, {
             "format": "json", "COMMAND": f"'{designation};'", "CENTER": "'500@399'", "EPHEM_TYPE": "VECTORS",
             "REF_PLANE": "FRAME", "OUT_UNITS": "KM-S", "VEC_TABLE": 2, "CSV_FORMAT": "YES",
-            "START_TIME": start.strftime("%Y-%m-%d %H:%M"), "STOP_TIME": end.strftime("%Y-%m-%d %H:%M"), "STEP_SIZE": "30 m",
+            # Horizons reads a space as the end of a value unless it stands in quotes.
+            "START_TIME": f"'{start:%Y-%m-%d %H:%M}'", "STOP_TIME": f"'{end:%Y-%m-%d %H:%M}'", "STEP_SIZE": "'30 m'",
         })
         path = vector_path(data.get("result") or "", moment)
         if len(path) < 2:
