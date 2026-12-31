@@ -7,7 +7,7 @@ import { tf } from "./i18n.js";
 import { getJSON } from "./net.js";
 
 const LISTS = {
-  datacenters: "Data centers", dams: "Hydropower dams", "world-cameras": "Oregon and Japan cameras",
+  datacenters: "Data centers", dams: "Dams", "world-cameras": "Oregon and Tokyo cameras",
   transit: "Bus and train feeds", "library-health": "Map library check", "shipping-density": "Shipping map",
   "designed-landmarks": "Landmark models", airports: "Airports", airfields: "Airfields and runways", cities: "Cities and towns",
   "named-landmarks": "Landmarks",

@@ -17,8 +17,9 @@ import { createShortcuts } from "./shortcuts.js";
 import { createClear } from "./clear.js";
 import { createCredits } from "./credits.js";
 import { createRefresh } from "./refresh.js";
-import { createWorldClock, createClockUI } from "./clock.js";
+import { createMapClock, createClockUI } from "./clock.js";
 import { createHistory } from "./history.js";
+import { dockedShips } from "./docked.js";
 import { createIssTelemetry, ISS_NORAD } from "./isstelemetry.js";
 import { createAwareness } from "./awareness.js";
 import { createDroneCheck } from "./dronecheck.js";
@@ -46,13 +47,14 @@ import { createViewshed } from "./viewshed.js";
 import { createAnnotations } from "./annotations.js";
 import { createTacticalDisplay } from "./tactical.js";
 import { findAgain } from "./same-thing.js";
+import { createHighlights, flyWithOutline } from "./highlight.js";
+import { boxOf, bringsNearer, DENSITY_LAYERS, framing, heatUnder, siteName, siteOf } from "./sites.js";
 import { createTransitTrail } from "./transit-trail.js";
 import { createNavigation } from "./nav.js";
 import { createWeather } from "./weather.js";
 import { createClouds } from "./clouds.js";
 import { createTraffic } from "./traffic.js";
 import { createWhereabouts } from "./whereabouts.js";
-import { createSky, SKY_LAYER } from "./planets.js";
 import * as icons from "./icons.js";
 import { distanceKm, getJSON } from "./net.js";
 import { localePicker, startI18n, t, tf } from "./i18n.js";
@@ -156,7 +158,7 @@ async function boot() {
   createHeights(earth, layers);
   // Rail, runways, bus routes, pipelines, cables and airspace drawn like the real thing (see ways.js).
   createWays(earth, layers);
-  const clock = createWorldClock();
+  const clock = createMapClock();
   const tactical = createTacticalDisplay({ earth, layers, air, space });
   const transitTrail = createTransitTrail(earth, layers);
   const fleet = createShipFleet(earth, layers);
@@ -197,7 +199,6 @@ async function boot() {
   const timemachine = createTimeMachine(earth, { api, say });
   const weather = createWeather(earth, { api, layers, say });
   const clouds = createClouds(earth, { api, layers, weather, say });
-  const sky = createSky(earth, { api, say });
   const sdr = createSdr(earth, { say });
   const traffic = createTraffic(earth, { config, say });
   // Simulated traffic needs streets in view as well, so it is offered the same cities as the street layers.
@@ -231,20 +232,23 @@ async function boot() {
   const ships = createAisReplay(earth, { api, say });
   const imports = createGeoImport(earth, { say, ships });
   const smart = createSmartLayers(earth, layers, { api, protectedIds: () => new Set([air.following?.layerId, info.current?.layerId].filter(Boolean)) });
-  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sky, sdr,
+  ui = createUI({ earth, layers, air, space, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sdr,
     tactical, smart, imports, clock,
-    inspect: (layer, feature) => {
+    inspect: (layer, feature, { fly = false } = {}) => {
       const kind = AIR_LAYERS.has(layer.id) ? "aircraft"
         : layer.id.startsWith("sat-") || layer.id === "satellites" ? "satellite" : "feature";
       const key = String(feature.properties["ICAO address"] ?? feature.properties.title ?? "");
-      select({ layer, feature, kind, key });
+      const target = { layer, feature, kind, key };
+      select(target);
+      if (fly) goTo(target);
     } });
   const results = createResults(earth, { layers, air, select: (target) => select(target) });
+  const highlights = createHighlights(earth);
   // What a connected MCP client can do here, and the MCP pill that lets one in.
   let connect = null;
-  const control = createMapControl({ earth, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, viewshed, weather, traffic, sky, results, select: (target) => select(target) }, { api, say, onDrawing: (change) => connect.listDrawing(change) });
+  const control = createMapControl({ earth, highlights, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, viewshed, weather, traffic, results, select: (target) => select(target) }, { api, say, onDrawing: (change) => connect.listDrawing(change) });
   connect = createConnect(control, { api, earth });
-  ui.search.onAddress(control.placemarks.mark);
+  ui.search.onPlace(control.visitPlace);
   await Promise.resolve(); // Let the splash expose the layer setup stage before switching to the map.
   bootSequence.stage("view");
   // The opening camera owns the visible-tile budget. Optional data and fleet models load when used.
@@ -279,8 +283,9 @@ async function boot() {
   let ring = null; // { collection, billboard, target, feature (the target as last reported), icon, from }
   // Zooming through an airborne symbol must use its altitude, not the
   // ground hundreds of kilometres behind it.
-  nav.selectedPoint = () => ring?.placed && ["satellite", "aircraft"].includes(ring.target.kind)
-    ? ring.billboard.position : null;
+  nav.selected = () => ring?.placed && ["satellite", "aircraft"].includes(ring.target.kind)
+    ? { kind: ring.target.kind, position: ring.billboard.position,
+      hold: ring.target.kind === "satellite" ? () => space.hold(ring.target.feature) : null } : null;
   function clearRing() {
     if (ring?.target.kind === "satellite") space.markAltitude(null);
     if (ring) scene.primitives.remove(ring.collection);
@@ -304,7 +309,6 @@ async function boot() {
     if (drawnAt) return Number.isFinite(drawnAt.lon) ? Cesium.Cartesian3.fromDegrees(drawnAt.lon, drawnAt.lat, drawnAt.height || 0, undefined, ringSpot) : null;
     if (kind === "aircraft") return air.positionOf(key, true, layer.id);
     if (kind === "satellite") return space.positionOf(ring.target.feature, true);
-    if (kind === "sky") return sky.positionOf(ring.target.feature.sky);
     // New data can bring the thing at another place, and any redraw (another zoom, too) replaces the layer's icons:
     // find both again, once per change.
     const from = layer?.id ? [layers.state(layer.id)?.features ?? null, ...layers.drawnAs(layer.id)] : [];
@@ -332,7 +336,8 @@ async function boot() {
     ring.placed = Boolean(position);
     // Flying along with it, the person is at it: a mark around the model would only be in the way.
     ring.billboard.show = ring.placed && !(ring.target.kind === "aircraft" && air.following?.key === ring.target.key)
-      && !(ring.target.kind === "satellite" && space.riding?.norad != null && space.riding.norad === ring.target.feature.properties["NORAD ID"]);
+      && !(ring.target.kind === "satellite" && space.selectedModel?.shown && space.riding?.norad != null
+        && space.riding.norad === ring.target.feature.properties["NORAD ID"]);
     if (position) ring.billboard.position = position;
     // Something inside a cluster or a heat map has no symbol to stand around: the mark brings a point of its own.
     const alone = ring.target.kind === "feature" && !ring.icon && !ring.target.spot;
@@ -355,18 +360,123 @@ async function boot() {
   /** A thing on a card as its layer last reported it: a bus has moved on since it was selected. */
   const latest = (feature) => (ring?.target.feature === feature && ring.feature) || feature;
 
-  function flyToFeature(feature, layer) {
-    const g = feature.geometry;
-    if (!g) return;
-    if (g.type === "Point") {
-      const [lon, lat] = g.coordinates;
-      const camera = layer.category === "Cameras";
-      earth.flyTo({ lon, lat, range: camera ? 450 : 2500, pitch: camera ? -22 : -40, heading: earth.viewer.camera.heading * 180 / Math.PI });
+  // --- The ground a selected thing stands on ------------------------------------------------------
+  let lit = null; // { target, mark, asked: a promise of its outline, or null }
+  function putOut() { lit?.controller.abort(); lit?.mark?.remove(); lit = null; }
+
+  /** Marks the ground of a selected thing: its area or line, else a ring around the spot, and in place of that ring its
+   * true outline once that is known. Things in the air and buildings have marks of their own. */
+  function lightUp(target) {
+    putOut();
+    const { feature, layer, kind } = target, geometry = feature?.geometry;
+    if (kind === "building" && target.footprint?.ring?.length > 6) {
+      const pairs = (flat) => Array.from({ length: flat.length / 2 }, (_, i) => [flat[i * 2], flat[i * 2 + 1]]);
+      const rings = [target.footprint.ring, ...(target.footprint.holes ?? [])].map(pairs).map((ring) => [...ring, ring[0]]);
+      lit = { target, mark: highlights.area({ type: "Polygon", coordinates: rings }), asked: null, controller: new AbortController() };
       return;
     }
-    const flat = JSON.stringify(g.coordinates).match(/-?\d+(\.\d+)?(e-?\d+)?/g).map(Number);
-    const lons = flat.filter((_, i) => i % 2 === 0); const lats = flat.filter((_, i) => i % 2 === 1);
-    viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)), duration: 2 });
+    if (kind !== "feature" || !geometry || layer.drawn) return;
+    const now = lit = { target, mark: null, asked: null, controller: new AbortController() };
+    if (geometry.type !== "Point") { now.mark = highlights.area(geometry); return; }
+    const site = siteOf(layer, feature), [lon, lat] = geometry.coordinates;
+    if (site.radius) now.mark = highlights.spot(lon, lat, site.radius, site.wide);
+    if (!site.outline) return;
+    const query = new URLSearchParams({ kind: site.outline, lat: lat.toFixed(5), lon: lon.toFixed(5), name: siteName(feature) });
+    // The ring stays when there is no outline or its source does not answer: nothing to report.
+    now.asked = getJSON(`${api}/outline?${query}`, { signal: now.controller.signal }).then((found) => {
+      if (lit !== now || !found?.geometry) return null;
+      now.mark?.remove();
+      now.mark = highlights.area(found.geometry);
+      return found;
+    }).catch(() => null);
+  }
+
+  const lens = () => ({ fov: viewer.camera.frustum.fovy, aspect: scene.canvas.clientWidth / Math.max(1, scene.canvas.clientHeight) });
+  /** The flight that shows a thing, with its outline when that is known. */
+  function flightTo(feature, layer, outline = null) {
+    const geometry = feature.geometry, heading = Cesium.Math.toDegrees(viewer.camera.heading), site = siteOf(layer, feature);
+    if (outline) return { ...framing(outline.view, lens()), heading };
+    if (geometry.type === "Point") {
+      const [lon, lat] = geometry.coordinates;
+      return { lon, lat, range: site.range, pitch: site.pitch ?? (site.range > 1e6 ? -89 : site.range > 40000 ? -60 : -40), heading };
+    }
+    const box = boxOf(geometry);
+    return box && { ...framing(box, { ...lens(), least: DENSITY_LAYERS.has(layer.id) ? 9000 : 400 }), heading };
+  }
+
+  function flyToFeature(feature, layer) {
+    if (!feature.geometry) return;
+    const known = lit?.asked && lit.target.feature === feature ? lit.asked : Promise.resolve(null);
+    const mine = lit;
+    void flyWithOutline(earth, known, (outline) => flightTo(feature, layer, outline), { still: () => lit === mine });
+  }
+
+  /** Goes to what was clicked. Aircraft and satellites stay where they are seen, with their path and orbit around them. */
+  function goTo(target) {
+    const { kind, layer } = target, feature = latest(target.feature), { geometry } = feature ?? {};
+    if (kind !== "feature" || !geometry || layer.drawn || air.following || ["iss", "nasa-isslive"].includes(layer.id)) return;
+    // What is drawn in the air (a balloon, a thing on a mast) is looked at where it is and not on the ground below.
+    const at = geometry.type === "Point" && ring?.placed ? ring.billboard.position : null;
+    const place = at && Cesium.Cartographic.fromCartesian(at);
+    const mine = lit, { camera } = viewer;
+    const nearer = (flight) => {
+      if (!flight) return null;
+      const spot = at ?? Cesium.Cartesian3.fromDegrees(flight.lon, flight.lat);
+      const shown = Cesium.SceneTransforms.worldToWindowCoordinates(scene, spot);
+      const inSight = Boolean(shown) && shown.x > 0 && shown.y > 0 && shown.x < scene.canvas.clientWidth && shown.y < scene.canvas.clientHeight;
+      return bringsNearer(Cesium.Cartesian3.distance(camera.positionWC, spot), flight.range, geometry.type !== "Point" || inSight) ? flight : null;
+    };
+    if (place && place.height - (scene.globe.getHeight(place) ?? 0) > 500) {
+      const flight = nearer(flightTo(feature, layer));
+      if (!flight || earth.staying) return;
+      earth.letGo?.();
+      camera.flyToBoundingSphere(new Cesium.BoundingSphere(at, 10), { duration: 1.35,
+        offset: new Cesium.HeadingPitchRange(camera.heading, Cesium.Math.toRadians(-25), flight.range) });
+      return;
+    }
+    void flyWithOutline(earth, mine?.asked ?? Promise.resolve(null), (outline, late) => (late ? (flight) => flight : nearer)(flightTo(feature, layer, outline)), { still: () => lit === mine });
+  }
+
+  // --- Clicks on a heat map -----------------------------------------------------------------------
+  /** What a click means on a heat map drawn from things: the one thing under the pointer, or a spot to open up. */
+  function heatAt(point) {
+    const maps = layers.active().filter((st) => st.agg?.style === "heat" && st.agg.rows?.length && !st.agg.detail);
+    if (!maps.length) return null;
+    const ray = viewer.camera.getPickRay(point), spot = ray && mapCoordinates(scene.globe.pick(ray, scene));
+    if (!spot) return null;
+    const [lon, lat] = spot, distance = Cesium.Cartesian3.distance(viewer.camera.positionWC, Cesium.Cartesian3.fromDegrees(lon, lat));
+    const reach = 18 * distance * 2 * Math.tan(lens().fov / 2) / scene.canvas.clientHeight / 111000; // 18 pixels, in degrees
+    for (const st of maps.reverse()) {
+      const hit = heatUnder(st.agg.rows, lon, lat, reach);
+      if (!hit) continue;
+      if (hit.count > 5) return { kind: "heat", hit, lon, lat, height: st.agg.detailHeight };
+      return resolve({ id: { layerId: st.layer.id, feature: st.agg.points[hit.nearest] } });
+    }
+    return null;
+  }
+
+  /** Goes down into a crowded spot of a heat map, far enough for its things to show one by one. */
+  function openHeat({ hit, lon, lat, height }) {
+    const view = framing(hit.box, { ...lens(), least: 1500 });
+    earth.flyTo({ lon, lat, range: Math.min(view.range, height * 0.8, earth.cameraHeight() * 0.5), pitch: -70, heading: Cesium.Math.toDegrees(viewer.camera.heading) });
+  }
+
+  /** A density map that comes as pictures: its source tells the number at the spot, shown on the cell it stands for. */
+  async function densityAt(point, still) {
+    const on = layers.active().filter((st) => DENSITY_LAYERS.has(st.layer.id) && (st.opacity ?? 1) > 0).at(-1);
+    const spot = on && pickedCoordinates(point);
+    if (!spot) return null;
+    const [lon, lat] = spot;
+    try {
+      const { properties, cell } = await getJSON(`${api}/density/${on.layer.id}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+      if (!properties || !cell || !still()) return null;
+      const [west, south, east, north] = cell;
+      return { kind: "feature", layer: on.layer, key: "", feature: { type: "Feature", properties,
+        geometry: { type: "Polygon", coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]] } } };
+    } catch (error) {
+      if (still()) say(error.message);
+      return null;
+    }
   }
 
   // Military context around the selected object, or around the view centre when nothing is selected.
@@ -408,7 +518,7 @@ async function boot() {
   function actionsFor(target) {
     if (target.layer?.id === "drone-airspace") return [{ label: "Can I fly here?", primary: true, run: () => droneCheck.checkAt("click") }];
     const base = baseActionsFor(target);
-    if (target.kind === "building" || target.kind === "sky" || target.feature?.geometry?.type !== "Point") return base;
+    if (target.kind === "building" || target.feature?.geometry?.type !== "Point") return base;
     return [...base, { label: "Military context", run: () => { issTelemetry.close(); awareness.open(awarenessCentre(target)); } }];
   }
 
@@ -420,7 +530,6 @@ async function boot() {
         { label: "✈ Flight view", primary: true, run: () => air.follow(layer.id, feature, "chase") },
       ];
     }
-    if (kind === "sky") return [];
     if (VESSEL_LAYERS.has(layer.id)) return [
       { label: "Bridge view", primary: true, run: () => bridge.start(layer, feature) },
       { label: "Fly here", run: () => flyToFeature(latest(feature), layer) },
@@ -434,6 +543,8 @@ async function boot() {
           if (space.positionOf(feature) || !target.item) space.ride(feature);
           else control.globe.follow({ items: [target.item] }, AbortSignal.timeout(20000)).catch((error) => say(error.message));
         } },
+        ...(feature.properties._docked_at ? [{ label: "Go to the station", run: () => restoreSelection({ layer: "sat-stations",
+          key: String(feature.properties._docked_at), title: "" }).catch(() => say("The station is not on the map right now.")) }] : []),
         space.classRings?.layerId === layer.id
           ? { label: "Hide class orbits", run: () => space.clearClassRings() }
           : { label: `All ${layer.name ?? "class"} orbits`, run: async () => {
@@ -493,7 +604,6 @@ async function boot() {
       const description = id.properties ? { properties: id.properties } : buildings.describe(id.tile, coordinates);
       return buildingTarget(description, coordinates, !!id.coordinates);
     }
-    if (id.kind === "sky") return id.feature ? { kind: "sky", layer: SKY_LAYER, feature: id.feature, key: id.key } : null;
     if (id.kind === "annotation") return id;
     if (id.kind === "imported") return { kind: "feature", layer: id.layer, feature: id.feature };
     if (id.kind === "cluster" || id.kind === "whereabouts") return id;
@@ -507,7 +617,7 @@ async function boot() {
   let selected = null;
   const keyOfFeature = (feature) => {
     const p = feature?.properties ?? {};
-    return String(p["ICAO address"] ?? p["NORAD id"] ?? p.MMSI ?? feature?.id ?? p.id ?? p.title ?? "");
+    return String(p["ICAO address"] ?? p["NORAD ID"] ?? p.MMSI ?? feature?.id ?? p.id ?? p.title ?? "");
   };
   function selectionSpec() {
     if (!selected?.layer?.id || !selected.feature) return null;
@@ -536,6 +646,9 @@ async function boot() {
     const kind = AIR_LAYERS.has(spec.layer) ? "aircraft" : spec.layer.startsWith("sat-") || spec.layer === "satellites" ? "satellite" : "feature";
     select({ layer: st.layer, feature, kind, key: kind === "aircraft" ? String(feature.properties["ICAO address"] ?? "") : keyOfFeature(feature) });
   }
+
+  const openDocked = ({ norad, title }) => restoreSelection({ layer: "sat-stations", key: String(norad), title })
+    .catch(() => say(`${title} is not on the map right now.`));
 
   let addressLookup = null;
   async function showBuildingAddress(target) {
@@ -594,7 +707,7 @@ async function boot() {
     else air.clearSelectedPath();
     viewshed.clear();
     const isCamera = target.layer.category === "Cameras" && target.feature.geometry?.type === "Point";
-    const extra = isCamera ? viewshed.show(target.feature, target.layer) : null;
+    const extra = isCamera ? viewshed.show(target.feature, target.layer) : dockedShips(target.feature, openDocked);
     // The 2D/3D button pivots about a selected camera, so tilting shows the ground it covers.
     nav.focus = isCamera ? () => {
       const [lon, lat] = target.feature.geometry.coordinates;
@@ -603,6 +716,7 @@ async function boot() {
     } : null;
     info.show({ layer: target.layer, feature: target.feature, actions: actionsFor(target), extra });
     ringAt(target);
+    lightUp(target);
     if (target.addressPoint) void showBuildingAddress(target);
   }
 
@@ -626,6 +740,7 @@ async function boot() {
     if (mine !== clicks) return; // clicked again meanwhile
     // A forgiving 15-pixel pick box: aircraft and satellites are small and moving.
     let target = drawnTarget(drawn.exact) ?? resolve(scene.pick(click.position, 15, 15), click.position) ?? whereabouts.markAt(click.position) ?? drawnTarget(drawn.broad);
+    target ??= heatAt(click.position);
     if (!target && buildings.active) {
       // The imagery can show a mapped building before its mesh is visible.
       const ray = viewer.camera.getPickRay(click.position);
@@ -633,7 +748,9 @@ async function boot() {
       const description = coordinates && buildings.onGround(coordinates);
       if (description) target = buildingTarget(description, coordinates);
     }
-    if (!target) return;
+    target ??= await densityAt(click.position, () => mine === clicks);
+    if (!target || mine !== clicks) return;
+    if (target.kind === "heat") { openHeat(target); return; }
     // A cluster bubble or hexagon opens up: fly in until its markers separate.
     if (target.kind === "cluster") { layers.zoomToCluster(target); return; }
     if (target.kind === "whereabouts") { target.go(); return; }
@@ -644,6 +761,7 @@ async function boot() {
       return;
     }
     select(target);
+    goTo(target);
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
   // Pointer cursor over anything clickable. Picking draws an extra frame, so it waits until the pointer
@@ -656,7 +774,7 @@ async function boot() {
     hoverAt = move.endPosition;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(async () => {
-      const at = hoverAt, target = resolve(scene.pick(at, 11, 11)) ?? whereabouts.markAt(at) ?? (control.visuals.size ? Object.values(await control.visuals.pick(at.x, at.y)).find(Boolean) : null);
+      const at = hoverAt, target = resolve(scene.pick(at, 11, 11)) ?? whereabouts.markAt(at) ?? heatAt(at) ?? (control.visuals.size ? Object.values(await control.visuals.pick(at.x, at.y)).find(Boolean) : null);
       if (at !== hoverAt) return;
       scene.canvas.style.cursor = target ? "pointer" : "";
     }, 90);
@@ -664,7 +782,7 @@ async function boot() {
 
   document.addEventListener("earth:deselect", () => {
     addressLookup?.abort();
-    selected = null; control.visuals.select(null); clearRing(); space.clearOrbit(); air.clearSelectedPath(); viewshed.clear(); transitTrail.stop(); nav.focus = null;
+    selected = null; control.visuals.select(null); clearRing(); putOut(); space.clearOrbit(); air.clearSelectedPath(); viewshed.clear(); transitTrail.stop(); nav.focus = null;
   });
   document.addEventListener("earth:layeroff", (event) => {
     if (info.current?.layerId === event.detail.id) info.close();
@@ -702,7 +820,7 @@ async function boot() {
   createRefresh({ api, layers });
   createCredits({ api, scene: earth.viewer.scene });
   // Handy from the browser console while developing.
-  window.earth = { get ring() { return ring; }, earth, layers, whereabouts, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, sky, results, annotations, tactical, transitTrail, fleet, transitFleet, sites, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
+  window.earth = { get ring() { return ring; }, earth, layers, whereabouts, air, bridge, space, history: flightHistory, info, viewshed, select, buildings, optics, timemachine, scenes, ui, control, connect, nav, weather, clouds, traffic, results, annotations, tactical, transitTrail, fleet, transitFleet, sites, smart, imports, ships, shortcuts, clock, clockUI, awareness, issTelemetry, droneCheck, radioTuner, sonar, sdr, boot: bootSequence, Cesium };
 }
 
 boot().catch((error) => {

@@ -1,10 +1,10 @@
 import { distanceKm } from "./net.js";
 import { control } from "./controls.js";
 
-const HIDDEN = new Set(["title", "subtitle", "photo", "Live HLS", "YouTube", "Live embed", "Live audio", "url", "Capture time"]);
+const HIDDEN = new Set(["title", "subtitle", "photo", "Live HLS", "YouTube", "Live embed", "Live audio", "url", "Capture time", "Docked here"]);
 const REGISTRATION = /^(?:icao address|mmsi|imo(?: number)?|norad id|registration|registered owner(?: country name)?|manufacturer|type|callsign|operator|country of registration|flag)$/i;
 const TRACKING = /^(?:barometric |geometric )?(?:altitude|ground speed|vertical (?:speed|rate)|speed|track|heading|course|position(?: time)?|coordinates|bearing|distance|seconds since position|period|inclination|apogee|perigee|eccentricity)(?:$| \()/i;
-const PRIMARY = /^(?:status|severity|magnitude|depth(?: \(km\))?|address|name|location|destination|next stop|arrival|departure|advisory|temperature(?: \(.+\))?|wind speed(?: \(.+\))?|(?:event|observation) time(?: \(UTC\))?)$/i;
+const PRIMARY = /^(?:status|severity|magnitude|depth(?: \(km\))?|address|name|location|destination|next stop|docked at|part of|orbit|arrival|departure|advisory|temperature(?: \(.+\))?|wind speed(?: \(.+\))?|(?:event|observation) time(?: \(UTC\))?)$/i;
 
 export function available(value) {
   return value !== null && value !== undefined && value !== "";

@@ -14,8 +14,9 @@ from app.models.layers import Feature, Layer, LayerSnapshot
 from app.services import ais_replay, credits, overviews, positions, rasters
 from app.services.selections import ResultSets
 from app.services import address_text, addresses, aircraft_types, building_heights, building_tilesets, buildings, designed_landmarks, elevation, library, overture, geography, place_labels, places, street_tiles
+from app.services import density, outlines
 from app.services import recent_imagery as latest
-from app.services import ephemeris, tracks
+from app.services import tracks
 from app.services import briefing as flight_briefing
 from app.services.grid_coordinates import CoordinateError
 import os
@@ -415,25 +416,6 @@ async def sentinel2_tile(ids: Annotated[str, Path(pattern=r"^S2[A-D]_[0-9A-Z_]+(
     return Response(body, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
-@router.get("/sky", summary="Sun, Moon and planet positions from the Earth's centre (Astronomy Engine)")
-async def sky_positions(time: Annotated[str | None, Query(description="ISO time (UTC); now when omitted")] = None):
-    try:
-        moment = ephemeris.at(time)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
-    # Ten-minute steps: the browser moves the bodies smoothly in between.
-    step = moment.replace(minute=moment.minute - moment.minute % 10, second=0, microsecond=0)
-    key = step.isoformat()
-    if key not in _sky_cache:
-        _sky_cache[key] = await asyncio.to_thread(ephemeris.positions, step)
-        while len(_sky_cache) > 64:
-            _sky_cache.pop(next(iter(_sky_cache)))
-    return Response(json.dumps(_sky_cache[key]), media_type="application/json", headers={"Cache-Control": "public, max-age=600"})
-
-
-_sky_cache: dict = {}
-
-
 # TomTom's free tier is a daily request quota. Count tiles fetched from TomTom (cache hits are free)
 # and stop at TOMTOM_DAILY_TILES (default 20,000) so a busy session cannot run past the quota.
 TOMTOM_DAILY_TILES = int(os.environ.get("TOMTOM_DAILY_TILES", "20000") or 20000)
@@ -750,6 +732,39 @@ async def region_outline(request: Request, q: Annotated[str, Query(min_length=2,
         raise HTTPException(404, str(error)) from error
     except (httpx.HTTPError, ValueError, KeyError) as error:
         raise HTTPException(502, "The region lookup (OpenStreetMap Nominatim) did not answer.") from error
+
+
+@router.get("/outline", summary="The true shape of one thing on the map (an airport, a dam, a building, a city, a country)")
+async def site_outline(
+    request: Request, response: Response, lat: Latitude, lon: Longitude,
+    kind: Annotated[str, Query(description=f"One of: {', '.join(outlines.KINDS)}")],
+    name: Annotated[str, Query(max_length=200, description="Its name, to tell it from its neighbours")] = "",
+    what: Annotated[str, Query(max_length=40, description="For a place: its kind, such as city")] = "",
+) -> dict:
+    """`geometry` is null when no shape of it is mapped. `view` is the box that frames it."""
+    if kind not in outlines.KINDS:
+        raise HTTPException(422, f"Try one of: {', '.join(outlines.KINDS)}.")
+    try:
+        found = await outlines.outline(request.app.state.feed_client, kind, lat, lon, name, what)
+    except FeedError as error:
+        raise HTTPException(503, str(error)) from error
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        raise HTTPException(502, "OpenStreetMap did not answer with an outline.") from error
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return found
+
+
+@router.get("/density/{layer}", summary="What a density map shows at one spot (ships, people, land cover)")
+async def density_at(request: Request, layer: str, lat: Latitude, lon: Longitude) -> dict:
+    """The number behind the colour of one cell. `properties` is null where the map is empty."""
+    if layer not in density.READERS:
+        raise HTTPException(404, f"Try one of: {', '.join(density.READERS)}.")
+    try:
+        return await density.read(request.app.state.feed_client, layer, lat, lon)
+    except FeedError as error:
+        raise HTTPException(503, str(error)) from error
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        raise HTTPException(502, "The map's source did not answer for this spot.") from error
 
 
 async def remote_place_results(client, q, *, suggest=False, near=None):

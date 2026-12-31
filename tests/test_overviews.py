@@ -10,7 +10,7 @@ MARKED = [layer.id for layer in EVERY.values() if overviews.needs_spots(layer)]
 
 
 def test_the_far_view_says_which_part_of_the_world_a_layer_covers():
-    area = overviews.area_of(EVERY["library-ar-statewide-imagery"])
+    area = overviews.area_of(EVERY["library-arkansas-photos"])
     assert area["name"] == "Arkansas, United States"
     assert area["lines"] and all(line[0] == line[-1] for line in area["lines"])
     assert overviews.area_of(EVERY["earthquakes"]) is None

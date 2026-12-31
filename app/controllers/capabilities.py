@@ -82,7 +82,7 @@ async def run_capability(request: Request, name: str, arguments: dict[str, Any],
             if await request.is_disconnected():
                 raise HTTPException(499, "The request was cancelled.")
         # Written in one step: FastAPI's own encoder visits every value in Python, about a second for a query that reads all
-        # 16,000 satellites, and while it does, no other request moves.
+        # 20,000 satellites, and while it does, no other request moves.
         return Response(to_json(task.result(), by_alias=True, inf_nan_mode="null"), media_type="application/json")
     except CapabilityError as error:
         raise refuse(error) from error

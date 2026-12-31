@@ -119,7 +119,7 @@ TOOLS = {
                                  "go_there": {**_YES, "description": "Only when they asked to be taken to what this shows."}}, ["name"]), True),
     "remove": ("Take things off the map again, or go back: last_change undoes the last thing done and puts back what was there before it.", _object({"what": {**_TEXT, "description": "A drawing id, a result id, last_change, drawings, results, layers or everything."}}, ["what"]), True),
 }
-LAYERS = """all-satellites: every satellite, about 16,000 from nine lists; class and source_layer say which kind. norad_id, altitude_km, period_min, inclination
+LAYERS = """all-satellites: every satellite, about 20,000 from nine lists; class and source_layer say which kind. norad_id, altitude_km, period_min, inclination
 all-aircraft: aircraft in the air now. title is the call sign; ground_speed_kt, barometric_altitude_ft, vertical_rate_ft_min, type, registration, from, to
 vessels: ships and boats with AIS. speed_kt, destination, type
 earthquakes: worldwide, past 7 days, magnitude 2.5 and up. magnitude, depth_km, time
@@ -334,9 +334,6 @@ ACTIONS = [
       "airline": {"type": "string"}, "match": {"type": "string", "description": "Words it must contain: a language, subject or type."},
       "minimum": {"type": "number", "description": "Smallest magnitude, size or power."},
       "refine": {"type": "boolean", "description": "True when the user narrows the results already shown (just, only, of those, which of these)."}}, []),
-    ("show_sky_body", "Show the Sun, the Moon or a planet where it really is right now (true positions from an ephemeris) and "
-     "fly the camera to look at it; also answers where it is, how far, how bright, and in which constellation.",
-     {"body": {"type": "string", "enum": ["moon", "sun", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]}}, ["body"]),
     ("flight_view", "Change or leave the current flight view.", {"mode": {"type": "string", "enum": ["chase", "cockpit", "free", "leave"]}}, ["mode"]),
     ("show_nearest_camera", "Open the live camera closest to the centre of the view (or to a place) and project its picture into 3D.",
      {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON}, []),

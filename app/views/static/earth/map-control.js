@@ -7,6 +7,8 @@ import { AIR_LAYERS } from "./air.js";
 import { bestView, boundsOf, edgeOf, padded } from "./bounds.js";
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { createPlacemarks, meansLastMark } from "./placemark.js";
+import { flyWithOutline } from "./highlight.js";
+import { framing } from "./sites.js";
 import { t, tf } from "./i18n.js";
 import { satellitePasses } from "./workflows.js";
 import { createWorkspace } from "./workspace.js";
@@ -22,9 +24,9 @@ const SATELLITE_GROUPS = ["sat-stations", "sat-imaging", "sat-weather", "sat-gns
 
 /** `onDrawing({ added, removed })` hears of every drawing, for the list in the panel. */
 export function createMapControl(app, { api, say, onDrawing = () => {} }) {
-  const { earth, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, weather, traffic, sky, results, select } = app;
+  const { earth, layers, air, space, optics, timemachine, scenes, buildings, ui, nav, info, weather, traffic, results, select, highlights } = app;
   const workspace = createWorkspace(app, showMatches);
-  const placemarks = createPlacemarks(earth);
+  const placemarks = createPlacemarks(earth, highlights);
 
   // --- Helpers the actions use -----------------------------------------------------------------
   // `hint` is the app's own idea of where the place is ({ lat, lon }); see resolvePlace.
@@ -37,15 +39,37 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
       .filter((part) => part && !/wikidata|openstreetmap|nominatim|photon|population/i.test(part)).slice(0, 2).join(", ");
     return where ? `${found.name} (${where})` : found.name;
   };
+  /** Marks a place and asks for its true shape, which lights up when it comes. Coordinates are only a spot. */
+  function markPlace(place) {
+    const entry = placemarks.mark(place);
+    if (!entry || place.outline || place.kind === "coordinates") return { entry, asked: Promise.resolve(place.outline ?? null) };
+    const query = new URLSearchParams({ kind: place.kind === "address" ? "building" : "place", lat: place.lat.toFixed(5), lon: place.lon.toFixed(5),
+      name: String(place.name ?? "").slice(0, 100), what: String(place.kind ?? "").slice(0, 40) });
+    const asked = getJSON(`${api}/outline?${query}`).then((found) => {
+      if (!found?.geometry) return null;
+      placemarks.outline(entry, found);
+      return found;
+    }).catch(() => null); // the pin and its ring stay
+    return { entry, asked };
+  }
+  const lens = () => ({ fov: earth.viewer.camera.frustum.fovy, aspect: earth.viewer.canvas.clientWidth / Math.max(1, earth.viewer.canvas.clientHeight) });
+  /** A place chosen in the search box: marked, and framed as large as it is. `flight` is the view for one without a shape. */
+  function visitPlace(place, flight) {
+    const { entry, asked } = markPlace(place);
+    if (!entry) { earth.flyTo(flight); return; }
+    void flyWithOutline(earth, asked, (outline) => (outline ? framing(outline.view, { ...lens(), least: 220 }) : flight), { still: () => placemarks.last() === entry });
+  }
   // Flying to a place marks it too; "there" (or "it") is the place marked last.
   async function flyToPlace(name, view, hint) {
     const last = placemarks.last();
     const place = meansLastMark(name) && last ? last : await findPlace(name, hint);
-    placemarks.mark(place);
+    const { asked } = markPlace(place);
+    // A name such as Texas is a whole state: with its border known in time, that is what is shown.
+    const shape = !view && await Promise.race([asked, wait(800)]);
     const city = place.kind === "city" || place.kind === "country" || place.kind === "state";
     // A whole country or state is seen from high up, not from above the field at its middle.
     const range = place.kind === "address" ? 220 : view === "street" ? 700 : place.kind === "country" ? 2.6e6 : place.kind === "state" ? 8e5 : view === "overview" ? 6e5 : view === "city" && city ? 12000 : view === "city" ? 2500 : 6000;
-    earth.flyTo({ lon: place.lon, lat: place.lat, range, pitch: view === "overview" ? -70 : -35,
+    earth.flyTo({ ...(shape ? framing(shape.view, { ...lens(), least: 220 }) : { lon: place.lon, lat: place.lat, range, pitch: view === "overview" ? -70 : -35 }),
       duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1.15 });
     return place;
   }
@@ -558,14 +582,6 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
       return { ...result, note: `${result.mode === "flight" ? "Flight" : "Route"} ${Math.round(result.distance_km).toLocaleString()} km, about ${time}.` };
     },
     show_on_map: (args) => showOnMap(args),
-    show_sky_body: async ({ body }) => {
-      await sky.ready(); // the sky is off by default, so its positions may not be loaded yet
-      const found = sky.lookAt(body);
-      const item = sky.data.bodies.find((b) => b.id === found.id);
-      setTimeout(() => select({ kind: "sky", layer: { id: "sky", name: "Sun, Moon and planets", category: "Flights & space", color: "#ffd26a" }, feature: sky.featureOf(item), key: found.id }), 400);
-      const far = item.distance_au > 0.1 ? `${item.distance_au.toFixed(2)} AU (${Math.round(item.distance_km / 1e6)} million km)` : `${item.distance_km.toLocaleString()} km`;
-      return `${item.name} is ${far} away, in ${item.constellation}${item.magnitude != null ? `, magnitude ${item.magnitude}` : ""}${item.lit_fraction != null && item.id === "moon" ? `, ${Math.round(item.lit_fraction * 100)}% lit` : ""}.`;
-    },
     flight_view: ({ mode }) => {
       if (!air.following) throw new Error("No flight is being followed.");
       if (mode === "leave") air.stop(); else air.setMode(mode);
@@ -681,7 +697,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
   // Where a control's area usually lives, so the Operator opens the right panel first.
   const PANEL_OF = { route: "navigate", street: "navigate", imagery: "imagery", keys: "keys",
     library: "library", layers: "active", context: "context" };
-  const TOOL_AREA = { traffic: "traffic", wind: "weather", planets: "sky", watchlists: "space", "street-view": "streetview", receiver: "sdr" };
+  const TOOL_AREA = { traffic: "traffic", wind: "weather", watchlists: "space", "street-view": "streetview", receiver: "sdr" };
   const operator = createOperator({
     openers: () => [
       ...ui.panels.map((panel) => ({
@@ -736,7 +752,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
     workspace.openSnapshot(await getJSON(`${api}/selections/${key}`, { signal: AbortSignal.timeout(12000) }));
   }
 
-  return { actions: ACTIONS, tools, visuals, globe, placemarks, workspace, restoreFilter, openSelection, flyToPoints,
+  return { actions: ACTIONS, tools, visuals, globe, placemarks, visitPlace, workspace, restoreFilter, openSelection, flyToPoints,
     /** Actions from parts of the page that are made later (military context, drone check, clock). */
     extend: (more) => Object.assign(ACTIONS, more),
     /** The clock and its timeline, made later too. */

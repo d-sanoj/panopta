@@ -5,7 +5,7 @@
 // Finding never draws and drawing does not move the camera, except once for a job whose drawing nobody could see from
 // where they are (services/jobs.py decides that, CHECKS below carries it out). What is drawn is the app's own code (visuals.js); there are no
 // ready-made marks here. The rows of a result stay here in full; the app gets the
-// count, the first few and an id, so a question about 16,000 satellites costs no more than one about two earthquakes.
+// count, the first few and an id, so a question about 20,000 satellites costs no more than one about two earthquakes.
 
 import { getJSON, isShortPlusCode, resolvePlace } from "./net.js";
 import { BY_ID, CONTROLS } from "./control-catalog.js";

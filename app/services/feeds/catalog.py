@@ -3,7 +3,7 @@ from functools import partial
 from app.models.layers import Layer, Source
 from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
 from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, observations, open_earth, open_space, power, public_media, rail, seas, space_events
-from app.services.feeds import gtfs_routes, iss_telemetry, noncommercial, ways
+from app.services.feeds import gtfs_routes, iss_telemetry, noncommercial, seamarks, ways
 from app.services import overture
 
 DATA_LOADERS = {}
@@ -108,7 +108,7 @@ add("ndw-speeds", "Netherlands live road speeds", "Transport", "Netherlands moto
     "coloured green (80 km/h and over) to red (under 25). Traffic simulation uses them for its Dutch roads.",
     [("NDW · Nationaal Dataportaal Wegverkeer (open data)", "https://opendata.ndw.nu/")],
     loader=ndw.layer, local=True, min_zoom=8, refresh=90, color="#3ccf7a")
-add("transit", "Transit vehicles", "Transport", "Registered cities on several continents",
+add("transit", "Transit vehicles", "Transport", "Cities and regions in 22 countries",
     "GTFS-Realtime vehicle reports from the nearest registered operator feeds. Each marker credits the operator.",
     [("GTFS-Realtime", "https://gtfs.org/documentation/realtime/"), ("Mobility Database", "https://mobilitydatabase.org/")],
     loader=surface.transit, local=True, clusters="beside", min_zoom=6, refresh=25, color="#f0c785")
@@ -174,6 +174,10 @@ add("sea-marks", "Nautical marks", "Maps & imagery", "Worldwide where mapped",
     [("Sea marks © OpenSeaMap contributors (CC BY-SA 2.0)", "https://www.openseamap.org/"),
      ("Data © OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")],
     tiles=["https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"], min_zoom=8, max_zoom=18, opacity=0.92, far_empty=True)
+add("navigation-marks", "Buoys and beacons", "Oceans & nature", "Worldwide where mapped",
+    "Each buoy and beacon of a harbour or coast with its colour, shape, topmark and light, in 3D from close by. Not for navigation.",
+    [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")], loader=seamarks.navigation_marks,
+    local=True, min_zoom=10, precision=8, refresh=86400, color="#f4c14b")
 add("ski-pistes", "Ski pistes", "Maps & imagery", "Worldwide where mapped",
     "Downhill and cross-country runs and lifts from OpenStreetMap. Zoom in on a ski area to see them.",
     [("Ski pistes © www.opensnowmap.org (CC BY-SA)", "https://www.opensnowmap.org/"),
@@ -338,7 +342,8 @@ for class_id, (class_name, _groups) in orbits.CLASSES.items():
     add(class_id, class_name, "Flights & space", "Global",
         "Every working satellite that none of the other satellite layers lists: research, military, amateur, communication and more. Select one for its orbit and passes."
         if class_id == orbits.UNGROUPED else f"{class_name}: predicted (SGP4) positions from CelesTrak. Select one for its orbit and passes.",
-        [("CelesTrak", "https://celestrak.org/NORAD/elements/")],
+        [("CelesTrak", "https://celestrak.org/NORAD/elements/"),
+         *([("NASA JPL Horizons (TESS and James Webb)", "https://ssd-api.jpl.nasa.gov/doc/horizons.html")] if class_id == orbits.UNGROUPED else [])],
         loader=partial(orbits.satellite_class, layer_id=class_id), refresh=30 if class_id in ("sat-starlink", "sat-active") else 20,
         color={"sat-active": "#9fd8ff", "sat-stations": "#e6efff", "sat-imaging": "#7ff0c3", "sat-weather": "#8fc9ff", "sat-gnss": "#ffe27a",
                "sat-telecom": "#c99bff", "sat-starlink": "#b8c4d6", "sat-debris": "#ff8f8f"}[class_id])
@@ -377,13 +382,13 @@ add("bikeshare", "Bikeshare", "Transport", "Hundreds of cities worldwide",
     [("CityBikes", "https://api.citybik.es/v2/")], loader=world.bikeshare, local=True, clusters="beside", min_zoom=10, refresh=120, color="#79e3ff")
 
 add("datacenters", "Datacenters", "Infrastructure", "Global, uneven",
-    "4,352 OpenStreetMap datacenters with operator where mapped.",
+    "About 4,900 OpenStreetMap datacenters with operator where mapped.",
     [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright")], loader=world.datacenters,
     refresh=86400, color="#7aa7ff")
 add("dams", "Dams", "Infrastructure", "Global, uneven",
-    "706 OpenStreetMap dams via Open Infrastructure Map.",
+    "About 4,900 notable dams: power dams, large ones, and those Wikipedia writes about.",
     [("OpenStreetMap contributors (ODbL)", "https://www.openstreetmap.org/copyright"),
-     ("Open Infrastructure Map", "https://openinframap.org/")], loader=world.dams, refresh=86400, color="#64d0ff")
+     ("Wikidata (CC0)", "https://www.wikidata.org/")], loader=world.dams, refresh=86400, color="#64d0ff")
 add("submarine-cables", "Submarine cables", "Infrastructure", "Global",
     "Submarine cable routes and landing points. Noncommercial license.",
     [("TeleGeography", "https://www.submarinecablemap.com/")], loader=world.submarine_cables, refresh=86400,
@@ -405,9 +410,9 @@ add("caltrans-cameras", "Caltrans highway cameras (live video)", "Cameras", "Cal
     "Statewide highway cameras with stills, facing direction and live video where offered.",
     [("Caltrans CWWP2", "https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm")], loader=world.caltrans_cameras,
     refresh=900, color="#8ee9b6")
-add("world-cameras", "Oregon and Japan cameras", "Cameras", "Oregon (US) and Japan rivers",
-    "ODOT TripCheck road cameras and MLIT river cameras.",
-    [("ODOT TripCheck", "https://www.tripcheck.com/"), ("MLIT river cameras", "https://www.river.go.jp/")],
+add("world-cameras", "Oregon and Tokyo cameras", "Cameras", "Oregon (US) and Tokyo rivers",
+    "Oregon road cameras and live video of the rivers in Tokyo.",
+    [("ODOT TripCheck", "https://www.tripcheck.com/"), ("Tokyo Metropolitan Government (CC BY 4.0)", "https://catalog.data.metro.tokyo.lg.jp/dataset/t000014d0000000028")],
     loader=world.world_cameras, refresh=86400, color="#8ee9b6")
 
 ref("nyc-cameras", "New York City DOT cameras", "Cameras", "New York City", "Data-sharing agreement", "The provider offers a public viewer and a separate developer data-feed agreement.", "https://www.nyc.gov/html/dot/html/about/datafeeds.shtml")
@@ -719,9 +724,6 @@ add("satnogs", "Satellite ground stations", "Flights & space", "Worldwide",
 add("earth-photos", "Whole-Earth photos (DSCOVR)", "Flights & space", "The sunlit side of Earth",
     "Today's full-disk photos from NASA's EPIC camera, 1.5 million km away, pinned where the spacecraft looked straight down.",
     [("NASA EPIC", "https://epic.gsfc.nasa.gov/")], loader=space_events.earth_photos, refresh=3 * 3600, color="#91a7ff")
-add("moon", "Where the Moon is overhead", "Flights & space", "Worldwide",
-    "The point on Earth with the Moon straight overhead this hour, with NASA's picture of its phase.",
-    [("NASA SVS Dial-A-Moon", "https://svs.gsfc.nasa.gov/gallery/moonphase/")], loader=space_events.moon, refresh=3600, color="#f1f3f5")
 add("solar-storms", "Solar flares and storms", "Flights & space", "The Sun, drawn over the place it was overhead",
     "Solar flares, coronal mass ejections and geomagnetic storms of the last 30 days. Research data; NOAA SWPC is the official forecast.",
     [("NASA DONKI (CCMC)", "https://kauai.ccmc.gsfc.nasa.gov/DONKI/")], loader=space_events.solar_storms, refresh=1800, color="#e599f7")
@@ -1194,8 +1196,9 @@ add("ember-electricity", "Global electricity generation history", "Infrastructur
     [("Ember (CC BY 4.0)", "https://ember-energy.org/data/yearly-electricity-data/")],
     loader=observations.electricity_countries, refresh=86400, color="#ffd37f")
 add("canada-active-fires", "Canada active fires", "Hazards", "Canada",
-    "Official active fire features from Natural Resources Canada.",
-    [("Canadian Wildland Fire Information System", "https://cwfis.cfs.nrcan.gc.ca/datamart")],
+    "Active wildfires reported by the fire agencies of Canada, with size and stage of control.",
+    [("Canadian Wildland Fire Information System (Open Government Licence - Canada)", "https://cwfis.cfs.nrcan.gc.ca/datamart"),
+     ("Esri Canada copy", "https://www.arcgis.com/home/item.html?id=05e3093da99b4d36badd53538b388d9b")],
     loader=observations.canada_active_fires, refresh=1800, color="#ff8b53")
 
 gibs_overlay("tempo-no2", "TEMPO nitrogen dioxide column", "Weather",

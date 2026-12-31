@@ -20,7 +20,7 @@ def test_the_tools_name_what_exists(app_client):
 def test_every_action_offered_says_what_it_does_and_takes(app_client):
     actions = app_client.get("/api/v1/live/tools").json()["actions"]
     offered = {name for name, spec in actions.items() if spec["offered"]}
-    assert len(offered) == 19 and {"navigate", "weather_here", "satellite_pass"} <= offered and "show_on_map" not in offered
+    assert len(offered) == 18 and {"navigate", "weather_here", "satellite_pass"} <= offered and "show_on_map" not in offered
     assert all(spec["description"] and set(spec["required"]) <= set(spec["properties"]) for spec in actions.values())
 
 

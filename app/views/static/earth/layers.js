@@ -1015,6 +1015,7 @@ export function createLayers(earth, { api, say }) {
     },
     // A cluster or hexagon was clicked: fly in until it splits.
     zoomToCluster(target) {
+      earth.letGo?.();
       if (target.alone) {
         // One place seen from afar: go near enough for the layer to load, or just across to it when already near.
         const [lon, lat] = target.at, near = heightFor(states.get(target.layerId)?.layer.min_zoom ?? 10);

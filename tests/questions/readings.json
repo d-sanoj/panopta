@@ -109,7 +109,7 @@
   {
    "says": "polluted land close to my house in Texas",
    "kind": "show",
-   "layer": "library-epa-superfund-sites"
+   "layer": "library-superfund-sites"
   },
   {
    "says": "military planes near Ukraine",
@@ -214,7 +214,7 @@
   {
    "says": "where did factories poison the ground",
    "kind": "show",
-   "layer": "library-epa-superfund-sites"
+   "layer": "library-superfund-sites"
   },
   {
    "says": "nuclear plants near fault lines",
@@ -234,7 +234,7 @@
   {
    "says": "toxic waste sites near Houston",
    "kind": "show",
-   "layer": "library-epa-superfund-sites"
+   "layer": "library-superfund-sites"
   },
   {
    "says": "how much ice is left at the North Pole",

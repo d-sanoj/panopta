@@ -33,7 +33,7 @@ export function say(message, { ttl = 4200, action = null } = {}) {
 }
 
 export function createUI(app) {
-  const { earth, layers, air, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sky, sdr, inspect, tactical, smart, imports, clock: worldClock } = app;
+  const { earth, layers, air, buildings, optics, timemachine, scenes, nav, api, weather, traffic, sdr, inspect, tactical, smart, imports, clock: worldClock } = app;
   const drawer = document.querySelector("#drawer");
   const drawerTitle = drawer.querySelector(".drawer-title");
   const drawerBody = drawer.querySelector(".drawer-body");
@@ -335,7 +335,7 @@ export function createUI(app) {
       nearby.length ? el("section", {},
         el("h3", {}, "Nearest in view"),
         el("ul", {}, ...nearby.sort((a, b) => a.distance - b.distance).slice(0, 8).map(({ distance, layer, feature }) =>
-          el("li", {}, el("button", { "data-control": "context.open", class: "link", type: "button", onclick: () => inspect(layer, feature) }, feature.properties.title),
+          el("li", {}, el("button", { "data-control": "context.open", class: "link", type: "button", onclick: () => inspect(layer, feature, { fly: true }) }, feature.properties.title),
             el("small", {}, `${layer.name} · ${distance < 10 ? distance.toFixed(1) : Math.round(distance)} km from center`))))) : null,
       prior.length ? el("section", {}, el("h3", {}, "Last loaded"),
         el("ul", {}, ...prior.map(([id, count]) =>
@@ -393,7 +393,7 @@ export function createUI(app) {
         type: "button", role: "radio", "aria-checked": String(earth.basemapId === id), class: earth.basemapId === id ? "is-on" : "",
         onclick: () => setBasemap(id) }, spec.name))),
       switchRow("globe.labels", "Map labels", earth.placeNames, (on) => setMapLabels(on, false),
-        { hint: "Place names, map features and planets" }),
+        { hint: "Place names and map features" }),
       el("h3", { class: "drawer-sub" }, "3D"),
       el("p", { class: "drawer-note" }, `Terrain: ${earth.terrainName}`),
       cityMesh,
@@ -588,7 +588,7 @@ export function createUI(app) {
     paint();
   }
 
-  // Controls that are not layers (simulations, the sky, a radio), for the new sidebar to list in its
+  // Controls that are not layers (simulations, a radio), for the new sidebar to list in its
   // categories. `on` and `set` are there only when one switch says it all.
   const streetView = streetViewControls();
   const tools = [
@@ -596,8 +596,6 @@ export function createUI(app) {
       on: () => traffic.on, set: (on) => traffic.set(on), onChange: traffic?.onChange },
     { id: "wind", name: "Moving wind and radar loop", glyph: "wind", category: "Weather and air", node: weather?.panel,
       on: () => weather.wind, set: (on) => weather.setWind(on), onChange: weather?.onChange },
-    { id: "planets", name: "Sun, Moon and planets", glyph: "sun", category: "Space and sky", node: sky?.panel,
-      on: () => sky.on, set: (on) => sky.set(on), onChange: sky?.onChange },
     { id: "watchlists", name: "Near-Earth watchlists", glyph: "meteor-orbit", category: "Space and sky", node: watchPanel,
       opened: () => { watchPanel.open = true; } },
     { id: "street-view", name: "Google Street View", glyph: "photo", category: "Cameras and photos", node: streetView },

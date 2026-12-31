@@ -32,12 +32,12 @@ US, UK = "United States", "England and Wales"
 AREAS = {
     "drone-airspace": US, "ndw-speeds": "Netherlands", "river-gauges": US, "tides": US, "uk-crime": UK, "wind-turbines": US,
     "us-rail-network": US, "us-airspace": US, "canada-river-gauges": "Canada", "river-forecasts": US, "water-quality-samples": US,
-    "aquatic-invasive-reports": US, "us-protected-forest-areas": US, "library-epa-toxic-release-facilities": US,
-    "library-epc-england-wales": UK, "library-fema-usa-structures": US, "library-ntad-national-bridges": US,
+    "aquatic-invasive-reports": US, "us-protected-forest-areas": US, "library-toxic-release-sites": US,
+    "library-home-energy-ratings": UK, "library-us-buildings": US, "library-us-bridges": US,
 }
 CODES = {US: "US", UK: "GB", "Netherlands": "NL", "Canada": "CA"}
 # The police and energy-certificate records leave out Scotland, so nobody should be sent there for them.
-NOT_SCOTLAND = {"uk-crime", "library-epc-england-wales"}
+NOT_SCOTLAND = {"uk-crime", "library-home-energy-ratings"}
 # Its population in the city list is far too high, which would make this district of Oldham one of Britain's largest cities.
 MISTAKEN = {"Coppice"}
 
@@ -189,6 +189,7 @@ def _fixed(rows):
 OWN = {
     "weather": _temperature, "air-quality": _air, "gfs-wind": _wind("gfs_seamless"), "ecmwf-wind": _wind("ecmwf_ifs025"),
     "marine-forecast": _waves, "official-boundaries": _countries, "commons-ships": _fixed(HARBOURS), "sea-marks": _fixed(HARBOURS),
+    "navigation-marks": _fixed(HARBOURS),
     "ski-pistes": _fixed(SKI_AREAS), "us-protected-forest-areas": _fixed(FORESTS),
 }
 # Shown when a sea source does not answer: cities would be the wrong place to look.
