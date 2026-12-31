@@ -41,6 +41,11 @@ aircraft_types.reset_for_tests(Path(tempfile.mkdtemp(prefix="panopta-types-")) /
 # So are the last worldwide aircraft positions: with them, a test's answer would depend on what flew here a moment ago.
 from app.services.feeds import aviation  # noqa: E402
 
+# Orbits kept from the last visit to CelesTrak or Horizons are this machine's too.
+from app.services.feeds import far_spacecraft, orbits  # noqa: E402
+
+orbits.CACHE_DIR = Path(tempfile.mkdtemp(prefix="panopta-orbits-"))
+far_spacecraft.CACHE_DIR = Path(tempfile.mkdtemp(prefix="panopta-horizons-"))
 aviation.OPENSKY_CACHE = Path(tempfile.mkdtemp(prefix="panopta-opensky-")) / "opensky-states.json"
 
 

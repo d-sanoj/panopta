@@ -53,7 +53,7 @@ async def test_multi_day_orbit_samples_both_apsides_in_single_and_class_views(mo
     epoch = datetime(2026, 12, 9, 12, tzinfo=UTC)
 
     async def rows(client, layer_id, ids):
-        return [("Test ellipse", *lines)]
+        return [orbits.from_lines("Test ellipse", *lines)]
 
     monkeypatch.setattr(orbits, "_rows_for", rows)
     ring = orbits.orbit_ring(model, epoch, 2 * math.pi / model.no_kozai)

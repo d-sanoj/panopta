@@ -8,20 +8,20 @@ import pytest
 from app.services.feeds import orbits
 from app.services.feeds.http import FeedError
 
-ISS = ("ISS (ZARYA)",
+ISS = orbits.from_lines(*(ISS_LINES := ("ISS (ZARYA)",
        "1 25544U 98067A   26340.50000000  .00016717  00000+0  30000-3 0  9993",
-       "2 25544  51.6400 200.0000 0005000  90.0000 270.0000 15.50000000400000")
-GPS = ("GPS BIIR-2  (PRN 13)",
+       "2 25544  51.6400 200.0000 0005000  90.0000 270.0000 15.50000000400000")))
+GPS = orbits.from_lines(*(GPS_LINES := ("GPS BIIR-2  (PRN 13)",
        "1 24876U 97035A   26340.50000000  .00000000  00000+0  00000+0 0  9990",
-       "2 24876  55.5000 100.0000 0040000 100.0000 260.0000  2.00560000200000")
+       "2 24876  55.5000 100.0000 0040000 100.0000 260.0000  2.00560000200000")))
 
 
 @pytest.mark.asyncio
 async def test_ungrouped_satellites_exclude_catalogued_ids_across_views(feed, monkeypatch):
     def numbered(identifier):
-        return ("Test object", f"1 {identifier}{ISS[1][7:]}", f"2 {identifier}{ISS[2][7:]}")
+        return orbits.from_lines("Test object", f"1 {identifier}{ISS_LINES[1][7:]}", f"2 {identifier}{ISS_LINES[2][7:]}")
 
-    renamed_gps = ("Renamed GPS", *GPS[1:])
+    renamed_gps = GPS._replace(name="Renamed GPS")
     visual, classified, other = (numbered(identifier) for identifier in ("30001", "30002", "A0003"))
     groups = {"active": [ISS, renamed_gps, visual, classified, other], "gnss": [GPS], "visual": [visual]}
 
@@ -36,7 +36,11 @@ async def test_ungrouped_satellites_exclude_catalogued_ids_across_views(feed, mo
 
     monkeypatch.setattr(orbits, "group_elements", group_elements)
     monkeypatch.setattr(orbits, "amateur_elements", amateur_elements)
+    async def no_tracks(client):
+        return []
+
     monkeypatch.setattr(orbits.satcat, "table", sizes)
+    monkeypatch.setattr(orbits.far_spacecraft, "tracks", no_tracks)
     assert await orbits._rows_for(feed, orbits.UNGROUPED, []) == [other]
     points, _ = await orbits.satellite_class(feed, layer_id=orbits.UNGROUPED)
     assert [point.properties["NORAD ID"] for point in points] == [100003]

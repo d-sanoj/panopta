@@ -24,7 +24,7 @@ def test_epoch_and_newest_set_wins():
     newer = f"USA 1 (new)\n{line1(90001, 342.5)}\n{L2}\n"
     stale = f"OLD\n{line1(90002, 200.0)}\n{L2.replace('90001', '90002')}\n"
     rows = orbits.merge_amateur([older, newer, stale], now)
-    assert [row[0] for row in rows] == ["USA 1 (new)"]
+    assert [element.name for element, _lines in rows] == ["USA 1 (new)"]
 
 
 def test_nothing_current_is_an_error():
