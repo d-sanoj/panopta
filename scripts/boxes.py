@@ -101,6 +101,7 @@ BOXES = [
     ("pin label", ".place-mark-label", f"window.earth.control.placemarks.mark({{ name: '{LONG}', lat: window.earth.earth.viewer.camera.positionCartographic.latitude * 180 / Math.PI, lon: window.earth.earth.viewer.camera.positionCartographic.longitude * 180 / Math.PI }}), window.earth.earth.scene.requestRender()", "window.earth.control.placemarks.clear()"),
     ("data credits", "#credits", "document.querySelector('.credits-box').open = true", "document.querySelector('.credits-box').open = false"),
     ("connected client", ".connect-more", "(async () => { window.earth.connect.open(); document.querySelector('.connect-read').click(); for (let i = 0; i < 100 && window.earth.connect.state !== 'ready'; i++) await new Promise((done) => setTimeout(done, 100)); })()", "window.earth.connect.close()"),
+    ("chat", ".ask", f"window.earth.connect.ask.hear({{ state: 'away', messages: [{{ id: 1, at: 1, who: 'person', text: '{LONG}', state: 'unanswered' }}, {{ id: 2, at: 2, who: 'app', text: '- {LONG}', state: '' }}] }}), window.earth.connect.ask.open({{ focus: false }})", "window.earth.connect.ask.close()"),
 ]
 
 

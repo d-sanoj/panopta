@@ -4822,7 +4822,7 @@ def a_connected_apps_actions_leave_the_view(base, page, ctx):
     try:
         page.goto(base + "/?buildings=0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=30000)
-        page.locator("#connect-button").click()
+        page.evaluate("() => window.earth.connect.ask.open({ focus: false })")
         still(page)
         here = "() => { const at = window.earth.earth.center(); return [+at.lat.toFixed(2), +at.lon.toFixed(2)]; }"
         was = page.evaluate(here)
@@ -4859,7 +4859,7 @@ def what_an_app_adds_comes_off_again(base, page, ctx):
             page.evaluate("() => localStorage.removeItem('panopta.earth.look')")
             page.reload(wait_until="domcontentloaded")
             page.locator("#splash").wait_for(state="detached", timeout=40000)
-            page.evaluate("() => { window.earth.connect.open(); window.earth.layers.setLayer('airports', true); }")
+            page.evaluate("() => { window.earth.connect.ask.open({ focus: false }); window.earth.layers.setLayer('airports', true); }")
             page.wait_for_function("() => window.earth.layers.state('airports').features?.length === 4", timeout=20000)
             told = tell(page, ("query_data", {"layer": "earthquakes", "areas": [{"place": "Japan"}], "rank": {"by": "magnitude", "top": 2}}), dots("$1", "Strongest"), dots("$1", "Again", "red"))
             state = page.evaluate(STATE)
@@ -4902,7 +4902,7 @@ return groups.map(([rows]) => rows.map((row) => row.title).sort());"""
     with FixedGlobe(page) as fixed:
         page.goto(f"{base}/?buildings=0&c=28,105,2,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
-        page.evaluate("() => window.earth.connect.open()")
+        page.evaluate("() => window.earth.connect.ask.open({ focus: false })")
         page.evaluate(WATCH)
         both = {"layer": "flights", "areas": [{"place": "India"}, {"place": "Japan"}]}
         found, = tell(page, ("query_data", both))
@@ -4966,7 +4966,7 @@ return rows.length;"""
     with FixedGlobe(page):
         page.goto(f"{base}/?buildings=0&c=42,150,2.2,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
-        page.evaluate("() => window.earth.connect.open()")
+        page.evaluate("() => window.earth.connect.ask.open({ focus: false })")
         still(page)
         was = page.evaluate(STATE)["camera"]
         _, drawn = tell(page, ("query_data", {"layer": "earthquakes", "rank": {"by": "magnitude", "top": 4}}), ("run_code", {"title": "Towers", "code": towers, "legend": [{"meaning": "Strongest", "color": "purple", "result": "$1"}]}))
@@ -5284,11 +5284,14 @@ def the_mcp_pill_drops_copy_and_refresh(base, page, ctx):
     assert page.evaluate("() => window.earth.connect.prompt") == prompt
     status, held = api(base, "/api/v1/live/connect", {"code": code[1]})
     assert status == 200 and held["connection"], status
-    page.locator(".connect-on").wait_for(timeout=5000)
-    assert copy.is_hidden() and page.evaluate("() => document.querySelector('#connect-button').classList.contains('is-connected')")
+    chat = page.locator("#ask")
+    chat.wait_for(timeout=5000)
+    panel.wait_for(state="hidden", timeout=2000)  # the drop gives way to the chat
+    assert page.evaluate("() => document.querySelector('#connect-button').classList.contains('is-connected')")
     page.wait_for_timeout(500)
     page.screenshot(path=str(OUT / "connect-connected.jpg"), type="jpeg", quality=85)
-    panel.get_by_role("button", name="Disconnect the MCP client").click()
+    chat.get_by_role("button", name="Disconnect the MCP client").click()
+    pill.click()
     copy.wait_for()
     assert api(base, "/api/v1/live/disconnect", {"connection": held["connection"]})[0] == 410
     # A used prompt is never copied again: the button makes a new one first.
@@ -5298,6 +5301,74 @@ def the_mcp_pill_drops_copy_and_refresh(base, page, ctx):
     assert again != prompt, "the used prompt was copied again"
     assert api(base, "/api/v1/live/connect", {"code": re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", again)[0]})[0] == 200
     return f"a drop {drop[1] - drop[0]:.0f} px wide with copy and refresh; the prompt connected, and hiding, stopping and a new prompt work"
+
+
+@check
+def the_chat_reaches_the_connected_app(base, page, ctx):
+    """What is typed in Panopta goes to the app that waits for it, and its steps and answer show beside the map. The chat
+    folds into the pill and out of it, a reload keeps it, Stop stops, and Disconnect ends it."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
+    page.locator("#splash").wait_for(state="detached", timeout=40000)
+    pill, chat, field = page.locator("#connect-button"), page.locator("#ask"), page.get_by_role("textbox", name="Message to your MCP client")
+    pill.click()
+    page.wait_for_function("() => window.earth.connect.state === 'ready'")
+    held = api(base, "/api/v1/live/connect", {"code": re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", page.evaluate("() => window.earth.connect.prompt"))[0]})[1]["connection"]
+    chat.wait_for(timeout=5000)  # it opens by itself
+    says = lambda state: page.wait_for_function("(state) => document.querySelector('.ask-state').textContent === state", arg=state, timeout=8000)
+    with ThreadPoolExecutor() as apart:
+        def app(path, **body):
+            """The connected app, which asks from outside while the page goes on answering."""
+            return apart.submit(api, base, f"/api/v1/live/{path}", {"connection": held, **body})
+
+        def heard(answer):
+            while not answer.done():
+                page.wait_for_timeout(50)
+            assert answer.result()[0] == 200, answer.result()
+            return answer.result()[1]
+
+        first = app("listen", wait_seconds=30)
+        says("Listening")
+        field.fill("How high is the camera?")
+        page.keyboard.press("Enter")
+        given = heard(first)
+        assert given["question"] == "How high is the camera?", given
+        says("Working")
+        assert field.input_value() == ""
+        assert heard(app("run", request_id="chat-look-1", calls=[{"tool": "open_job", "arguments": {"asked": "How high is the camera?", "parts": [{"kind": "control", "because": "How high", "slots": {
+            "subject": {"value": "the camera", "from": "said", "because": "the camera"}}}]}}, {"tool": "look_at_map", "arguments": {}}]))["ok"]
+        page.wait_for_function("() => document.querySelectorAll('.ask-steps li').length > 0", timeout=5000)
+        # Folded away, the pill says that an answer came.
+        chat.get_by_role("button", name="Put the chat into the MCP button").click()
+        chat.wait_for(state="hidden", timeout=2000)
+        waiting = app("listen", reply="**High.**\n- <b>very</b> high", answers=given["id"], wait_seconds=50)
+        page.wait_for_function("() => document.querySelector('.mcp').hasAttribute('data-unread')", timeout=5000)
+        pill.click()
+        chat.wait_for()
+        answer = chat.locator(".ask-answer")
+        assert answer.locator("strong").inner_text() == "High." and answer.locator("li").inner_text() == "<b>very</b> high", answer.inner_html()
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(OUT / "chat.jpg"), type="jpeg", quality=85)
+        # The same connection and conversation after a reload, while the app goes on waiting.
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#splash").wait_for(state="detached", timeout=40000)
+        answer.wait_for(timeout=30000)
+        assert chat.locator(".ask-said p").all_inner_texts() == ["How high is the camera?"]
+        if waiting.done():  # a slow computer took longer to reload than one wait lasts
+            waiting = app("listen", wait_seconds=50)
+        field.fill("Go on")
+        page.keyboard.press("Enter")
+        assert heard(waiting)["question"] == "Go on"
+        chat.get_by_role("button", name="Stop", exact=True).click(timeout=5000)
+        page.wait_for_function("() => [...document.querySelectorAll('.ask-said small')].some((one) => one.textContent === 'Stopped')", timeout=5000)
+        assert heard(app("run", request_id="chat-look-2", calls=[{"tool": "look_at_map", "arguments": {}}]))["code"] == "cancelled"
+        last = app("listen", wait_seconds=30)
+        says("Listening")
+        chat.get_by_role("button", name="Disconnect the MCP client").click()
+        assert heard(last)["ended"]
+        says("Not connected")
+    return "asked in Panopta, answered by the app, folded, reloaded, stopped and disconnected"
 
 @check
 def a_connected_app_controls_one_map(base, page, ctx):
@@ -5479,8 +5550,7 @@ map.frame(({ctx, project, touch, spread}) => { for (const row of rows.slice(0, M
         (told,) = do(say("answer", {"text": "It shook in 3 places.", "numbers": [{"value": 3, "from": result, "field": "count"}]}))
         assert told["result"]["step"] == "done"
         page.wait_for_function("() => [...document.querySelectorAll('.connect-steps .is-job')].some((row) => row.textContent.includes('Answered'))", timeout=10000)
-        if not page.locator("#connect").is_visible():
-            page.locator("#connect-button").click()
+        assert page.locator("#ask").is_visible(), "the chat did not open when the app connected"
         page.screenshot(path=str(OUT / "job-steps.jpg"), type="jpeg", quality=80)
         with page.expect_download() as saved:
             page.locator('[data-control="connect.save-job"]').click()
@@ -5731,7 +5801,7 @@ def the_strongest_two_are_marked(base, page, ctx):
     with FixedGlobe(page):
         page.goto(f"{base}/?buildings=0&c=45,150,3,0,0", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
-        page.evaluate("() => window.earth.connect.open()")
+        page.evaluate("() => window.earth.connect.ask.open({ focus: false })")
         still(page)
         was = page.evaluate(STATE)["camera"]
         found, drawn = tell(page, ("query_data", {"layer": "earthquakes", "rank": {"by": "magnitude", "top": 2}}), dots("$1", "Two strongest earthquakes", "#d55e00"))
@@ -5741,7 +5811,7 @@ def the_strongest_two_are_marked(base, page, ctx):
         page.screenshot(path=str(OUT / "marked-top-two.jpg"), type="jpeg", quality=88)
         entries = page.locator(".connect-drawing .connect-link")
         assert entries.all_inner_texts() == ["Kamchatka, Russia", "East of Hokkaido, Japan", "Fly there", "Remove from the map"], entries.all_inner_texts()
-        assert "Two strongest earthquakes, 2" in page.locator("#connect .connect-spoken").inner_text()
+        assert "Two strongest earthquakes, 2" in page.locator(".connect-spoken").inner_text()
         refused, = tell(page, ("move_camera", {"result": found["result"], "item": 1, "asked_with": "mark", "those_words_ask": "to show, mark, draw, find or compare things"}))
         assert "does not ask" in refused["failed"], refused
         assert page.evaluate(STATE)["camera"] == was
@@ -5770,7 +5840,7 @@ def satellites_mean_every_satellite(base, page, ctx):
     from fixed_globe import STATE
     page.goto(f"{base}/?buildings=0", wait_until="domcontentloaded")
     page.locator("#splash").wait_for(state="detached", timeout=40000)
-    page.evaluate("() => window.earth.connect.open()")
+    page.evaluate("() => window.earth.connect.ask.open({ focus: false })")
     still(page)
     was = page.evaluate(STATE)["camera"]
     found, shown = tell(page, ("query_data", {"layer": "all-satellites", "areas": [{"place": "United States"}], "group_by": "source_layer"}),
@@ -6511,7 +6581,7 @@ addresses_land_in_the_middle_of_the_screen glass_workspace corner_mark_curls_whi
 new_sidebar_and_styles sidebar_layer_settings_expand_in_place sidebar_lists_every_layer
 a_connected_apps_actions_leave_the_view what_an_app_adds_comes_off_again an_app_draws_with_its_own_code
 one_event_is_drawn_in_layers_and_opens_cards search_finds_places_and_works_one_switch the_prompt_works_without_mcp_tools
-a_connected_app_controls_one_map a_job_goes_from_the_words_to_a_checked_answer
+the_chat_reaches_the_connected_app a_connected_app_controls_one_map a_job_goes_from_the_words_to_a_checked_answer
 a_full_layer_comes_back_and_interruptions_are_told wrong_requests_are_refused_in_words satellites_mean_every_satellite
 every_visit_starts_with_nothing_on show_on_map_shows_only_what_was_asked sidebar_has_every_control far_side_stays_hidden
 sidebar_row_shortcuts sidebar_group_toggles bubbles_keep_their_size_when_the_globe_turns far_layers_say_where_they_are
