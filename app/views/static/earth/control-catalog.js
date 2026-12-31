@@ -246,6 +246,12 @@ export const CONTROLS = [
     { id: "connect.drawing-go", input: "press", does: "Fly to a thing the MCP client marked", self: true },
     { id: "connect.drawing-fly", input: "press", does: "Fly to one of the MCP client's drawings", self: true },
     { id: "connect.drawing-remove", input: "press", does: "Remove one of the MCP client's drawings", self: true },
+    { id: "connect.chat", input: "press", does: "Show the last conversation with the MCP client", self: true },
+    { id: "ask.text", input: "text", does: "Type a message to the connected MCP client", self: true },
+    { id: "ask.send", input: "press", does: "Send the message to the MCP client", self: true },
+    { id: "ask.stop", input: "press", does: "Stop what the MCP client is doing", self: true },
+    { id: "ask.fold", input: "press", does: "Put the chat into the MCP button", self: true },
+    { id: "ask.steps", input: "press", does: "Show or hide the steps the MCP client took", self: true },
     { id: "connect.clear-pins", input: "press", does: "Remove every pin" },
   ]),
   ...area("app", [
