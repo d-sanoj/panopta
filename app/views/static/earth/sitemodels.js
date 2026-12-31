@@ -1,6 +1,7 @@
-// Fixed and drifting things near the camera as 3D models: wind turbines, power stations, dams, data centres,
-// Deep Space Network dishes, weather buoys, ocean gliders, Argo floats, icebergs, shipwrecks, weather balloons
-// and rockets waiting on their pads. Sizes come from the layer's own data where it has them.
+// Fixed and drifting things near the camera as 3D models: wind turbines, power stations, dams, data centres, dishes,
+// buoys, ocean gliders, icebergs, shipwrecks, weather balloons, gliders, rockets waiting on their pads, and in the
+// street chargers, fuel stations, masts, cameras, bikes and measuring stations. Sizes come from the layer's own data
+// where it has them.
 //
 // Every one is an illustration of its kind, not a survey of that very plant or dam, so where the real buildings
 // are drawn the model gives way to them up close. The turbine and the solar field are built here in code, because
@@ -10,6 +11,8 @@
 import { box, cylinder, modelUrl, shape } from "./boxmodels.js";
 import { Cesium } from "./scene.js";
 import { createModelPool } from "./fleet.js";
+import { steadyLight } from "./modellight.js";
+import { markModel } from "./seamarks.js";
 
 const FILES = new URL("../models/", import.meta.url).href;
 const DAY = 86400e3;
@@ -105,11 +108,49 @@ export function solarParts(side) {
 
 // --- Which model, and how large --------------------------------------------------------------------
 
-const Y_UP = { upAxis: "Y", forwardAxis: "X" }, Z_UP = { upAxis: "Z", forwardAxis: "X" };
+const Y_UP = { upAxis: "Y", forwardAxis: "X" }, NOSE_Z = { upAxis: "Y", forwardAxis: "Z" }, Z_UP = { upAxis: "Z", forwardAxis: "X" };
 const file = (kind, folder = "sites") => ({ kind, url: `${FILES}${folder}/${kind}.glb`, file: `${folder}/${kind}`, axes: Y_UP });
 /** How far away a thing `metres` across is worth its model: far enough to see it arrive, not when it is a speck. */
 const reach = (metres) => between(9000, metres * 75, 45000);
 const small = (kind, more) => ({ ...file(kind), range: 9000, pixels: 56, ...more }); // a few metres: held at a readable size
+// What stands in a street or a field, one beside the other: only from close by, so that far off the icons stay as they are.
+const STREET = 900, FIELD = 2500;
+const street = (kind, more) => ({ ...file(kind), range: STREET, pixels: 34, ...more });
+const field = (kind, more) => ({ ...file(kind), range: FIELD, pixels: 44, ...more });
+/** A bearing from north, in degrees, as the turn of a model whose nose is east at 0. */
+const bearing = (degrees) => (Number.isFinite(degrees) ? ((degrees - 90) * Math.PI) / 180 : 0);
+
+// The kinds of the Open Glider Network, which stand first in a title, before the registration, and the model of each.
+const SOARING = [[/^Glider/, "glider"], [/^Paraglider|^Parachute/, "paraglider"], [/^Hang glider/, "hang-glider"], [/^Tow plane/, "piper-super-cub"],
+  [/^Drop plane/, "cessna-208"], [/^Helicopter/, "generic-helicopter", "helicopters"], [/^Powered aircraft/, "cessna-172"], [/^Jet/, "citationjet-cj4"],
+  [/^Balloon/, "hot-air-balloon"], [/^Airship/, "blimp"], [/^Drone/, "small-drone"]];
+
+// Rockets with a model of their own, by the name of the launch vehicle.
+const ROCKETS = [[/^Falcon Heavy/, "falcon-heavy"], [/^Falcon 9/, "falcon-9"], [/^Starship/, "starship"], [/^Electron|^HASTE/, "electron"], [/^New Glenn/, "new-glenn"],
+  [/^Vulcan/, "vulcan"], [/^SLS\b|^Space Launch System/, "sls"], [/^Ariane 6/, "ariane-6"], [/^Soyuz/, "soyuz"], [/^Long March 5(?!\d)/, "long-march-5"],
+  [/^H3\b/, "h3"], [/^LVM-?3|^Launch Vehicle Mark|^GSLV Mk ?(III|3)/, "lvm3"], [/^PSLV/, "pslv"]];
+
+const CAMERAS = ["alertca-cameras", "alpr", "austin-cameras", "calgary-cameras", "caltrans-cameras", "catalonia-cameras", "delaware-cameras",
+  "drivebc-cameras", "estonia-road-cameras", "finland-cameras", "fl511-cameras", "geonet-volcano-cameras", "hong-kong-cameras", "houston-cameras",
+  "iceland-cameras", "king-county-cameras", "london-cameras", "maryland-cameras", "norway-cameras", "nps-webcams", "nsw-cameras", "nyc-cameras",
+  "nz-cameras", "polar-cameras", "queensland-cameras", "singapore-cameras", "spain-cameras", "texas-cameras", "toronto-cameras", "usgs-cameras",
+  "volcano-cameras", "washington-cameras", "windy-webcams", "world-cameras"];
+const CRATER = 10000; // kg: the falls that left craters are all among the pieces heavier than this
+
+// Layers whose every point is the same thing: what it is, and from how far it is worth its model.
+const PLAIN = new Map([
+  ...CAMERAS.map((id) => [id, (p) => street("camera-pole", { heading: bearing(number(p["Heading (°)"] ?? p.Direction)) })]),
+  ["ev-chargers", () => street("ev-charger")], ["france-fuel", () => street("fuel-station")], ["bikeshare", () => street("shared-bike")],
+  ["scooters", (p) => street(/bicycle|bike/i.test(p.Type ?? "") ? "shared-bike" : "shared-scooter")],
+  ["cell-towers", () => field("cell-tower")], ["satnogs", () => field("ground-station-dish")], ["sky-cameras", () => field("observatory-dome")],
+  ...["weather-stations", "climate-stations", "metar"].map((id) => [id, () => field("weather-station")]),
+  ...["air-quality", "air-sensors", "purpleair"].map((id) => [id, () => street("air-quality-sensor")]),
+  ["earthscope-seismic-stations", () => field("seismic-station")],
+  ...["tides", "global-tide-gauges"].map((id) => [id, () => field("tide-gauge")]),
+  ...["river-gauges", "german-rivers", "canada-river-gauges", "river-forecasts"].map((id) => [id, () => field("river-gauge")]),
+  ["ports", () => ({ ...file("port-crane"), range: 9000 })],
+  ["gdp-ocean-drifters", () => small("ocean-drifter-buoy", { afloat: true })], ["whale-buoys", (p) => small(/^glider$/i.test(p.Platform ?? "") ? "sea-glider" : "whale-listening-buoy", { afloat: true })],
+]);
 
 function turbine(hub, rotor) {
   return { kind: "wind-turbine", url: () => modelUrl("wind-turbine", turbineParts, TURBINE_NODES), axes: Z_UP, hub, rotor, range: 14000, heading: Math.PI };
@@ -130,15 +171,18 @@ function plant(p, lat) {
     // Panels look to the equator.
     return { kind: `solar-${field}`, url: () => modelUrl(`solar-${field}`, () => solarParts(FIELDS[field])), axes: Z_UP, range: reach(FIELDS[field]), heading: lat < 0 ? Math.PI : 0 };
   }
-  return null; // storage, waves and "other" keep their icon: no honest picture of them
+  if (/^Storage$/.test(fuel)) return { ...file("battery-storage"), scale: between(1, Math.cbrt(size / 10), 3), range: FIELD, pixels: 34 };
+  return null; // waves and "other" keep their icon: no honest picture of them
 }
 
 /**
  * The model of one thing on a layer, or null when it keeps its icon: { kind, url, axes, range (m from the camera),
- * scale or stretch [x, y, z], heading and roll (radians), lift (m), afloat, flies, pixels (least size on screen), real (that very type of thing), yields (m across,
+ * scale or stretch [x, y, z], heading and roll (radians), lift (m), afloat, inland (may float above sea level), flies, pixels (least size on screen), real (that very type of thing), yields (m across,
  * when real buildings may stand there), hub and rotor (m) }. `now` is the time in ms.
  */
 export function siteModel(layerId, p = {}, lat = 0, now = Date.now()) {
+  const plain = PLAIN.get(layerId);
+  if (plain) return plain(p);
   switch (layerId) {
     case "wind-turbines": {
       const hub = number(p["Hub height (m)"]), rotor = number(p["Rotor diameter (m)"]);
@@ -153,6 +197,11 @@ export function siteModel(layerId, p = {}, lat = 0, now = Date.now()) {
     case "datacenters": return { ...file("datacenter"), scale: 0.45, range: 9000, yields: 117 };
     case "deep-space-network": return { ...file("dsn-70m", "space"), range: 30000, real: true };
     case "buoys": return small("weather-buoy", { afloat: true });
+    // A harbour is full of them, on lakes and rivers high above the sea as well.
+    case "navigation-marks": {
+      const kind = markModel(p._mark);
+      return kind && { ...file(kind, "fleet/buoys"), axes: NOSE_Z, afloat: true, inland: true, range: FIELD, pixels: 40 };
+    }
     case "ocean-gliders": return small("sea-glider", { afloat: true });
     case "argo-floats": return small("argo-float", { afloat: true });
     case "icebergs": {
@@ -162,16 +211,26 @@ export function siteModel(layerId, p = {}, lat = 0, now = Date.now()) {
     }
     // Listing and half under, as a wreck shows on the surface of the map; the depth is in its card.
     case "shipwrecks": case "wikidata-wrecks": return { ...file("shipwreck"), afloat: true, range: 9000, pixels: 40, lift: -11, roll: 0.24 };
+    case "osm-power-network": return /substation/i.test(p.title ?? "") ? field("substation") : null;
+    case "meteorites": return number(p["Mass (kg)"]) >= CRATER ? { ...file("meteorite-crater"), range: FIELD, pixels: 44 } : null;
+    case "close-approaches": return file("asteroid"); // for its card: on the map its path is drawn
+    case "gliders": {
+      const [, kind, folder = "aircraft"] = SOARING.find(([pattern]) => pattern.test(p.title ?? "")) ?? [];
+      return kind ? { ...file(kind, `fleet/${folder}`), axes: NOSE_Z, range: 20000, pixels: 56, flies: true, heading: bearing(number(p["Track (°)"])) } : null;
+    }
     case "sondes": return small("weather-balloon", { range: 20000, pixels: 64, lift: 12, flies: true });
     case "launches": {
       const wait = Date.parse(p["Launch time (UTC)"]) - now;
-      return wait > -3600e3 && wait < LAUNCH_DAYS * DAY && !/success|failure/i.test(p.Status ?? "") ? { ...file("launch-rocket"), range: 20000, pixels: 48 } : null;
+      if (!(wait > -3600e3 && wait < LAUNCH_DAYS * DAY) || /success|failure/i.test(p.Status ?? "")) return null;
+      const own = ROCKETS.find(([pattern]) => pattern.test(p.Rocket ?? ""))?.[1];
+      return { ...(own ? { ...file(own, "sites/rockets"), real: true } : file("launch-rocket")), range: 20000, pixels: 48 };
     }
     default: return null;
   }
 }
 
-export const SITE_LAYERS = new Set(["wind-turbines", "power-plants", "dams", "datacenters", "deep-space-network", "buoys", "ocean-gliders",
+/** The layers whose points stand on the map as models. */
+export const SITE_LAYERS = new Set([...PLAIN.keys(), "osm-power-network", "meteorites", "gliders", "wind-turbines", "power-plants", "dams", "datacenters", "deep-space-network", "buoys", "navigation-marks", "ocean-gliders",
   "argo-floats", "icebergs", "shipwrecks", "wikidata-wrecks", "sondes", "launches"]);
 
 /** What Cesium needs to load a model of `spec`. */
@@ -209,16 +268,18 @@ export function createSiteModels(earth, layers, { realBuildings = () => false } 
     name: "site", layerIds: SITE_LAYERS, range: 160000, max: earth.budget?.siteModels ?? 24, maxHeight: 200000,
     // Where a layer shows averages, a lone point is a disc of its own.
     collections: (st) => [layers.iconsOf(st.layer.id), st.agg?.current],
+    // Thousands of street things lie within the far range: skip them before anything is worked out about them.
+    within: (id) => PLAIN.get(id)?.({}).range ?? Infinity,
     // Launches from one pad share its rocket.
     keyOf: (p, feature, id) => `${id === "launches" ? "" : p.title}@${feature.geometry.coordinates.slice(0, 2)}`,
     resolve(p, key, feature, id) {
       const spec = siteModel(id, p, feature.geometry.coordinates[1]);
-      return spec && { fleet: null, kind: spec.kind, spec, range: spec.range, url: spec.url, load: () => loading(spec) };
+      return spec && { fleet: null, kind: spec.kind, spec, range: spec.range, url: spec.url, load: () => ({ ...loading(spec), ...(spec.flies ? steadyLight() : {}) }) };
     },
     place(p, lon, lat, { spec, billboard }) {
       let base = scene.globe.getHeight(Cesium.Cartographic.fromDegrees(lon, lat));
       // The sea lies within about 110 m of the ellipsoid; deeper than that is rough terrain still loading.
-      if (!Number.isFinite(base) || (spec.afloat && Math.abs(base) > 110)) base = 0;
+      if (!Number.isFinite(base) || (spec.afloat && (base < -110 || (base > 110 && !spec.inland)))) base = 0;
       // A balloon is drawn at its altitude when the layer puts its mark there.
       if (spec.flies) base = Math.max(base, Cesium.Cartographic.fromCartesian(billboard.position)?.height ?? base);
       return { height: base + (spec.lift ?? 0), heading: spec.heading ?? 0, roll: spec.roll ?? 0, scale: spec.scale ?? 1, stretch: spec.stretch };
