@@ -48,11 +48,6 @@ def read_json(name):
     return json.loads(chosen.read_text(encoding="utf-8"))
 
 
-def read_lines(name):
-    with path(name).open(encoding="utf-8") as handle:
-        return [json.loads(line) for line in handle if line.strip()]
-
-
 def follows(*names):
     """Cache a function's result until one of these data files is replaced (a refresh lands)."""
     def decorate(function):
