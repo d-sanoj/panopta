@@ -12,7 +12,7 @@ import os
 import zipfile
 from asyncio import gather
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 
 import h3
@@ -362,50 +362,35 @@ async def cyclone_forecasts(client, *_):
 
 # Infrastructure ---------------------------------------------------------------------------------
 
-def bundled_lines(name):
-    return datastore.read_lines(f"infrastructure/{name}")
+def packed_rows(name):
+    """Rows of a bundled list (its column names once, then short rows whose empty tail is left out) as dicts."""
+    table = datastore.read_json(name)
+    empty = [""] * len(table["columns"])
+    for row in table["rows"]:
+        yield {key: None if value == "" else value for key, value in zip(table["columns"], row + empty[len(row):], strict=True)}
 
 
-def centroid(geometry):
-    coords = []
-
-    def walk(value):
-        if isinstance(value, list) and value and isinstance(value[0], (int, float)):
-            coords.append(value)
-        elif isinstance(value, list):
-            for item in value:
-                walk(item)
-
-    walk(geometry.get("coordinates"))
-    if not coords:
-        return None, None
-    return sum(c[0] for c in coords) / len(coords), sum(c[1] for c in coords) / len(coords)
+def reference(ref):
+    """The page about a listed thing: "way/12" on OpenStreetMap, "wikidata/12" on Wikidata."""
+    site, number = ref.split("/")
+    return f"https://www.wikidata.org/wiki/Q{number}" if site == "wikidata" else f"https://www.openstreetmap.org/{ref}"
 
 
-def infrastructure_points(file_name, kind):
-    features = []
-    for row in bundled_lines(file_name):
-        tags = (row.get("properties") or {}).get("tags") or {}
-        lon, lat = centroid(row.get("geometry") or {})
-        osm_id = row.get("id")
-        url = None
-        if isinstance(osm_id, int):
-            # Refreshed rows name their kind; the first snapshot only signed relations negative.
-            kind = (row.get("properties") or {}).get("osm_type") or ("way" if osm_id > 0 else "relation")
-            url = f"https://www.openstreetmap.org/{kind}/{abs(osm_id)}"
-        features.append(point(lon, lat, tags.get("name") or tags.get("operator") or kind, kind, url=url,
-                              **{"Operator": tags.get("operator"), "Owner": tags.get("owner"), "Website": safe_link(tags.get("website")),
-                                 "Capacity": tags.get("capacity") or tags.get("telecom:capacity"), "Height (m)": tags.get("height"),
-                                 "Waterway": tags.get("waterway"), "Start date": tags.get("start_date")}))
-    return collect(features)
+def infrastructure_points(name, kind, capacity):
+    return collect([
+        point(row["lon"], row["lat"], row["name"] or row["operator"] or kind, kind, url=reference(row["ref"]),
+              **{"Operator": row["operator"], "Owner": row["owner"], "Website": safe_link(row["website"]), "Capacity": row[capacity],
+                 "Height (m)": row.get("height"), "Start date": row["start"]})
+        for row in packed_rows(name)])
 
 
 async def datacenters(_client, *_):
-    return infrastructure_points("datacenters.geojsonl", "Datacenter"), "OpenStreetMap datacenters (bundled snapshot, ODbL)."
+    return infrastructure_points("infrastructure/datacenters.json", "Datacenter", "power"), "OpenStreetMap datacenters (bundled snapshot, ODbL)."
 
 
 async def dams(_client, *_):
-    return infrastructure_points("dams.geojsonl", "Dam"), "OpenStreetMap dams via Open Infrastructure Map (bundled snapshot, ODbL)."
+    return infrastructure_points("infrastructure/dams.json", "Dam", "output"), (
+        "Dams that make power, stand 15 m or taller, or have a Wikipedia article: OpenStreetMap (ODbL) and Wikidata (bundled snapshot).")
 
 
 async def submarine_cables(client, *_):
@@ -540,22 +525,19 @@ async def osm_places(client, kind, lat, lon):
 
 # Camera packs (bundled catalogs with published poses) ------------------------------------------
 
-def camera_pack(file_name):
-    rows = datastore.read_json(f"camera-packs/{file_name}")
-    features = []
-    for row in rows:
-        image = row.get("snapshotUrl") or (row.get("url") if row.get("feedType") == "image" else None)
-        stream = row.get("url") if row.get("feedType") == "hls" else None
-        features.append(point(row.get("lon"), row.get("lat"), row.get("name"), f"{row.get('provider')} · {row.get('city')}",
-                              photo=image, **{"Live HLS": safe_link(stream), "Heading (°)": finite(row.get("headingDeg")),
-                                              "Field of view (°)": finite(row.get("fovDeg")), "Range (m)": finite(row.get("rangeM")),
-                                              "Pose": row.get("headingConfidence") and f"estimated ({row.get('headingConfidence')} confidence)",
-                                              "License": row.get("license")}))
-    return collect(features)
+TRIPCHECK_IMAGES = "https://www.tripcheck.com/roadcams/cams/"
 
 
 async def world_cameras(_client, *_):
-    return camera_pack("world-image-cameras.json"), "ODOT TripCheck (Oregon) and MLIT river cameras (Japan)."
+    features = []
+    for row in packed_rows("cameras/oregon-tokyo.json"):
+        if row["source"] == "oregon":
+            features.append(point(row["lon"], row["lat"], row["name"], "TripCheck (ODOT) · Oregon", photo=TRIPCHECK_IMAGES + quote(row["media"]),
+                                  **{"License": "Oregon DOT TripCheck public CCTV inventory"}))
+        else:
+            features.append(point(row["lon"], row["lat"], row["name"], "River camera · Tokyo", url=f"https://www.youtube.com/watch?v={row['media']}",
+                                  **{"YouTube": row["media"], "License": "Tokyo Metropolitan Government open data, CC BY 4.0"}))
+    return collect(features), "ODOT TripCheck road cameras (Oregon) and live river cameras of the Tokyo Metropolitan Government."
 
 
 async def austin_cameras(client, *_):

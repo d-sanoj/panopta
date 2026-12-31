@@ -198,16 +198,20 @@ async def test_cyclone_forecasts(feed):
     assert features == [] and "No active" in note
 
 
-def test_centroid():
-    assert world.centroid({"coordinates": [[[0, 0], [2, 0], [2, 2], [0, 2]]]}) == (1, 1)
-    assert world.centroid({"coordinates": []}) == (None, None)
-
-
 async def test_bundled_infrastructure_and_camera_packs():
     for loader in (world.datacenters, world.dams, world.world_cameras):
         features, note = await loader(None)
-        valid(features, 5)
+        valid(features, 1000)
         assert note
+    centers, _ = await world.datacenters(None)
+    assert {f.properties["subtitle"] for f in centers} == {"Datacenter"}
+    assert all("" not in f.properties.values() for f in centers)
+    dams = {f.properties["url"].rsplit("/", 1)[1]: f.properties for f in (await world.dams(None))[0]}
+    assert dams["49938932"]["title"] == "Hoover Dam" and dams["49938932"]["Height (m)"] > 200
+    assert dams["Q474551"]["Capacity"] == "6,400 MW"  # from Wikidata, where OpenStreetMap marks no dam
+    cameras, _ = await world.world_cameras(None)
+    assert any(f.properties.get("photo", "").startswith("https://www.tripcheck.com/") for f in cameras)
+    assert any(len(f.properties.get("YouTube", "")) == 11 for f in cameras)
 
 
 async def test_submarine_cables(feed):

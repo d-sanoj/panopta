@@ -264,7 +264,7 @@ def status():
 
 def _load_builders():
     # Importing the builder modules registers them; kept here so the server's import of this package stays light.
-    from app.services.refresh import catalogs, maps, places  # noqa: F401
+    from app.services.refresh import catalogs, maps, places, transit  # noqa: F401
 
 
 @contextlib.contextmanager
