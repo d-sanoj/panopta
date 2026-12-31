@@ -26,7 +26,7 @@ Panopta has no AI of its own. An app you already use connects, reads the data an
 | **The app draws** | It writes its own code for every answer, in a closed sandbox, from 36 building blocks or from nothing |
 | **Steps with checks** | Question, plan, queries, design, drawing, review, answer. Panopta checks each step before the next one opens |
 | **A team of specialists** | One helper for each kind of data, all at the same time, on a model the app chooses |
-| **Every control** | 179 buttons, switches and settings of the map by name ([list](docs/CONTROLS.md)); eight stay yours: files, keys, consent |
+| **Every control** | 178 buttons, switches and settings of the map by name ([list](docs/CONTROLS.md)); eight stay yours: files, keys, consent |
 | **Follow-ups** | “Make it blue”, “only the large ones”: an answer can be read, changed and taken over |
 | **Click for details** | Everything drawn opens the same card as in a normal layer |
 | **Live drawings** | A drawing can follow moving things and keep itself current |

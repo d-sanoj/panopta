@@ -7,7 +7,7 @@
 <p align="center"><b>The whole world, live, on one globe. Ask your AI app a question and watch the answer appear on it.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/layers-396-F2C14D?style=flat-square&labelColor=111111" alt="396 layers">
+  <img src="https://img.shields.io/badge/layers-386-F2C14D?style=flat-square&labelColor=111111" alt="386 layers">
   <img src="https://img.shields.io/badge/API%20keys%20needed-none-F2C14D?style=flat-square&labelColor=111111" alt="No API keys needed">
   <img src="https://img.shields.io/badge/MCP-61%20tools-F2C14D?style=flat-square&labelColor=111111&logo=modelcontextprotocol&logoColor=white" alt="61 MCP tools">
   <img src="https://img.shields.io/badge/Python-3.13-F2C14D?style=flat-square&labelColor=111111&logo=python&logoColor=white" alt="Python 3.13">
@@ -37,7 +37,7 @@ Turn layers on by hand, or connect an AI app through [MCP](https://modelcontextp
 
 | At a glance | |
 |---|---|
-| **396 layers** | From [public sources](DATA_SOURCES.md) in 13 groups, each with its provider and terms |
+| **386 layers** | From [public sources](DATA_SOURCES.md) in 13 groups, each with its provider and terms |
 | **No key, no account** | Everything here works without one; [optional keys](API_KEYS.md) add a few extras |
 | **Any MCP client** | 61 tools to search, compare, draw and work every switch of the map |
 | **Runs at home** | No tracking, no built-in AI, nothing sent to an AI service by Panopta |
@@ -240,7 +240,7 @@ The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
     <td width="50%" valign="top">
       <p align="center"><b>Find and switch on any layer</b></p>
       <img src="assets/readme/layers.webp" alt="Searching for earthquakes in the layer panel and switching them on" width="100%">
-      <p align="center"><sub>Search 396 layers by name or topic</sub></p>
+      <p align="center"><sub>Search every layer by name or topic</sub></p>
     </td>
   </tr>
 </table>

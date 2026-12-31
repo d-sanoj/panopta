@@ -18,6 +18,7 @@ at the top right) says the same: the tables below are its text.
 
 “Renewed” is how often the server may ask again while a layer is on. “Keyless” means that no account is needed; the provider's own terms
 still apply. The same list comes from `GET /api/v1/layers`, and [SOURCE-HEALTH.md](docs/SOURCE-HEALTH.md) says which sources answered last time.
+The app also lists nine sources that only lead to their provider, since they need a permission or a connection that is not built: they are not counted here.
 
 <!-- layers: written by scripts/data_sources.py -->
 
