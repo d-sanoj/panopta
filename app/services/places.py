@@ -337,7 +337,7 @@ def place_matches(query, needle):
         else:
             continue
         title = f"{name} ({iata or ident})"
-        matches.append((rank, 100 if size == "large_airport" else 20, lat, lon, title, f"Airport · {city}, {country}", "airport", 13, country))
+        matches.append((rank, 100 if size == "large" else 20, lat, lon, title, f"Airport · {city}, {country}", "airport", 13, country))
     for folded, row in cities():
         if folded == needle:
             rank = 1

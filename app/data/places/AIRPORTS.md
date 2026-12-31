@@ -1,20 +1,20 @@
 # OurAirports
 
-`airports.json` holds the airports Context's airport cards and "near …" links
-use: large and medium airports, and small ones with an IATA code and scheduled
-service. Closed airports and OurAirports' duplicate, misplaced and closed
-placeholder rows (and large airports with no IATA code and no open runway)
-are left out. Each row is `[ident, iata, name, lat, lon, size, city, country,
-elevationFt, runways, icao?]`. The optional final column holds a distinct ICAO
-code. The runway count excludes helipads and counts repeated runway-end pairs
-once. `meta` names the source, licence, build time and count.
+`airports.json` holds the airports a person would name: large and medium ones, and small ones that have an IATA code
+and scheduled service. `app/services/places.py` reads it for the search, the nearest airport and "near …" links; the
+app never calls OurAirports for these.
 
-- Source: OurAirports, https://ourairports.com/data/ (the CSV mirror at
-  https://davidmegginson.github.io/ourairports-data/: `airports.csv`,
-  `runways.csv`).
-- Licence: public domain.
-- Refresh: the app rebuilds its own copy every 14 days into `.cache/data/places/`
-  (`app/services/refresh/places.py`); `uv run python -m app.services.refresh airports --bundle` writes this file
-  instead. It fails, keeping the current copy, if well-known airports are missing or the list shrinks by more than
-  15%. The raw CSV files are not kept.
-- The app reads this file only; it never calls OurAirports.
+Each row is `[ident, iata, name, lat, lon, size, city, country, elevationFt, runways, icao?]`, large ones first. The
+last column is there only when the ICAO code differs from the ident. `runways` counts the open ones: no helipads, and
+"9/27" and "27/09" are one. `meta` names the source, the licence, the build time and the count.
+
+**Left out:** closed airports and those whose listed runways are all closed; entries whose name says that they are a
+duplicate, misplaced or closed, or still under construction without a flight; large airports without any code;
+Santa's at the North Pole.
+Remarks such as "[IN-ACTIVE]" are taken off the name.
+
+- Source: OurAirports, https://ourairports.com/data/ (`airports.csv` and `runways.csv` from its mirror
+  https://davidmegginson.github.io/ourairports-data/). Licence: public domain.
+- Refresh: every 14 days into `.cache/data/places/` (`app/services/refresh/places.py`), or into this file with
+  `uv run python -m app.services.refresh airports --bundle`. It fails and keeps the current list when well-known
+  airports are missing or the list shrinks by more than 15%.
