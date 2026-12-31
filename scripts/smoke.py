@@ -1650,14 +1650,16 @@ def fleet_models(base, page, ctx):
       const fs = await import('/static/earth/fleetset.js');
       if (!await fs.loadFleetSet()) return null;
       const a320 = fs.aircraftSpec('A320'), r = (s) => s?.model;
-      const glb = await fetch(a320.url).then((x) => x.ok && x.headers.get('content-length'));
+      // The file itself is looked at: an answer that is sent compressed names no length.
+      const file = await fetch(a320.url).then((x) => x.ok ? x.arrayBuffer() : new ArrayBuffer(0));
+      const glb = new TextDecoder().decode(file.slice(0, 4)) === 'glTF' ? file.byteLength : 0;
       return { a320: r(a320), a320len: a320.length, glb, wide: r(fs.aircraftSpec('', 'A5')), heli: r(fs.aircraftSpec('R44')),
                fire: r(fs.aircraftSpec('ZVEH', '', 'FIRE12')), tanker: r(fs.vesselSpec('Tanker', 250)),
                buoy: r(fs.vesselSpec('Cardinal Mark N')), unknown: r(fs.vesselSpec(undefined, 600)),
                bus: r(fs.transitSpec({ mode: 'bus' })), tram: r(fs.transitSpec({ routeType: 0 })) };
     }""")
     assert picks, "fleet tables did not load"
-    assert picks["a320"] == "a320" and abs(picks["a320len"] - 37.57) < 0.1 and int(picks["glb"] or 0) > 1000, picks
+    assert picks["a320"] == "a320" and abs(picks["a320len"] - 37.57) < 0.1 and picks["glb"] > 1000, picks
     assert picks["wide"] == "777" and picks["heli"] == "robinson-r44" and picks["fire"] == "fire-truck", picks
     assert picks["tanker"] == "tanker" and picks["buoy"] == "cardinal-north" and picks["unknown"] == "generic-vessel", picks
     assert picks["bus"] == "city-bus" and picks["tram"] == "tram", picks
