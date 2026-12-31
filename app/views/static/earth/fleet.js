@@ -7,6 +7,7 @@ import { Cesium } from "./scene.js";
 import { SHIP_LENGTH, modelUrl, shipKind } from "./models.js";
 import { VESSEL_LAYERS } from "./bridge.js";
 import { loadFleetSet, transitSpec, vesselSpec } from "./fleetset.js";
+import { steadyLight } from "./modellight.js";
 
 const TRANSIT_LAYERS = new Set(["transit", "rail"]);
 
@@ -21,11 +22,12 @@ function headingOf(p) {
 /**
  * Keeps up to `max` models near the camera in place of their icons. For each point `resolve(properties, key, feature,
  * layerId)` says which model ({ kind, url }, and if wanted its own `range`, `spec` and `load` options; null keeps the
- * icon) and `place` where it stands. `collections(st)` gives a layer's icons; `near(slot)` the distance in metres
+ * icon) and `place` where it stands. `collections(st)` gives a layer's icons; `within(layerId)` how near its
+ * points must be to be looked at, where that is less than `range`; `near(slot)` the distance in metres
  * within which the model steps aside again; `settled(slots)` runs after each look round.
  */
 export function createModelPool(earth, layers, { name, layerIds, range, max, maxHeight, keyOf, resolve, place,
-  collections = (st) => [st.billboards], near: nearest = () => 0, settled = () => {} }) {
+  collections = (st) => [st.billboards], within = () => range, near: nearest = () => 0, settled = () => {} }) {
   const { viewer, scene } = earth;
   const slots = []; // { model, kind, fleet, key, billboard }
   let last = 0;
@@ -74,12 +76,13 @@ export function createModelPool(earth, layers, { name, layerIds, range, max, max
       if (earth.cameraHeight() < maxHeight) {
         for (const st of layers.active()) {
           if (!layerIds.has(st.layer.id)) continue;
+          const reach = Math.min(range, within(st.layer.id));
           for (const icons of collections(st)) for (let i = 0; i < (icons?.length ?? 0); i++) {
             const billboard = icons.get(i);
             const feature = billboard.id?.feature;
             if (!feature || feature.geometry?.type !== "Point") continue;
             const d = Cesium.Cartesian3.distance(camera, billboard.position);
-            if (d >= range) continue;
+            if (d >= reach) continue;
             const key = `${st.layer.id}:${keyOf(feature.properties ?? {}, feature, st.layer.id)}`;
             const is = resolve(feature.properties ?? {}, key, feature, st.layer.id);
             if (is && d < (is.range ?? range)) near.push({ d, billboard, feature, key, is });
@@ -104,7 +107,7 @@ export function createModelPool(earth, layers, { name, layerIds, range, max, max
             if (slots.length >= max && !spare) continue;
             if (spare) { scene.primitives.remove(spare.model); slots.splice(slots.indexOf(spare), 1); }
             try {
-              const model = await Cesium.Model.fromGltfAsync({ minimumPixelSize: 20, maximumScale: 400, ...(is.load?.() ?? { url }), show: false });
+              const model = await Cesium.Model.fromGltfAsync({ minimumPixelSize: 20, maximumScale: 400, ...(is.load?.() ?? { url, ...steadyLight() }), show: false });
               slot = { model: scene.primitives.add(model), kind, fleet, key: null, billboard: null };
               slots.push(slot);
             } catch (error) {
@@ -174,7 +177,7 @@ export function createShipFleet(earth, layers) {
       const length = Number(p["Length (m)"]);
       const scale = slot.fleet ? slot.fleet.scale
         : Number.isFinite(length) && length > 3 ? Math.min(2.2, Math.max(0.25, length / SHIP_LENGTH[slot.kind])) : 1;
-      // Buoys have no heading; hulls turn to theirs (fleet models face the other way to ours).
+      // Buoys have no heading; hulls turn to theirs.
       const course = headingOf(p) ?? 0;
       const heading = slot.fleet?.category === "buoys" ? 0 : Cesium.Math.toRadians(course) + (slot.fleet?.headingOffset ?? 0);
       // Terrain puts the sea at the geoid, which can be tens of metres off the ellipsoid: float on it.
