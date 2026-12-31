@@ -1,152 +1,144 @@
-// Tactical display: camera telemetry along the top, feature brackets over what the camera sees, and a
-// frame-rate readout in the status bar (the ` key).
-//
-// Brackets follow a budget rather than a fixed count. The density setting (five stops, 25% by default)
-// and the camera height pick how many labelled brackets and how many plain boxes to draw, scaled to the
-// screen size. The budget is shared between the layers on screen by a weight that changes with height
-// (satellites matter from orbit, transit and cameras close up), and any share a layer cannot use flows to
-// the others. Brackets fade away from the middle of the screen (the "keyhole"), aircraft less so.
-// The budgets, weights and keyhole are adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md).
+// Tactical display: brackets with names on what is in view, and a line of camera telemetry. The screen has room for only
+// so many names, so this decides how many there are from this height, how they are shared between the kinds of things in
+// view, and how visible each one is. All of that is pure and stands first; createTacticalDisplay draws it.
 
-import { Cesium } from "./scene.js";
 import { AIR_LAYERS } from "./air.js";
+import { VESSEL_LAYERS } from "./bridge.js";
+import { Cesium } from "./scene.js";
 import { BAND_NAMES, bandFor } from "./smart.js";
 
 const STORE = "panopta.display.tactical";
 const VERSION = 2;
+const MAX_CANDIDATES = 4000; // things looked at for one drawing: it is redone six times a second while the view moves
+
 export const DENSITY_STOPS = [0, 25, 50, 75, 100];
 export const DENSITY_NAMES = ["Minimal", "Sparse", "Balanced", "Dense", "All"];
-const MAX_CANDIDATES = 4000;
+const USUAL_DENSITY = 25;
 
-// Labelled brackets per view band (district first) and density stop, for a 1440×1000 screen.
-const LABELS = [
-  [9, 25, 48, 74, 140], [8, 22, 42, 66, 112], [7, 20, 38, 60, 84], [7, 19, 36, 56, 78],
-  [6, 17, 34, 52, 74], [5, 13, 26, 38, 68], [4, 11, 22, 30, 64],
-];
-// All brackets, labelled or not.
-const BOXES = [
-  [9, 70, 160, 260, 420], [8, 66, 150, 245, 330], [7, 62, 140, 230, 240], [7, 60, 135, 215, 215],
-  [6, 56, 125, 195, 200], [5, 40, 88, 140, 168], [4, 22, 50, 84, 160],
-];
-// Heights (m) the tables above are anchored at, district to globe, on a log scale.
-const ANCHORS = [3_000, 20_000, 75_000, 350_000, 1_400_000, 4_500_000, 12_000_000].map(Math.log10);
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const smoothstep = (from, to, value) => { const t = clamp((value - from) / (to - from), 0, 1); return t * t * (3 - 2 * t); };
 
-// How much each kind of layer deserves at each anchor height (district first).
-const WEIGHTS = {
-  air: [1.0, 1.0, 1.2, 1.4, 1.35, 0.78, 0.7],
-  military: [1.4, 1.4, 1.5, 1.6, 1.55, 1.2, 0.9],
-  ships: [0.8, 0.9, 1.1, 1.3, 1.2, 0.8, 0.6],
-  fires: [0.5, 0.7, 1.0, 1.3, 1.45, 1.4, 1.1],
-  earthquakes: [0.3, 0.4, 0.7, 1.1, 1.4, 1.6, 1.7],
-  launches: [1.2, 1.2, 1.3, 1.4, 1.5, 1.6, 1.6],
-  satellites: [0.1, 0.1, 0.2, 0.4, 1.0, 1.87, 1.9],
-  transit: [1.5, 1.3, 0.8, 0.25, 0.05, 0.05, 0.05],
-  rail: [1.2, 1.3, 1.3, 1.0, 0.5, 0.15, 0.05],
-  cameras: [1.5, 1.1, 0.5, 0.15, 0.05, 0.05, 0.05],
-  bikeshare: [1.2, 0.7, 0.2, 0.05, 0.05, 0.05, 0.05],
-  alpr: [1.4, 1.1, 0.5, 0.15, 0.05, 0.05, 0.05],
-  roads: [1.6, 0.9, 0.3, 0.1, 0.05, 0.05, 0.05],
-};
+/** The density stop nearest to a value; the usual one when it is not a number. */
+export function canonicalDensity(value) {
+  const number = value === null || value === "" ? NaN : Number(value);
+  if (!Number.isFinite(number)) return USUAL_DENSITY;
+  return DENSITY_STOPS.reduce((best, stop) => (Math.abs(stop - number) < Math.abs(best - number) ? stop : best));
+}
 
+// --- How many --------------------------------------------------------------------------------------
+
+// At "All" on a 1440 x 1000 window near the ground: names (some 100 x 26 px with their bracket) may cover a quarter of the
+// screen, and there is one bracket for every 60 x 60 px. From orbit things crowd together on the Earth's disc, a part of it.
+const SCREEN = 1440 * 1000;
+const MOST = { labels: [140, 64], boxes: [420, 160] }; // [near the ground, from orbit]
+const LEAST = { labels: 0.04, boxes: 0.02 }; // the share that "Minimal" keeps
+const CURVE = 1.4; // above 1, so that the first stops stay calm and most of the growth is at the end
+const GROUND = 3.3, ORBIT = 7; // log10 of 2 km and of 10,000 km
+
+/** How many labelled brackets and how many brackets in all to draw from a camera height (m) at a density (0 to 100). */
+export function budgetsFor(height, density, width = 1440, screenHeight = 1000) {
+  const far = Number.isFinite(height) ? smoothstep(GROUND, ORBIT, Math.log10(Math.max(1, height))) : 0;
+  const room = clamp((width * screenHeight) / SCREEN || 1, 0.35, 2);
+  const grown = (Number.isFinite(density) ? clamp(density, 0, 100) / 100 : USUAL_DENSITY / 100) ** CURVE;
+  // Between the two ends the number falls by an equal share, not an equal count, for each step outwards.
+  const count = ([near, orbit], least) => near * (orbit / near) ** far * room * (least + (1 - least) * grown);
+  const labels = Math.max(1, Math.round(count(MOST.labels, LEAST.labels)));
+  return { labels, boxes: Math.max(labels, Math.round(count(MOST.boxes, LEAST.boxes))) };
+}
+
+// --- What matters ----------------------------------------------------------------------------------
+
+const KIND_OF_ID = new Map(Object.entries({
+  fires: ["active-fires", "canada-active-fires", "nsw-fires", "fire-perimeters"],
+  earthquakes: ["earthquakes", "emsc-quakes", "japan-quakes", "nz-quakes"],
+  satellites: ["satellites", "iss"], launches: ["launches"], transit: ["transit"], rail: ["rail"], bikeshare: ["bikeshare", "scooters"], alpr: ["alpr"],
+  roads: ["finland-traffic", "london-roadworks", "autobahn", "california-traffic", "ndw-speeds"],
+}).flatMap(([kind, ids]) => ids.map((id) => [id, kind])));
+
+/** The kind of thing a layer shows, or null for one without a rule of its own. */
 export function kindOf(layer) {
-  const id = layer.id;
+  const id = layer?.id ?? "";
   if (id === "military-flights") return "military";
   if (AIR_LAYERS.has(id)) return "air";
-  if (id === "satellites" || id === "iss" || id.startsWith("sat-")) return "satellites";
-  if (["baltic-ais", "norway-ships", "wa-ferries"].includes(id)) return "ships";
-  if (id === "active-fires") return "fires";
-  if (id === "earthquakes" || id === "emsc-quakes") return "earthquakes";
-  if (id === "launches") return "launches";
-  if (id === "transit") return "transit";
-  if (id === "rail") return "rail";
-  if (id === "bikeshare" || id === "scooters") return "bikeshare";
-  if (id === "alpr") return "alpr";
-  if (["finland-traffic", "california-traffic", "london-roadworks", "autobahn"].includes(id)) return "roads";
-  if (layer.category === "Cameras") return "cameras";
-  return null;
+  if (VESSEL_LAYERS.has(id)) return "ships";
+  if (id.startsWith("sat-")) return "satellites";
+  return KIND_OF_ID.get(id) ?? (layer?.category === "Cameras" ? "cameras" : null);
 }
 
-// Interpolate a district→globe table row at a height, on a log scale.
-function along(values, height) {
-  const h = Math.log10(Math.max(1, Number.isFinite(height) ? height : 12_000_000));
-  const last = ANCHORS.length - 1;
-  if (h <= ANCHORS[0]) return values[0];
-  if (h >= ANCHORS[last]) return values[last];
-  for (let i = 0; i < last; i++) {
-    if (h <= ANCHORS[i + 1]) {
-      const t = (h - ANCHORS[i]) / (ANCHORS[i + 1] - ANCHORS[i]);
-      return values[i] + (values[i + 1] - values[i]) * t;
-    }
-  }
-  return values[last];
-}
+// Where each kind reads best: the camera height in metres, how many powers of ten to either side it still does, how much it
+// matters there, and what it keeps far from there.
+const READS_BEST = {
+  bikeshare: [1500, 0.6, 0.8, 0.05], alpr: [2000, 0.6, 0.8, 0.05], cameras: [3000, 0.7, 1, 0.08], transit: [3000, 0.8, 1.2, 0.08],
+  roads: [6000, 0.8, 0.9, 0.08], rail: [25_000, 0.9, 1, 0.15], ships: [150_000, 1.1, 1.1, 0.3], air: [300_000, 1.3, 1.3, 0.4],
+  military: [400_000, 1.4, 1.6, 0.5], fires: [1_500_000, 0.9, 1, 0.15], earthquakes: [4_000_000, 0.9, 1, 0.2], launches: [5_000_000, 0.9, 1, 0.2],
+  satellites: [20_000_000, 0.9, 1.6, 0.1],
+};
+// Beyond these heights the Earth is a small disc among the satellites, and nothing on it can be pointed at.
+const FADE_FROM = 15_000_000, FADE_TO = 25_000_000;
 
-export function canonicalDensity(value) {
-  const pct = Math.max(0, Math.min(100, Number.isFinite(Number(value)) ? Number(value) : 25));
-  return DENSITY_STOPS.reduce((best, stop) => (Math.abs(stop - pct) < Math.abs(best - pct) ? stop : best), 0);
-}
-
-const areaFactor = (width, height) => Math.max(0.4, Math.min(1.5, (width * height) / 1_440_000));
-
-export function budgetsFor(height, density, width = 1440, screenHeight = 1000) {
-  const stop = DENSITY_STOPS.indexOf(canonicalDensity(density));
-  const factor = areaFactor(width, screenHeight);
-  const labels = Math.max(1, Math.round(along(LABELS.map((row) => row[stop]), height) * factor));
-  const boxes = Math.max(labels, Math.round(along(BOXES.map((row) => row[stop]), height) * factor));
-  return { labels, boxes };
-}
-
-// Above about 15,000 km, everything but satellites gives way: the view is of orbits, not the ground.
-function deepSpace(height) {
-  if (height <= 15_000_000) return 1;
-  if (height >= 25_000_000) return 0;
-  const t = Math.log(height / 15_000_000) / Math.log(25 / 15);
-  return 1 - t * t * (3 - 2 * t);
-}
-
+/** How much a kind of thing matters at a camera height, about 0 to 1.6: a bell curve over the logarithm of the height. */
 export function weightFor(kind, height) {
-  const base = kind && WEIGHTS[kind] ? along(WEIGHTS[kind], height) : 1;
-  return kind === "satellites" ? base + 0.4 * (1 - deepSpace(height)) : base * deepSpace(height);
+  const bell = Object.hasOwn(READS_BEST, kind ?? "") ? READS_BEST[kind] : null;
+  if (!Number.isFinite(height)) return 1;
+  const orbiting = kind === "satellites", seen = orbiting ? 1 : 1 - smoothstep(FADE_FROM, FADE_TO, height);
+  if (!bell) return seen;
+  const [best, reach, peak, floor] = bell;
+  // Satellites are at their best from there on outwards.
+  const away = orbiting && height >= best ? 0 : Math.log10(Math.max(1, height) / best) / reach;
+  return seen * (floor + (peak - floor) * Math.exp(-0.5 * away * away));
 }
 
 /**
- * Share `budget` among groups of candidates (each sorted best first) in proportion to their weights;
- * a group that cannot use its share passes the rest on. Returns the picked candidates.
+ * Picks at most `budget` items from groups of { weight, items (best first) }, in proportion to the weights. What a group cannot use
+ * goes to the others, and every group with a claim gets one when there is enough for all. Gives the picked items, group by group.
+ *
+ * A level rises: at level v a group holds weight × v, but at least one and at most all it has. The sum is a chain of straight lines
+ * that bend where a group passes one or runs out, so the level that spends the budget is found by walking those bends once.
  */
 export function allocate(groups, budget) {
-  const live = groups.filter((group) => group.items.length && group.weight > 0);
-  const taken = new Map(live.map((group) => [group, 0]));
-  let left = budget;
-  while (left > 0) {
-    const open = live.filter((group) => taken.get(group) < group.items.length);
-    if (!open.length) break;
-    const total = open.reduce((sum, group) => sum + group.weight, 0);
-    let given = 0;
-    for (const group of open) {
-      const share = Math.max(1, Math.floor((left * group.weight) / total));
-      const room = group.items.length - taken.get(group);
-      const add = Math.min(share, room, left - given);
-      if (add <= 0) continue;
-      taken.set(group, taken.get(group) + add);
-      given += add;
-    }
-    if (!given) break;
-    left -= given;
+  const claims = groups.filter((group) => group.weight > 0 && group.items.length);
+  const slots = Math.max(0, Math.floor(budget) || 0);
+  if (claims.reduce((sum, { items }) => sum + items.length, 0) <= slots) return claims.flatMap(({ items }) => items);
+  if (claims.length >= slots) { // one each for the heaviest
+    const chosen = new Set([...claims].sort((a, b) => b.weight - a.weight).slice(0, slots));
+    return claims.filter((group) => chosen.has(group)).map(({ items }) => items[0]);
   }
-  return live.flatMap((group) => group.items.slice(0, taken.get(group)));
+  const bends = claims.flatMap(({ weight, items }) => [[1 / weight, weight], [items.length / weight, -weight]]).sort((a, b) => a[0] - b[0]);
+  let level = 0, held = claims.length, slope = 0;
+  for (const [at, change] of bends) {
+    const reached = held + slope * (at - level);
+    if (reached >= slots) break;
+    held = reached;
+    level = at;
+    slope += change;
+  }
+  if (slope > 0) level += (slots - held) / slope;
+  // Whole numbers: each its share rounded down, and what is left over to those that lost most by it.
+  const shares = claims.map(({ weight, items }) => {
+    const exact = clamp(weight * level, 1, items.length), whole = Math.floor(exact + 1e-9);
+    return { items, whole, lost: exact - whole };
+  });
+  let left = slots - shares.reduce((sum, { whole }) => sum + whole, 0);
+  for (const share of [...shares].sort((a, b) => b.lost - a.lost)) {
+    if (left <= 0) break;
+    if (share.whole < share.items.length) { share.whole++; left--; }
+  }
+  return shares.flatMap(({ items, whole }) => items.slice(0, whole));
 }
 
-// Opacity across the screen: full in the middle, fading towards the edges.
-export function keyholeAlpha(x, y, width, height, kind) {
-  const r = Math.hypot(x - width / 2, y - height / 2) / (0.5 * Math.min(width, height));
-  const outside = 0.18;
-  let alpha = 1;
-  if (r > 0.55) {
-    const t = Math.min(1, (r - 0.55) / 0.6);
-    alpha = 1 - (1 - outside) * t * t * (3 - 2 * t);
-  }
-  return kind === "air" || kind === "military" ? Math.max(0.35, alpha) : alpha;
+// --- How visible -----------------------------------------------------------------------------------
+
+const CLEAR = 0.3; // the part of the way to the edge that stays fully clear
+const EDGE = 0.22, MOVING_EDGE = 0.6; // aircraft cross the whole screen, so they must be seen coming
+
+/** Opacity of a bracket: 1 in the middle of the screen, falling smoothly in an oval towards a faint edge. */
+export function cockpitFade(x, y, width, height, kind) {
+  const out = Math.hypot((2 * x) / width - 1, (2 * y) / height - 1);
+  const edge = kind === "air" || kind === "military" ? MOVING_EDGE : EDGE;
+  return 1 - (1 - edge) * smoothstep(CLEAR, 1, out);
 }
+
+// --- The display -----------------------------------------------------------------------------------
 
 export function createTacticalDisplay({ earth, layers, air, space }) {
   const { scene, viewer } = earth;
@@ -306,7 +298,7 @@ export function createTacticalDisplay({ earth, layers, air, space }) {
         continue;
       }
       occupied.push(box);
-      context.globalAlpha = keyholeAlpha(contact.x, contact.y, width, height, contact.kind);
+      context.globalAlpha = cockpitFade(contact.x, contact.y, width, height, contact.kind);
       context.strokeStyle = contact.color || "#86efe2";
       context.fillStyle = "#07151be0";
       context.fillRect(contact.x + 12, contact.y - 10, labelWidth, 16);
@@ -319,7 +311,7 @@ export function createTacticalDisplay({ earth, layers, air, space }) {
     // Plain boxes, smaller, where nothing labelled already sits.
     for (const contact of plain) {
       if (occupied.some((other) => contact.x > other.left && contact.x < other.right && contact.y > other.top && contact.y < other.bottom)) continue;
-      context.globalAlpha = 0.8 * keyholeAlpha(contact.x, contact.y, width, height, contact.kind);
+      context.globalAlpha = 0.8 * cockpitFade(contact.x, contact.y, width, height, contact.kind);
       context.strokeStyle = contact.color || "#86efe2";
       context.strokeRect(contact.x - 6, contact.y - 6, 12, 12);
       boxes += 1;

@@ -2,11 +2,11 @@
 // orbit colours, the world clock, Smart layers' bands and plans, and the network helpers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bandPolygons, bearing, destination, groundRangeKm, offNadirForIncidence, swathBands } from "../../app/views/static/earth/swath.js";
-import { bearingDelta, bearingOf, closestParamOnAxis, rayPlaneIntersect, ringAngle } from "../../app/views/static/earth/cctvgizmo.js";
+import { stripOutlines, bearing, destination, reachOnGround, offNadirForIncidence, viewStrips } from "../../app/views/static/earth/swath.js";
+import { aimPatch, turnBetween, bearingOf, placeAlong, meetPlane, readHandle, ringAngle } from "../../app/views/static/earth/cctvgizmo.js";
 import { compassPoint, compassXY } from "../../app/views/static/earth/awareness.js";
 import { regimeColor } from "../../app/views/static/earth/space.js";
-import { createWorldClock, offsetText, RANGE_MS, solarTime } from "../../app/views/static/earth/clock.js";
+import { createMapClock, offsetText, RANGE_MS, solarTime } from "../../app/views/static/earth/clock.js";
 import { bandFor, membersAt, nextBand, plan, profileOf } from "../../app/views/static/earth/smart.js";
 import { distanceKm, getJSON, HttpError, isShortPlusCode, placeSearchUrl, resolvePlace } from "../../app/views/static/earth/net.js";
 
@@ -15,25 +15,25 @@ const near = (actual, expected, within = 1e-6) => assert.ok(Math.abs(actual - ex
 // --- swaths ---------------------------------------------------------------------------------------
 
 test("ground range and off-nadir angles", () => {
-  assert.equal(groundRangeKm(700, 0), 0);
-  near(groundRangeKm(700, 30), 412.1, 0.1);
-  assert.equal(groundRangeKm(700, 80), null); // past the horizon
-  assert.equal(groundRangeKm(0, 10), null);
+  assert.equal(reachOnGround(700, 0), 0);
+  near(reachOnGround(700, 30), 412.1, 0.1);
+  assert.equal(reachOnGround(700, 80), null); // past the horizon
+  assert.equal(reachOnGround(0, 10), null);
   near(offNadirForIncidence(700, 0), 0);
   assert.ok(offNadirForIncidence(700, 40) < 40);
 });
 
 test("swath bands for imagers, radars and geostationary", () => {
-  const imager = swathBands({ swathKm: 290, maxOffNadirDeg: 20 }, 786);
+  const imager = viewStrips({ view: "strip", swathKm: 290, tiltDeg: 20 }, 786);
   assert.deepEqual(imager.swath, [{ fromKm: -145, toKm: 145 }]);
   near(imager.reach[0].toKm, 290, 10);
-  const radar = swathBands({ type: "SAR", imagingMode: "side_looking_sar", lookSide: "right", incidenceDeg: [20, 45], standardIncidenceDeg: [29, 46], swathKm: 250 }, 693);
+  const radar = viewStrips({ view: "side", sides: "right", reachDeg: [20, 45], stripDeg: [29, 46], swathKm: 250 }, 693);
   assert.equal(radar.reach.length, 1);
   assert.ok(radar.reach[0].fromKm > 0 && radar.swath[0].fromKm > 0);
-  const both = swathBands({ type: "SAR", imagingMode: "side_looking_sar", lookSide: "both", usualLookSide: "left", incidenceDeg: [20, 45], standardIncidenceDeg: [29, 46], swathKm: 250 }, 693);
+  const both = viewStrips({ view: "side", sides: "both", usualSide: "left", reachDeg: [20, 45], stripDeg: [29, 46], swathKm: 250 }, 693);
   assert.ok(both.reach.length === 2 && both.swath[0].toKm < 0);
-  assert.deepEqual(swathBands({ imagingMode: "geostationary" }, 35786), { swath: [], reach: [] });
-  assert.deepEqual(swathBands(null, 700), { swath: [], reach: [] });
+  assert.deepEqual(viewStrips({ view: "disk" }, 35786), { swath: [], reach: [] });
+  assert.deepEqual(viewStrips(null, 700), { swath: [], reach: [] });
 });
 
 test("bearings and destinations on a sphere", () => {
@@ -47,29 +47,87 @@ test("bearings and destinations on a sphere", () => {
 
 test("band polygons split at the antimeridian and at gaps", () => {
   const track = [[170, 0, 700, 0], [175, 0, 700, 30], [179, 0, 700, 60], [-177, 0, 700, 90], [-173, 0, 700, 120], [-160, 0, 700, 5000], [-155, 0, 700, 5030]];
-  const rings = bandPolygons(track, { fromKm: -50, toKm: 50 });
+  const rings = stripOutlines(track, { fromKm: -50, toKm: 50 });
   assert.equal(rings.length, 3);
   for (const ring of rings) assert.deepEqual(ring[0], ring.at(-1));
+});
+
+test("a radar's strip is shown only where it is known, and a reach only below the horizon", () => {
+  const radar = { view: "side", sides: "both", reachDeg: [20, 45], stripDeg: [29, 46], swathKm: 250 };
+  assert.deepEqual(viewStrips(radar, 693).swath, [], "either side, and neither is the usual one");
+  assert.deepEqual(viewStrips({ ...radar, sides: "right", swathKm: 30 }, 693).swath, [], "a range to place a strip in, not a strip");
+  const [right, left] = viewStrips(radar, 693).reach;
+  assert.deepEqual([left.fromKm, left.toKm], [-right.toKm, -right.fromKm]);
+  assert.deepEqual(viewStrips({ view: "side", swathKm: 10 }, 693), { swath: [], reach: [] });
+  assert.deepEqual(viewStrips({ view: "agile", swathKm: null, tiltDeg: 80 }, 693), { swath: [], reach: [] });
+  assert.deepEqual(viewStrips({ view: "strip", swathKm: 185 }, NaN), { swath: [], reach: [] });
+});
+
+test("a band lies at its distances to the right of the flight, and meets itself at the antimeridian", () => {
+  const north = Array.from({ length: 5 }, (_, i) => [10, i * 2, 700, i * 30]);
+  const [ring] = stripOutlines(north, { fromKm: 100, toKm: 200 });
+  assert.equal(ring.length, 11);
+  near(distanceKm({ lon: 10, lat: 4 }, { lon: ring[2][0], lat: ring[2][1] }), 100, 0.1);
+  near(bearing([10, 4], ring[2]), 90, 0.5);
+  const over = stripOutlines([[178, 10, 700, 0], [-179, 12, 700, 30], [-176, 14, 700, 60]], { fromKm: -400, toKm: 400 });
+  assert.equal(over.length, 2);
+  const cut = (part, side) => part.filter(([lon]) => lon === side).map(([, lat]) => lat).sort();
+  const west = over.find((part) => part.some(([lon]) => lon === 180)), east = over.find((part) => part.some(([lon]) => lon === -180));
+  assert.ok(new Set(cut(west, 180)).size === 2);
+  assert.deepEqual(new Set(cut(west, 180)), new Set(cut(east, -180)));
+});
+
+test("a wide band over a pole keeps every ring in order", () => {
+  const track = [];
+  for (let i = 0; i <= 240; i++) {
+    const u = (i / 240) * 2 * Math.PI, tilt = (98 * Math.PI) / 180;
+    const lon = (Math.atan2(Math.cos(tilt) * Math.sin(u), Math.cos(u)) * 180) / Math.PI - i * 0.1;
+    track.push([((lon + 540) % 360) - 180, (Math.asin(Math.sin(tilt) * Math.sin(u)) * 180) / Math.PI, 700, i * 25]);
+  }
+  const rings = stripOutlines(track, { fromKm: -1450, toKm: 1450 });
+  assert.equal(rings.filter((ring) => ring.length === 5).length, 2, "one step over each pole stands alone");
+  for (const ring of rings.filter((part) => part.length > 5)) {
+    for (let i = 1; i < ring.length; i++) assert.ok(Math.abs(ring[i][0] - ring[i - 1][0]) < 180.001 && Math.abs(ring[i][0]) <= 180 && Math.abs(ring[i][1]) <= 90);
+  }
+  assert.deepEqual(stripOutlines(null, { fromKm: 0, toKm: 1 }), []);
+  assert.deepEqual(stripOutlines([[0, 0, 700, 0], [0, 0, 700, 30]], { fromKm: 0, toKm: 1 }), []); // it does not move
 });
 
 // --- CCTV gizmo and compass ------------------------------------------------------------------------
 
 test("gizmo ray maths", () => {
   const x = { x: 1, y: 0, z: 0 }, y = { x: 0, y: 1, z: 0 }, z = { x: 0, y: 0, z: 1 }, o = { x: 0, y: 0, z: 0 };
-  near(closestParamOnAxis({ x: 5, y: -3, z: 2 }, y, o, x), 5);
-  assert.equal(closestParamOnAxis(o, x, { x: 0, y: 1, z: 0 }, x), null);
-  assert.deepEqual(rayPlaneIntersect({ x: 0, y: 0, z: 10 }, { x: 0, y: 0, z: -1 }, o, z), { x: 0, y: 0, z: 0 });
-  assert.equal(rayPlaneIntersect({ x: 0, y: 0, z: 10 }, { x: 0, y: 0, z: 1 }, o, z), null); // behind the ray
-  assert.equal(rayPlaneIntersect(o, x, o, z), null); // grazing
+  near(placeAlong({ x: 5, y: -3, z: 2 }, y, o, x), 5);
+  assert.equal(placeAlong(o, x, { x: 0, y: 1, z: 0 }, x), null);
+  assert.deepEqual(meetPlane({ x: 0, y: 0, z: 10 }, { x: 0, y: 0, z: -1 }, o, z), { x: 0, y: 0, z: 0 });
+  assert.equal(meetPlane({ x: 0, y: 0, z: 10 }, { x: 0, y: 0, z: 1 }, o, z), null); // behind the ray
+  assert.equal(meetPlane(o, x, o, z), null); // grazing
   near(ringAngle({ x: 0, y: 2, z: 0 }, o, x, y), Math.PI / 2);
+});
+
+test("gizmo handles read the pointer and change one part of the aim", () => {
+  const aim = { heading: 90, pitch: -8, fov: 60, range: 200, mast: 10 };
+  const down = { x: 0, y: 0, z: -1 }, above = (x, y) => ({ x, y, z: 50 });
+  near(readHandle("heading", above(5, 0), down, aim), 90);
+  near(readHandle("range", above(30, 40), down, aim), 50);
+  near(readHandle("fov-left", above(0, -9), down, aim), 180);
+  near(readHandle("up", { x: 0, y: -20, z: 7 }, { x: 0, y: 1, z: 0 }, aim), 7);
+  near(readHandle("pitch", { x: 10, y: -20, z: 10 }, { x: 0, y: 1, z: 0 }, aim), 45); // it looks east, seen from the south
+  assert.equal(readHandle("range", above(0, 0), { x: 1, y: 0, z: 0 }, aim), null);
+  assert.deepEqual(aimPatch("heading", aim, 270.2), { heading: 0 });
+  assert.deepEqual(aimPatch("heading", aim, -100), { heading: 350 });
+  assert.deepEqual(aimPatch("pitch", aim, -200), { pitch: -60 });
+  assert.deepEqual([aimPatch("range", aim, 1e6), aimPatch("range", aim, 1e6, "alertca-cameras")], [{ range: 3000 }, { range: 30000 }]);
+  assert.deepEqual([aimPatch("fov-left", aim, -10), aimPatch("fov-right", aim, -100)], [{ fov: 80 }, { fov: 5 }]);
+  assert.deepEqual([aimPatch("up", aim, 1.26), aimPatch("east", aim, -1000), aimPatch("north", aim, 0.04)], [{ mast: 11.3 }, { offsetEast: -900 }, { offsetNorth: 0 }]);
 });
 
 test("bearings and compass points", () => {
   near(bearingOf(1, 0), 90);
   near(bearingOf(-1, 0), 270);
-  assert.equal(bearingDelta(350, 10), 20);
-  assert.equal(bearingDelta(10, 350), -20);
-  assert.equal(bearingDelta(0, 180), 180);
+  assert.equal(turnBetween(350, 10), 20);
+  assert.equal(turnBetween(10, 350), -20);
+  assert.equal(turnBetween(0, 180), 180);
   assert.equal(compassPoint(0), "N");
   assert.equal(compassPoint(-45), "NW");
   assert.equal(compassPoint(359), "N");
@@ -88,7 +146,7 @@ test("orbit regime colours", () => {
 
 test("the world clock seeks, plays, pauses and goes live", () => {
   let wall = 1_000_000_000_000, perf = 0;
-  const clock = createWorldClock({ wall: () => wall, perf: () => perf });
+  const clock = createMapClock({ wall: () => wall, perf: () => perf });
   const events = [];
   const stop = clock.subscribe((state, kind) => events.push(kind));
   assert.equal(clock.live, true);

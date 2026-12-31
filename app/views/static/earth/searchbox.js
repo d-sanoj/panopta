@@ -42,7 +42,7 @@ export function createSearch({ earth, layers, air, say, api }) {
   const input = form.querySelector("input");
   const list = document.querySelector("#search-results");
   form.prepend(lineIcon("search"));
-  let markAddress = null;
+  let visit = (place, flight) => earth.flyTo(flight);
   let rows = [], active = -1, timer = 0, controller = null;
   let arrowed = false; // arrowed: the marked row was picked with the arrow keys
 
@@ -58,8 +58,7 @@ export function createSearch({ earth, layers, air, say, api }) {
     const recent = [place, ...readRecent().filter((other) => other.title !== place.title || other.sub !== place.sub)].slice(0, MAX_RECENT);
     try { if (!place.address) localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* storage blocked */ }
     const { lon, lat, zoom } = place;
-    if (place.address) markAddress?.({ name: place.title, subtitle: place.sub, lat, lon, kind: "address" });
-    earth.flyTo({ lon, lat, range: place.address ? 220 : Math.max(600, 40075016 / 2 ** zoom * 1.4), pitch: place.address ? -72 : zoom > 13 ? -35 : -55, heading: zoom > 13 ? 20 : 0 });
+    visit({ name: place.title, subtitle: place.sub, lat, lon, kind: place.address ? "address" : place.what }, { lon, lat, range: place.address ? 220 : Math.max(600, 40075016 / 2 ** zoom * 1.4), pitch: place.address ? -72 : zoom > 13 ? -35 : -55, heading: zoom > 13 ? 20 : 0 });
   }
 
   const viewRow = (view) => ({ kind: "view", title: view.name, hint: "View", run: () => flyToView(view) });
@@ -241,8 +240,8 @@ export function createSearch({ earth, layers, air, say, api }) {
   document.addEventListener("pointerdown", (event) => { if (!form.contains(event.target)) close(); });
 
   return {
-    /** `mark(place)` puts a pin on an address that was found. */
-    onAddress(mark) { markAddress = mark; },
+    /** `visit(place, flight)` marks a chosen place and goes there; `flight` is the view for one without a shape. */
+    onPlace(go) { visit = go; },
     basic,
   };
 }

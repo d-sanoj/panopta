@@ -39,13 +39,13 @@ export function createBasic({ lookUp, layerOf, setLayer, flyToPlace }) {
     } };
   };
   const placeRow = (feature) => {
-    const { title, subtitle, Zoom } = feature.properties;
+    const { title, subtitle, Zoom, Kind } = feature.properties;
     const [lon, lat] = feature.geometry.coordinates;
     // A house that was looked up says where its pin comes from, gets a pin and is not kept among the recent places.
     const address = isHouse(feature);
     const sub = address ? [subtitle, addressSource(feature.properties)].filter(Boolean).join(" · ") : subtitle;
     return { kind: "place", title, sub, hint: "Place", run: () => {
-      flyToPlace({ title, sub, lon, lat, zoom: Number(Zoom) || 12, address });
+      flyToPlace({ title, sub, lon, lat, zoom: Number(Zoom) || 12, address, what: Kind });
       return address ? `Located ${title} · ${sub}` : `Going to ${title}.`;
     } };
   };

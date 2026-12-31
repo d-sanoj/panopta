@@ -1,219 +1,390 @@
-// Direct calibration of a selected camera's viewshed in 3D: drag handles on the camera itself instead of
-// sliders. A cyan ring turns the heading, a magenta ring tilts the pitch, red/green/blue arrows move the
-// camera east, north and up (when a source puts it a little off, or the mast height is wrong), the
-// yellow handle at the far edge sets the range and the two white handles at its corners set the field
-// of view. Values are saved per camera with the viewshed's own aim.
-// The drag math (ray to axis closest point, ray to plane with a grazing guard, ring angles) is adapted
-// from MIT-licensed prior work (THIRD_PARTY_NOTICES.md). Placeholder look; the owner decides the design.
+// Handles in the 3D scene that aim the selected camera's view cone (viewshed.js): two rings turn and tilt it, three
+// arrows move the camera, and knobs on the ground set how far and how wide it sees.
+//
+// All dragging is worked out in metres east, north and up of the camera, in the frame it had when the drag began. What a
+// drag changes is added to the aim it began with, so nothing jumps to the pointer.
 
 import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 
-const GRAZING = 0.08;      // reject plane hits when the view ray is almost parallel to the plane
-const PARALLEL = 1e-6;
-const PREFIX = "cctv-gizmo-";
+// --- Pure geometry on {x, y, z} --------------------------------------------------------------------
+
 const DEG = 180 / Math.PI;
-
+const ORIGIN = { x: 0, y: 0, z: 0 }, EAST = { x: 1, y: 0, z: 0 }, NORTH = { x: 0, y: 1, z: 0 }, UP = { x: 0, y: 0, z: 1 };
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
-const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const add = (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
-const scale = (a, s) => ({ x: a.x * s, y: a.y * s, z: a.z * s });
+const minus = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
-/** Metres along an axis (unit direction) of the point closest to a ray (unit direction); null when parallel. */
-export function closestParamOnAxis(rayOrigin, rayDir, axisOrigin, axisDir) {
-  const b = dot(rayDir, axisDir);
-  const denom = 1 - b * b;
-  if (Math.abs(denom) < PARALLEL) return null;
-  const w = sub(rayOrigin, axisOrigin);
-  return (dot(axisDir, w) - b * dot(rayDir, w)) / denom;
+// Under one degree between a ray and a plane or an axis, the pointer's next pixel would mean metres upon metres.
+const GRAZING = Math.sin(1 / DEG);
+
+/** Metres along an axis to the spot nearest to the ray; null when the two run side by side. */
+export function placeAlong(rayOrigin, rayDir, axisOrigin, axisDir) {
+  const between = minus(rayOrigin, axisOrigin);
+  const rr = dot(rayDir, rayDir), ra = dot(rayDir, axisDir), aa = dot(axisDir, axisDir);
+  const apart = rr * aa - ra * ra; // the squared sine of their angle, times both lengths
+  if (!(apart > GRAZING * GRAZING * rr * aa)) return null;
+  return ((rr * dot(between, axisDir) - ra * dot(between, rayDir)) / apart) * Math.sqrt(aa);
 }
 
-/** Where a ray meets a plane, or null for grazing rays and hits behind the ray's origin. */
-export function rayPlaneIntersect(rayOrigin, rayDir, planeOrigin, planeNormal) {
-  const denom = dot(rayDir, planeNormal);
-  if (Math.abs(denom) < GRAZING) return null;
-  const s = dot(sub(planeOrigin, rayOrigin), planeNormal) / denom;
-  return s < 0 ? null : add(rayOrigin, scale(rayDir, s));
+/** Where a ray meets a plane; null when it only grazes the plane or the plane lies behind it. */
+export function meetPlane(rayOrigin, rayDir, planeOrigin, planeNormal) {
+  const towards = dot(rayDir, planeNormal);
+  if (!(Math.abs(towards) > GRAZING * Math.sqrt(dot(rayDir, rayDir) * dot(planeNormal, planeNormal)))) return null;
+  const way = dot(minus(planeOrigin, rayOrigin), planeNormal) / towards;
+  if (way < 0) return null;
+  return { x: rayOrigin.x + rayDir.x * way, y: rayOrigin.y + rayDir.y * way, z: rayOrigin.z + rayDir.z * way };
 }
 
-/** Angle (radians, atan2) of a point around a centre in the plane of two unit vectors. */
+/** The angle of a point round a ring, in radians from the direction `a` towards `b`. */
 export function ringAngle(point, centre, a, b) {
-  const v = sub(point, centre);
-  return Math.atan2(dot(v, b), dot(v, a));
+  const out = minus(point, centre);
+  return Math.atan2(dot(out, b), dot(out, a));
 }
 
-/** Compass bearing (0–360) of an east/north offset. */
-export const bearingOf = (east, north) => ((Math.atan2(east, north) * DEG) + 360) % 360;
+/** The compass bearing (0 to 360) of a way east and north. */
+export const bearingOf = (east, north) => (Math.atan2(east, north) * DEG + 360) % 360;
 
-/** The smallest signed difference between two compass bearings, in degrees (−180, 180]. */
-export function bearingDelta(from, to) {
-  let d = (to - from) % 360;
-  if (d > 180) d -= 360;
-  if (d <= -180) d += 360;
-  return d;
+/** The shorter turn from one bearing to another, over -180 up to 180. */
+export function turnBetween(from, to) {
+  const turn = (((to - from) % 360) + 360) % 360;
+  return turn > 180 ? turn - 360 : turn;
+}
+
+// --- What a drag means -------------------------------------------------------------------------------
+
+const AXES = { east: EAST, north: NORTH, up: UP };
+const TURNS = new Set(["heading", "pitch", "fov-left", "fov-right"]); // read in degrees; the others in metres
+const forward = (heading) => ({ x: Math.sin(heading / DEG), y: Math.cos(heading / DEG), z: 0 });
+
+/** Where on its scale the pointer's ray holds a handle: degrees or metres. The camera stands at 0, 0, 0. Null when the
+ *  ray does not say. */
+export function readHandle(part, rayOrigin, rayDir, aim) {
+  if (AXES[part]) return placeAlong(rayOrigin, rayDir, ORIGIN, AXES[part]);
+  if (part === "pitch") {
+    const ahead = forward(aim.heading), side = { x: ahead.y, y: -ahead.x, z: 0 };
+    const at = meetPlane(rayOrigin, rayDir, ORIGIN, side);
+    return at && ringAngle(at, ORIGIN, ahead, UP) * DEG;
+  }
+  const at = meetPlane(rayOrigin, rayDir, part === "heading" ? ORIGIN : { x: 0, y: 0, z: -aim.mast }, UP);
+  return at && (part === "range" ? Math.hypot(at.x, at.y) : bearingOf(at.x, at.y));
+}
+
+const tenth = (value) => Math.round(value * 10) / 10;
+const FARTHEST = 3000, FARTHEST_MOUNTAIN = 30000; // metres; ALERTCalifornia's cameras look across whole valleys
+const OFFSET = 900; // metres the camera may be moved from where its source puts it
+
+/** The change to an aim after a handle went `moved` degrees or metres along its scale. */
+export function aimPatch(part, aim, moved, layerId) {
+  switch (part) {
+    case "heading": return { heading: ((Math.round(aim.heading + moved) % 360) + 360) % 360 };
+    case "pitch": return { pitch: clamp(Math.round(aim.pitch + moved), -60, 45) };
+    case "range": return { range: clamp(Math.round(aim.range + moved), 20, layerId === "alertca-cameras" ? FARTHEST_MOUNTAIN : FARTHEST) };
+    // The view stays symmetrical round the heading, so one side moving a degree opens it by two.
+    case "fov-left": return { fov: clamp(Math.round(aim.fov - 2 * moved), 5, 150) };
+    case "fov-right": return { fov: clamp(Math.round(aim.fov + 2 * moved), 5, 150) };
+    case "up": return { mast: clamp(tenth(aim.mast + moved), 1, 400) };
+    case "east": return { offsetEast: clamp(tenth((aim.offsetEast ?? 0) + moved), -OFFSET, OFFSET) };
+    case "north": return { offsetNorth: clamp(tenth((aim.offsetNorth ?? 0) + moved), -OFFSET, OFFSET) };
+    default: return {};
+  }
+}
+
+// --- The handles in the scene --------------------------------------------------------------------------
+
+const DARK = "#06141c";
+const STEPS = 64; // corners of a ring
+const LEVEL_RING = 1, UPRIGHT_RING = 0.8, ARROW_FROM = 0.15, ARROW_GRIP = 1.12, ARROW_TO = 1.35; // in gizmo sizes
+const LINE_REACH = 9, KNOB_REACH = 14, FINGER = 1.8; // pixels from a handle that still hold it; a finger needs more
+const gizmoSize = (range) => clamp(range / 8, 6, 60);
+
+const ring = (radius, corner) => Array.from({ length: STEPS + 1 }, (_, i) => {
+  const angle = ((i % STEPS) / STEPS) * 2 * Math.PI;
+  return corner(radius * Math.cos(angle), radius * Math.sin(angle));
+});
+const arrow = (axis) => [ARROW_FROM, ARROW_GRIP, ARROW_TO].map((far) => [axis.x * far, axis.y * far, axis.z * far]);
+
+// Lines are given once, in gizmo sizes round the camera; moving them only changes a matrix. The upright ring is drawn
+// facing east and turned to the heading.
+const LINES = [
+  { part: "heading", color: "#35d8ff", points: ring(LEVEL_RING, (a, b) => [a, b, 0]) },
+  { part: "pitch", color: "#ff5fd0", points: ring(UPRIGHT_RING, (a, b) => [a, 0, b]) },
+  { part: "east", color: "#ff5252", points: arrow(EAST) },
+  { part: "north", color: "#52ff7a", points: arrow(NORTH) },
+  { part: "up", color: "#5b8cff", points: arrow(UP) },
+];
+const KNOBS = [
+  { part: "range", color: "#ffd23f", size: 15, side: 0 },
+  { part: "fov-left", color: "#ffffff", size: 13, side: -0.5 },
+  { part: "fov-right", color: "#ffffff", size: 13, side: 0.5 },
+];
+
+/** Pixels from a point to a chain of screen points; NaN marks a point that is behind the eye. */
+function pixelsTo(chain, x, y) {
+  let nearest = Infinity;
+  for (let i = 0; i < chain.length; i += 2) {
+    const ax = chain[i], ay = chain[i + 1];
+    let toX = x - ax, toY = y - ay;
+    if (i + 2 < chain.length) {
+      const bx = chain[i + 2] - ax, by = chain[i + 3] - ay, along = bx * bx + by * by;
+      const share = along > 0 ? clamp((toX * bx + toY * by) / along, 0, 1) : 0;
+      toX -= bx * share; toY -= by * share;
+    }
+    const far = toX * toX + toY * toY;
+    if (far < nearest) nearest = far; // never true for NaN
+  }
+  return Math.sqrt(nearest);
 }
 
 export function createCctvGizmo(earth, viewshed, { onChange } = {}) {
-  const { viewer, scene } = earth;
-  const source = new Cesium.CustomDataSource("cctv-gizmo");
-  viewer.dataSources.add(source);
-  let active = false;
-  let drag = null;
-  let hover = null;
+  const { scene } = earth, { canvas } = scene;
+  const { Cartesian2, Cartesian3, Color, Matrix3, Matrix4 } = Cesium;
+  const controller = scene.screenSpaceCameraController;
 
-  // Local east/north/up axes at the apex, as world vectors.
-  function frame() {
-    const state = viewshed.current;
-    if (!state?.apex) return null;
-    const m = Cesium.Transforms.eastNorthUpToFixedFrame(state.apex);
-    const col = (i) => Cesium.Cartesian3.normalize(Cesium.Matrix4.getColumn(m, i, new Cesium.Cartesian4()), new Cesium.Cartesian3());
-    const v = (c) => ({ x: c.x, y: c.y, z: c.z });
-    return { apex: v(state.apex), east: v(col(0)), north: v(col(1)), up: v(col(2)), aim: state.aim };
-  }
-  const toC3 = (p) => new Cesium.Cartesian3(p.x, p.y, p.z);
-  const along = (f, east, north, up) => add(f.apex, add(scale(f.east, east), add(scale(f.north, north), scale(f.up, up))));
+  let handles = null; // what is drawn, while the gizmo is on
+  let base = null;    // where the camera stood when the cone was last drawn, and the aim of that drawing
+  let hovered = null, drag = null, frame = 0, tookInput = false, listening = null;
+  const level = new Matrix4(), upright = new Matrix4(); // size and place of the lines, shared by all of them
+  const spot = new Cartesian3(), pixel = new Cartesian2(), nudge = new Cartesian3(), turn = new Matrix3();
 
-  // Handle sizes follow the camera's range, so the gizmo reads at street and city scale.
-  const sizeOf = (aim) => Cesium.Math.clamp(aim.range * 0.12, 6, 60);
+  // --- Drawing ---
 
-  function draw() {
-    source.entities.removeAll();
-    const f = active ? frame() : null;
-    if (!f) { earth.governor.kick(); return; }
-    const { aim } = f;
-    const r = sizeOf(aim);
-    const h = (aim.heading * Math.PI) / 180, p = (aim.pitch * Math.PI) / 180;
-    const fwdH = { e: Math.sin(h), n: Math.cos(h) };
-    const lit = (id, color) => (hover === id || drag?.id === id ? Cesium.Color.WHITE : Cesium.Color.fromCssColorString(color));
-    const line = (id, positions, color, width = 4) => source.entities.add({ id: PREFIX + id + "-" + Math.random().toString(36).slice(2, 7), name: id,
-      polyline: { positions: positions.map(toC3), width, arcType: Cesium.ArcType.NONE,
-        material: new Cesium.PolylineOutlineMaterialProperty({ color: lit(id, color), outlineColor: Cesium.Color.BLACK.withAlpha(0.6), outlineWidth: 1 }),
-        depthFailMaterial: new Cesium.ColorMaterialProperty(lit(id, color).withAlpha(0.45)) } });
-    const knob = (id, position, color, size = 14) => source.entities.add({ id: PREFIX + id, name: id, position: toC3(position),
-      point: { pixelSize: size, color: lit(id, color), outlineColor: Cesium.Color.BLACK.withAlpha(0.7), outlineWidth: 2,
-        disableDepthTestDistance: TO_HORIZON } });
-
-    // Heading ring in the horizontal plane, pitch ring in the vertical plane of the view.
-    const ring = (fn) => Array.from({ length: 73 }, (_, i) => fn((i / 72) * Math.PI * 2));
-    line("heading", ring((a) => along(f, Math.sin(a) * r, Math.cos(a) * r, 0)), "#35d8ff");
-    line("pitch", ring((a) => along(f, fwdH.e * Math.cos(a) * r * 0.8, fwdH.n * Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8)), "#ff5fd0");
-    knob("heading", along(f, fwdH.e * r, fwdH.n * r, 0), "#35d8ff");
-    knob("pitch", along(f, fwdH.e * Math.cos(p) * r * 0.8, fwdH.n * Math.cos(p) * r * 0.8, Math.sin(p) * r * 0.8), "#ff5fd0");
-    // Move arrows.
-    const arrow = r * 1.6;
-    line("east", [f.apex, along(f, arrow, 0, 0)], "#ff5252", 3);
-    line("north", [f.apex, along(f, 0, arrow, 0)], "#52ff7a", 3);
-    line("up", [f.apex, along(f, 0, 0, arrow)], "#5b8cff", 3);
-    knob("east", along(f, arrow, 0, 0), "#ff5252", 12);
-    knob("north", along(f, 0, arrow, 0), "#52ff7a", 12);
-    knob("up", along(f, 0, 0, arrow), "#5b8cff", 12);
-    // Range and field-of-view handles on the far edge, at the apex's height.
-    const at = (bearing, distance) => along(f, Math.sin((bearing * Math.PI) / 180) * distance, Math.cos((bearing * Math.PI) / 180) * distance, -aim.mast);
-    knob("range", at(aim.heading, aim.range), "#ffd23f", 15);
-    knob("fov-left", at(aim.heading - aim.fov / 2, aim.range), "#ffffff", 12);
-    knob("fov-right", at(aim.heading + aim.fov / 2, aim.range), "#ffffff", 12);
-    earth.governor.burst(400);
+  // Drawn over the ground and over each other in order: the dark rim first, then the coloured line.
+  function lineOf(corners, width, css, isArrow) {
+    const kind = isArrow ? Cesium.Material.PolylineArrowType : Cesium.Material.ColorType;
+    const points = isArrow ? [corners[0], corners.at(-1)] : corners; // an arrow's head is measured along one straight piece
+    return new Cesium.Primitive({
+      geometryInstances: new Cesium.GeometryInstance({ geometry: new Cesium.PolylineGeometry({
+        positions: points.map(([x, y, z]) => new Cartesian3(x, y, z)), width, arcType: Cesium.ArcType.NONE,
+        vertexFormat: Cesium.PolylineMaterialAppearance.VERTEX_FORMAT,
+      }) }),
+      appearance: new Cesium.PolylineMaterialAppearance({
+        material: Cesium.Material.fromType(kind, { color: Color.fromCssColorString(css) }),
+        renderState: { depthTest: { enabled: false }, depthMask: false },
+      }),
+      asynchronous: false, allowPicking: false,
+    });
   }
 
-  const partOf = (picked) => {
-    const id = picked?.id?.id;
-    return typeof id === "string" && id.startsWith(PREFIX) ? picked.id.name : null;
+  function build() {
+    const group = scene.primitives.add(new Cesium.PrimitiveCollection());
+    const list = LINES.map(({ part, color, points }) => {
+      const isArrow = Boolean(AXES[part]), modelMatrix = part === "pitch" ? upright : level;
+      const rim = group.add(lineOf(points, isArrow ? 20 : 6, DARK, isArrow));
+      const line = group.add(lineOf(points, isArrow ? 15 : 3.5, color, isArrow));
+      rim.modelMatrix = line.modelMatrix = modelMatrix;
+      return { part, reach: LINE_REACH, matrix: modelMatrix, places: points.map(([x, y, z]) => new Cartesian3(x, y, z)),
+        screen: new Float64Array(points.length * 2), color: Color.fromCssColorString(color), drawn: [part, part],
+        paint: (shade) => { line.appearance.material.uniforms.color = shade; } };
+    });
+    const points = group.add(new Cesium.PointPrimitiveCollection());
+    for (const { part, color, size, side } of KNOBS) {
+      const shade = Color.fromCssColorString(color);
+      const point = points.add({ pixelSize: size, color: shade, outlineColor: Color.fromCssColorString(DARK), outlineWidth: 2,
+        disableDepthTestDistance: TO_HORIZON });
+      list.push({ part, side, point, reach: KNOB_REACH, matrix: null, places: [new Cartesian3()], screen: new Float64Array(2), color: shade,
+        drawn: [part], paint: (next) => { point.color = next; } });
+    }
+    return { group, list };
+  }
+
+  const ready = () => Boolean(base && base.of === viewshed.current);
+
+  // The camera's own frame (east, north, up) for the aim as it is now. The cone follows a change only a moment later,
+  // once the terrain under it has been read; until then the way it moved is added here.
+  function standNow() {
+    const { aim } = viewshed.current, was = base.aim;
+    nudge.x = (aim.offsetEast ?? 0) - (was.offsetEast ?? 0);
+    nudge.y = (aim.offsetNorth ?? 0) - (was.offsetNorth ?? 0);
+    nudge.z = aim.mast - was.mast;
+    return Matrix4.multiplyByTranslation(base.frame, nudge, new Matrix4());
+  }
+
+  function place() {
+    if (!handles) return;
+    handles.group.show = ready();
+    if (handles.group.show) {
+      const { aim } = viewshed.current, stand = standNow();
+      Matrix4.multiplyByUniformScale(stand, gizmoSize(aim.range), level);
+      Matrix4.multiplyByMatrix3(level, Matrix3.fromRotationZ((90 - aim.heading) / DEG, turn), upright);
+      for (const { side, point, places } of handles.list) {
+        if (!point) continue;
+        const bearing = (aim.heading + side * aim.fov) / DEG;
+        nudge.x = Math.sin(bearing) * aim.range; nudge.y = Math.cos(bearing) * aim.range; nudge.z = -aim.mast;
+        point.position = Matrix4.multiplyByPoint(stand, nudge, places[0]);
+      }
+    }
+    earth.governor.kick();
+  }
+
+  viewshed.onDraw = () => {
+    const { current } = viewshed;
+    if (!current?.apex) return;
+    base = { of: current, aim: current.aim, frame: Cesium.Transforms.eastNorthUpToFixedFrame(current.apex) };
+    place();
   };
 
-  // What a drag of one part to a pointer ray means for the aim.
-  function patchFor(part, ray, start) {
-    const f = start.frame;
-    const o = { x: ray.origin.x, y: ray.origin.y, z: ray.origin.z };
-    const d = { x: ray.direction.x, y: ray.direction.y, z: ray.direction.z };
-    const aim = start.aim;
-    if (part === "heading" || part === "range" || part.startsWith("fov")) {
-      // Horizontal plane through the apex (heading) or through the ground under it (range, FOV).
-      const level = part === "heading" ? f.apex : add(f.apex, scale(f.up, -aim.mast));
-      const hit = rayPlaneIntersect(o, d, level, f.up);
-      if (!hit) return null;
-      const v = sub(hit, level);
-      const east = dot(v, f.east), north = dot(v, f.north);
-      const bearing = bearingOf(east, north);
-      if (part === "heading") return { heading: Math.round(bearing) % 360 };
-      if (part === "range") return { range: Math.round(Cesium.Math.clamp(Math.hypot(east, north), 20, start.maxRange)) };
-      return { fov: Math.round(Cesium.Math.clamp(Math.abs(bearingDelta(aim.heading, bearing)) * 2, 5, 150)) };
+  // --- Finding the handle under the pointer ---
+
+  function project() {
+    for (const { matrix, places, screen } of handles.list) {
+      for (let i = 0; i < places.length; i++) {
+        const world = matrix ? Matrix4.multiplyByPoint(matrix, places[i], spot) : places[i];
+        const at = Cesium.SceneTransforms.worldToWindowCoordinates(scene, world, pixel);
+        screen[i * 2] = at ? at.x : NaN;
+        screen[i * 2 + 1] = at ? at.y : NaN;
+      }
     }
-    if (part === "pitch") {
-      const h = (aim.heading * Math.PI) / 180;
-      const fwd = add(scale(f.east, Math.sin(h)), scale(f.north, Math.cos(h)));
-      const right = add(scale(f.east, Math.cos(h)), scale(f.north, -Math.sin(h)));
-      const hit = rayPlaneIntersect(o, d, f.apex, right);
-      if (!hit) return null;
-      return { pitch: Math.round(Cesium.Math.clamp(ringAngle(hit, f.apex, fwd, f.up) * DEG, -60, 45)) };
-    }
-    const axis = { east: f.east, north: f.north, up: f.up }[part];
-    if (!axis) return null;
-    const t = closestParamOnAxis(o, d, f.apex, axis);
-    if (t === null) return null;
-    if (start.t === undefined) start.t = t;
-    const delta = t - start.t;
-    if (part === "up") return { mast: Math.round(Cesium.Math.clamp(aim.mast + delta, 1, 400) * 10) / 10 };
-    const key = part === "east" ? "offsetEast" : "offsetNorth";
-    return { [key]: Math.round(Cesium.Math.clamp((aim[key] ?? 0) + delta, -900, 900) * 10) / 10 };
   }
 
-  const handler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
-  const controller = scene.screenSpaceCameraController;
-  handler.setInputAction((event) => {
-    if (!active) return;
-    const part = partOf(scene.pick(event.position, 12, 12));
-    if (!part) return;
-    const f = frame();
-    if (!f) return;
-    drag = { id: part, frame: f, aim: { ...f.aim }, maxRange: viewshed.current.layer.id === "alertca-cameras" ? 30000 : 3000 };
-    controller.enableInputs = false;
+  function handleAt(x, y, wider = 1) {
+    if (!handles?.group.show) return null;
+    project();
+    let best = null, least = 1;
+    for (const handle of handles.list) {
+      const share = pixelsTo(handle.screen, x, y) / (handle.reach * wider);
+      if (share < least) { least = share; best = handle; }
+    }
+    return best;
+  }
+
+  /** Where in the window a handle can be held. On a ring that is the lowest place clear of the other handles: the near
+   *  side, where a move along the ring turns it most. */
+  function screenOf(part) {
+    const handle = handles?.group.show && handles.list.find((one) => one.part === part);
+    if (!handle) return null;
+    project();
+    const { screen } = handle, at = (i) => (Number.isNaN(screen[i]) ? null : { x: screen[i], y: screen[i + 1] });
+    if (screen.length <= 6) return at(AXES[part] ? 2 : 0); // an arrow is held near its head
+    let best = null, clearest = -1;
+    for (let i = 0; i < screen.length; i += 2) {
+      const x = screen[i], y = screen[i + 1];
+      if (!(x > 0 && y > 0 && x < canvas.clientWidth && y < canvas.clientHeight)) continue;
+      let room = 2 * LINE_REACH; // more than this is no better
+      for (const other of handles.list) if (other !== handle) room = Math.min(room, pixelsTo(other.screen, x, y));
+      if (room > clearest || (room === clearest && y > best.y)) { clearest = room; best = { x, y }; }
+    }
+    return best;
+  }
+
+  // --- Pointer ---
+
+  // The globe's camera takes a press before anything else can, so its input is off while a handle is held or could be.
+  // Only what was switched off here is switched on again.
+  function takeInput(on) {
+    if (on === tookInput || (on && !controller.enableInputs)) return;
+    controller.enableInputs = !on;
+    tookInput = on;
+  }
+
+  function hover(handle) {
+    // The globe's own hover check may still clear the canvas's cursor a moment later; it then takes its parent's.
+    for (const node of [canvas, canvas.parentElement]) if (node && (handle || hovered)) node.style.cursor = handle ? "grab" : "";
+    takeInput(Boolean(handle));
+    if (handle === hovered) return;
+    hovered?.paint(hovered.color);
+    handle?.paint(Color.WHITE);
+    hovered = handle;
+    earth.governor.kick();
+  }
+
+  const spotOf = (event) => {
+    const box = canvas.getBoundingClientRect();
+    return [event.clientX - box.left, event.clientY - box.top];
+  };
+
+  function step() {
+    frame = 0;
+    if (!drag || !viewshed.current) return;
+    pixel.x = drag.at[0]; pixel.y = drag.at[1];
+    const ray = scene.camera.getPickRay(pixel);
+    if (!ray) return;
+    const origin = Matrix4.multiplyByPoint(drag.inward, ray.origin, new Cartesian3());
+    const direction = Matrix4.multiplyByPointAsVector(drag.inward, ray.direction, new Cartesian3());
+    const { part, aim } = drag, now = readHandle(part, origin, direction, aim);
+    if (now === null) return;
+    // Added up move by move, so a turn through south, or a ring pulled round more than once, does not leap back.
+    if (drag.last !== null) drag.moved += TURNS.has(part) ? turnBetween(drag.last, now) : now - drag.last;
+    drag.last = now;
+    const patch = aimPatch(part, aim, drag.moved, viewshed.current.layer?.id);
+    const [key] = Object.keys(patch);
+    if (viewshed.current.aim[key] === patch[key]) return;
+    viewshed.setAim(patch);
+    onChange?.(patch);
+    place();
+  }
+
+  function press(event) {
+    if (drag || event.button !== 0 || !event.isPrimary || !ready()) return;
+    const at = spotOf(event), handle = handleAt(...at, event.pointerType === "touch" ? FINGER : 1);
+    if (!handle) return;
+    event.preventDefault();
+    event.stopImmediatePropagation(); // neither the globe nor what lies under the handle is meant
+    hover(handle);
+    drag = { part: handle.part, id: event.pointerId, at, last: null, moved: 0, aim: viewshed.current.aim,
+      inward: Matrix4.inverseTransformation(standNow(), new Matrix4()) };
     document.body.classList.add("is-gizmo-drag");
-    draw();
-  }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
-  let pending = 0;
-  handler.setInputAction((event) => {
-    if (!active) return;
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* the pointer is already gone */ }
+    step(); // where the handle was taken
+  }
+
+  function move(event) {
     if (drag) {
-      const ray = viewer.camera.getPickRay(event.endPosition);
-      const patch = ray && patchFor(drag.id, ray, drag);
-      if (!patch) return;
-      cancelAnimationFrame(pending);
-      pending = requestAnimationFrame(() => { viewshed.setAim(patch); onChange?.(patch); });
+      if (event.pointerId !== drag.id) return;
+      event.stopImmediatePropagation();
+      if (!event.buttons) { release(event); return; } // let go outside the window
+      drag.at = spotOf(event);
+      frame ||= requestAnimationFrame(step);
       return;
     }
-    // Hover highlight, throttled to the frame rate by Cesium's own move events.
-    const part = partOf(scene.pick(event.endPosition, 10, 10));
-    // The globe's own camera takes a press before this handler sees it, so camera input is switched
-    // off while the pointer is over a handle: a drag then moves the handle, never the view.
-    if (part !== hover) { hover = part; controller.enableInputs = !part; scene.canvas.style.cursor = part ? "grab" : ""; draw(); }
-  }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
-  handler.setInputAction(() => {
-    if (!drag) return;
-    drag = null;
-    controller.enableInputs = !hover;
-    document.body.classList.remove("is-gizmo-drag");
-    draw();
-  }, Cesium.ScreenSpaceEventType.LEFT_UP);
+    if (event.buttons) return; // the globe itself is being dragged
+    const handle = handleAt(...spotOf(event));
+    hover(handle);
+    if (handle) event.stopImmediatePropagation();
+  }
 
-  // The viewshed redraws after every aim change and selection; follow it.
-  viewshed.onDraw = () => { if (active) draw(); };
+  function release(event) {
+    if (!drag || (event && event.pointerId !== drag.id)) return;
+    if (frame) { cancelAnimationFrame(frame); step(); } // the last move still counts
+    drag = null;
+    document.body.classList.remove("is-gizmo-drag");
+    hover(event?.type === "pointerup" && event.pointerType !== "touch" ? handleAt(...spotOf(event)) : null);
+  }
+
+  function listen() {
+    listening = new AbortController();
+    const how = { signal: listening.signal, capture: true };
+    canvas.addEventListener("pointerdown", press, how);
+    canvas.addEventListener("pointermove", move, how);
+    canvas.addEventListener("pointerleave", () => { if (!drag) hover(null); }, how);
+    canvas.addEventListener("lostpointercapture", release, how);
+    for (const ending of ["pointerup", "pointercancel"]) window.addEventListener(ending, release, how);
+  }
 
   function setActive(on) {
-    active = Boolean(on) && Boolean(viewshed.current);
-    if (!active) { drag = null; hover = null; controller.enableInputs = true; scene.canvas.style.cursor = ""; }
-    draw();
-    return active;
+    if (on && !handles) {
+      if (!viewshed.current) return false;
+      handles = build();
+      listen();
+      place();
+      earth.governor.burst(400); // new lines are ready to show one frame after they are first drawn
+    } else if (!on && handles) {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      listening.abort();
+      drag = null;
+      document.body.classList.remove("is-gizmo-drag");
+      hover(null);
+      scene.primitives.remove(handles.group);
+      handles = null;
+      earth.governor.kick();
+    }
+    return Boolean(handles);
   }
 
   return {
-    setActive,
-    get active() { return active; },
-    get parts() { return source.entities.values.map((e) => e.name); },
-    /** Screen position of a part's knob, for tests and keyboard focus. */
-    screenOf(part) {
-      const entity = source.entities.getById(PREFIX + part);
-      const position = entity?.position?.getValue(viewer.clock.currentTime);
-      return position ? Cesium.SceneTransforms.worldToWindowCoordinates(scene, position) : null;
-    },
+    setActive, screenOf,
+    get active() { return Boolean(handles); },
+    get parts() { return handles?.group.show ? handles.list.flatMap((handle) => handle.drawn) : []; },
   };
 }

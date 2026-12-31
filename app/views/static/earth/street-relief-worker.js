@@ -1,7 +1,7 @@
 // Fetches Terrarium elevation tiles and shades them off the main thread (see street-relief.js).
 // In: {id, y, level, z, factor, column, row, tiles, seafloor, lowMemory}. Out: {id, pixels} (RGBA) or {id, error}.
 
-import { slopeShade, terrariumHeight } from "./relief.js";
+import { slopeShade, heightFromPixel } from "./relief.js";
 
 const SIZE = 256;
 const canvas = new OffscreenCanvas(SIZE, SIZE);
@@ -18,7 +18,7 @@ async function read(url, seafloor) {
   const rgba = context.getImageData(0, 0, SIZE, SIZE).data;
   const heights = new Float32Array(SIZE * SIZE);
   for (let i = 0, p = 0; i < heights.length; i++, p += 4) {
-    const h = terrariumHeight(rgba[p], rgba[p + 1], rgba[p + 2]);
+    const h = heightFromPixel(rgba[p], rgba[p + 1], rgba[p + 2]);
     heights[i] = h < 0 && !seafloor ? 0 : h;
   }
   return heights;

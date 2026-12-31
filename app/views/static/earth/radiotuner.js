@@ -2,8 +2,8 @@
 // frequencies. Drag the dial, scroll over it, or press [ and ] to tune; soft static plays between
 // stations, and letting go opens the station under the needle (its card plays the stream). The dial
 // follows the view, so flying somewhere new retunes it to that region's stations.
-// The dial model (a virtual tape of ticks around a continuous coordinate, the needle snapping to the
-// nearest station on release) and the synthesized tuning static follow MIT-licensed prior work (THIRD_PARTY_NOTICES.md). Placeholder look; the owner decides the design.
+// The dial is a tape of ticks round a continuous coordinate, and the static is synthesized, not a recording.
+// Placeholder look; the owner decides the design.
 
 
 const LAYER = "live-radio";   // the Live radio layer: streams that play in the page

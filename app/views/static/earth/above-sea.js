@@ -2,7 +2,7 @@
 // which the sea lies up to 100 m high or low, so a flood of 2 m could not be read from it. The free elevation tiles count
 // from the sea itself, and hold its floor below 0.
 
-import { terrariumHeight } from "./relief.js";
+import { heightFromPixel } from "./relief.js";
 import { terrariumUrl } from "./terrain.js";
 
 const SIZE = 256, FINEST = 13, TOP = 85.05;
@@ -32,7 +32,7 @@ export async function heightsAboveSea(points, cell, { signal, load = tileAt } = 
   const zoom = zoomFor(cell), wide = SIZE * 2 ** zoom, tiles = new Map(), spots = points.map(([lon, lat]) => pixelOf(lon, lat, zoom));
   const at = (x, y) => {
     const column = ((x % wide) + wide) % wide, row = Math.max(0, Math.min(wide - 1, y)), tile = tiles.get(`${Math.floor(column / SIZE)}/${Math.floor(row / SIZE)}`), i = ((row % SIZE) * SIZE + (column % SIZE)) * 4;
-    return tile ? terrariumHeight(tile[i], tile[i + 1], tile[i + 2]) : NaN;
+    return tile ? heightFromPixel(tile[i], tile[i + 1], tile[i + 2]) : NaN;
   };
   const corners = ([x, y]) => { const left = Math.floor(x - 0.5), top = Math.floor(y - 0.5); return [left, top, x - 0.5 - left, y - 0.5 - top]; };
   for (const spot of spots) {

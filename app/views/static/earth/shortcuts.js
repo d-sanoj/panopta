@@ -2,8 +2,7 @@
 //
 // Keys go to the page only when no text field has focus and no Cmd, Ctrl or Alt is held (those chords
 // belong to the browser; Ctrl/Cmd+K goes to the search box). Shift is not a chord, except Shift+N.
-// The key set follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md): number keys for visual
-// styles, H, D, O, V, F, C, P and N/Shift+N; Panopta adds its own (T, G, W, I, `, ?).
+// Number keys are the visual styles; a letter stands for the word it begins where that is free.
 
 import { Cesium } from "./scene.js";
 import { membersAt } from "./smart.js";

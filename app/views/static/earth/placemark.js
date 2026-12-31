@@ -1,6 +1,7 @@
 // Places a connected app names and addresses found by the search, marked on the globe: a pin standing on the
 // ground with the place's name beside it, visible through terrain and buildings. Asking about a place marks it where it is without moving
-// the camera; flying to a place marks it too. "Fly there" afterwards goes to the latest mark.
+// the camera; flying to a place marks it too. "Fly there" afterwards goes to the latest mark. A place with a shape of its
+// own (a country, a city, a park, a building) is lit up as that shape, and only its name stands in the middle.
 import { Cesium } from "./scene.js";
 import { control } from "./controls.js";
 
@@ -17,7 +18,7 @@ export function markText(place) {
 /** Whether a fly-to request means "the place I just marked" rather than a place called that. */
 export const meansLastMark = (place) => /^\s*(there|it|that|this|that place|this place|the mark|the marked place|the pin)\s*$/i.test(String(place ?? ""));
 
-export function createPlacemarks(earth) {
+export function createPlacemarks(earth, highlights) {
   const { viewer, scene } = earth;
   const layer = document.createElement("div");
   layer.className = "place-mark-layer";
@@ -38,7 +39,19 @@ export function createPlacemarks(earth) {
     if (index < 0) return;
     marks.splice(index, 1);
     entry.node.remove();
+    entry.ground?.remove();
     notify();
+  }
+
+  /** Gives a mark the outline of its place, `{ geometry, … }` as /api/v1/outline answers; a ring on the ground without one. */
+  function outline(entry, found) {
+    if (!marks.includes(entry)) return;
+    entry.ground?.remove();
+    entry.outline = found?.geometry ? found : null;
+    entry.ground = entry.outline ? highlights?.area(entry.outline.geometry) : highlights?.spot(entry.lon, entry.lat, 45);
+    if (layer.hidden) entry.ground?.show(false);
+    entry.node.classList.toggle("is-area", Boolean(entry.outline));
+    scene.requestRender();
   }
 
   function mark(place) {
@@ -73,9 +86,11 @@ export function createPlacemarks(earth) {
     node.append(pin, label);
     layer.append(node);
     layer.hidden = false;
-    const entry = { ...place, node, cartographic: Cesium.Cartographic.fromDegrees(place.lon, place.lat) };
+    const { ground, ...known } = place; // one that is marked again brings its outline, not what was drawn of it
+    const entry = { ...known, node, cartographic: Cesium.Cartographic.fromDegrees(place.lon, place.lat) };
     close.addEventListener("click", () => remove(entry));
     marks.push(entry);
+    outline(entry, place.outline);
     notify();
     return entry;
   }
@@ -83,6 +98,7 @@ export function createPlacemarks(earth) {
   /** Takes every pin away, and gives them so that they can be marked again. */
   function clear() {
     const had = marks.splice(0);
+    for (const entry of had) entry.ground?.remove();
     layer.replaceChildren();
     notify();
     return had;
@@ -119,13 +135,13 @@ export function createPlacemarks(earth) {
   }
 
   // An exact request ("show me flight AI 102") shows nothing else: the pins step aside until its results close.
-  document.addEventListener("earth:results", (event) => { layer.hidden = event.detail.exact; scene.requestRender(); });
+  document.addEventListener("earth:results", (event) => { layer.hidden = event.detail.exact; for (const entry of marks) entry.ground?.show(!layer.hidden); scene.requestRender(); });
 
   function unmark(place) {
     const entry = marks.find((m) => Math.abs(m.lat - place?.lat) < 1e-4 && Math.abs(m.lon - place?.lon) < 1e-4);
     if (entry) remove(entry);
   }
 
-  return { mark, unmark, clear, inView, onChange: (listener) => listeners.add(listener),
+  return { mark, unmark, outline, clear, inView, onChange: (listener) => listeners.add(listener),
     last: () => marks.at(-1) ?? null, get count() { return marks.length; } };
 }

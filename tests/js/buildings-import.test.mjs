@@ -397,10 +397,10 @@ test("KMZ archives: only KML documents are read, stored or deflated", async () =
 });
 
 test("KMZ archives that are damaged, encrypted or too large are refused", async () => {
-  await assert.rejects(readZip(new TextEncoder().encode("not a zip at all, just text.......")), (e) => e instanceof ImportError && /not a readable zip/.test(e.message));
-  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "x", flags: 1 }])), /encrypted/);
-  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "x", method: 12 }])), /compression method/);
-  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "a".repeat(5000) }]), 1000), /more than the import limit/);
+  await assert.rejects(readZip(new TextEncoder().encode("not a zip at all, just text.......")), (e) => e instanceof ImportError && /not a real KMZ/.test(e.message));
+  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "x", flags: 1 }])), /password/);
+  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "x", method: 12 }])), /packed in a way/);
+  await assert.rejects(readZip(zip([{ name: "doc.kml", text: "a".repeat(5000) }]), 1000), /too large once it is unpacked/);
 });
 
 test("GeoJSON is checked, cleaned and limited", () => {
@@ -416,8 +416,8 @@ test("GeoJSON is checked, cleaned and limited", () => {
   assert.deepEqual(collection.features[1].geometry.coordinates, [[0, 0], [1, 1]]);
   assert.equal(collection.features[1].properties.title, "Feature");
   assert.deepEqual(readGeoJson('{"type":"Point","coordinates":[3,4]}').features[0].geometry, { type: "Point", coordinates: [3, 4] });
-  assert.throws(() => readGeoJson("{nope"), /not valid JSON/);
-  assert.throws(() => readGeoJson('{"type":"Topology"}'), /not GeoJSON/);
+  assert.throws(() => readGeoJson("{nope"), /cannot be read as JSON/);
+  assert.throws(() => readGeoJson('{"type":"Topology"}'), /holds no GeoJSON/);
   assert.throws(() => readGeoJson('{"type":"FeatureCollection","features":{}}'), /no features list/);
   const many = { type: "FeatureCollection", features: Array.from({ length: MAX_FEATURES + 1 }, () => ({})) };
   assert.throws(() => readGeoJson(JSON.stringify(many)), /import limit/);

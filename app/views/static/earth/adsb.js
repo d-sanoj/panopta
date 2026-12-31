@@ -1,7 +1,7 @@
 // ADS-B (1090 MHz Mode S extended squitter) decoding from raw radio samples: the pure part of the
 // browser SDR. Unsigned 8-bit I/Q pairs at 2 million samples a second in; aircraft tracks out.
-// Runs in a worker (sdr.worker.js) and in Node tests. Structure follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the method is the classic dump1090 one: magnitude, preamble,
-// pulse-position bits, CRC-24, then DF17/18 fields with CPR position decoding.
+// Runs in a worker (sdr.worker.js) and in Node tests. The method is the usual one for this signal: magnitude, preamble,
+// pulse-position bits, CRC-24, then DF17/18 fields with CPR position decoding (ICAO Annex 10, volume IV).
 
 export const SAMPLE_RATE = 2_000_000;
 export const CENTER_FREQUENCY = 1_090_000_000;
@@ -9,7 +9,7 @@ export const STALE_MS = 60_000;
 const POLY = 0xfff409;
 const PREAMBLE = 16; // samples (8 µs)
 const LONG_BITS = 112;
-const FRAME_SAMPLES = PREAMBLE + LONG_BITS * 2;
+const LONGEST_FRAME = PREAMBLE + LONG_BITS * 2;
 const CPR_SCALE = 131072;
 const NZ = 15;
 const CHARSET = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######";
@@ -53,7 +53,7 @@ function preamble(m, j) {
 // Every CRC-clean DF17/DF18 frame in a magnitude buffer, as byte arrays.
 export function extractFrames(m) {
   const frames = [];
-  const limit = m.length - FRAME_SAMPLES;
+  const limit = m.length - LONGEST_FRAME;
   for (let j = 0; j < limit; j++) {
     if (!preamble(m, j)) continue;
     const start = j + PREAMBLE;
@@ -65,7 +65,7 @@ export function extractFrames(m) {
     const df = bytes[0] >> 3;
     if ((df === 17 || df === 18) && crc(bytes) === 0) {
       frames.push(bytes);
-      j += FRAME_SAMPLES - 1; // skip past this frame
+      j += LONGEST_FRAME - 1; // skip past this frame
     }
   }
   return frames;
@@ -202,14 +202,14 @@ export class Tracker {
 
 // Turns a frame into samples the way a receiver would see it: used by tests and the self-test button.
 export function synthesize(frames, { noise = 3, gap = 400 } = {}) {
-  const total = frames.length * (FRAME_SAMPLES + gap) + gap;
+  const total = frames.length * (LONGEST_FRAME + gap) + gap;
   const iq = new Uint8Array(total * 2);
   let seed = 1;
   const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296 - 0.5) * 2 * noise;
   for (let s = 0; s < total; s++) { iq[s * 2] = 128 + rand(); iq[s * 2 + 1] = 128 + rand(); }
   const pulse = (s) => { iq[s * 2] = 128 + 90; iq[s * 2 + 1] = 128 + 20; };
   frames.forEach((bytes, f) => {
-    const start = gap + f * (FRAME_SAMPLES + gap);
+    const start = gap + f * (LONGEST_FRAME + gap);
     for (const p of [0, 2, 7, 9]) pulse(start + p);
     for (let b = 0; b < bytes.length * 8; b++) pulse(start + PREAMBLE + b * 2 + (bit(bytes, b) ? 0 : 1));
   });

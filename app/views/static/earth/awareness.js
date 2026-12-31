@@ -2,8 +2,8 @@
 // the selected object (or the view centre), from /api/v1/awareness. A compass shows where each contact
 // lies; the globe draws the range ring and marks the contacts; a row flies to its contact.
 //
-// The idea follows an MIT-licensed awareness layer (THIRD_PARTY_NOTICES.md): one fixed radius, one cohort per source, and a
-// cohort whose feed cannot answer shown as unknown rather than zero. The look is a placeholder in the
+// There is one fixed radius and one group per source, and a group whose feed cannot answer is shown as unknown rather
+// than zero. The look is a placeholder in the
 // style of Panopta's other floating panels; the owner decides the design.
 
 import { TO_HORIZON } from "./farside.js";
