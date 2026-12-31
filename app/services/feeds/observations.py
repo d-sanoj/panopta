@@ -415,18 +415,60 @@ async def electricity_countries(client, *_):
     return collect(result), "Select a country to open its electricity generation by year. Pins use World Bank capital locations."
 
 
+CANADA_FIRES = "https://geoserver.cwfif.nrcan.gc.ca/geoserver/ows"
+# Esri Canada republishes the same national list, also under the Open Government Licence. It asks for it every three hours,
+# but only from April to October.
+CANADA_FIRES_COPY = "https://services.arcgis.com/wjcPoefzjpzCgffS/arcgis/rest/services/activefires/FeatureServer/0"
+CANADA_FIRES_MOST = 1000  # what the copy gives in one answer
+FIRE_CONTROL = {"OC": "Out of control", "BH": "Being held", "UC": "Under control", "EX": "Out"}
+FIRE_RESPONSE = {"FUL": "Fought in full", "MOD": "Fought in part", "MON": "Watched"}
+FIRE_AGENCIES = {"AB": "Alberta", "BC": "British Columbia", "MB": "Manitoba", "NB": "New Brunswick", "NL": "Newfoundland and Labrador",
+    "NS": "Nova Scotia", "NT": "Northwest Territories", "NU": "Nunavut", "ON": "Ontario", "PC": "Parks Canada", "PE": "Prince Edward Island",
+    "QC": "Quebec", "SK": "Saskatchewan", "YT": "Yukon"}
+
+
+def _canada_fire(lon, lat, name, agency, status, hectares, **more):
+    code = str(status or "").strip().upper()
+    return point(lon, lat, name or "Canadian wildfire", FIRE_AGENCIES.get(str(agency or "").strip().upper()) or "Natural Resources Canada",
+        url="https://cwfis.cfs.nrcan.gc.ca/datamart", **{"Status": FIRE_CONTROL.get(code, status), "Reported area (ha)": finite(hectares), **more})
+
+
 async def canada_active_fires(client, *_):
-    data = await json_data(client, "https://geoserver.cwfif.nrcan.gc.ca/geoserver/ows", {
-        "service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": "public:cwfif_national_activefires",
-        "outputFormat": "application/json", "count": 900, "CQL_FILTER": "record_end IS NULL",
-        "sortBy": "status_date D",
-    })
+    try:
+        data = await json_data(client, CANADA_FIRES, {
+            "service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": "public:cwfif_national_activefires",
+            "outputFormat": "application/json", "count": 900, "CQL_FILTER": "record_end IS NULL",
+            "sortBy": "status_date D",
+        })
+        rows = [row["properties"] for row in data["features"]]
+    except (FeedError, httpx.HTTPError, ValueError, KeyError, TypeError):
+        return await _canada_fires_copy(client)
+    # The agency stands inside the national number: 2026_BC_2026-V10755.
+    return collect([_canada_fire(p.get("longitude"), p.get("latitude"), p.get("national_fire_id") or p.get("agency_fire_id"),
+        "".join(str(p.get("national_fire_id") or "").split("_")[1:2]), p.get("stage_of_control_status"), p.get("fire_size"), **{"Observation time": p.get("status_date")})
+        for p in rows]), "Latest national active fire records from Natural Resources Canada."
+
+
+async def _canada_fires_copy(client):
+    about, data = await asyncio.gather(json_data(client, CANADA_FIRES_COPY, {"f": "json"}), json_data(client, f"{CANADA_FIRES_COPY}/query", {
+        "where": "Latitude IS NOT NULL", "outFields": "*", "returnGeometry": "false", "orderByFields": "Hectares__Ha_ DESC",
+        "resultRecordCount": CANADA_FIRES_MOST, "f": "json"}), return_exceptions=True)
+    if isinstance(data, BaseException):
+        raise data
+    if not isinstance(data, dict) or not isinstance(data.get("features"), list):
+        raise FeedError("Neither Natural Resources Canada nor Esri Canada gave the list of active fires.")
     features = []
     for row in data["features"]:
-        p = row["properties"]
-        features.append(point(p.get("longitude"), p.get("latitude"),
-            p.get("national_fire_id") or p.get("agency_fire_id") or "Canadian wildfire",
-            "Natural Resources Canada", url="https://cwfis.cfs.nrcan.gc.ca/datamart",
-            **{"Status": p.get("stage_of_control_status"), "Reported area (ha)": finite(p.get("fire_size")),
-               "Observation time": p.get("status_date")}))
-    return collect(features), "Latest national active fire records from Natural Resources Canada."
+        p = row.get("attributes") or {}
+        started = finite(p.get("Start_Date"))
+        features.append(_canada_fire(p.get("Longitude"), p.get("Latitude"), p.get("Fire_Name"), p.get("Agency"), p.get("Stage_of_Control"),
+            p.get("Hectares__Ha_"), **{"Response": FIRE_RESPONSE.get(p.get("response_type"), p.get("response_type")),
+                                       "Started (UTC)": iso(datetime.fromtimestamp(started / 1000, UTC)) if started else None}))
+    # Out of season the list stands still for months: say how old it is, so nobody takes it for today's.
+    edited = finite((about.get("editingInfo") or {}).get("dataLastEditDate")) if isinstance(about, dict) else None
+    note = "Natural Resources Canada does not answer. This is its list as Esri Canada last copied it"
+    note += f", on {datetime.fromtimestamp(edited / 1000, UTC):%d %B %Y}" if edited else ""
+    note += "; it is updated from April to October only."
+    if len(data["features"]) >= CANADA_FIRES_MOST:
+        note += f" The {CANADA_FIRES_MOST:,} largest are shown."
+    return collect(features), note
