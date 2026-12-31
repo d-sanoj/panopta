@@ -7,6 +7,7 @@ import { Cesium } from "./scene.js";
 import * as icons from "./icons.js";
 import { aircraftKind, modelUrl } from "./models.js";
 import { aircraftSpec, loadFleetSet } from "./fleetset.js";
+import { steadyLight } from "./modellight.js";
 import { distanceKm, getJSON } from "./net.js";
 import { frameTime, smoothRate } from "./motion.js";
 import { detailRows, featureDetails, flightSummary } from "./feature-details.js";
@@ -542,7 +543,7 @@ export function createAir(earth, layers, { api, say }) {
       if (found === undefined) continue;
       asked.add(key); // answered, found or not; an address the budget left out answers null too
       if (!found?.type) continue;
-      const typed = { Type: found.type, ...(found.registration ? { Registration: found.registration } : {}) };
+      const typed = { Type: found.type, ...(found.registration ? { Registration: found.registration } : {}), ...(found.version ? { _version: found.version } : {}) };
       learned.set(key, typed);
       for (const entry of byLayer.values()) {
         const item = entry.planes.get(key);
@@ -937,7 +938,7 @@ export function createAir(earth, layers, { api, say }) {
     }, false);
     const fp = feature.properties ?? {};
     const kind = aircraftKind(fp.Type, fp.Category);
-    let followFleet = aircraftSpec(fp.Type, fp.Category, fp.Callsign ?? fp.title, kind);
+    let followFleet = aircraftSpec(fp.Type, fp.Category, fp.Callsign ?? fp.title, kind, fp._version);
     const orientation = new Cesium.CallbackProperty(() => {
       const here = now3();
       if (!here) return undefined;
@@ -948,7 +949,7 @@ export function createAir(earth, layers, { api, say }) {
     }, false);
     follow.entity = viewer.entities.add({
       position, orientation,
-      model: { uri: followFleet?.url ?? modelUrl(kind), scale: followFleet?.scale ?? 1, minimumPixelSize: 72, maximumScale: 200, silhouetteColor: Cesium.Color.fromCssColorString("#5fd8ff"), silhouetteSize: 1.2 },
+      model: { uri: followFleet?.url ?? modelUrl(kind), scale: followFleet?.scale ?? 1, minimumPixelSize: 72, maximumScale: 200, ...steadyLight() },
     });
     follow.recorded.show = mode !== "cockpit";
     follow.entity.pick = { layerId, feature, kind: "aircraft", key };
@@ -985,7 +986,7 @@ export function createAir(earth, layers, { api, say }) {
     const started = follow;
     if (!followFleet) void loadFleetSet().then(() => {
       if (follow !== started) return;
-      followFleet = aircraftSpec(fp.Type, fp.Category, fp.Callsign ?? fp.title, kind);
+      followFleet = aircraftSpec(fp.Type, fp.Category, fp.Callsign ?? fp.title, kind, fp._version);
       if (!followFleet) return;
       started.entity.model.uri = followFleet.url;
       started.entity.model.scale = followFleet.scale;

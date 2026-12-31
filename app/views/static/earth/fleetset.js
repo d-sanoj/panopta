@@ -1,190 +1,235 @@
-// Life-size vehicle models: which model draws an aircraft, helicopter, ship, aid to navigation or
-// transit vehicle, and at what scale. The models and their type tables (static/models/fleet/) are the
-// procedural fleet set from MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the resolvers
-// below are adapted from its src/data/fleetModels.js.
-//
-// Every model is metres, glTF Y-up, nose toward its own -X, origin on the body axis (an aircraft's
-// fuselage, a ship's waterline, a road or rail vehicle's road top), so a type's published length over
-// the model's built length is its scale. The two JSON tables load once, on first use; each GLB loads
-// when a vehicle first needs it and is then shared through the browser cache. If the set cannot load,
-// callers fall back to the procedural models in models.js.
+// Which life-size 3D model stands for a vehicle, and at what size. Two files say it all: catalog.json has the
+// models (file, name, built size) and types.json which types, categories and sizes each one stands for.
+// Everything here is a lookup: the tables are turned round once when the files arrive, and each answer is built once per size.
 
-const BASE = "/static/models/fleet/";
+const FOLDER = "/static/models/fleet/";
+const PATIENCE = 15000; // ms for each file
+const RETRY_AFTER = 60000; // ms: many callers ask again on every look round, and must not hammer a server that is down
 
-// Longest and widest hulls afloat: a larger AIS value is a placeholder (511 m means "not set").
-const MAX_HULL_LENGTH = 460;
+const LONGEST_SHIP = 460; // m: the Seawise Giant, the longest ever built, measured 458
+const WIDEST_SHIP = 75; // m: wider than nearly every hull afloat, so more is a placeholder or a typing error
+const MOST_SPECS = 4000; // reported ship lengths are free numbers, so the memory of answers needs an end
 
-const CLASS_MODELS = {
-  light: "c172", turboprop: "at72", widebody: "b789", jumbo: "b744", helicopter: "generic_heli",
-  fighter: "t38", bizjet: "c56x", regional: "crj9", narrowbody: "a320",
-};
-
-// A text vessel type (as our AIS sources label it) → a representative AIS ship-type code.
-const TEXT_SHIP_TYPES = [
-  [/tanker|lng|lpg|gas carrier/i, 80],
-  [/cargo|container|bulk|carrier|freighter|ro-?ro/i, 70],
-  [/passenger|ferry|cruise/i, 60],
-  [/high.?speed/i, 40],
-  [/fishing|trawler/i, 30],
-  [/tug|towing/i, 52],
-  [/pilot/i, 50],
-  [/search|rescue|\bsar\b/i, 51],
-  [/dredg/i, 33],
-  [/military|naval|navy/i, 35],
-  [/law|police|patrol|coast ?guard/i, 55],
-  [/sail/i, 36],
-  [/pleasure|yacht/i, 37],
-];
-
-// An aid to navigation is drawn as the buoy of the mark its type names.
-const AID_MODELS = [
-  [/cardinal\b.*\bn(orth)?$/i, "buoy_cardinal_north"],
-  [/cardinal\b.*\be(ast)?$/i, "buoy_cardinal_east"],
-  [/cardinal\b.*\bs(outh)?$/i, "buoy_cardinal_south"],
-  [/cardinal\b.*\bw(est)?$/i, "buoy_cardinal_west"],
-  [/isolated danger/i, "buoy_isolated_danger"],
-  [/safe water/i, "buoy_safe_water"],
-  [/port hand/i, "buoy_lateral_port"],
-  [/starboard hand/i, "buoy_lateral_starboard"],
-  [/special mark|lightship|light[- ]?vessel|lanby/i, "buoy_special"],
-  [/^(beacon|light\b|leading light|racon|reference point|navigation aid|aid to navigation)/i, "buoy_special"],
-];
+// The models' nose is on the glTF's +Z, which Cesium turns to its own +X: east at heading 0. Headings count from north.
+const FROM_NORTH = -Math.PI / 2;
 
 let set = null;
 let loading = null;
+let failedAt = -Infinity;
+let specs = new Map(); // model → wanted length → spec
+let specCount = 0;
 
-/** Load the catalog and type tables once. Resolves to the set, or null when they cannot load. */
-export function loadFleetSet() {
-  loading ??= (async () => {
-    try {
-      const [catalog, types] = await Promise.all(["catalog.json", "types.json"].map(async (name) => {
-        const response = await fetch(BASE + name, { signal: AbortSignal.timeout(15000) });
-        if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
-        return response.json();
-      }));
-      if (!catalog || !types?.aircraft || !types?.vessels) throw new Error("fleet tables are incomplete");
-      set = { catalog, types };
-    } catch (error) {
-      console.warn("Fleet models unavailable; using the built-in shapes", error);
-      set = null;
+const row = (table, key) => (table && key != null && Object.hasOwn(table, key) ? table[key] : undefined);
+const code = (value) => String(value ?? "").trim().toUpperCase();
+
+async function readTable(name) {
+  const reply = await fetch(FOLDER + name, { signal: AbortSignal.timeout(PATIENCE) });
+  if (!reply.ok) throw new Error(`${name} answered ${reply.status}`);
+  const table = await reply.json();
+  if (!table || typeof table !== "object" || Array.isArray(table)) throw new Error(`${name} is not a table`);
+  return table;
+}
+
+const words = (text) => String(text ?? "").split(" ").filter(Boolean);
+
+/** Type code → [model, real length or 0 where the model has it], from the codes in each model's row: B738 B737:33.6. */
+function compileAircraft(models) {
+  const byCode = new Map();
+  for (const [model, codes] of Object.entries(models ?? {})) for (const entry of words(codes)) {
+    const [type, length] = entry.split(":");
+    byCode.set(type, [model, Number(length) || 0]);
+  }
+  return byCode;
+}
+
+/** GTFS route type → model, and mode name → model. Route types are written "3 700 703-705". */
+function compileTransit(models) {
+  const routes = new Map(), modes = new Map();
+  for (const [model, is] of Object.entries(models ?? {})) {
+    for (const span of words(is.routes)) {
+      const [first, last = first] = span.split("-").map(Number);
+      for (let at = first; at <= last; at++) routes.set(at, model);
     }
+    for (const mode of words(is.modes)) modes.set(mode, model);
+  }
+  return { routes, modes };
+}
+
+/** The vessel groups by AIS code 0..99, each choice with its name pattern compiled. */
+function compileVessels(groups) {
+  const byCode = Array.from({ length: 100 }, () => []);
+  for (const { codes: [first, last], usual = 0, choose } of groups ?? []) {
+    const rules = [];
+    for (const rule of choose ?? []) {
+      let name = null;
+      // A choice whose pattern cannot be read is left out: without its condition it would take every ship.
+      if (rule.named) {
+        try { name = new RegExp(rule.named, "i"); }
+        catch { console.warn("fleet models: unreadable name rule", rule.named); continue; }
+      }
+      rules.push({ model: rule.model, name, least: rule.from ?? 0, most: rule.to ?? Infinity, slim: rule.slim ?? Infinity });
+    }
+    for (let at = Math.max(0, first); at <= Math.min(99, last); at++) byCode[at].push({ usual, rules });
+  }
+  return byCode;
+}
+
+/** Loads the model list and the type tables once. Resolves to the set, or null when they cannot be had for now. */
+export function loadFleetSet() {
+  if (set) return Promise.resolve(set);
+  if (loading) return loading;
+  if (performance.now() - failedAt < RETRY_AFTER) return Promise.resolve(null);
+  loading = Promise.all([readTable("catalog.json"), readTable("types.json")]).then(([catalog, types]) => {
+    specs = new Map();
+    specCount = 0;
+    const { about, ...transit } = types.transit ?? {}; // what the table says about itself is for people
+    set = { catalog, types, aircraft: compileAircraft(types.aircraft), vessels: compileVessels(types.vessels), transit: compileTransit(transit),
+      ground: (types.ground ?? []).map(({ model, callsigns }) => ({ model, callsigns: words(callsigns) })) };
     return set;
-  })();
+  }).catch((error) => {
+    failedAt = performance.now();
+    console.warn("The 3D model set could not load; simple shapes stand in.", error);
+    return null;
+  }).finally(() => { loading = null; });
   return loading;
 }
 
-/** The loaded set, or null before loadFleetSet() has finished (or when it failed). */
+/** The loaded set, or null. */
 export const fleetSet = () => set;
 
-function spec(name, length) {
-  const model = set?.catalog?.[name];
-  if (!model) return null;
-  // Ground vehicles, balloons and masts are built at their real size.
-  const scale = model.category === "other" || !(length > 0) || !(model.length > 0) ? 1 : length / model.length;
-  return {
-    model: name,
-    url: BASE + model.file,
-    category: model.category,
-    scale,
-    length: model.length * scale,
-    clearance: (model.clearance ?? 0) * scale, // how far the model reaches below its origin
-    elevation: set.types.transit?.elevation?.[name] ?? 0, // a monorail or gondola rides above its route
-    // Models face their own -X; Cesium's glTF axis correction turns that into a half-turn from our
-    // procedural models' nose, so the heading needs π added.
-    headingOffset: Math.PI,
-    key: `${name}@${scale.toFixed(3)}`,
+/** A catalog model at a wanted length in metres; without one, as it was built. Null for a model that is not there. */
+function specFor(model, wanted) {
+  const length = wanted > 0 ? wanted : 0;
+  let sizes = specs.get(model);
+  const known = sizes?.get(length);
+  if (known) return known;
+  const entry = row(set.catalog, model);
+  if (!entry) return null;
+  const sized = length > 0 && entry.length > 0, scale = sized ? length / entry.length : 1;
+  const spec = {
+    model, label: entry.label, url: FOLDER + entry.file, category: entry.file.split("/")[0], scale, length: sized ? length : entry.length ?? 0,
+    elevation: row(set.types.raised, model) ?? 0, headingOffset: FROM_NORTH, key: `${model}@${scale.toFixed(3)}`,
   };
+  if (specCount >= MOST_SPECS) { specs = new Map(); specCount = 0; sizes = undefined; }
+  if (!sizes) specs.set(model, sizes = new Map());
+  sizes.set(length, spec);
+  specCount++;
+  return spec;
 }
 
+// --- Aircraft ------------------------------------------------------------------------------------
+
+// Categories that name the thing itself: gliders, balloons, ultralights, drones, helicopters and what drives on the ground.
+// They say more than a class guessed from them ("light" for a glider). A1 to A6 are only weights.
+const TELLING = /^(A7|[BC][1-7])$/;
+
 /**
- * The model for an aircraft of ICAO type `type`, ADS-B emitter category `category` and callsign: the
- * type's callsign rule (airport vehicles), else the type, else its shape class, else the category,
- * else the generic plane.
+ * The model for an aircraft from its ICAO type, ADS-B emitter category, callsign and rough shape class. `version` is the
+ * model of that very aircraft, where the server knows which jet of a shared type code it is (jet_versions.py).
  */
-export function aircraftSpec(type, category, callsign, kind) {
+export function aircraftSpec(type, category, callsign, kind, version) {
   if (!set) return null;
-  const { types } = set;
-  const t = String(type ?? "").trim().toUpperCase();
-  const c = String(category ?? "").trim().toUpperCase();
-  const rules = t && types.aircraft_callsign?.[t];
-  if (rules && callsign) {
-    const key = String(callsign).toUpperCase().replace(/\s+/g, "");
-    const rule = rules.find((r) => r.prefixes.some((prefix) => key.startsWith(prefix.replace(/\s+/g, ""))));
-    if (rule) return spec(rule.model, rule.length);
+  const { types } = set, icao = code(type);
+  // Airport vehicles all share one type; what they are is in the callsign ("FIRE12").
+  if (icao === "ZVEH") {
+    const sign = code(callsign), known = set.ground.find(({ callsigns }) => callsigns.some((start) => sign.startsWith(start)));
+    if (known) return specFor(known.model);
   }
-  let entry = (t && (types.aircraft?.[t] ?? types.helicopters?.[t])) || null;
-  if (!entry && kind && CLASS_MODELS[kind] && kind !== "narrowbody") {
-    const name = CLASS_MODELS[kind];
-    entry = [name, set.catalog[name]?.length];
-  }
-  entry ||= (/^[A-D][0-7]$/.test(c) && types.categories?.[c]) || types.default_aircraft;
-  return spec(entry[0], entry[1]) ?? spec(types.default_aircraft[0], types.default_aircraft[1]);
+  if (version) { const own = specFor(version); if (own?.category === "aircraft") return own; }
+  const exact = set.aircraft.get(icao), sent = code(category), byCategory = row(types.categories, sent);
+  return (exact && specFor(...exact)) ?? specFor((TELLING.test(sent) ? byCategory : null) ?? row(types.classes, kind) ?? byCategory)
+    ?? specFor(types.otherwise.aircraft);
 }
 
-/** An AIS ship type (a code, or a label like "Cargo") as its numeric code, else undefined. */
-export function aisShipTypeCode(type) {
-  const text = String(type ?? "").trim();
-  if (!text) return undefined;
+// --- Vessels -------------------------------------------------------------------------------------
+
+// Label patterns to a code of the ship and cargo type table in ITU-R M.1371. The first that fits wins, so the narrow
+// ones stand before the wide ones: "high-speed ferry" before "ferry", "port tender" before "cargo".
+const SHIP_LABELS = [
+  [/wing.?in.?ground|\bwig\b/, 20], [/rescue|\bsar\b|lifeboat/, 51], [/law enforce|police|coast ?guard|customs|border/, 55],
+  [/pilot/, 50], [/pollution|spill/, 54], [/medical|hospital|ambulance/, 58], [/\btender\b/, 53], [/\btug(boat|s)?\b/, 52],
+  [/\btow(ing|boat)?\b.*(large|exceed)/, 32], [/\btow(ing|boat)?\b|push(er| ?boat)/, 31], [/dredg|underwater op/, 33], [/\bdiv(e|er|ing)\b/, 34],
+  [/militar|naval|\bnavy\b|warship/, 35], [/fishing|trawl/, 30], [/sail/, 36], [/pleasure|yacht|recreation|leisure/, 37],
+  [/high.?speed|\bhsc\b|hydrofoil|hovercraft/, 40], [/tanker|\bl[np]g\b/, 80], [/passenger|cruise|ferry|ro.?pax/, 60],
+  [/cargo|container|bulk|freight|reefer|\bro.?ro\b|carrier|barge/, 70], [/\bother\b|offshore|supply|support|research|survey/, 90],
+];
+
+// Aids to navigation (the M.1371 table of AtoN types): which mark a label means. A beacon and a floating mark of the same
+// meaning share a model. Marks of a preferred channel go by the hand they are kept on, as lateral marks do.
+const AID_LABELS = [
+  [/cardinal\W*(mark\W*)?n(orth)?\b|north(ern)? cardinal/, "cardinal-north"],
+  [/cardinal\W*(mark\W*)?e(ast)?\b|east(ern)? cardinal/, "cardinal-east"],
+  [/cardinal\W*(mark\W*)?s(outh)?\b|south(ern)? cardinal/, "cardinal-south"],
+  [/cardinal\W*(mark\W*)?w(est)?\b|west(ern)? cardinal/, "cardinal-west"],
+  [/\bport.?hand\b/, "lateral-port"], [/\bstarboard.?hand\b/, "lateral-starboard"],
+  // A fresh wreck is a danger of its own, with water to pass on every side.
+  [/isolated danger|emergency wreck|wreck mark/, "isolated-danger"],
+  // Light vessels and the large buoys that took their place mark the landfall, as safe-water marks do.
+  [/safe.?water|light.?(vessel|ship|float)|\blanby\b/, "safe-water"],
+  // Lights, racons and fixed structures say where they are, not on which side to pass: the mark without a side.
+  [/special.?mark|\bracon\b|reference point|fixed structure|leading light|lighthouse|^lights?$|\blights?\W+with/, "special"],
+];
+const ANY_AID = /\baids?\b.*navigation|navigation(al)? aid|\ba(to|2)ns?\b|\bbuoys?\b(?!.?tender)|\bbeacons?\b/;
+
+const labels = new Map(); // label → { ship, aid, isAid }: a feed has a few dozen labels for thousands of vessels
+function readLabel(type) {
+  const label = String(type ?? "");
+  let read = labels.get(label);
+  if (read) return read;
+  const text = label.trim().toLowerCase();
   if (/^\d+$/.test(text)) {
-    const code = Number(text);
-    return code > 0 && code < 100 ? code : undefined;
+    const number = Number(text);
+    read = { ship: number >= 1 && number <= 99 ? number : undefined, aid: undefined, isAid: false };
+  } else {
+    const aid = AID_LABELS.find(([pattern]) => pattern.test(text))?.[1], isAid = Boolean(aid) || ANY_AID.test(text);
+    read = { ship: isAid ? undefined : SHIP_LABELS.find(([pattern]) => pattern.test(text))?.[1], aid, isAid };
   }
-  for (const [pattern, code] of TEXT_SHIP_TYPES) if (pattern.test(text)) return code;
-  return undefined;
+  if (labels.size >= 500) labels.clear();
+  labels.set(label, read);
+  return read;
 }
 
-/** The buoy model of an aid to navigation's type label, else undefined. */
-export function aidModel(type) {
-  const text = String(type ?? "").trim();
-  for (const [pattern, model] of AID_MODELS) if (pattern.test(text)) return model;
-  return undefined;
-}
+/** An AIS ship type 1..99 from a number, digits or a text label (then a representative code); else undefined. */
+export const shipCodeOf = (type) => readLabel(type).ship;
 
-/**
- * The model for a vessel: an aid to navigation as its buoy; otherwise the first rule that matches its
- * AIS type range, reported length, beam and name, drawn at its reported length (or the range's typical
- * length when the feed sends none).
- */
+/** The buoy model for the label of an AIS aid to navigation; undefined when the label names no known mark. */
+export const aidModel = (type) => readLabel(type).aid;
+
+const measure = (value, most) => { const metres = Number(value); return metres > 0 && metres <= most ? metres : undefined; };
+
+/** The model for a vessel or an aid to navigation from its AIS type, size in metres and name. */
 export function vesselSpec(type, length, beam, name) {
   if (!set) return null;
-  const { types } = set;
-  const aid = aidModel(type);
-  if (aid || /aid to navigation|^aton\b/i.test(String(type ?? ""))) return spec(aid ?? "can_red", null);
-  const code = aisShipTypeCode(type);
-  const L = Number(length) > 0 && Number(length) <= MAX_HULL_LENGTH ? Number(length) : 0;
-  const B = Number(beam) > 0 && Number(beam) <= 75 ? Number(beam) : 0;
-  if (code !== undefined) {
-    for (const group of types.vessels) {
-      if (!(code >= group.types[0] && code <= group.types[1])) continue;
-      const len = L > 0 ? L : group.typical_len ?? 0;
-      for (const rule of group.rules) {
-        if (rule.min_len && len < rule.min_len) continue;
-        if (rule.max_len && len > rule.max_len) continue;
-        if (rule.name_re) {
-          try { if (!new RegExp(rule.name_re).test(name ?? "")) continue; } catch { continue; }
-        }
-        if (rule.max_bl && !(B > 0 && L > 0 && B / L <= rule.max_bl)) continue;
-        const found = spec(rule.model, len > 0 ? len : null);
-        if (found) return found;
-      }
+  const { ship, aid, isAid } = readLabel(type);
+  const { otherwise } = set.types;
+  if (isAid) return specFor(aid) ?? specFor(otherwise.aid);
+  const long = measure(length, LONGEST_SHIP), wide = measure(beam, WIDEST_SHIP);
+  const slimness = long && wide ? wide / long : Infinity;
+  // Code 0 is "not available" in AIS: what the tables say about that holds for a vessel without a type too.
+  for (const { usual, rules } of set.vessels[ship ?? 0]) {
+    const size = long ?? usual;
+    for (const rule of rules) {
+      if (size < rule.least || size > rule.most || (rule.slim < Infinity && !(slimness <= rule.slim))) continue;
+      if (rule.name && !rule.name.test(name ?? "")) continue;
+      const spec = specFor(rule.model, long);
+      if (spec) return spec;
     }
   }
-  return spec(types.default_vessel, L > 0 ? L : null);
+  return specFor(otherwise.vessel, long);
 }
 
-/**
- * The model for a public transport vehicle from its rail category and mode, GTFS route type or mode
- * name ("bus", "tram", "subway", "rail", "ferry", ...).
- */
+// --- Public transport ----------------------------------------------------------------------------
+
+const modeName = (value) => (value == null ? null : String(value).trim().toLowerCase().replace(/[\s-]+/g, "_"));
+
+/** The model for a train, tram, bus, ferry or lift, from the most exact thing its source says about it. */
 export function transitSpec({ railCategory, railMode, routeType, mode } = {}) {
-  if (!set?.types?.transit) return null;
-  const transit = set.types.transit;
-  const rail = railCategory ? transit.rail?.[railCategory] : null;
-  const routeKey = routeType === undefined || routeType === null || routeType === "" ? null : String(Number(routeType));
-  const entry = (rail && (rail[railMode || "rail"] ?? rail.rail))
-    || (railMode && transit.modes?.[railMode === "metro" || railMode === "tram" ? railMode : "rail"])
-    || (routeKey && transit.route_types?.[routeKey])
-    || (mode && transit.modes?.[String(mode).toLowerCase()])
-    || transit.default;
-  return entry ? spec(entry[0], entry[1]) : null;
+  if (!set) return null;
+  const { routes, modes } = set.transit, onRails = modeName(railMode), byCategory = row(set.types.rail, railCategory);
+  const route = routeType == null || routeType === "" ? NaN : Number(routeType);
+  // A rail category says what kind of train it is; a metro or tram of any category is still a metro or tram.
+  return specFor((byCategory && onRails !== "metro" && onRails !== "tram" ? byCategory : null) ?? modes.get(onRails)
+    // Extended GTFS types come in hundreds: one that is not listed is still a coach, a bus or a tram.
+    ?? routes.get(route) ?? (route >= 100 ? routes.get(Math.floor(route / 100) * 100) : undefined)
+    ?? modes.get(modeName(mode)) ?? set.types.otherwise.transit);
 }

@@ -405,7 +405,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
       });
       getJSON(`${api}/aircraft/${hex}`).catch(() => null).then((data) => {
         if (current?.feature !== feature) return;
-        hero.typed(data?.type_code);
+        hero.typed(data?.type_code, data?.version);
         const entries = [...new Map([...groups.registration, ...Object.entries(data?.details ?? {})])];
         if (!entries.length) return;
         if (registration) registration.lastElementChild.replaceWith(detailRows(entries));
@@ -433,7 +433,7 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     const p = feature.properties;
     const node = el("div", null, "aircraft-hero");
     const stage = el("div", null, "aircraft-hero-stage");
-    const status = el("p", "Looking for a photo…", "aircraft-hero-status");
+    const status = el("p", "Searching for a picture…", "aircraft-hero-status");
     const credit = el("p", null, "aircraft-hero-credit");
     const tabs = el("div", null, "aircraft-hero-tabs");
     tabs.setAttribute("role", "tablist");
@@ -445,10 +445,10 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     const modelLabel = el("p", null, "aircraft-hero-label");
     stage.append(status, modelBox, modelLabel);
     node.append(stage, credit, tabs);
-    let photo = null, typeCode = p.Type ?? null, view = null, stopped = false;
+    let photo = null, typeCode = p.Type ?? null, version = p._version ?? null, view = null, stopped = false;
 
     function modelSpec() {
-      return aircraftSpec(typeCode, p.Category, p.Callsign ?? p.title, aircraftKind(typeCode, p.Category));
+      return aircraftSpec(typeCode, p.Category, p.Callsign ?? p.title, aircraftKind(typeCode, p.Category), version);
     }
     let expanded = false;
     function select(next) {
@@ -464,8 +464,8 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
       if (next === "model") {
         const fleet = modelSpec();
         const kind = aircraftKind(typeCode, p.Category);
-        modelLabel.textContent = typeCode ? `${typeCode} · ${fleet?.model ?? kind} model`
-          : `${kind === "helicopter" ? "Helicopter" : "Type unknown"} · ${fleet?.model ?? kind} model`;
+        modelLabel.textContent = typeCode ? `${typeCode} · ${fleet?.label ?? kind} model`
+          : `${kind === "helicopter" ? "Helicopter" : "Type unknown"} · ${fleet?.label ?? kind} model`;
         status.hidden = false;
         status.textContent = "Loading the model…";
         showModel(modelBox, fleet, { onState: (state) => {
@@ -505,9 +505,10 @@ export function createInfo({ api, flightOf = () => null, showObservationMap = nu
     loadFleetSet().then((set) => { if (set && !stopped) modelTab.disabled = false; else if (!stopped) modelTab.title = "The model set could not load"; });
 
     // A type the registry names (when the feed named none) picks the model; a model already shown is redrawn.
-    function typed(code) {
-      if (stopped || typeCode || !code) return;
-      typeCode = code;
+    function typed(code, exact) {
+      if (stopped || ((typeCode || !code) && (version || !exact))) return;
+      typeCode ??= code;
+      version ??= exact ?? null;
       if (view === "model") select("model");
     }
 

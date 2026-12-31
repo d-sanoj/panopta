@@ -9,11 +9,10 @@ import re
 from time import time
 
 import httpx
-from sgp4.api import Satrec, WGS72, jday
 
 from app.services.feeds import orbits, route_table, satcat
 from app.services.feeds.geo import collect, json_data, point, reported_at
-from app.services import aircraft_types, flight_history
+from app.services import aircraft_types, flight_history, jet_versions
 from app.services.feeds.http import FeedError
 
 
@@ -31,7 +30,7 @@ OPENSKY_CLIENT_SECRET = os.environ.get("OPENSKY_CLIENT_SECRET", "").strip()
 # Anonymous OpenSky allows 400 credits a day and a worldwide call costs 4: about 100 calls. A free account
 # gets 4,000. Without a known balance the refresh is one per 20 minutes anonymously, 90 s with an account;
 # once OpenSky reports the balance (X-Rate-Limit-Remaining), the rest of the day's calls are spread evenly
-# until the midnight UTC reset (credit governor after MIT-licensed prior work (THIRD_PARTY_NOTICES.md)).
+# until the midnight UTC reset.
 OPENSKY_ANON_TTL = 1200
 OPENSKY_ACCOUNT_TTL = 90
 OPENSKY_MIN_TTL = {False: 120, True: 30}
@@ -184,6 +183,7 @@ def estimated_aircraft(row, now):
             "ICAO address": address,
             "Registration": typed.get("registration"),
             "Type": typed.get("type"),
+            "_version": typed.get("version"),
             "Category": category,
             "Barometric altitude (ft)": round(altitude * 3.28084) if altitude is not None else None,
             "Ground speed (kt)": round(speed * 1.94384) if speed is not None else None,
@@ -319,6 +319,7 @@ def aircraft(row):
             "ICAO address": address,
             "Registration": row.get("r"),
             "Type": row.get("t"),
+            "_version": jet_versions.version_of(address, row.get("t"), row.get("desc")),
             "Category": row.get("category"),
             "Barometric altitude (ft)": row.get("alt_baro"),
             "Ground speed (kt)": row.get("gs"),
@@ -381,6 +382,7 @@ async def aircraft_details(client, address):
     aircraft_types.remember_details(address, aircraft_info if isinstance(aircraft_info, dict) else None)
     return {
         "type_code": (aircraft_info or {}).get("icao_type") if isinstance(aircraft_info, dict) else None,
+        "version": (aircraft_types.known(address) or {}).get("version"),
         "details": {
             key.replace("_", " ").capitalize(): aircraft_info[key]
             for key in ("manufacturer", "type", "registration", "registered_owner", "registered_owner_country_name")
@@ -401,33 +403,24 @@ async def satellites(client, *_):
     sizes = await satcat.table(client)
 
     now = datetime.now(UTC)
-    jd, fraction = jday(now.year, now.month, now.day, now.hour, now.minute, now.second + now.microsecond / 1e6)
-    delta = jd - 2451545.0 + fraction
-    days = delta / 36525
-    sidereal = math.radians((280.46061837 + 360.98564736629 * delta + 0.000387933 * days**2 - days**3 / 38710000) % 360)
+    jd, fraction = orbits.julian(now)
+    sidereal = orbits.gmst(jd, fraction)
     result = {}
-    for name, line1, line2 in elements:
+    for name, norad, model in elements:
         try:
-            model = Satrec.twoline2rv(line1, line2, WGS72)
-            error, (x, y, z), velocity = model.sgp4(jd, fraction)
+            error, position, _velocity = model.sgp4(jd, fraction)
         except (ValueError, RuntimeError):
             continue
         if error:
             continue
-        r = math.hypot(x, y)
-        longitude = (math.degrees(math.atan2(y, x) - sidereal) + 180) % 360 - 180
-        lat = math.atan2(z, r)
-        for _ in range(5):
-            curvature = 6378.137 / math.sqrt(1 - 0.00669438 * math.sin(lat)**2)
-            lat = math.atan2(z + curvature * 0.00669438 * math.sin(lat), r)
-        altitude = math.hypot(r, z) - math.hypot(curvature * math.cos(lat), curvature * (1 - 0.00669438) * math.sin(lat))
-        result[model.satnum] = point(
-            longitude, math.degrees(lat), name, "Position predicted from orbital elements",
-            url=f"https://celestrak.org/satcat/table-satcat.php?CATNR={model.satnum}",
-            **{"NORAD ID": model.satnum, "Altitude (km)": round(altitude, 1), "Position time": now.isoformat(),
-               **orbits.ahead(model, now), **satcat.fields(model.satnum, name, sizes)},
+        lat, lon, altitude = orbits.geodetic(position, sidereal)
+        result[norad] = point(
+            lon, lat, name, "Position predicted from orbital elements",
+            url=f"https://celestrak.org/satcat/table-satcat.php?CATNR={norad}",
+            **{"NORAD ID": norad, "Altitude (km)": round(altitude, 1), "Position time": now.isoformat(),
+               **orbits.ahead(model, now), **satcat.fields(norad, name, sizes)},
         )
-    return collect(result.values()), "CelesTrak stations and visually bright satellites. Dots are calculated subpoints."
+    return orbits.dock(collect(result.values())), "CelesTrak stations and visually bright satellites. Dots are calculated subpoints."
 
 
 async def iss(client, *_):
