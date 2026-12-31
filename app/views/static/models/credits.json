@@ -127,6 +127,14 @@
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
   "ai": false
  },
+ "space/james-webb": {
+  "title": "James Webb Space Telescope",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
  "space/landsat": {
   "title": "Landsat 8",
   "author": "NASA",
@@ -142,6 +150,14 @@
   "source": "https://github.com/JaswanthKS/spacecraft-models",
   "changes": "Scaled to metres, simplified and compressed.",
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "ai": false
+ },
+ "space/sentinel-1": {
+  "title": "Sentinel-1",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
   "ai": false
  },
  "space/sentinel-6": {
@@ -214,6 +230,14 @@
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
   "ai": false
  },
+ "space/starship-upper-stage": {
+  "title": "Starship upper stage",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
  "space/suomi-npp": {
   "title": "Suomi NPP",
   "author": "NASA",
@@ -283,6 +307,1414 @@
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
   "ai": false
  },
+ "satellites/aehf": {
+  "title": "AEHF",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/airbus-eurostar-e3000": {
+  "title": "Airbus Eurostar E3000",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/airbus-eurostar-neo": {
+  "title": "Airbus Eurostar Neo",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/ajisai": {
+  "title": "Ajisai",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/alos-2": {
+  "title": "ALOS-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/alos-4": {
+  "title": "ALOS-4",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/amazon-kuiper": {
+  "title": "Amazon Kuiper",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/ariane-5-esc-a": {
+  "title": "Ariane 5 upper stage (ESC-A)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/ast-bluebird": {
+  "title": "AST BlueBird",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/astranis-microgeo": {
+  "title": "Astranis MicroGEO",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/beidou-3-meo": {
+  "title": "BeiDou-3 MEO",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/beidou-geo": {
+  "title": "BeiDou GEO",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/biomass": {
+  "title": "Biomass",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/blacksky-global": {
+  "title": "BlackSky Global",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/boeing-702": {
+  "title": "Boeing 702",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/capella": {
+  "title": "Capella",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cartosat-1": {
+  "title": "Cartosat-1",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cas500": {
+  "title": "CAS500",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cbers-4": {
+  "title": "CBERS-4",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/centaur-iii": {
+  "title": "Centaur III stage",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/centispace": {
+  "title": "CentiSpace",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cheops": {
+  "title": "CHEOPS",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cosmic-2-formosat-7": {
+  "title": "COSMIC-2 (FORMOSAT-7)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cosmo-skymed-sg": {
+  "title": "COSMO-SkyMed Second Generation",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cosmo-skymed": {
+  "title": "COSMO-SkyMed",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cryosat-2": {
+  "title": "CryoSat-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cubesat-12u": {
+  "title": "CubeSat-12U",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cubesat-1u": {
+  "title": "CubeSat-1U",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cubesat-3u": {
+  "title": "CubeSat-3U",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cubesat-6u": {
+  "title": "CubeSat-6U",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/cygnss": {
+  "title": "CYGNSS",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/d-orbit-ion": {
+  "title": "D-Orbit ION",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/dfh-4": {
+  "title": "DFH-4",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/dmsp": {
+  "title": "DMSP",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/earthcare": {
+  "title": "EarthCARE",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/einstein-probe": {
+  "title": "Einstein Probe",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/elektro-l-arktika-m": {
+  "title": "Elektro-L and Arktika-M",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/enmap-prisma": {
+  "title": "EnMAP and PRISMA",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/envisat": {
+  "title": "Envisat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/fengyun-3": {
+  "title": "Fengyun-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/fengyun-4": {
+  "title": "Fengyun-4",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/fermi": {
+  "title": "Fermi",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/galileo-foc": {
+  "title": "Galileo",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gaofen-1": {
+  "title": "Gaofen-1",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gaofen-3": {
+  "title": "Gaofen-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gcom-w": {
+  "title": "GCOM-W",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/geesat": {
+  "title": "GeeSat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/geo-kompsat-2a": {
+  "title": "GEO-KOMPSAT-2A",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/geoeye-1": {
+  "title": "GeoEye-1",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/ghgsat": {
+  "title": "GHGSat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/globalstar-2": {
+  "title": "Globalstar-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/glonass-k": {
+  "title": "GLONASS-K",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/glonass-m": {
+  "title": "GLONASS-M",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gonets-m": {
+  "title": "Gonets-M",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gosat": {
+  "title": "GOSAT",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gpm-core": {
+  "title": "GPM Core",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gps-iif": {
+  "title": "GPS IIF",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gps-iii": {
+  "title": "GPS III",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/gps-iir-m": {
+  "title": "GPS IIR-M",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/grus": {
+  "title": "GRUS",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/guowang-hulianwang": {
+  "title": "Guowang (Hulianwang)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/h-iia": {
+  "title": "H-IIA second stage",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/haiyang-1c": {
+  "title": "Haiyang-1C",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/hawkeye-360": {
+  "title": "HawkEye-360",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/himawari-8-9": {
+  "title": "Himawari-8 and -9",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/hinode": {
+  "title": "Hinode",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/huanjing-2": {
+  "title": "Huanjing-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/icesat-2": {
+  "title": "ICESat-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/iceye": {
+  "title": "ICEYE",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/inmarsat-4": {
+  "title": "Inmarsat-4",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/inmarsat-6": {
+  "title": "Inmarsat-6",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/insat-3d": {
+  "title": "INSAT-3D",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/iridium-next": {
+  "title": "Iridium NEXT",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/isro-i-3k": {
+  "title": "ISRO I-3K",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/ixpe": {
+  "title": "IXPE",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/jason-3": {
+  "title": "Jason-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/jilin-1-gaofen03": {
+  "title": "Jilin-1 Gaofen-03",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/jupiter-3": {
+  "title": "Jupiter 3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/kanopus-v": {
+  "title": "Kanopus-V",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/kineis": {
+  "title": "Kinéis",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/kompsat-3": {
+  "title": "KOMPSAT-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/kondor-fka": {
+  "title": "Kondor-FKA",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/kosmos-3m-sl8": {
+  "title": "Kosmos-3M second stage (SL-8)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/lageos-lares": {
+  "title": "LAGEOS and LARES",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/lockheed-a2100": {
+  "title": "Lockheed A2100",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/long-march-2d": {
+  "title": "Long March 2D second stage",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/lynk-tower": {
+  "title": "Lynk Tower",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/maxar-ssl-1300": {
+  "title": "Maxar SSL-1300",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/meridian": {
+  "title": "Meridian",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/meteor-m": {
+  "title": "Meteor-M",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/meteosat-second-generation": {
+  "title": "Meteosat Second Generation",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/metop-sg-a": {
+  "title": "MetOp-SG-A",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/metop": {
+  "title": "MetOp",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/mev": {
+  "title": "Mission Extension Vehicle (MEV)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/mitsubishi-ds2000": {
+  "title": "Mitsubishi DS2000",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/mms": {
+  "title": "MMS",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/mtg-i": {
+  "title": "MTG-I",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/mtg-s": {
+  "title": "MTG-S",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/muos": {
+  "title": "MUOS",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/navic-irnss": {
+  "title": "NavIC (IRNSS)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/nisar": {
+  "title": "NISAR",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/northrop-geostar": {
+  "title": "Northrop GEOStar",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/nustar": {
+  "title": "NuSTAR",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/o3b-mpower": {
+  "title": "O3b-mPOWER",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/o3b": {
+  "title": "O3b",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/oceansat-1": {
+  "title": "Oceansat-1",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/oco-2": {
+  "title": "OCO-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/oneweb": {
+  "title": "OneWeb",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/orbcomm-og2": {
+  "title": "Orbcomm OG2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/pace": {
+  "title": "PACE",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/pelican-tanager": {
+  "title": "Pelican and Tanager",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/piesat-1": {
+  "title": "PIESAT-1",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/planet-dove": {
+  "title": "Planet Dove",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/pleiades-neo": {
+  "title": "Pléiades Neo",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/pleiades": {
+  "title": "Pléiades",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/proba-3": {
+  "title": "Proba-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/qianfan": {
+  "title": "Qianfan",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/qps-sar": {
+  "title": "QPS-SAR",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/qzss-michibiki": {
+  "title": "QZSS (Michibiki)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/radarsat-2": {
+  "title": "RADARSAT-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/radarsat-constellation": {
+  "title": "RADARSAT Constellation",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/rassvet": {
+  "title": "Rassvet",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/reshetnev-express": {
+  "title": "Reshetnev Express",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/resourcesat-2": {
+  "title": "ResourceSat-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/resurs-p": {
+  "title": "Resurs P",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/risat-1": {
+  "title": "RISAT-1",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/saocom": {
+  "title": "SAOCOM",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/satellogic-nusat": {
+  "title": "Satellogic NuSat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/sbirs": {
+  "title": "SBIRS",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/sda-transport-york": {
+  "title": "SDA transport satellite",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/sdo": {
+  "title": "SDO",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/sentinel-2": {
+  "title": "Sentinel-2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/sentinel-3": {
+  "title": "Sentinel-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/shijian-17": {
+  "title": "Shijian",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/shiyan-1": {
+  "title": "Shiyan",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/skykraft": {
+  "title": "Skykraft",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/skynet-5": {
+  "title": "Skynet 5",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/skysat": {
+  "title": "SkySat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/skyterra-terrestar": {
+  "title": "SkyTerra and TerreStar",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/smap": {
+  "title": "SMAP",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/smos": {
+  "title": "SMOS",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/spherex": {
+  "title": "SPHEREx",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/spire-lemur": {
+  "title": "Spire Lemur",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/spot-6-7": {
+  "title": "SPOT 6 and 7",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/starlink-v2-mini": {
+  "title": "Starlink V2 Mini",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/strix": {
+  "title": "StriX",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/superview-neo": {
+  "title": "SuperView Neo",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/svom": {
+  "title": "SVOM",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/swarm": {
+  "title": "Swarm",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/swot": {
+  "title": "SWOT",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/terra": {
+  "title": "Terra",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/terrasar-x-tandem-x-paz": {
+  "title": "TerraSAR-X, TanDEM-X and PAZ",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/thales-spacebus-4000": {
+  "title": "Thales Spacebus 4000",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/thales-spacebus-neo": {
+  "title": "Thales Spacebus Neo",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/thuraya": {
+  "title": "Thuraya",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/tianhui-1": {
+  "title": "Tianhui",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/tianlian": {
+  "title": "Tianlian",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/tianmu": {
+  "title": "Tianmu",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/tianqi": {
+  "title": "Tianqi",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/tjs": {
+  "title": "TJS",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/tomorrow-io": {
+  "title": "Tomorrow.io satellite",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/tsyklon-sl14": {
+  "title": "Tsyklon-3 third stage (SL-14)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/ufo": {
+  "title": "UHF Follow-On (UFO)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/umbra": {
+  "title": "Umbra",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/viasat-3": {
+  "title": "ViaSat-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/vostok-sl3-block-e": {
+  "title": "Vostok Block E stage (SL-3)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/worldview-1-2": {
+  "title": "WorldView-1 and -2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/worldview-3": {
+  "title": "WorldView-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/worldview-legion": {
+  "title": "WorldView Legion",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/wsf-m": {
+  "title": "WSF-M",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/xrism": {
+  "title": "XRISM",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/yaogan-1": {
+  "title": "Yaogan",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/yunhai": {
+  "title": "Yunhai",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/zenit-sl16": {
+  "title": "Zenit second stage (SL-16)",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "satellites/ziyuan-3": {
+  "title": "Ziyuan-3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Scaled to about its real size, turned and compressed.",
+  "ai": false
+ },
+ "sites/air-quality-sensor": {
+  "title": "Air quality sensor",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
  "sites/argo-float": {
   "title": "Argo float",
   "author": "Made for Panopta with Tripo AI",
@@ -290,6 +1722,38 @@
   "source": "https://www.tripo3d.ai/",
   "changes": "Scaled to metres, simplified and compressed.",
   "ai": true
+ },
+ "sites/asteroid": {
+  "title": "Asteroid",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/battery-storage": {
+  "title": "Battery storage",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/camera-pole": {
+  "title": "Camera pole",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/cell-tower": {
+  "title": "Cell tower",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
  },
  "sites/dam": {
   "title": "Dam",
@@ -307,6 +1771,30 @@
   "changes": "Scaled to metres, simplified and compressed.",
   "ai": true
  },
+ "sites/ev-charger": {
+  "title": "EV charger",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/fuel-station": {
+  "title": "Fuel station",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/ground-station-dish": {
+  "title": "Ground station dish",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
  "sites/iceberg": {
   "title": "Iceberg",
   "author": "Made for Panopta with Tripo AI",
@@ -323,6 +1811,14 @@
   "changes": "Scaled to metres, simplified and compressed.",
   "ai": true
  },
+ "sites/meteorite-crater": {
+  "title": "Meteorite crater",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
  "sites/nuclear-plant": {
   "title": "Nuclear power station",
   "author": "Made for Panopta with Tripo AI",
@@ -330,6 +1826,142 @@
   "source": "https://www.tripo3d.ai/",
   "changes": "Scaled to metres, simplified and compressed.",
   "ai": true
+ },
+ "sites/observatory-dome": {
+  "title": "Observatory dome",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/ocean-drifter-buoy": {
+  "title": "Ocean drifter buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/port-crane": {
+  "title": "Port crane",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/river-gauge": {
+  "title": "River gauge",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/ariane-6": {
+  "title": "Ariane 6",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/electron": {
+  "title": "Electron",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/falcon-9": {
+  "title": "Falcon 9",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/falcon-heavy": {
+  "title": "Falcon Heavy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/h3": {
+  "title": "H3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/long-march-5": {
+  "title": "Long March 5",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/lvm3": {
+  "title": "LVM3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/new-glenn": {
+  "title": "New Glenn",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/pslv": {
+  "title": "PSLV",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/sls": {
+  "title": "Space Launch System",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/soyuz": {
+  "title": "Soyuz",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/starship": {
+  "title": "Starship at its launch tower",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/rockets/vulcan": {
+  "title": "Vulcan",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
  },
  "sites/sea-glider": {
   "title": "Ocean glider",
@@ -339,6 +1971,30 @@
   "changes": "Scaled to metres, simplified and compressed.",
   "ai": true
  },
+ "sites/seismic-station": {
+  "title": "Seismic station",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/shared-bike": {
+  "title": "Shared bike",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/shared-scooter": {
+  "title": "Shared scooter",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
  "sites/shipwreck": {
   "title": "Shipwreck",
   "author": "Made for Panopta with Tripo AI",
@@ -347,6 +2003,14 @@
   "changes": "Scaled to metres, simplified and compressed.",
   "ai": true
  },
+ "sites/substation": {
+  "title": "Substation",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
  "sites/thermal-plant": {
   "title": "Thermal power station",
   "author": "Made for Panopta with Tripo AI",
@@ -354,6 +2018,14 @@
   "source": "https://www.tripo3d.ai/",
   "changes": "Scaled to metres, simplified and compressed.",
   "ai": true
+ },
+ "sites/tide-gauge": {
+  "title": "Tide gauge",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
  },
  "sites/weather-balloon": {
   "title": "Weather balloon",
@@ -370,5 +2042,2469 @@
   "source": "https://www.tripo3d.ai/",
   "changes": "Scaled to metres, simplified and compressed.",
   "ai": true
+ },
+ "sites/weather-station": {
+  "title": "Weather station",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "sites/whale-listening-buoy": {
+  "title": "Whale listening buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/737": {
+  "title": "Boeing 737",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/747-8": {
+  "title": "Boeing 747-8",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/747": {
+  "title": "Boeing 747",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/767": {
+  "title": "Boeing 767",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/777": {
+  "title": "Boeing 777",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/787": {
+  "title": "Boeing 787",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a220": {
+  "title": "Airbus A220",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a300": {
+  "title": "Airbus A300",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a310": {
+  "title": "Airbus A310",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a318": {
+  "title": "Airbus A318",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a319": {
+  "title": "Airbus A319",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a320": {
+  "title": "Airbus A320",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a321": {
+  "title": "Airbus A321",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a330": {
+  "title": "Airbus A330",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a340-600": {
+  "title": "Airbus A340-600",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a340": {
+  "title": "Airbus A340",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a350": {
+  "title": "Airbus A350",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a380": {
+  "title": "Airbus A380",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/a400m": {
+  "title": "Airbus A400M",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/aero-commander": {
+  "title": "Aero Commander",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/atr-42": {
+  "title": "ATR 42",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/atr-72": {
+  "title": "ATR 72",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/beech-1900": {
+  "title": "Beechcraft 1900",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/beech-baron": {
+  "title": "Beech Baron",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/beech-bonanza": {
+  "title": "Beech Bonanza",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/beech-musketeer": {
+  "title": "Beech Musketeer",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/beech-travel-air": {
+  "title": "Beech Travel Air",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/beech-twin-bonanza": {
+  "title": "Beech Twin Bonanza",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/beechjet-400": {
+  "title": "Beechjet 400",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/blimp": {
+  "title": "Blimp",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/boeing-717": {
+  "title": "Boeing 717",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/boeing-757": {
+  "title": "Boeing 757",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/bt7": {
+  "title": "Boeing T-7 Red Hawk",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/c-130j": {
+  "title": "Lockheed Martin C-130",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/c-17": {
+  "title": "Boeing C-17",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-150": {
+  "title": "Cessna 150",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-152": {
+  "title": "Cessna 152",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-170": {
+  "title": "Cessna 170",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-172": {
+  "title": "Cessna 172",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-177": {
+  "title": "Cessna 177",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-180": {
+  "title": "Cessna 180",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-182": {
+  "title": "Cessna 182",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-206": {
+  "title": "Cessna 206",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-208": {
+  "title": "Cessna 208",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-210": {
+  "title": "Cessna 210",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-310": {
+  "title": "Cessna 310",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-320": {
+  "title": "Cessna 320",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-400": {
+  "title": "Cessna 400",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-402": {
+  "title": "Cessna 402",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-414": {
+  "title": "Cessna 414",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cessna-421": {
+  "title": "Cessna 421",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/challenger-350": {
+  "title": "Challenger 350",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/challenger-600": {
+  "title": "Challenger 600",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/challenger-601": {
+  "title": "Challenger 601",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/challenger-604": {
+  "title": "Challenger 604",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/challenger-605": {
+  "title": "Challenger 605",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/challenger-650": {
+  "title": "Challenger 650",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cirrus-sr20": {
+  "title": "Cirrus SR20",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/cirrus-sr22": {
+  "title": "Cirrus SR22",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citabria": {
+  "title": "Citabria",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-excel": {
+  "title": "Citation Excel",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-i": {
+  "title": "Citation I",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-ii": {
+  "title": "Citation II",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-latitude": {
+  "title": "Citation Latitude",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-longitude": {
+  "title": "Citation Longitude",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-mustang": {
+  "title": "Citation Mustang",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-sovereign": {
+  "title": "Citation Sovereign",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-v": {
+  "title": "Citation V",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citation-x": {
+  "title": "Citation X",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citationjet-cj1": {
+  "title": "CitationJet CJ1",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citationjet-cj2": {
+  "title": "CitationJet CJ2",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citationjet-cj3": {
+  "title": "CitationJet CJ3",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/citationjet-cj4": {
+  "title": "CitationJet CJ4",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/crj-900": {
+  "title": "CRJ900",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/crj1000": {
+  "title": "CRJ1000",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/crj200": {
+  "title": "CRJ200",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/crj700": {
+  "title": "CRJ700",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/dash-8-100": {
+  "title": "Dash 8-100",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/dash-8": {
+  "title": "Dash 8-400",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/dc-10": {
+  "title": "McDonnell Douglas DC-10",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/diamond-da20": {
+  "title": "Diamond DA20",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/diamond-da40": {
+  "title": "Diamond DA40",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/diamond-da42": {
+  "title": "Diamond DA42",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/e-3": {
+  "title": "Boeing E-3 Sentry",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/e170": {
+  "title": "E170",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/e175": {
+  "title": "E175",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/e190": {
+  "title": "E190",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/e195": {
+  "title": "E195",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/epic": {
+  "title": "Epic E1000",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/erj-135": {
+  "title": "ERJ 135",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/erj-145": {
+  "title": "ERJ 145",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/eurofighter": {
+  "title": "Eurofighter",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/f-15": {
+  "title": "F-15",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/f-16": {
+  "title": "F-16",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/f-22": {
+  "title": "F-22",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/f-35": {
+  "title": "F-35",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/fa-18": {
+  "title": "F/A-18",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/falcon-20": {
+  "title": "Falcon 20",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/falcon-2000": {
+  "title": "Falcon 2000",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/falcon-50": {
+  "title": "Falcon 50",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/falcon-6x": {
+  "title": "Falcon 6X",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/falcon-7x": {
+  "title": "Falcon 7X",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/falcon-8x": {
+  "title": "Falcon 8X",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/falcon-900": {
+  "title": "Falcon 900",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/generic-plane": {
+  "title": "Generic airliner",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/glasair": {
+  "title": "Glasair",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/glider": {
+  "title": "Glider",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/global-5000": {
+  "title": "Global 5000",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/global-7500": {
+  "title": "Global 7500",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/global-express": {
+  "title": "Global Express",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/grumman-aa-5": {
+  "title": "Grumman AA-5",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/grumman-cougar": {
+  "title": "Grumman Cougar",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/gulfstream-g200": {
+  "title": "Gulfstream G200",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/gulfstream-g280": {
+  "title": "Gulfstream G280",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/gulfstream-g500": {
+  "title": "Gulfstream G500",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/gulfstream-g550": {
+  "title": "Gulfstream G550",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/gulfstream-g600": {
+  "title": "Gulfstream G600",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/gulfstream-g650": {
+  "title": "Gulfstream G650",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/gulfstream-iv": {
+  "title": "Gulfstream IV",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/hang-glider": {
+  "title": "Hang glider",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/hawk": {
+  "title": "BAE Hawk",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/hawker-800": {
+  "title": "Hawker 800",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/hondajet": {
+  "title": "HondaJet",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/hot-air-balloon": {
+  "title": "Hot-air balloon",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/il-62": {
+  "title": "Ilyushin Il-62",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/kc-135": {
+  "title": "Boeing KC-135",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/king-air-200": {
+  "title": "King Air 200",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/king-air-300": {
+  "title": "King Air 300",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/king-air-350": {
+  "title": "King Air 350",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/king-air-90": {
+  "title": "King Air 90",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/l-1011": {
+  "title": "Lockheed L-1011 TriStar",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/learjet-35": {
+  "title": "Learjet 35",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/learjet-45": {
+  "title": "Learjet 45",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/learjet-60": {
+  "title": "Learjet 60",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/learjet-75": {
+  "title": "Learjet 75",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/legacy-450": {
+  "title": "Legacy 450",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/legacy-500": {
+  "title": "Legacy 500",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/m-346": {
+  "title": "M-346 Master",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/md-11": {
+  "title": "McDonnell Douglas MD-11",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/md-80": {
+  "title": "McDonnell Douglas MD-80",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/mooney-m20": {
+  "title": "Mooney M20",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/mq-1": {
+  "title": "MQ-1 Predator",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/mq-9": {
+  "title": "MQ-9 Reaper",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/p-8": {
+  "title": "Boeing P-8 Poseidon",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/paraglider": {
+  "title": "Paraglider",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/pc-21": {
+  "title": "PC-21",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/pc-24": {
+  "title": "PC-24",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/pc-7": {
+  "title": "PC-7",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/pc-9": {
+  "title": "PC-9",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/phenom-100": {
+  "title": "Phenom 100",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/phenom-300": {
+  "title": "Phenom 300",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piaggio-p180": {
+  "title": "Piaggio P180",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/pilatus-pc-12": {
+  "title": "Pilatus PC-12",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-aztec": {
+  "title": "Piper Aztec",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-comanche": {
+  "title": "Piper Comanche",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-malibu": {
+  "title": "Piper Malibu",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-meridian": {
+  "title": "Piper Meridian",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-navajo": {
+  "title": "Piper Navajo",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-pa-28": {
+  "title": "Piper PA-28",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-pa-32": {
+  "title": "Piper PA-32",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-seminole": {
+  "title": "Piper Seminole",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-seneca": {
+  "title": "Piper Seneca",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-super-cub": {
+  "title": "Piper Super Cub",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/piper-twin-comanche": {
+  "title": "Piper Twin Comanche",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/pipistrel-alpha-trainer": {
+  "title": "Pipistrel Alpha Trainer",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/pipistrel-virus": {
+  "title": "Pipistrel Virus",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/praetor-500": {
+  "title": "Praetor 500",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/praetor-600": {
+  "title": "Praetor 600",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/rq-4": {
+  "title": "RQ-4 Global Hawk",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/saab-2000": {
+  "title": "Saab 2000",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/saab-340": {
+  "title": "Saab 340",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/small-drone": {
+  "title": "Small drone",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/t-38": {
+  "title": "T-38",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/t-45": {
+  "title": "T-45",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/t-6-texan-ii": {
+  "title": "T-6 Texan II",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/t-6-texan": {
+  "title": "T-6 Texan",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/tb-30": {
+  "title": "TB-30 Epsilon",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/tbm-700": {
+  "title": "TBM 700",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/tbm-850": {
+  "title": "TBM 850",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/tbm-900": {
+  "title": "TBM 900",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/tu-204": {
+  "title": "Tupolev Tu-204",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/ultralight": {
+  "title": "Ultralight",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/v-22": {
+  "title": "Bell Boeing V-22 Osprey",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/vans-rv-12": {
+  "title": "Van's RV-12",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/vans-rv-6": {
+  "title": "Van's RV-6",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/vans-rv-7": {
+  "title": "Van's RV-7",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/vans-rv-8": {
+  "title": "Van's RV-8",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/aircraft/vision-jet": {
+  "title": "Vision Jet",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/cardinal-east": {
+  "title": "Cardinal east buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/cardinal-north": {
+  "title": "Cardinal north buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/cardinal-south": {
+  "title": "Cardinal south buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/cardinal-west": {
+  "title": "Cardinal west buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/green-can": {
+  "title": "Green can buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/green-cone-topmark": {
+  "title": "Green conical buoy with topmark",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/green-cone": {
+  "title": "Green conical buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/green-pile": {
+  "title": "Green pile beacon",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/green-pillar-can": {
+  "title": "Green pillar buoy with can",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/green-sphere": {
+  "title": "Green spherical buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/green-stake": {
+  "title": "Green stake",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/isolated-danger": {
+  "title": "Isolated-danger buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/lateral-port": {
+  "title": "Port-hand buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/lateral-starboard": {
+  "title": "Starboard-hand buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/port-spar": {
+  "title": "Red spar buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/red-can-cylinder": {
+  "title": "Red can buoy with topmark",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/red-can": {
+  "title": "Red can buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/red-cone": {
+  "title": "Red conical buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/red-pile": {
+  "title": "Red pile beacon",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/red-pillar-cone": {
+  "title": "Red pillar buoy with cone",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/red-stake": {
+  "title": "Red stake",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/safe-water": {
+  "title": "Safe-water buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/special": {
+  "title": "Special mark",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/starboard-spar": {
+  "title": "Green spar buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/yellow-barrel": {
+  "title": "Yellow barrel buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/yellow-sphere-x": {
+  "title": "Yellow spherical buoy with topmark",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/yellow-sphere": {
+  "title": "Yellow spherical buoy",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/buoys/yellow-stake-x": {
+  "title": "Yellow stake with topmark",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/ah-1": {
+  "title": "AH-1 Cobra",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/ah-64": {
+  "title": "AH-64 Apache",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/as350": {
+  "title": "AS350",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/as355": {
+  "title": "AS355",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/as365": {
+  "title": "AS365",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/aw109": {
+  "title": "AW109",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/aw119": {
+  "title": "AW119",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/aw139": {
+  "title": "AW139",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/aw169": {
+  "title": "AW169",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/aw189": {
+  "title": "AW189",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/bell-206": {
+  "title": "Bell 206",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/bell-212": {
+  "title": "Bell 212",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/bell-407": {
+  "title": "Bell 407",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/bell-412": {
+  "title": "Bell 412",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/bell-429": {
+  "title": "Bell 429",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/bell-505": {
+  "title": "Bell 505",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/bo-105": {
+  "title": "Bo 105",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/ch-47": {
+  "title": "CH-47 Chinook",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/ec130": {
+  "title": "EC130",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/ec135": {
+  "title": "EC135",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/ec145": {
+  "title": "EC145",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/ec155": {
+  "title": "EC155",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/ec175": {
+  "title": "EC175",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/eh101": {
+  "title": "EH101",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/generic-helicopter": {
+  "title": "Generic helicopter",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/gyrocopter": {
+  "title": "Gyrocopter",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/h-60": {
+  "title": "H-60 Black Hawk",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/hughes-269": {
+  "title": "Hughes 269",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/lynx": {
+  "title": "Westland Lynx",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/md-500": {
+  "title": "MD 500",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/nh90": {
+  "title": "NH90",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/robinson-r22": {
+  "title": "Robinson R22",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/robinson-r44": {
+  "title": "Robinson R44",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/robinson-r66": {
+  "title": "Robinson R66",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/s-76": {
+  "title": "S-76",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/s-92": {
+  "title": "S-92",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/tiger": {
+  "title": "Eurocopter Tiger",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/helicopters/uh-1": {
+  "title": "UH-1 Huey",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/other/control-tower": {
+  "title": "Control tower",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/other/radio-mast": {
+  "title": "Radio mast",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/road/articulated-truck": {
+  "title": "Articulated truck",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/road/box-truck": {
+  "title": "Box truck",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/road/car": {
+  "title": "Car",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/road/fire-truck": {
+  "title": "Fire truck",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/road/pickup-truck": {
+  "title": "Pickup truck",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/road/pushback-tug": {
+  "title": "Pushback tug",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/road/van": {
+  "title": "Van",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/bulk-carrier": {
+  "title": "Bulk carrier",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/car-carrier": {
+  "title": "Car carrier",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/container-ship": {
+  "title": "Container ship",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/cruise-ship": {
+  "title": "Cruise ship",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/dredger": {
+  "title": "Dredger",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/fast-ferry": {
+  "title": "Fast ferry",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/feeder": {
+  "title": "Feeder",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/ferry": {
+  "title": "Ferry",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/fishing-boat": {
+  "title": "Fishing boat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/general-cargo": {
+  "title": "General cargo",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/generic-vessel": {
+  "title": "Generic vessel",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/inland-cargo": {
+  "title": "Inland cargo",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/inland-tanker": {
+  "title": "Inland tanker",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/lng-carrier": {
+  "title": "LNG carrier",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/motor-yacht": {
+  "title": "Motor yacht",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/patrol": {
+  "title": "Patrol",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/pilot-boat": {
+  "title": "Pilot boat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/product-tanker": {
+  "title": "Product tanker",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/river-cruise": {
+  "title": "River cruise",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/sailboat": {
+  "title": "Sailboat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/speedboat": {
+  "title": "Speedboat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/superyacht": {
+  "title": "Superyacht",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/supply-vessel": {
+  "title": "Supply vessel",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/tanker": {
+  "title": "Tanker",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/tour-boat": {
+  "title": "Tour boat",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/trawler": {
+  "title": "Trawler",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/ships/tug": {
+  "title": "Tug",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/articulated-bus": {
+  "title": "Articulated bus",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/cable-tram": {
+  "title": "Cable tram",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/city-bus": {
+  "title": "City bus",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/coach": {
+  "title": "Coach",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/commuter-train": {
+  "title": "Commuter train",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/double-decker": {
+  "title": "Double-decker bus",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/funicular": {
+  "title": "Funicular",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/gondola": {
+  "title": "Gondola",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/high-speed-train": {
+  "title": "High-speed train",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/intercity": {
+  "title": "Intercity",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/light-rail": {
+  "title": "Light rail",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/metro": {
+  "title": "Metro",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/monorail": {
+  "title": "Monorail",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/regional-train": {
+  "title": "Regional train",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/tram": {
+  "title": "Tram",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
+ },
+ "fleet/transit/trolleybus": {
+  "title": "Trolleybus",
+  "author": "Made for Panopta",
+  "license": "MIT License",
+  "source": "https://github.com/d-sanoj/panopta",
+  "changes": "Turned, set down on its origin and compressed.",
+  "ai": false
  }
 }

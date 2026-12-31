@@ -1,6 +1,6 @@
 """Write who made each 3D model, and on what terms, from the model files themselves.
 
-Every GLB in app/views/static/models/space/ and sites/ carries its title, author, licence, source and what was
+Every GLB in app/views/static/models/space/, satellites/, sites/ and fleet/ carries its title, author, licence, source and what was
 changed in it (glTF `asset.extras`). This writes them to credits.json (read by the info card) and CREDITS.md
 (read by people), so the lists cannot drift from the files.
 
@@ -16,14 +16,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "app" / "views" / "static" / "models"
-FOLDERS = ("space", "sites")
+FOLDERS = ("space", "satellites", "sites", "fleet")
 FIELDS = ("title", "author", "license", "source", "changes")
 
 INTRO = """# 3D model credits
 
 Written by `scripts/model_credits.py` from the model files, which carry the same credits inside them. Do not edit by hand.
-The aircraft, ships and cars in `fleet/` and the buildings in `landmarks/` are credited in `THIRD_PARTY_NOTICES.md`.
-The wind turbine, the solar field and the Starlink and OneWeb satellites are drawn by Panopta's own code.
+The buildings in `landmarks/` are credited in `THIRD_PARTY_NOTICES.md`.
+The wind turbine and the solar field are drawn by Panopta's own code.
 
 """
 
@@ -42,6 +42,20 @@ GROUPS = (
      "[Tripo's terms](https://www.tripo3d.ai/terms) they may not be used to train a competing AI model."),
 )
 
+OURS = """## Made for Panopta
+
+Satellites, rocket stages, aircraft, helicopters, ships, trains, road vehicles, buoys, rockets and things on the map, under Panopta's own
+[MIT License](../../../../LICENSE). Their sizes follow published dimensions (see `DATA_SOURCES.md`). They are illustrations for
+telling one type from another on a map; the makers and airlines whose types and colours they recall do not endorse Panopta.
+
+| Folder | Models |
+|---|---|
+"""
+
+
+def ours(made: dict) -> bool:
+    return made["author"] == "Made for Panopta"
+
 
 def asset(path: Path) -> dict:
     data = path.read_bytes()
@@ -54,17 +68,17 @@ def read() -> dict[str, dict]:
     """Each model file's credits, keyed "space/iss"."""
     credits = {}
     for folder in FOLDERS:
-        for path in sorted((MODELS / folder).glob("*.glb")):
-            extras = asset(path).get("extras", {})
+        for path in sorted((MODELS / folder).rglob("*.glb")):
+            extras, name = asset(path).get("extras", {}), path.relative_to(MODELS).with_suffix("").as_posix()
             missing = [field for field in FIELDS if not extras.get(field)]
             if missing:
-                raise ValueError(f"{folder}/{path.name} does not say its {', '.join(missing)}")
+                raise ValueError(f"{name}.glb does not say its {', '.join(missing)}")
             made = {field: extras[field] for field in FIELDS}
             url = re.search(r"\s*(https://\S+)$", made["license"])
             if url:
                 made["license"], made["license_url"] = made["license"][:url.start()], url[1]
             made["ai"] = "AIGC" in extras
-            credits[f"{folder}/{path.stem}"] = made
+            credits[name] = made
     return credits
 
 
@@ -77,6 +91,10 @@ def markdown(credits: dict[str, dict]) -> str:
         out.append(f"## {name}\n\n{about}\n\n| File | What it shows | Made by | Changed |\n|---|---|---|---|\n")
         out += [f"| `{key}.glb` | [{made['title']}]({made['source']}) | {made['author']} | {made['changes']} |\n" for key, made in mine.items()]
         out.append("\n")
+    folders = {}
+    for key in [key for key, made in left.items() if ours(made)]:
+        folders.setdefault(key.rpartition("/")[0], []).append(left.pop(key)["title"])
+    out += [OURS, *(f"| `{folder}/` | {', '.join(sorted(titles, key=str.casefold))} |\n" for folder, titles in folders.items())]
     if left:
         raise ValueError(f"No licence group fits {', '.join(left)}")
     return "".join(out).rstrip() + "\n"

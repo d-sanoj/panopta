@@ -10,7 +10,7 @@ spec = importlib.util.spec_from_file_location("model_credits", ROOT / "scripts" 
 model_credits = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(model_credits)
 
-FILES = [path for folder in model_credits.FOLDERS for path in sorted((model_credits.MODELS / folder).glob("*.glb"))]
+FILES = [path for folder in model_credits.FOLDERS for path in sorted((model_credits.MODELS / folder).rglob("*.glb"))]
 
 
 def test_every_model_carries_its_credits_and_the_lists_match():
@@ -22,7 +22,7 @@ def test_every_model_carries_its_credits_and_the_lists_match():
 
 def test_only_licences_that_allow_it():
     for key, made in model_credits.read().items():
-        assert made["ai"] or made["license"] == "CC BY 4.0" or made["author"] == "NASA", key
+        assert made["ai"] or made["license"] == "CC BY 4.0" or made["author"] == "NASA" or (model_credits.ours(made) and made["license"] == "MIT License"), key
         assert made["source"].startswith("https://"), key
         # Cesium shows this line under Data credits while the model is on the map.
         assert made["title"] in model_credits.asset(model_credits.MODELS / f"{key}.glb")["copyright"], key
