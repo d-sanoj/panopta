@@ -1,12 +1,11 @@
 // The world clock: one time that everything time-aware on the globe follows.
 //
 // Live, it is now. Moved, it is another moment up to two days either way, paused or playing at real
-// speed, a minute, ten minutes, an hour or a day per second. Daylight, the Sun, Moon and planets
+// speed, a minute, ten minutes, an hour or a day per second. Daylight
 // (Cesium's clock), satellites (SGP4 positions from the server at that time) and the weather radar
 // follow it. Aircraft, ships and cameras are live feeds and stay at now; the timeline says so.
 //
-// The model of one clock with live / seek / play / rate follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md);
-// the timeline bar is Panopta's own (placeholder look; the owner decides the design).
+// The timeline bar is a placeholder look; the owner decides the design.
 
 import { Cesium } from "./scene.js";
 
@@ -18,11 +17,11 @@ export const SPEEDS = [
   { id: "hour", label: "1 h / s", rate: 3600 },
   { id: "day", label: "1 day / s", rate: 86400 },
 ];
-const LIVE_EDGE_MS = 5000;
+const COUNTS_AS_LIVE_MS = 5000;
 const TICK_MS = 250;
 
 /** The clock itself, with no page: testable on its own. `wall()` is the real time in ms. */
-export function createWorldClock({ wall = () => Date.now(), perf = () => performance.now() } = {}) {
+export function createMapClock({ wall = () => Date.now(), perf = () => performance.now() } = {}) {
   let live = true;
   let base = wall();
   let started = perf();
@@ -45,7 +44,7 @@ export function createWorldClock({ wall = () => Date.now(), perf = () => perform
     /** Move to `ms` (clamped to ±48 h). Within five seconds of now and not playing, that is live. */
     seek(ms) {
       const target = clamp(ms);
-      if (!playing && Math.abs(target - wall()) < LIVE_EDGE_MS) { clock.goLive(); return; }
+      if (!playing && Math.abs(target - wall()) < COUNTS_AS_LIVE_MS) { clock.goLive(); return; }
       live = false;
       base = target;
       started = perf();
@@ -116,7 +115,7 @@ export function solarTime(ms, lon) {
 export function createClockUI(earth, clock, { weather, space, history } = {}) {
   const { viewer, scene } = earth;
 
-  // Cesium's clock drives daylight, the Sun, Moon and planets.
+  // Cesium's clock drives daylight.
   function syncCesium() {
     if (clock.live) {
       viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK;
@@ -142,7 +141,7 @@ export function createClockUI(earth, clock, { weather, space, history } = {}) {
   const readout = make("output", { className: "clock-readout" });
   const shownTime = make("strong"), shownSun = make("span"), shownOffset = make("span", { className: "clock-offset" });
   readout.append(shownTime, shownSun, shownOffset);
-  const note = make("p", { className: "clock-note" }, "Daylight, Sun, Moon, planets, satellites, clouds and the rain radar follow this time. In the past, aircraft replay from this server's recordings (48 h); ships and cameras stay live.");
+  const note = make("p", { className: "clock-note" }, "Daylight, satellites, clouds and the rain radar follow this time. In the past, aircraft replay from this server's recordings (48 h); ships and cameras stay live.");
   // Aircraft replay controls (history.js): trail length, one place's traffic only, and recording a place.
   const replayInfo = make("p", { className: "clock-note", hidden: !history });
   const trail = make("select", { "data-control": "time.trail", className: "clock-speed", title: "Trail length", ariaLabel: "Trail length" },

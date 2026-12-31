@@ -1,5 +1,5 @@
 """The public-data routes (controllers/layers.py): layer snapshots and the status panel, aircraft and satellite
-look-ups, imagery, sky, TomTom's daily budget, buildings, places, regions, directions and tile proxies. Upstream
+look-ups, imagery, TomTom's daily budget, buildings, places, regions, directions and tile proxies. Upstream
 functions are replaced where the feed has its own tests; HTTP is answered with respx where the route reads it."""
 
 import gzip
@@ -44,7 +44,7 @@ def test_catalog_routes(client):
     ids = {layer["id"] for layer in client.get("/api/v1/layers").json()}
     assert "earthquakes" in ids and len(ids) > 100
     assert client.get("/api/v1/library").status_code == 200
-    assert any(row["id"] == "mbta" for row in client.get("/api/v1/transit/sources").json())
+    assert any(row["name"] == "MBTA" for row in client.get("/api/v1/transit/sources").json())
 
 
 def test_layer_snapshot_and_status(client, monkeypatch):
@@ -197,12 +197,6 @@ def test_sentinel2_tile_route(client, monkeypatch):
     assert client.get(tile).json()["detail"] == "The Sentinel-2 scene could not be read."
     assert client.get("/api/v1/imagery/s2/S2B_31UDQ_20261201_0_L2A/10/2000/1.png").status_code == 422
     assert client.get("/api/v1/imagery/s2/../../etc/10/1/1.png").status_code == 404
-
-
-def test_sky(client):
-    sky = client.get("/api/v1/sky", params={"time": "2026-12-10T12:34:00Z"})
-    assert sky.status_code == 200 and sky.headers["cache-control"] == "public, max-age=600"
-    assert client.get("/api/v1/sky", params={"time": "not a time"}).status_code == 422
 
 
 def test_tomtom_tiles_and_budget(app_with, monkeypatch):

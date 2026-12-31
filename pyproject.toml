@@ -5,7 +5,6 @@ requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 dependencies = [
-    "astronomy-engine>=2.1",
     "fastapi[standard]>=0.168.4",
     "gtfs-realtime-bindings>=3.0.0",
     "h3>=4.5.1",

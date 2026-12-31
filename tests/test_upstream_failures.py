@@ -12,7 +12,6 @@ AROUND = {"lat": 40.7128, "lon": -74.006, "west": -74.1, "south": 40.6, "east": 
 ROUTES = [
     ("GET", "/api/v1/places", {"q": "Some Unknown Place Name"}),
     ("GET", "/api/v1/places", {"q": "Eiffel Tower"}),
-    ("GET", "/api/v1/sky", {}),
     ("GET", "/api/v1/globe", {}),
     ("GET", "/api/v1/keys", {}),
     ("GET", "/api/v1/countries/facts", {"name": "France"}),

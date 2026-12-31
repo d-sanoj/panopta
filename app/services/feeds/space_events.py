@@ -1,4 +1,4 @@
-"""Events from space placed over the globe: fireballs, meteor trajectories, the Moon, whole-Earth photos,
+"""Events from space placed over the globe: fireballs, meteor trajectories, whole-Earth photos,
 solar storms, neutrino alerts, the wandering magnetic poles and the volunteer stations listening to
 satellites.
 
@@ -162,30 +162,6 @@ async def earth_photos(client, *_):
             "The spacecraft looked straight down on this point", url=f"{folder}/png/{image}.png", photo=f"{folder}/thumbs/{image}.jpg",
             _tint="#91a7ff", **{"Taken (UTC)": iso(moment), "Caption": str(row.get("caption") or "")[:300] or None}))
     return collect(features), "Today's full-disk photos of Earth from NASA's EPIC camera, 1.5 million km away, at the point below the spacecraft."
-
-
-# --- NASA Dial-A-Moon -------------------------------------------------------------------------------------------
-DIAL_A_MOON = "https://svs.gsfc.nasa.gov/api/dialamoon"
-
-
-async def moon(client, *_):
-    now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
-    data = await json_data(client, f"{DIAL_A_MOON}/{now:%Y-%m-%dT%H:%M}")
-    if not isinstance(data, dict):
-        raise FeedError("Dial-A-Moon did not answer with the Moon's data.")
-    ra = finite(data.get("j2000_ra"))
-    dec = finite(data.get("j2000_dec"))
-    if ra is None or dec is None:
-        raise FeedError("Dial-A-Moon did not give the Moon's position.")
-    # Dial-A-Moon gives right ascension in hours.
-    lon, lat = overhead(ra * 15 if ra <= 24 else ra, dec, now)
-    image = data.get("image") if isinstance(data.get("image"), dict) else {}
-    phase = finite(data.get("phase"))
-    feature = point(lon, lat, "The Moon is overhead here", f"{phase:.0f}% lit" if phase is not None else "",
-        url="https://svs.gsfc.nasa.gov/gallery/moonphase/", photo=safe_link(image.get("url")), _tint="#f1f3f5",
-        **{"Lit (%)": phase, "Age (days)": finite(data.get("age")), "Distance (km)": finite(data.get("distance")),
-           "Apparent size (arcsec)": finite(data.get("diameter")), "At (UTC)": iso(now)})
-    return collect([feature]), "Where the Moon is straight overhead this hour, with NASA's rendering of its phase (public domain)."
 
 
 # --- Solar storms: NASA DONKI ---------------------------------------------------------------------------------------

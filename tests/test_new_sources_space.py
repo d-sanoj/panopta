@@ -1,4 +1,4 @@
-"""Space events on the globe: fireballs, meteors, ground stations, EPIC, the Moon, DONKI, IceCube, magnetic poles
+"""Space events on the globe: fireballs, meteors, ground stations, EPIC, DONKI, IceCube, magnetic poles
 and GloTEC."""
 
 from datetime import UTC, datetime
@@ -80,21 +80,6 @@ async def test_earth_photos_build_archive_links_and_skip_odd_names(feed):
     assert len(features) == 1
     assert props["photo"] == "https://epic.gsfc.nasa.gov/archive/natural/2026/12/12/thumbs/epic_1b_20261212003633.jpg"
     assert props["url"].endswith("/png/epic_1b_20261212003633.png")
-
-
-async def test_moon_converts_hours_to_degrees(feed):
-    data = {"j2000_ra": 6.0, "j2000_dec": 20.0, "phase": 51.4, "age": 7.2, "distance": 384400,
-            "image": {"url": "https://svs.gsfc.nasa.gov/vis/a000000/a005400/frames/730x730_1x1_30p/moon.0001.jpg"}}
-    (features, _), router = await run(space.moon, feed, routes=[("GET", r"svs\.gsfc\.nasa\.gov/api/dialamoon/", answer(data))])
-    props = valid(features)[0].properties
-    assert features[0].geometry["coordinates"][1] == 20.0 and props["subtitle"] == "51% lit"
-    assert props["photo"].startswith("https://svs.gsfc.nasa.gov/")
-    assert router.calls[0].request.url.path.endswith(":00")
-
-
-async def test_moon_needs_a_position(feed):
-    with pytest.raises(FeedError):
-        await run(space.moon, feed, routes=[("GET", r"dialamoon", answer({"phase": 3}))])
 
 
 async def test_solar_storms_place_each_event_under_the_sun(feed):

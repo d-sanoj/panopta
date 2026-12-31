@@ -93,7 +93,7 @@ export const CONTROLS = [
     { id: "sidebar.topic-switch", input: "toggle", does: "Turn a whole topic on or off" },
     { id: "sidebar.topic-all-on", input: "press", does: "Turn on every layer in a topic" },
     { id: "sidebar.topic-all-off", input: "press", does: "Turn off every layer in a topic" },
-    { id: "sidebar.tool-open", input: "press", does: "Expand a sidebar tool (traffic, wind, planets, watchlists, Street View, receiver)" },
+    { id: "sidebar.tool-open", input: "press", does: "Expand a sidebar tool (traffic, wind, watchlists, Street View, receiver)" },
     { id: "sidebar.tool-switch", input: "toggle", does: "Turn a sidebar tool on or off" },
     { id: "workflow.method", input: "choose", does: "Choose an analysis workflow" },
     { id: "workflow.source", input: "choose", does: "Choose the camera source a workflow searches" },
@@ -132,7 +132,6 @@ export const CONTROLS = [
     { id: "orbit.leave", input: "press", does: "Leave the orbital view" },
     { id: "bridge.leave", input: "press", does: "Leave a ship's bridge view" },
     { id: "iss.close", input: "press", does: "Close the ISS telemetry card" },
-    { id: "sky.planets", input: "toggle", does: "Show the Sun, Moon and planets" },
   ]),
   ...area("time", [
     { id: "time.live", input: "press", does: "Jump the clock back to now" },
@@ -231,7 +230,7 @@ export const CONTROLS = [
   ...area("files", [
     { id: "import.open", input: "press", does: "Import a map file (GeoJSON, KML, GPX, CSV and more)", user: "picking a file on your computer is done by you" },
     { id: "import.file", input: "file", does: "Choose map files to import", user: "picking a file on your computer is done by you" },
-    { id: "import.show", input: "toggle", does: "Show or hide an imported file" },
+    { id: "import.show", input: "toggle", does: "Turn a file you added on or off" },
     { id: "import.fly", input: "press", does: "Fly to an imported file" },
     { id: "import.remove", input: "press", does: "Remove an imported file", confirm: true },
   ]),
@@ -251,7 +250,7 @@ export const CONTROLS = [
   ]),
   ...area("app", [
     { id: "app.share", input: "press", does: "Copy a link to this view" },
-    { id: "app.language", input: "choose", does: "Change the interface language" },
+    { id: "app.language", input: "choose", does: "Choose the language of the menus" },
     { id: "map.clear", input: "press", does: "Take everything off the map: drawings, results, pins, the route and every layer" },
     { id: "data.refresh", input: "press", does: "Refresh all data: what is on the map and the stored lists. Blocks the page until it is over" },
     { id: "data.refresh-stop", input: "press", does: "Stop the data refresh" },

@@ -6,7 +6,7 @@ import pytest
 from app.services.feeds import catalog
 from app.services.feeds.catalog import DATA_LOADERS, LAYERS, local_precision
 
-NEW_DATA = ["sigmets", "g-airmets", "gliders", "fireballs", "meteors", "satnogs", "earth-photos", "moon", "solar-storms",
+NEW_DATA = ["sigmets", "g-airmets", "gliders", "fireballs", "meteors", "satnogs", "earth-photos", "solar-storms",
             "neutrinos", "magnetic-poles", "copernicus-ems", "nsw-fires", "avalanche-danger", "us-drought", "japan-quakes",
             "nz-quakes", "nz-volcanoes", "europe-power", "wind-turbines", "radio-spots", "tor-relays", "route-collectors",
             "argo-floats", "marine-forecast", "ocean-gliders", "marine-life", "ports", "icebergs", "meteorites",
