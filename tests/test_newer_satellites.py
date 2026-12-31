@@ -166,7 +166,7 @@ def test_the_far_ones_stand_among_the_working_satellites(monkeypatch):
         return {}
     monkeypatch.setattr(orbits, "_rows_for", rows)
     monkeypatch.setattr(orbits.satcat, "table", sizes)
-    [feature], _note = asyncio.run(orbits.satellite_class(None, layer_id=orbits.UNGROUPED))
+    [feature] = asyncio.run(orbits.satellite_class(None, layer_id=orbits.UNGROUPED))[0]
     assert "Moon" in feature.properties["Orbit"] and "Horizons" in feature.properties["Position source"]
     assert feature.properties["Altitude (km)"] == pytest.approx(RADIUS - 6378, abs=30)
     placed = asyncio.run(orbits.positions_at(None, orbits.UNGROUPED, now + timedelta(hours=1), ahead=60))
@@ -186,7 +186,7 @@ def test_docked_ships_and_modules_name_their_station_and_it_names_the_ships(monk
         return {}
     monkeypatch.setattr(orbits, "_rows_for", rows)
     monkeypatch.setattr(orbits.satcat, "table", sizes)
-    features, _note = asyncio.run(orbits.satellite_class(None, layer_id="sat-stations"))
+    features = asyncio.run(orbits.satellite_class(None, layer_id="sat-stations"))[0]
     by = {feature.properties["NORAD ID"]: feature.properties for feature in features}
     assert by[25544]["Docked here"] == "CYGNUS NG-25, SOYUZ-MS 29"
     assert by[25544]["_docked"] == [{"norad": 101527, "title": "CYGNUS NG-25"}, {"norad": 100057, "title": "SOYUZ-MS 29"}]

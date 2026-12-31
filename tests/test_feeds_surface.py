@@ -4,6 +4,7 @@ place search and the regional wind-arrow grid."""
 import json
 import math
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 import pytest
 from google.transit import gtfs_realtime_pb2
@@ -84,7 +85,7 @@ async def test_aurora_samples_a_two_degree_grid(feed):
 
 
 def test_transit_sources_serve_the_view():
-    assert any("mbta.com" in row["url"] for row in surface.transit_sources(42.36, -71.06))
+    assert any(urlsplit(row["url"]).hostname == "cdn.mbta.com" for row in surface.transit_sources(42.36, -71.06))
     assert surface.transit_sources(-80, 0) == []
     # No view is served by more feeds than are asked for it.
     assert all(len(surface.transit_sources(row["lat"], row["lon"])) < surface.TRANSIT_FEEDS for row in surface.transit_catalog())
@@ -119,7 +120,7 @@ def vehicle_feed(*, route="Red", lat=42.36, lon=-71.06, speed=10.0, bearing=370.
 
 
 async def test_load_transit(feed):
-    provider = next(row for row in surface.transit_catalog() if row["url"].startswith("https://cdn.mbta.com"))
+    provider = next(row for row in surface.transit_catalog() if urlsplit(row["url"]).hostname == "cdn.mbta.com")
     rows, _ = await run(surface.load_transit, feed, provider, routes=[("GET", r"cdn\.mbta\.com", answer(vehicle_feed()))])
     [bus] = valid(rows)
     assert bus.properties["title"] == "MBTA · Red" and bus.properties["Speed (km/h)"] == 36.0

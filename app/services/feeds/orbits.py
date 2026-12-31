@@ -150,7 +150,7 @@ async def group_elements(client, group):
             for lines in parse_tle(older_file.read_text()):
                 rows.append(from_lines(*lines))
         except (OSError, ValueError, IndexError, RuntimeError):
-            pass
+            pass  # what could be read up to the damaged place still helps
         return rows
 
     async def load():
@@ -625,7 +625,7 @@ AMATEUR_FRESH = 12 * 3600
 AMATEUR_RETRY = 2 * 3600
 MAX_ELEMENT_AGE = 30 * 86400   # older element sets drift too far to place a satellite
 MAX_ELEMENT_LEAD = 86400       # an epoch further ahead is a typo that would always win as newest
-_amateur_failed = 0.0
+_amateur = {"failed": 0.0}      # when the observers' server last failed
 
 
 def tle_epoch(line1):
@@ -666,13 +666,11 @@ async def amateur_elements(client):
 
     A hobbyist server: it is asked at most every 12 hours, one file after the other, and after a failure
     not again for two hours. The last good copy on disk is used meanwhile (and after a failure)."""
-    global _amateur_failed
     cached_file = CACHE_DIR / "classified.tle"
 
     async def load():
-        global _amateur_failed
         fresh = cached_file.exists() and time() - cached_file.stat().st_mtime < AMATEUR_FRESH
-        cooling = time() - _amateur_failed < AMATEUR_RETRY
+        cooling = time() - _amateur["failed"] < AMATEUR_RETRY
         if not fresh and not cooling:
             try:
                 texts = []
@@ -691,7 +689,7 @@ async def amateur_elements(client):
                 cached_file.write_text("\n".join("\n".join(lines) for _element, lines in rows) + "\n")
                 return [element for element, _lines in rows]
             except (httpx.HTTPError, zipfile.BadZipFile, FeedError, OSError):
-                _amateur_failed = time()
+                _amateur["failed"] = time()
         if cached_file.exists():
             try:
                 return [element for element, _lines in merge_amateur([cached_file.read_text()], time())]

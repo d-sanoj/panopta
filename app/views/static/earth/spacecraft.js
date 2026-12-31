@@ -24,7 +24,8 @@ const SPACE = [
   [/^SHENZHOU|^SZ-\d+\b(?! MODULE)/, "shenzhou"],
   [/^TIANZHOU/, "tianzhou"],
   [/^HST\b|^HUBBLE SPACE/, "hubble"],
-  [/^CXO\b|CHANDRA/, "chandra"],
+  [/^CXO\b/, "chandra"],
+  [/CHANDRA/, "chandra"],
   [/^XMM\b/, "xmm-newton"],
   [/^TESS\b/, "tess"],
   [/^THEMIS\b/, "themis"],
@@ -36,13 +37,15 @@ const SPACE = [
   [/^TDRS\b/, "tdrs"],
   [/^SENTINEL-6/, "sentinel-6"],
   [/^SENTINEL-1[A-D]?\b/, "sentinel-1"],
-  [/^JWST\b|JAMES WEBB/, "james-webb"],
+  [/^JWST\b/, "james-webb"],
+  [/JAMES WEBB/, "james-webb"],
   [/^GRACE\b/, "grace"],
 ];
 
 const SATELLITES = [
   // Communications, close to the Earth
-  [/^STARLINK|STARSH\b|STARSHIELD/, "starlink-v2-mini"],
+  [/^STARLINK/, "starlink-v2-mini"],
+  [/STARSH\b|STARSHIELD/, "starlink-v2-mini"],
   [/^ONEWEB/, "oneweb"],
   [/^KUIPER/, "amazon-kuiper"],
   [/^QIANFAN/, "qianfan"],
@@ -68,7 +71,8 @@ const SATELLITES = [
   [/^GPS BIII/, "gps-iii"],
   [/^COSMOS \d+ \(\d{3}K/, "glonass-k"],
   [/^COSMOS \d+ \(\d{3}\)/, "glonass-m"],
-  [/^GSAT0\d\d\d|GALILEO/, "galileo-foc"],
+  [/^GSAT0\d\d\d/, "galileo-foc"],
+  [/GALILEO/, "galileo-foc"],
   [/^BEIDOU-3 M/, "beidou-3-meo"],
   [/^BEIDOU.* (G\d|IGSO)/, "beidou-geo"],
   [/^QZS/, "qzss-michibiki"],
@@ -180,7 +184,8 @@ const SATELLITES = [
   [/^AJISAI|^EGS\b/, "ajisai"],
   // Television, telephone and data from the geostationary ring: ones of a kind first, then by the maker's model line
   [/^VIASAT-3/, "viasat-3"],
-  [/^JUPITER 3|ECHOSTAR 24/, "jupiter-3"],
+  [/^JUPITER 3/, "jupiter-3"],
+  [/ECHOSTAR 24/, "jupiter-3"],
   [/^INMARSAT 4/, "inmarsat-4"],
   [/^INMARSAT 6/, "inmarsat-6"],
   [/^THURAYA/, "thuraya"],

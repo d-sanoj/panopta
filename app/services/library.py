@@ -469,21 +469,30 @@ async def read_range(client, url, start, end, etag=None):
     return data
 
 
+GONE = (404, 410, 412, 416)
+MOVED = "The provider moved or replaced a file of this dataset."
+
+
 async def patiently(client, url, params=None, **options):
     """`client.read`, tried again when the provider is busy or a connection drops: an index takes hundreds of requests."""
-    for wait in (0.5, 2, None):
+    for wait in (0.5, 2):
         try:
             return await client.read(url, params, **options)
         except httpx.HTTPStatusError as error:
             status = error.response.status_code
-            if status in (404, 410, 412, 416):
-                raise ParquetError("The provider moved or replaced a file of this dataset.") from error
-            if wait is None or status != 429 and status < 500:
+            if status in GONE:
+                raise ParquetError(MOVED) from error
+            if status != 429 and status < 500:
                 raise
         except httpx.TransportError:
-            if wait is None:
-                raise
+            pass  # a dropped connection: worth another try after the wait
         await asyncio.sleep(wait)
+    try:
+        return await client.read(url, params, **options)
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code in GONE:
+            raise ParquetError(MOVED) from error
+        raise
 
 
 def parse_footer(tail):

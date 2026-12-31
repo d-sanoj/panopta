@@ -59,7 +59,7 @@ def zipped(name, text):
 def test_loader_reads_zips_caches_and_falls_back(tmp_path, monkeypatch):
     import asyncio
     monkeypatch.setattr(orbits, "CACHE_DIR", tmp_path)
-    monkeypatch.setattr(orbits, "_amateur_failed", 0.0)
+    monkeypatch.setitem(orbits._amateur, "failed", 0.0)
     day = datetime.now(UTC).timetuple().tm_yday + 0.5
     text = f"USA 999\n{line1(90001, day)}\n{L2}\n"
     files = {"classfd.zip": zipped("classfd.tle", text), "inttles.zip": zipped("inttles.tle", text)}
