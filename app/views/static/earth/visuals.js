@@ -8,7 +8,7 @@ import { around, contrast, overTheEarth, partInView, standsOut, together, turnin
 export const LIMITS = { code: 100000, start: 45000, quiet: 8000, first: 1500, visuals: 6, things: 200, vertices: 400000, lines: 20000, sprites: 20000, calls: 2000, logs: 60 };
 
 const MOST = [540, 90, 1e9]; // degrees, degrees, meters
-const PANELS = ".topbar > *, .statusbar, .workspace-focus, .bottom-row > *, body > aside, .panels > *, .toasts > *";
+const PANELS = ".topbar > *, .ask, .connect-more, .statusbar, .workspace-focus, .bottom-row > *, body > aside, .panels > *, .toasts > *";
 
 /** Numbers from the code, or an error that names what is wrong. */
 export function checkMesh({ positions, triangles, colors, uv }, limits = LIMITS) {

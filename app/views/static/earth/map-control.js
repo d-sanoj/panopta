@@ -198,7 +198,7 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
   // most of the screen is left out, because nothing fits beside it.
   function covered() {
     const { left, top, width, height } = earth.scene.canvas.getBoundingClientRect();
-    return [...document.querySelectorAll(".topbar, .statusbar, .connect, .side-a, .drawer, .panels > *")].map((node) => node.getBoundingClientRect())
+    return [...document.querySelectorAll(".topbar, .statusbar, .connect-more, .ask, .side-a, .drawer, .panels > *")].map((node) => node.getBoundingClientRect())
       .filter((box) => box.width && box.height && (box.width < width * 0.6 || box.height < height * 0.15))
       .map((box) => ({ left: box.left - left, top: box.top - top, right: box.right - left, bottom: box.bottom - top }));
   }
