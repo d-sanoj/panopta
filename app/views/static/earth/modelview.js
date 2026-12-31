@@ -7,8 +7,7 @@
 // One scene serves every card and both views: a browser keeps only a handful of WebGL contexts and drops the
 // oldest (the globe's) when there are too many. It is made on first use, moved into whichever card shows
 // it, draws at most 30 times a second and only while it is on screen, and is destroyed (its GPU memory
-// freed) when no card has shown it for a while. The idea follows MIT-licensed card previews (THIRD_PARTY_NOTICES.md)
-// (src/render/cesium/cardPreviews.js) and cockpit view (FlightCockpitView.vue), MIT; the code is Panopta's.
+// freed) when no card has shown it for a while.
 import { BASEMAPS, Cesium, imageryProvider } from "./scene.js";
 
 const TURN_SECONDS = 24; // one whole turn
@@ -55,7 +54,7 @@ function makeWidget() {
   }
   const { scene } = widget;
   if (scene.sun) scene.sun.show = false;
-  if (scene.moon) scene.moon.show = false;
+  scene.moon = undefined;
   scene.highDynamicRange = false;
   scene.light = new Cesium.DirectionalLight({ direction: new Cesium.Cartesian3(0.3, 0.4, -0.85), intensity: 3.2 });
   // The cockpit only needs a coarse, small globe: few tiles, few kept, none preloaded.

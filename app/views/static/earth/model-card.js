@@ -2,7 +2,6 @@
 // a buoy and so on, turning slowly, with who made it and on what terms. It is loaded only when opened, in the
 // one small scene that modelview.js keeps for every card.
 
-import { modelUrl, SATELLITES } from "./boxmodels.js";
 import { hideModel, showModel } from "./modelview.js";
 import { getJSON } from "./net.js";
 import { Cesium } from "./scene.js";
@@ -10,8 +9,7 @@ import { siteModel } from "./sitemodels.js";
 import { spacecraftModel } from "./spacecraft.js";
 
 const CREDITS = new URL("../models/credits.json", import.meta.url).href; // written by scripts/model_credits.py
-const BUILT_HERE = { "wind-turbine": "Wind turbine", "solar-small": "Solar field", "solar-medium": "Solar field", "solar-large": "Solar field",
-  starlink: "Starlink", oneweb: "OneWeb" };
+const BUILT_HERE = { "wind-turbine": "Wind turbine", "solar-small": "Solar field", "solar-medium": "Solar field", "solar-large": "Solar field" };
 
 /**
  * The model for a card, or null when this thing has none: { url, file (its key in credits.json, null when built
@@ -20,15 +18,14 @@ const BUILT_HERE = { "wind-turbine": "Wind turbine", "solar-small": "Solar field
 export function cardModel(feature, layerId) {
   const p = feature?.properties ?? {};
   if (p["NORAD ID"] !== null && p["NORAD ID"] !== undefined) {
-    const { kind, file, url, real } = spacecraftModel(p.title, layerId, p["Size (m)"]);
-    return url ? { url, file: `space/${file}`, title: null, real, upAxis: "Y" }
-      : { url: () => modelUrl(`sat-${kind}`, SATELLITES[kind]), file: null, title: BUILT_HERE[kind] ?? null, real: false, upAxis: "Z" };
+    const { file, url, real } = spacecraftModel(p.title, layerId, p["Size (m)"]);
+    return { url, file, title: null, real, upAxis: "Y" };
   }
   const spec = siteModel(layerId, p, feature?.geometry?.coordinates?.[1] ?? 0);
   if (!spec) return null;
   // A real iceberg is a thousand times wider than it is high: at that shape a card would show an empty line.
   const stretch = layerId === "icebergs" ? [1, spec.stretch[1] / spec.stretch[0], 0.22] : null;
-  return { url: spec.url, file: spec.file ?? null, title: BUILT_HERE[spec.kind] ?? null, real: Boolean(spec.real), upAxis: spec.axes.upAxis, stretch };
+  return { url: spec.url, file: spec.file ?? null, title: BUILT_HERE[spec.kind] ?? null, real: Boolean(spec.real), upAxis: spec.axes.upAxis, forwardAxis: spec.axes.forwardAxis, stretch };
 }
 
 function el(tag, text, className) {
@@ -71,7 +68,7 @@ export function modelCard(spec) {
     status.hidden = false;
     status.textContent = "Loading the model…";
     showModel(box, { url: typeof spec.url === "function" ? spec.url() : spec.url, stretch: spec.stretch,
-      upAxis: Cesium.Axis[spec.upAxis], forwardAxis: Cesium.Axis.X }, { onState: (state) => {
+      upAxis: Cesium.Axis[spec.upAxis], forwardAxis: Cesium.Axis[spec.forwardAxis ?? "X"] }, { onState: (state) => {
       if (!open) return;
       status.hidden = state === "ready";
       if (state === "failed") status.textContent = "The model could not be drawn here.";
