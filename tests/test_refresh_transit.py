@@ -165,3 +165,11 @@ def test_the_shipped_list_and_its_terms_agree():
     assert len(listed) > 300 and len({row["id"] for row in listed}) == len(listed)
     assert all(names[row["license"]] == row["license_url"] and row["credit"] and row["region"] for row in listed)
     assert all(row["license"] in names for row in table["feeds"])
+    assert not [row["id"] for row in listed if "token=" in row["url"]], "somebody else's access code"
+
+
+def test_an_access_code_that_is_not_needed_is_left_out():
+    home = "https://proxy.transport.data.gouv.fr/resource/lines"
+    assert transit.without_code(f"{home}?token=abc") == home
+    assert transit.without_code(f" {home}?part=2&token=abc") == f"{home}?part=2"
+    assert transit.without_code("https://own.test/vp.pb?token=abc") == "https://own.test/vp.pb?token=abc", "elsewhere it may be needed"

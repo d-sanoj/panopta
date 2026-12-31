@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from statistics import median
 from threading import Semaphore
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import httpx
 from google.protobuf.message import DecodeError
@@ -44,6 +44,7 @@ MAX_BYTES = 8_000_000
 STOPPED_AFTER = 7 * 86_400  # a message this old comes from a feed nobody runs any more
 MISSES_ALLOWED = 3          # refreshes in a row a listed feed may fail before it goes
 AT_ONCE, AT_ONCE_PER_HOST = 16, 3
+OPEN_WITHOUT_CODE = ("proxy.transport.data.gouv.fr",)  # the catalog adds an access code of its own that these do not need
 MARGIN_KM = 5               # around the places a feed's vehicles were seen
 WIDEST_KM = 1500            # half the width of the largest area taken for one feed; more is a mistake in the catalog
 NATIONWIDE_KM = 120         # from here on a feed is named after its country, not a city
@@ -55,6 +56,14 @@ SAME_VEHICLE_KM = 1.5       # how far one vehicle gets between two feeds being a
 def bare(url):
     """An address without what varies between spellings of it: the scheme, "www." and a slash at the end."""
     return re.sub(r"^https?://(www\.)?", "", (url or "").strip(), flags=re.I).rstrip("/").lower()
+
+
+def without_code(url):
+    """The address without an access code that was given to somebody else and is not needed."""
+    parts = urlsplit(url.strip())
+    if parts.hostname not in OPEN_WITHOUT_CODE:
+        return parts.geturl()
+    return parts._replace(query=urlencode([(key, value) for key, value in parse_qsl(parts.query) if key != "token"])).geturl()
 
 
 class Terms:
@@ -106,9 +115,10 @@ def candidates(catalog, table):
         if not licence:
             continue
         name, full = names_of(row.get("provider") or row.get("name") or row["id"])
-        found.setdefault(bare(row["urls.direct_download"]), {
+        url = without_code(row["urls.direct_download"])
+        found.setdefault(bare(url), {
             "id": row["id"], "name": name, "credit": full, "country": row.get("location.country_code") or "",
-            "place": row.get("location.municipality") or "", "url": row["urls.direct_download"].strip(),
+            "place": row.get("location.municipality") or "", "url": url,
             "license": licence["name"], "license_url": licence["url"], "box": catalog_box(row), **table["extras"].get(row["id"], {})})
     for row in table["feeds"]:
         licence = terms.by_name[row["license"]]
