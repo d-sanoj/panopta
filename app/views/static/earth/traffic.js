@@ -31,7 +31,7 @@ const MAX_RING = 3; // road tiles each way from the centre (7 × 7 at most, ~17 
 const RAD = Math.PI / 180;
 const SETTLE_PER_STEP = 120; // vehicles set on the drawn ground per step, in turn
 const SPAWN_HEADWAY = 3; // simulated seconds between departures from one road end
-const LENGTH = { car: 4.6, van: 5.5, truck: 8, semi: 17, bus: 12 }; // m, to keep cars apart
+const LENGTH = { car: 4.6, van: 5.7, pickup: 5.7, truck: 8.4, semi: 17, bus: 12 }; // m, to keep cars apart
 const LIFT = 7; // the road line rides this far above the ground it was built on (traffic-worker LIFT)
 
 const SETTLE_RANGE = 40; // m a vehicle may sit from its tile's offset: sunken freeways and embankments the elevation tile smooths
@@ -197,7 +197,8 @@ export function createTraffic(earth, { config, say }) {
     const { cars } = sim;
     if (!cars.length) { vehicles.begin(Cesium.Cartesian3.ZERO, 1); vehicles.commit(); return; }
     for (let n = 0; n < SETTLE_PER_STEP && n < cars.length; n++) settle(cars[settleNext++ % cars.length]);
-    vehicles.begin(cars[0].pos, 60000);
+    void vehicles.loadDetails();
+    vehicles.begin(cars[0].pos, 60000, camera.positionWC);
     for (const car of cars) {
       if (car.line.hidden) continue; // in a tunnel
       const { heading } = car;

@@ -1,5 +1,6 @@
 // Thousands of tiny 3D vehicles in a handful of draw calls: one instanced draw per kind of vehicle (car,
-// van, lorry, articulated lorry, bus). The mesh of each kind sits on the GPU once; per vehicle the CPU
+// van, pickup, lorry, articulated lorry, bus), and one more for those near the camera, which get the
+// detailed model instead of a few boxes. The mesh of each kind sits on the GPU once; per vehicle the CPU
 // writes only where it is, which way it faces, which way is up and its paint (12 floats), and the GPU
 // places, turns and lights every copy at its real size.
 //
@@ -8,6 +9,9 @@
 
 import { Cesium } from "./scene.js";
 import { buildMesh, VEHICLES } from "./boxmodels.js";
+import { loadDetailed } from "./carmodels.js";
+
+const DETAIL_RANGE = 450; // m from the camera: further off a wheel is a pixel, and the simple shape costs a seventh
 
 export const STRIDE = 12; // floats per vehicle: offset xyz, forward xyz, up xyz, colour rgb
 
@@ -42,26 +46,43 @@ const LOCATIONS = { position: 0, normal: 1, color: 2, iOffset: 3, iForward: 4, i
 export class VehicleInstances {
   constructor() {
     this.show = true;
-    this.kinds = new Map(); // kind → { mesh, data: Float32Array, count, capacity, array, command }
-    for (const kind of Object.keys(VEHICLES)) this.kinds.set(kind, { mesh: buildMesh(VEHICLES[kind]), data: new Float32Array(256 * STRIDE), count: 0, capacity: 0 });
+    const holder = (mesh) => ({ mesh, data: new Float32Array(256 * STRIDE), count: 0, capacity: 0 });
+    this.simple = new Map(); // kind → { mesh, data: Float32Array, count, capacity, array, command }
+    this.detailed = new Map(); // the same for the kinds whose model has loaded
+    for (const kind of Object.keys(VEHICLES)) this.simple.set(kind, holder(buildMesh(VEHICLES[kind])));
+    this._holder = holder;
+    this._eye = null;
     this.center = new Cesium.Cartesian3();
     this._matrix = new Cesium.Matrix4();
     this._bounds = new Cesium.BoundingSphere(new Cesium.Cartesian3(), 1);
     this._dirty = false;
   }
 
-  /** Start a new frame of vehicles around `center` (Earth-fixed metres) that reach out to `radius` m. */
-  begin(center, radius) {
+  /** Fetch the detailed models, once and only when there is traffic to see. */
+  loadDetails() {
+    this._loading ??= loadDetailed().then((meshes) => {
+      if (this.isDestroyed()) return;
+      for (const [kind, mesh] of meshes) this.detailed.set(kind, this._holder(mesh));
+    });
+    return this._loading;
+  }
+
+  *_all() { yield* this.simple.values(); yield* this.detailed.values(); }
+
+  /** Start a new frame of vehicles around `center` (Earth-fixed metres) that reach out to `radius` m, seen from `eye`. */
+  begin(center, radius, eye = null) {
+    this._eye = eye;
     Cesium.Cartesian3.clone(center, this.center);
     Cesium.Cartesian3.clone(center, this._bounds.center);
     this._bounds.radius = radius;
     Cesium.Matrix4.fromTranslation(center, this._matrix);
-    for (const kind of this.kinds.values()) kind.count = 0;
+    for (const kind of this._all()) kind.count = 0;
   }
 
   /** Add one vehicle: Earth-fixed position, unit forward and up, colour (0–1 rgb), and size (0–1, as it comes or goes). */
   add(kind, position, forward, up, r, g, b, size = 1) {
-    const k = this.kinds.get(kind);
+    const eye = this._eye, near = eye !== null && (position.x - eye.x) ** 2 + (position.y - eye.y) ** 2 + (position.z - eye.z) ** 2 < DETAIL_RANGE ** 2;
+    const k = (near && this.detailed.get(kind)) || this.simple.get(kind);
     if (k.count * STRIDE >= k.data.length) { const grown = new Float32Array(k.data.length * 2); grown.set(k.data); k.data = grown; }
     const d = k.data, i = k.count++ * STRIDE;
     d[i] = position.x - this.center.x; d[i + 1] = position.y - this.center.y; d[i + 2] = position.z - this.center.z;
@@ -75,7 +96,7 @@ export class VehicleInstances {
   /** How many vehicles of each kind are drawn. */
   counts() {
     const out = {};
-    for (const [name, kind] of this.kinds) if (kind.count) out[name] = kind.count;
+    for (const set of [this.simple, this.detailed]) for (const [name, kind] of set) if (kind.count) out[name] = (out[name] ?? 0) + kind.count;
     return out;
   }
 
@@ -88,7 +109,7 @@ export class VehicleInstances {
     }
     const dirty = this._dirty;
     this._dirty = false;
-    for (const kind of this.kinds.values()) {
+    for (const kind of this._all()) {
       if (dirty) this._upload(context, kind);
       if (!kind.command || !kind.count) continue;
       kind.command.instanceCount = kind.count;
@@ -129,7 +150,7 @@ export class VehicleInstances {
 
   isDestroyed() { return false; }
   destroy() {
-    for (const kind of this.kinds.values()) kind.array?.destroy();
+    for (const kind of this._all()) kind.array?.destroy();
     return Cesium.destroyObject(this);
   }
 }

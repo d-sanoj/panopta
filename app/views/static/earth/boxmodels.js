@@ -37,6 +37,13 @@ export const VEHICLES = {
     box([0.75, 1.8, 0.6], [2.05, 0, 1.45], GLASS),
     ...wheels(5, 1.95, 0.36, [1.75, -1.6]),
   ],
+  pickup: [
+    box([5.5, 1.95, 0.75], [0, 0, 0.75], PAINT),
+    box([1.7, 1.75, 0.62], [0.35, 0, 1.42], GLASS),
+    box([1.5, 1.8, 0.08], [0.3, 0, 1.76], PAINT),
+    box([1.9, 1.6, 0.05], [-1.65, 0, 1.14], DARK), // the open bed
+    ...wheels(5.5, 1.95, 0.4, [1.75, -1.75]),
+  ],
   truck: [ // a rigid box lorry
     box([2.0, 2.3, 2.3], [2.6, 0, 1.55], PAINT),
     box([0.08, 2.0, 0.85], [3.62, 0, 1.95], GLASS),
@@ -68,6 +75,7 @@ export function vehicleKind(roadClass, random = Math.random()) {
   if (random < 0.11 * heavy) return "truck";
   if (random < 0.11 * heavy + 0.1) return "van";
   if (random < 0.11 * heavy + 0.1 + 0.025) return "bus";
+  if (random < 0.11 * heavy + 0.1 + 0.025 + 0.09) return "pickup";
   return "car";
 }
 
@@ -155,12 +163,12 @@ export const SATELLITES = {
 /** Which satellite model suits an object, from its name, catalogue class layer and size (m) if known. */
 export function satelliteKind(name = "", layerId = "", sizeMeters = null) {
   const n = String(name).toUpperCase();
-  if (/\bR\/B\b|ROCKET BODY|\bCZ-|FALCON 9|DELTA|ATLAS|ARIANE|BREEZE|CENTAUR|FREGAT/.test(n)) return "rocket";
+  if (/\bR\/B\b|ROCKET BODY|\bCZ-|FALCON 9|DELTA|ATLAS|ARIANE|BREEZE|CENTAUR\b|FREGAT/.test(n)) return "rocket";
   if (/\bDEB\b|DEBRIS|FRAGMENT|COOLANT|\bDEB\)/.test(n) || layerId === "sat-debris") return "debris";
-  if (/STARLINK/.test(n) || layerId === "sat-starlink") return "starlink";
+  if (/STARLINK|STARSH\b/.test(n) || layerId === "sat-starlink") return "starlink";
   if (/ONEWEB/.test(n)) return "oneweb";
-  if (/\bISS\b|ZARYA|SPACE STATION|TIANGONG|\bCSS\b|TIANHE|WENTIAN|MENGTIAN/.test(n) || layerId === "sat-stations") return "station";
-  if (/NAVSTAR|\bGPS\b|GALILEO|GSAT0|GLONASS|COSMOS 2[45]\d\d|BEIDOU|\bQZS|IRNSS|NAVIC/.test(n) || layerId === "sat-gnss") return "gnss";
+  if (/\bISS\b(?! OBJECT)|ZARYA|SPACE STATION|TIANGONG|\bCSS\b|TIANHE|WENTIAN|MENGTIAN/.test(n) || layerId === "sat-stations") return "station";
+  if (/NAVSTAR|\bGPS\b|GALILEO|GSAT0|GLONASS|COSMOS \d+ \(\d{3}K?\)|BEIDOU|\bQZS|IRNSS|NAVIC/.test(n) || layerId === "sat-gnss") return "gnss";
   if (/GOES|NOAA|METEOSAT|\bMSG\b|HIMAWARI|FENGYUN|\bFY-|METOP|ELEKTRO|INSAT-3D|GK-2A|SUOMI|JPSS/.test(n) || layerId === "sat-weather") return "weather";
   if (/SENTINEL|LANDSAT|WORLDVIEW|PLEIADES|SPOT \d|GAOFEN|SKYSAT|CARTOSAT|KOMPSAT|ICEYE|CAPELLA|TERRA\b|AQUA\b/.test(n) || layerId === "sat-imaging") return "imaging";
   if (/CUBESAT|FLOCK|LEMUR|DOVE|\bSPIRE\b/.test(n) || (Number(sizeMeters) > 0 && Number(sizeMeters) < 0.5)) return "cubesat";
