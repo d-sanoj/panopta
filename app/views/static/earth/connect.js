@@ -1,20 +1,23 @@
 // The MCP pill beside the search. Pressed, it offers two things: copy the prompt that connects an MCP client on this
-// computer (Claude Code, for example) to this map, and replace that prompt. Once a client has used it, the same place
-// says so and disconnects it, and a small card lists what the client does and draws. Nothing is shared before the pill
-// is pressed.
+// computer (Claude Code, for example) to this map, and replace that prompt. Once a client has used it, the chat with it
+// opens (ask.js), and the pill folds and opens that instead: it shows what is asked, done, drawn and answered, and ends
+// the connection. Nothing is shared before the pill is pressed.
 
+import { createAsk } from "./ask.js";
 import { setBusy } from "./busy.js";
 import { control } from "./controls.js";
 import { t, tf } from "./i18n.js";
 import { createLiquid } from "./liquid.js";
 import { connectPrompt, createLiveLink } from "./live.js";
 import { clip, stepText } from "./map-tools.js";
+import { say } from "./ui.js";
 
 const MARK = { waiting: "·", running: "…", done: "✓", failed: "✗" };
 const REFRESH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 12a8 8 0 1 1-2.34-5.66L20 8.7"/><path d="m20 3.6v5.1h-5.1"/></svg>';
 const ARROW = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>';
 const LEAVE_MS = 160; // the words fade first; the liquid takes longer
-const MOST_STEPS = 40, MOST_RESULT = 24000;
+const MOST_RESULT = 24000;
+const KEPT = "panopta.live"; // in sessionStorage, from the moment this tab reloads until it is back
 
 /** `tools`, `visuals`, `globe` and `placemarks` are map-control.js's. */
 export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }, { api, earth }) {
@@ -29,7 +32,7 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
   };
   const named = (node, name) => { node.title = t(name); node.setAttribute("aria-label", node.title); return node; };
 
-  // The drop: copy and refresh, or, once a client has used the prompt, that it is connected and how to end that.
+  // The drop: copy and refresh.
   const copy = press("connect.copy", "connect-copy", "", () => { void copyPrompt(); });
   copy.append(make("span", "", t("Copy prompt")), make("span", "", t("Copied"))); // one over the other, so its width never changes
   const read = named(press("connect.read", "connect-read", "", () => { void unfold(!reading); }), "Show the prompt");
@@ -37,10 +40,8 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
   const line = make("span", "connect-line");
   const renew = named(press("connect.renew", "connect-renew", "", () => { void newPrompt(); }), "Get a new prompt");
   renew.innerHTML = REFRESH;
-  const on = make("span", "connect-on", t("Connected"));
-  const stop = named(press("connect.stop", "connect-stop", "Disconnect", () => { live.close(); end(t("The MCP client can no longer control this map.")); }), "Disconnect the MCP client");
   const drop = make("div", "connect-drop");
-  drop.append(on, copy, read, line, renew, stop);
+  drop.append(copy, read, line, renew);
 
   // The card under it, which is only there when it has something to show.
   const problem = make("p", "connect-problem");
@@ -57,20 +58,33 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
   addon.append(get, how);
   const clearPins = press("connect.clear-pins", "button is-quiet clear-place-marks", "Clear all pins", placemarks.clear);
   clearPins.hidden = true;
-  const steps = make("ol", "connect-steps");
-  steps.dataset.noI18n = "";
+  const talk = press("connect.chat", "connect-link", "Show the last conversation", () => { close(); ask.open(); });
   const saveJob = named(press("connect.save-job", "connect-link connect-save", "Save this job", () => { void keepJob(); }), "Save everything of this job to a file: the question, plan, queries, code and answer");
   saveJob.hidden = true;
-  const drawings = make("div", "connect-drawings");
   const more = make("div", "connect-more");
-  more.append(problem, text, addon, steps, saveJob, drawings, clearPins);
-  const fit = () => { more.hidden = !problem.textContent && text.hidden && !steps.children.length && !drawings.children.length && clearPins.hidden; };
+  more.append(problem, text, addon, talk);
+  const fit = () => {
+    talk.hidden = ask.empty || ask.shown;
+    more.hidden = !problem.textContent && text.hidden && talk.hidden && (clearPins.hidden || state === "connected");
+  };
   placemarks.onChange((count) => { clearPins.hidden = count === 0; fit(); });
 
   const note = make("p", "connect-note sr-only");
   const spoken = make("p", "connect-spoken sr-only");
   for (const node of [note, spoken]) node.setAttribute("aria-live", "polite");
-  panel.append(drop, more, note, spoken);
+  panel.append(drop, more);
+  document.body.append(note, spoken); // heard whether the drop or the chat is open
+  const ask = createAsk({ button, send: (typed) => live.ask(typed), disconnect() {
+    live.close();
+    end(t("The MCP client can no longer control this map."));
+  }, async stop() {
+    try { await live.halt(); } finally { for (const one of requests) one.abort(); }
+  } });
+  ask.extras.append(saveJob);
+  ask.onChange(() => {
+    if (state === "connected") button.setAttribute("aria-expanded", String(ask.shown));
+    fit();
+  });
 
   // --- The prompt and the connection ---------------------------------------------------------------
   // idle: nothing shared. ready: a prompt is waiting to be used. connected: a client has used it. ended: a new one is
@@ -82,9 +96,10 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
     note.textContent = said;
     problem.textContent = wrong;
     copy.classList.remove("is-copied");
-    on.hidden = stop.hidden = next !== "connected";
-    copy.hidden = read.hidden = renew.hidden = next === "connected";
-    button.classList.toggle("is-connected", next === "connected");
+    const on = next === "connected";
+    button.classList.toggle("is-connected", on);
+    button.setAttribute("aria-controls", on ? "ask" : "connect");
+    (on ? ask.extras : more).append(clearPins);
     fold();
   }
 
@@ -104,7 +119,11 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
   function end(said, wrong = "") {
     clearTimeout(expiry);
     for (const one of requests) one.abort();
+    const was = state === "connected";
     show("ended", said, wrong);
+    if (!was) return;
+    ask.connected(false, wrong);
+    button.setAttribute("aria-expanded", "false"); // the chat may stay open to read, but the pill now offers a new prompt
   }
 
   function newPrompt() {
@@ -114,7 +133,7 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
         const { code, code_seconds: seconds } = await live.open();
         text.textContent = connectPrompt(code, location.origin);
         const minutes = Math.round(seconds / 60);
-        copy.title = `${tf("Paste this prompt into your MCP client. It works once, within {minutes} minutes.", { minutes })} ${t("The client can then control this map for half an hour.")}`;
+        copy.title = `${tf("Paste this prompt into your MCP client. It works once, within {minutes} minutes.", { minutes })} ${t("The client can then control this map until you disconnect it or close this tab.")}`;
         show("ready", copy.title);
         clearTimeout(expiry);
         expiry = setTimeout(() => {
@@ -149,43 +168,65 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
   }
 
   // The steps of the app's job stand among what it does, so the person sees what it understood and how far it is.
-  let heard = 0;
+  let heard = 0, skipping = false; // after a reload, the steps of before are told once more
   function showJob({ news = [] }) {
+    if (news.length && news.at(-1)[0] < heard) heard = 0; // a server that restarted counts from one again
     for (const [number, said] of news) {
       if (number <= heard) continue;
       heard = number;
-      const row = make("li", "is-job");
-      paintStep(row, { status: "done", label: said });
-      steps.append(row);
+      if (!skipping) paintStep(ask.addStep("is-job"), { status: "done", label: said });
     }
-    while (steps.children.length > MOST_STEPS) steps.firstChild.remove();
-    saveJob.hidden = false;
-    fit();
+    skipping = saveJob.hidden = false;
   }
   async function keepJob() {
-    problem.textContent = "";
     try {
       const job = await live.job(), link = make("a");
       link.href = URL.createObjectURL(new Blob([JSON.stringify(job, null, 1)], { type: "application/json" }));
       link.download = `panopta-${job.job}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-    } catch (error) { problem.textContent = error.message; }
-    fit();
+    } catch (error) { say(error.message); }
   }
 
-  const live = createLiveLink({ api, carryOut, onJob: showJob, onEnd: (said) => end("", t(said)), onConnected(on) {
+  const live = createLiveLink({ api, carryOut, onJob: showJob, onTalk(talk) { skipping = false; ask.hear(talk); }, onEnd: (said) => end("", t(said)), onConnected(on) {
     if (on) {
       clearTimeout(expiry);
+      close();
       show("connected", t("An MCP client is connected and can control this map."));
+      ask.connected(true);
+      const free = document.activeElement === document.body || panel.contains(document.activeElement) || document.activeElement === button;
+      if (!folded) ask.open({ focus: free });
+      folded = false;
+      button.setAttribute("aria-expanded", String(ask.shown));
     } else if (state === "connected") {
       live.close();
       end(t("The MCP client can no longer control this map."));
     }
   } });
-  // A tab that closes or reloads ends its sharing, so the app hears at once that the map is gone. A tab the browser only
-  // puts away for later (persisted) keeps it.
-  addEventListener("pagehide", (event) => { if (!event.persisted) live.close(); });
+  // A tab that goes away tells the server at once. If it only reloads, it finds the key of its connection again and goes
+  // on with it; if it closes, the server gives the connection up after a moment. The key is written down only for that
+  // moment, so a copy of this tab never has it. A tab the browser only puts away for later (persisted) keeps everything.
+  let folded = false;
+  addEventListener("pagehide", (event) => {
+    if (event.persisted) return;
+    const on = state === "connected", key = live.leave();
+    if (!on || !key) return;
+    try { sessionStorage.setItem(KEPT, JSON.stringify({ key, folded: !ask.shown })); } catch { /* storage blocked: the connection ends */ }
+  });
+  /** Go on with the connection this tab had before it was reloaded. To be called once the map can be worked. */
+  async function resume() {
+    let kept = null;
+    try {
+      kept = JSON.parse(sessionStorage.getItem(KEPT));
+      sessionStorage.removeItem(KEPT);
+    } catch { /* storage blocked, or not ours */ }
+    if (!kept?.key || state !== "idle") return;
+    folded = Boolean(kept.folded);
+    skipping = true;
+    if (await live.back(kept.key)) return;
+    folded = skipping = false;
+    say(t("The MCP connection to this map was lost."));
+  }
 
   // --- What the app does -----------------------------------------------------------------------------
   const requests = new Set(); // the AbortControllers of the commands under way: several specialists may work at once
@@ -194,7 +235,7 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
     row.dataset.status = call.status;
     row.title = call.note ?? "";
     row.textContent = `${MARK[call.status]} ${call.label}`;
-    steps.scrollTop = steps.scrollHeight;
+    row.parentElement.scrollTop = row.parentElement.scrollHeight;
   }
 
   /** Tool calls from the connected app, as the server passed them on, each carried out where the person can see it. */
@@ -204,9 +245,7 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
     requests.add(mine);
     setBusy("connected app", true);
     const calls = asked.map(({ tool, arguments: args }) => ({ name: tool, args, label: stepText(tool, args, tools.titleOf), status: "waiting" }));
-    const rows = calls.map((call) => { const row = make("li"); steps.append(row); paintStep(row, call); return row; });
-    while (steps.children.length > MOST_STEPS) steps.firstChild.remove();
-    fit();
+    const rows = calls.map((call) => { const row = ask.addStep(); paintStep(row, call); return row; });
     try {
       for (const [at, call] of calls.entries()) {
         call.status = "running";
@@ -241,7 +280,7 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
   // the keyboard can reach. It goes when the drawing goes.
   const lists = new Map();
   function listDrawing({ added, removed }) {
-    if (removed) { lists.get(removed.id)?.remove(); lists.delete(removed.id); fit(); return; }
+    if (removed) { lists.get(removed.id)?.remove(); lists.delete(removed.id); return; }
     const details = Object.assign(make("details", "connect-drawing"), { open: added.groups.length <= 12 });
     details.dataset.noI18n = "";
     const summary = control("connect.drawing", make("summary", "", `${t("On the map")}: ${added.title}`));
@@ -271,8 +310,7 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
     const there = visuals.places(added.id).length ? [press("connect.drawing-fly", "connect-link", "Fly there", () => { void flyToPoints(visuals.places(added.id)); }), " "] : [];
     details.append(summary, list, ...there, press("connect.drawing-remove", "connect-link", "Remove from the map", () => visuals.remove(added.id)));
     lists.set(added.id, details);
-    drawings.append(details);
-    fit();
+    ask.addDrawing(details);
     spoken.textContent = `${t("Drawn on the map")}: ${added.title}. ${added.groups.slice(0, 8).map((group) => (group.count > 1 ? `${group.meaning}, ${group.count}` : group.meaning)).join(". ")}`;
   }
 
@@ -303,9 +341,11 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
   const liquid = createLiquid(button);
   show("idle", "");
   for (const near of ["pointerenter", "focus"]) button.addEventListener(near, liquid.warm, { once: true });
-  // The liquid follows the words: connected or not, and in every language, the drop is as wide as what it holds.
+  // The liquid follows the words: in every language, the drop is as wide as what it holds.
   new ResizeObserver(() => { if (shown) liquid.set(true, drop); }).observe(drop);
-  button.addEventListener("click", () => (shown ? close() : open()));
+  button.addEventListener("click", () => {
+    if (state === "connected") { if (ask.shown) ask.close(); else ask.open(); } else if (shown) close(); else open();
+  });
   document.addEventListener("pointerdown", (event) => { if (!button.contains(event.target) && !panel.contains(event.target)) close(); }, true);
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.defaultPrevented || !shown) return;
@@ -313,5 +353,5 @@ export function createConnect({ tools, visuals, globe, placemarks, flyToPoints }
     close();
   });
 
-  return { open, close, listDrawing, carryOut, get prompt() { return text.textContent; }, get state() { return state; } };
+  return { open, close, resume, listDrawing, carryOut, ask, get prompt() { return text.textContent; }, get state() { return state; } };
 }

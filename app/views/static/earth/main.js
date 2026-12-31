@@ -276,6 +276,7 @@ async function boot() {
   });
   await layersLoaded;
   ui.mountSidebar();
+  void connect.resume();
 
   // --- Selection ----------------------------------------------------------------------------------
   // The selection ring copies the place of whatever it marks just before each frame, so it never settles
