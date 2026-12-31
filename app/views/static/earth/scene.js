@@ -406,7 +406,8 @@ export async function createScene(container, config) {
   controller.inertiaSpin = 0.86;
   controller.inertiaTranslate = 0.86;
   controller.inertiaZoom = 0.7;
-  scene.camera.frustum.far = 2e9;
+  scene.moon = undefined; // Cesium brings its own; Panopta draws no other bodies
+  scene.camera.frustum.far = 2.6e9; // from the farthest view of the Earth to the James Webb telescope behind it
   // Device pixels, capped: a Retina screen at full 2x costs four times the pixels of 1x for little gain on a
   // moving globe, so 1.5x is the default (the Globe panel can raise it).
   viewer.resolutionScale = Math.min(1.5, window.devicePixelRatio || 1) / (window.devicePixelRatio || 1);
@@ -760,6 +761,7 @@ export async function createScene(container, config) {
       // Asked before the ground is measured: by the time that is done, what wanted to fly may be long over.
       if (earth.staying) return;
       earth.leaveStreetView?.();
+      earth.letGo?.(); // of a satellite the camera rides along with
       const request = ++navigationRequest;
       // True when the camera gets there, false when something else takes it over first.
       let ended;

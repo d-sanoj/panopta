@@ -8,9 +8,10 @@ import { getJSON } from "./net.js";
 import { frameDate, frameTime, smoothRate } from "./motion.js";
 import { orbitPath } from "./orbit-path.js";
 import { detailRows, detailSection, featureDetails } from "./feature-details.js";
-import { swathBands, bandPolygons } from "./swath.js";
+import { viewStrips, stripOutlines } from "./swath.js";
 import { modelUrl, SATELLITES } from "./boxmodels.js";
 import { spacecraftModel } from "./spacecraft.js";
+import { holdOffset, LET_GO_BEYOND, MAX_DISTANCE, MODEL_WITHIN, modelPixels, zoomedDistance } from "./reach.js";
 
 const RAD = Math.PI / 180;
 
@@ -70,6 +71,9 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   viewer.camera.changed.addEventListener(pace);
 
   const satelliteOwners = new Map();
+  // A docked ship and its station stand at one point, where their icons and names would cover each other. The station's
+  // stays, and its card leads to the ships.
+  const atStation = (item) => { const at = item.feature.properties._docked_at; return at != null && satelliteOwners.has(String(at)); };
   function syncVisibility() {
     // Prefer the ISS and named classes when the overview feed carries the same NORAD object.
     const priority = (id) => id === "iss" ? 0 : id === "satellites" ? 2 : 1;
@@ -81,8 +85,10 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
         const key = id == null ? null : String(id);
         item.duplicate = key !== null && satelliteOwners.has(key);
         if (key !== null && !item.duplicate) satelliteOwners.set(key, { item, layerId });
-        item.billboard.show = !item.duplicate && !item.docked && !(shownSat?.model && shownSat.item === item);
       }
+    }
+    for (const [, entry] of ordered) {
+      for (const item of entry.items) item.billboard.show = !item.duplicate && !item.docked && !atStation(item) && !(shownSat?.model && shownSat.item === item);
     }
   }
 
@@ -169,6 +175,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     }
     Cesium.Cartographic.fromCartesian(position, undefined, ground);
     ground.height = scene.globe.getHeight(ground) ?? 0;
+    stems.reach(Math.max(6e7, Cesium.Cartesian3.magnitude(position))); // the James Webb telescope is 1.7 million km away
     Cesium.Cartesian3.fromRadians(ground.longitude, ground.latitude, ground.height, undefined, foot);
     stems.buffer.reset();
     stems.buffer.segment(foot, position, earth.basemapId === "osm" ? darkStem : lightStem, 115, 115);
@@ -310,7 +317,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   let renewing = false;
 
   async function showOrbit(feature) {
-    clearOrbit();
+    endOrbit(); // its model stays: the orbit may be asked for while riding along
     await loadOrbit(feature);
   }
   function dropOrbit() {
@@ -401,9 +408,9 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   function drawSwath(source, data, color) {
     if (!data.sensor || !Array.isArray(data.track) || data.track.length < 3) return;
     const heights = data.track.map((point) => point[2]).sort((a, b) => a - b);
-    const bands = swathBands(data.sensor, heights[heights.length >> 1]);
+    const bands = viewStrips(data.sensor, heights[heights.length >> 1]);
     const add = (band, alpha, outline) => {
-      for (const ring of bandPolygons(data.track, band)) {
+      for (const ring of stripOutlines(data.track, band)) {
         source.entities.add({ polygon: {
           hierarchy: Cesium.Cartesian3.fromDegreesArray(ring.flat()),
           material: color.withAlpha(alpha), arcType: Cesium.ArcType.GEODESIC,
@@ -524,6 +531,7 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
   // The satellite being ridden as a 3D model of itself or of its kind (spacecraft.js), held at a minimum size on screen,
   // facing along its path with its Earth-facing side down. The models are made once per kind and kept.
   const satModels = new Map(); // file or kind → model
+  const plainModels = new WeakSet(); // the simple ones, which look poor when large
   let shownSat = null; // { item, model }
   const satFrame = new Cesium.Matrix4();
   const sf = new Cesium.Cartesian3(), su = new Cesium.Cartesian3(), sl = new Cesium.Cartesian3(), ahead = new Cesium.Cartesian3();
@@ -540,7 +548,11 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     let model = satModels.get(key);
     if (!model) {
       const common = { forwardAxis: Cesium.Axis.X, shadows: Cesium.ShadowMode.DISABLED, show: false };
-      const boxes = () => Cesium.Model.fromGltfAsync({ ...common, url: modelUrl(`sat-${kind}`, SATELLITES[kind]), upAxis: Cesium.Axis.Z, minimumPixelSize: 54 });
+      const boxes = async () => {
+        const simple = await Cesium.Model.fromGltfAsync({ ...common, url: modelUrl(`sat-${kind}`, SATELLITES[kind]), upAxis: Cesium.Axis.Z, minimumPixelSize: 54 });
+        plainModels.add(simple);
+        return simple;
+      };
       try {
         // A detailed model is worth seeing large. If its file does not load, the simple one of its kind stands in.
         model = await (url ? Cesium.Model.fromGltfAsync({ ...common, url, upAxis: Cesium.Axis.Y, minimumPixelSize: 150, showCreditsOnScreen: true })
@@ -556,7 +568,6 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     shownSat.kind = kind;
     shownSat.file = file;
     placeSatellite();
-    model.show = true;
     scene.requestRender();
   }
 
@@ -565,7 +576,6 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     // A layer refresh builds new items: follow the satellite's current one, and keep its icon hidden.
     const current = find(shownSat.feature);
     if (current) shownSat.item = current.item;
-    if (shownSat.item.billboard) shownSat.item.billboard.show = !shownSat.model.ready; // the icon until the model is there
     // On the icon exactly, facing along the path.
     const wall = clockNow();
     const tracked = riding?.item === shownSat.item ? riding.position : null;
@@ -583,21 +593,32 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     m[4] = sl.x; m[5] = sl.y; m[6] = sl.z; m[7] = 0;
     m[8] = su.x; m[9] = su.y; m[10] = su.z; m[11] = 0;
     m[12] = here.x; m[13] = here.y; m[14] = here.z; m[15] = 1;
-    shownSat.model.modelMatrix = m;
+    const { model } = shownSat;
+    model.modelMatrix = m;
+    // Far out it is an icon again, small on its orbit; coming closer the model grows out of it.
+    const distance = Cesium.Cartesian3.distance(viewer.camera.positionWC, here);
+    model.show = distance < MODEL_WITHIN;
+    model.minimumPixelSize = modelPixels(distance, plainModels.has(model) ? 54 : 150);
+    if (shownSat.item.billboard) shownSat.item.billboard.show = !(model.show && model.ready); // the icon until the model is there
   }
 
   function hideSatelliteModel() {
     if (shownSat?.model) shownSat.model.show = false;
     const current = shownSat && find(shownSat.feature);
-    if (current) current.item.billboard.show = true;
+    if (current) current.item.billboard.show = !atStation(current.item);
     shownSat = null;
   }
 
-  function clearOrbit() {
-    hideSatelliteModel();
+  function endOrbit() {
     dropOrbit();
     orbitRequest?.abort();
     orbitRequest = null;
+  }
+  function clearOrbit() {
+    // Holding on ends with the selection; a ride somebody asked for goes on until they leave it.
+    if (riding?.held) stopRide();
+    else if (!riding) hideSatelliteModel();
+    endOrbit();
   }
 
   function find(feature) {
@@ -619,6 +640,25 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
     governor.release("orbital-view");
   }
+  earth.letGo = stopRide;
+
+  /** One zoom step while the camera moves with a satellite: from just outside its model to the whole of its orbit and the
+   * Earth as a dot. Says "let go" when a camera that only held on to it has gone far enough out to be free again. */
+  function zoomRide(logScale) {
+    const { camera } = viewer, distance = Cesium.Cartesian3.magnitude(camera.position);
+    if (!riding || !distance || Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return null;
+    // A small satellite is drawn larger than it is until the camera is near, and its bounds are those of what is drawn.
+    // They shrink on the way in, so the nearest point is only reached at its true size.
+    const drawn = shownSat?.model?.show && shownSat.model.ready ? shownSat.model.boundingSphere.radius : 0;
+    const nearest = riding.mode === "ground" ? 200 : drawn ? Math.max(1, drawn * 2.2) : 2000;
+    const scale = zoomedDistance(distance, logScale, { nearest, farthest: MAX_DISTANCE }) / distance;
+    Cesium.Cartesian3.multiplyByScalar(camera.position, scale, camera.position);
+    if (riding.slide) Cesium.Cartesian3.multiplyByScalar(riding.slide.by, scale, riding.slide.by);
+    scene.requestRender();
+    if (!riding.held || logScale <= 0 || distance * scale < LET_GO_BEYOND) return null;
+    stopRide();
+    return "let go";
+  }
 
   function cameraMode(mode) {
     if (!riding) return;
@@ -636,6 +676,33 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     const fraction = Math.min(1, since / BLEND_MS);
     return 1 - fraction * fraction * (3 - 2 * fraction);
   };
+  const SLIDE_MS = 700;
+  const toLocal = new Cesium.Matrix4(), frameAt = new Cesium.Matrix4();
+  /** Starts holding on without a jump: the camera slides across until the satellite is in the middle. */
+  function holdFrom(target, now) {
+    const { camera } = viewer;
+    Cesium.Matrix4.inverseTransformation(Cesium.Transforms.eastNorthUpToFixedFrame(target, undefined, frameAt), toLocal);
+    const from = Cesium.Matrix4.multiplyByPoint(toLocal, camera.positionWC, new Cesium.Cartesian3());
+    // The satellite's up is not quite that of the place the camera is over, so the view also levels itself on the way.
+    const direction = Cesium.Matrix4.multiplyByPointAsVector(toLocal, camera.directionWC, new Cesium.Cartesian3());
+    const up = Cesium.Matrix4.multiplyByPointAsVector(toLocal, camera.upWC, new Cesium.Cartesian3());
+    const { x, y, z } = holdOffset(direction, up, Cesium.Cartesian3.magnitude(from));
+    const to = new Cesium.Cartesian3(x, y, z);
+    camera.lookAt(target, to);
+    riding.slide = { by: Cesium.Cartesian3.subtract(from, to, new Cesium.Cartesian3()), direction, up, left: 0, since: now };
+  }
+  const slid = new Cesium.Cartesian3();
+  function slide(now) {
+    const { camera } = viewer, { by, direction, up, since } = riding.slide, part = Math.min(1, (now - since) / SLIDE_MS);
+    riding.slide.left = 1 - part * part * (3 - 2 * part);
+    Cesium.Cartesian3.add(camera.position, Cesium.Cartesian3.multiplyByScalar(by, riding.slide.left, slid), camera.position);
+    const ahead = Cesium.Cartesian3.normalize(Cesium.Cartesian3.lerp(camera.direction, direction, riding.slide.left, camera.direction), camera.direction);
+    Cesium.Cartesian3.lerp(camera.up, up, riding.slide.left, camera.up);
+    Cesium.Cartesian3.normalize(Cesium.Cartesian3.cross(ahead, camera.up, camera.right), camera.right);
+    Cesium.Cartesian3.cross(camera.right, ahead, camera.up);
+    if (part === 1) riding.slide = null;
+  }
+
   let lastReading = 0;
   scene.preRender.addEventListener(() => {
     const now = performance.now();
@@ -677,9 +744,16 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
       ridePitch.range = down ? Math.max(2000, altitude) : Cesium.Math.clamp(altitude * 0.065, 2500, 1e6);
       viewer.camera.lookAt(target, ridePitch);
       riding.resetView = false;
+      riding.slide = null;
+    } else if (riding.taking) {
+      riding.taking = false;
+      holdFrom(target, now);
     } else {
-      viewer.camera.lookAt(target, Cesium.Cartesian3.clone(viewer.camera.position, rideOffset));
+      Cesium.Cartesian3.clone(viewer.camera.position, rideOffset);
+      if (riding.slide) Cesium.Cartesian3.subtract(rideOffset, Cesium.Cartesian3.multiplyByScalar(riding.slide.by, riding.slide.left, slid), rideOffset);
+      viewer.camera.lookAt(target, rideOffset);
     }
+    if (riding.slide) slide(now);
     if (orbitalTracking.open && now - lastReading > 400) {
       lastReading = now;
       orbitalReadout.textContent =
@@ -712,6 +786,17 @@ export function createSpace(earth, layers, { api, say = () => {} }) {
     clearClassRings,
     get classRings() { return classRings && { layerId: classRings.layerId, total: classRings.total, shown: classRings.shown }; },
     stopRide,
+    zoomRide,
+    /** Keeps the camera with a satellite somebody zooms in on, as the view stands, and shows its model. */
+    hold(feature) {
+      if (riding) return;
+      const current = find(feature);
+      if (!current) return;
+      riding = { feature, layerId: current.layerId, correction: new Cesium.Cartesian3(), mode: "orbit", held: true, taking: true };
+      void showSatelliteModel(feature);
+      viewer.camera.cancelFlight();
+      governor.hold("orbital-view", earth.budget.tier === "low" ? 30 : 60);
+    },
     markAltitude(position) { if (!riding) markAltitude(position); },
     get rideAnchor() { return riding?.target; },
     get riding() { return riding ? { norad: riding.feature.properties["NORAD ID"] ?? null, title: riding.feature.properties.title, layerId: riding.layerId } : null; },

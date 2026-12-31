@@ -6,13 +6,17 @@
 import { TO_HORIZON } from "./farside.js";
 import { Cesium, isStreetBasemap } from "./scene.js";
 import { getJSON, resolvePlace } from "./net.js";
+import { FLIGHT_REACH, HOLD_WITHIN, MAX_DISTANCE, zoomedDistance } from "./reach.js";
 import { wholeGlobeHeight } from "./startview.js";
 import { createStreetCamera, STREET_PITCH_MIN, STREET_PITCH_MAX } from "./street-camera.js";
 
 const RAD = Math.PI / 180;
 const MIN_HEIGHT = 20;
 const ORBIT_TILT_MAX = 85;
-const MAX_DISTANCE = 6e8; // meters from the Earth's centre: the whole Earth is a dot, GEO a small ring
+// How far from the pointer something selected that moves is still what the zoom goes to, in pixels. A satellite crosses
+// the screen while the wheel turns, so it gets more room than an aircraft.
+const AIM = { aircraft: 24, satellite: 90 };
+const AIM_KEPT = 2000; // ms: the next turn of the wheel goes on towards the same thing
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -36,7 +40,8 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
   // --- Zoom ------------------------------------------------------------------------------------
   let pending = 0; // natural log of the distance scale still to apply
   let anchor = null;
-  let zoomTarget, selectedPoint;
+  let zoomTarget, selected; // selected(): { kind, position, hold } of an aircraft or satellite, or null
+  let aimed = false, aimedAt = -Infinity, byButton = false;
   const selectedScreen = new Cesium.Cartesian2();
   let zoomingOnModel = false;
   let raf = 0;
@@ -65,28 +70,46 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
     return hit && hit.start > 0 ? Cesium.Ray.getPoint(ray, hit.start) : null;
   }
 
+  /** Whether this zoom is meant for the selected aircraft or satellite: the pointer is at it, the zoom buttons were used
+   * while it is in view, or the last turn of the wheel went there. */
+  function meansSelection(thing) {
+    if (!thing) return false;
+    const projected = Cesium.SceneTransforms.worldToWindowCoordinates(scene, thing.position, selectedScreen);
+    if (!projected || !new Cesium.EllipsoidalOccluder(scene.globe.ellipsoid, camera.positionWC).isPointVisible(thing.position)) return false;
+    if (performance.now() - aimedAt < AIM_KEPT) return true;
+    if (byButton) return projected.x >= 0 && projected.y >= 0 && projected.x <= canvas.clientWidth && projected.y <= canvas.clientHeight;
+    return Cesium.Cartesian2.distanceSquared(anchor, projected) <= (AIM[thing.kind] ?? 24) ** 2;
+  }
+
   function zoomBy(logScale) {
-    // Locked on something (flight view, a route drive): move closer to or farther from it.
+    // Riding along with a satellite, or holding on to one: space.js moves the camera with it and knows its size.
+    if (space.riding) {
+      if (space.zoomRide(logScale) === "let go") { aimed = true; aimedAt = performance.now(); }
+      return;
+    }
+    // Locked on something else (flight view, a route drive): move closer to or farther from it.
     if (!Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) {
       const distance = Cesium.Cartesian3.magnitude(camera.position);
-      const next = Math.max(15, Math.min(5e6, distance * Math.exp(logScale)));
-      camera.zoomIn(distance - next);
+      camera.zoomIn(distance - zoomedDistance(distance, logScale, FLIGHT_REACH));
       return;
     }
     const position = camera.positionWC;
     // Keep the zoom anchor fixed throughout the gesture. A wheel over a landmark
     // should stop at its visible surface instead of flying through to the ground.
     const height = camera.positionCartographic.height;
-    if (zoomTarget === undefined) {
+    // What moves is the exception: its place is read again at every step. A satellite covers 7.6 km each second, so
+    // the place it had when the wheel began to turn is soon empty space.
+    const thing = selected?.() ?? null;
+    if (aimed && !thing) { aimed = false; zoomTarget = undefined; }
+    if (zoomTarget === undefined && !aimed) {
+      aimed = meansSelection(thing);
       // Catalog models are only loaded near the ground, even on high terrain.
-      const selected = selectedPoint?.();
-      const projected = selected && Cesium.SceneTransforms.worldToWindowCoordinates(scene, selected, selectedScreen);
-      const onSelection = projected && Cesium.Cartesian2.distanceSquared(anchor, projected) <= 24 ** 2;
-      const model = !onSelection && logScale < 0 && height < 15000 ? modelAt(anchor) : null;
+      const model = !aimed && logScale < 0 && height < 15000 ? modelAt(anchor) : null;
       zoomingOnModel = Boolean(model);
-      zoomTarget = onSelection ? Cesium.Cartesian3.clone(selected) : model ?? groundAt(anchor);
+      zoomTarget = aimed ? undefined : model ?? groundAt(anchor);
     }
-    const target = zoomTarget;
+    if (aimed) aimedAt = performance.now();
+    const target = aimed ? thing.position : zoomTarget;
     if (target) {
       const distance = Cesium.Cartesian3.distance(position, target);
       let next = distance * Math.exp(logScale);
@@ -95,6 +118,7 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
       next = Math.max(Math.min(next, distance + (MAX_DISTANCE - Cesium.Cartesian3.magnitude(position))), Math.min(distance, stopDistance));
       Cesium.Cartesian3.normalize(Cesium.Cartesian3.subtract(target, position, scratchDir), scratchDir);
       camera.move(scratchDir, distance - next);
+      if (aimed && logScale < 0 && next < HOLD_WITHIN) thing.hold?.();
     } else {
       // Off the globe (or zoomed far out): along the line to the Earth's centre.
       const radius = Cesium.Cartesian3.magnitude(position);
@@ -127,13 +151,15 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
       earth.zoomSettled.raiseEvent();
     }
   }
-  function queue(logScale, point) {
+  function queue(logScale, point, button = false) {
     if (street.active) return;
     pending += logScale;
     pending = Math.max(-4, Math.min(4, pending));
     if (!raf || !anchor || Cesium.Cartesian2.distanceSquared(anchor, point) > 9) {
       anchor = point;
+      byButton = button;
       zoomTarget = undefined;
+      aimed = false;
       zoomingOnModel = false;
     }
     if (!raf) raf = requestAnimationFrame(frame);
@@ -146,7 +172,7 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
     if (pending >= 0 || lookTimer || !earth.prefetch) return;
     lookTimer = setTimeout(() => {
       lookTimer = 0;
-      if (pending >= 0 || zoomingOnModel || !Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return;
+      if (pending >= 0 || zoomingOnModel || aimed || !Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY)) return;
       const hit = zoomTarget === undefined ? groundAt(anchor) : zoomTarget;
       if (!hit) return;
       // Where the camera ends up: the same line towards the anchor, shortened by the pending zoom.
@@ -206,8 +232,8 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
 
   const center = () => new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
   const zoomStep = 0.9;
-  function zoomIn() { queue(-zoomStep, center()); }
-  function zoomOut() { queue(zoomStep, center()); }
+  function zoomIn() { queue(-zoomStep, center(), true); }
+  function zoomOut() { queue(zoomStep, center(), true); }
   function warmFirstZoom() {
     const hit = groundAt(center());
     if (!hit) return;
@@ -669,7 +695,7 @@ export function createNavigation(earth, { api, say, space, onTilt, onBasemap, on
 
   return {
     get routeSummary() { return routeSummary(); },
-    set selectedPoint(provider) { selectedPoint = provider; },
+    set selected(provider) { selected = provider; },
     set focus(provider) { focus = provider; },
     panel, navigate, clearRoute, startDrive, stopDrive, zoomIn, zoomOut, warmFirstZoom, zoomBy: (factor) => queue(Math.log(factor), center()), wholeSky, wholeEarth, northUp, toggle3D,
     setRoute(from, to) { fromInput.value = from ?? ""; toInput.value = to ?? ""; },
