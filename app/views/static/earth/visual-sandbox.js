@@ -207,15 +207,27 @@ function spread(boxes) {
   });
 }
 
+/** A color the code gave, as [red, green, blue, alpha]. A CSS color will do too. Anything else is said: read as numbers it would be black. */
+function paintOf(color, who) {
+  if (color == null || color === false) return null;
+  const parts = typeof color === "string" ? rgbaOf(color) : color;
+  if (![parts[0], parts[1], parts[2], parts[3] ?? 255].every(Number.isFinite)) {
+    let gave; try { gave = JSON.stringify(color); } catch { gave = String(color); }
+    throw new Error(`${who} gave ${String(gave).slice(0, 60)}, which is not a color. Give [red, green, blue, alpha], each 0 to 255, or a CSS color. map.ramp("heat") gives a CSS color: hand it on as it is, or take map.rgba(color) for its numbers.`);
+  }
+  return parts;
+}
+
 /** A field as a smooth picture for map.ground: paint(value, { lon, lat, edge }) gives [red, green, blue, alpha], 0 to 255. edge goes from 0 at the border of the grid to 1 inside. */
 function shade(grid, paint, { size = 640 } = {}) {
   checkGrid(grid);
+  if (typeof paint !== "function") throw new Error("map.shade(grid, paint) takes a function: (value, { lon, lat, edge }) => [red, green, blue, alpha].");
   const wide = eastOf(grid) - grid.west, tall = grid.north - grid.south, most = Math.min(2048, Math.max(32, size)), width = Math.round(wide >= tall ? most : Math.max(2, most * wide / tall)), height = Math.round(wide >= tall ? Math.max(2, most * tall / wide) : most);
   const image = new OffscreenCanvas(width, height), ink = image.getContext("2d"), sheet = ink.createImageData(width, height);
   for (let y = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++, at += 4) {
     const u = x / (width - 1), v = 1 - y / (height - 1), value = between(grid, u * (grid.width - 1), v * (grid.height - 1));
     if (value == null) continue;
-    const color = paint(value, { lon: grid.west + u * wide, lat: grid.south + v * tall, edge: Math.min(1, Math.min(u, v, 1 - u, 1 - v) * 8) });
+    const color = paintOf(paint(value, { lon: grid.west + u * wide, lat: grid.south + v * tall, edge: Math.min(1, Math.min(u, v, 1 - u, 1 - v) * 8) }), "The paint function of map.shade");
     if (color) { sheet.data[at] = color[0]; sheet.data[at + 1] = color[1]; sheet.data[at + 2] = color[2]; sheet.data[at + 3] = color[3] ?? 255; }
   }
   ink.putImageData(sheet, 0, 0);
@@ -225,6 +237,7 @@ function shade(grid, paint, { size = 640 } = {}) {
 /** A field as a landscape for map.mesh: height(value, about) in meters and color(value, about) as [red, green, blue, alpha]. */
 function relief(grid, { height, color, detail = 150 }) {
   checkGrid(grid);
+  if (typeof height !== "function" || typeof color !== "function") throw new Error("map.relief(grid, { height, color }) takes two functions: height: (value) => meters, color: (value) => [red, green, blue, alpha]. For a finished landscape use map.landscape(grid, { height_km, ramp }).");
   const wide = eastOf(grid) - grid.west, tall = grid.north - grid.south, columns = Math.round(Math.min(300, detail) * Math.min(1, wide / tall)) + 2, rows = Math.round(Math.min(300, detail) * Math.min(1, tall / wide)) + 2;
   const positions = [], colors = [], triangles = [], known = [];
   for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
@@ -281,11 +294,28 @@ function inked(x, y) {
 
 const flat = (value, make = Float64Array) => (ArrayBuffer.isView(value) ? new make(value) : new make((value ?? []).flat(2)));
 
+/** The colors of a mesh, four numbers a corner, or one CSS color or [red, green, blue, alpha] a corner. */
+function tintsOf(colors) {
+  if (ArrayBuffer.isView(colors)) return new Uint8ClampedArray(colors);
+  if (!Array.isArray(colors)) throw new Error("colors is a list: red, green, blue and alpha, 0 to 255, for each corner.");
+  const all = typeof colors[0] === "string" || Array.isArray(colors[0]) ? colors.flatMap((one) => { const [r, g, b, a = 255] = paintOf(one, "colors") ?? [0, 0, 0, 0]; return [r, g, b, a]; }) : colors;
+  const wrong = all.findIndex((one) => !Number.isFinite(one));
+  if (wrong >= 0) throw new Error(`colors holds ${JSON.stringify(all[wrong]) ?? all[wrong]} at place ${wrong}, which is not a number. Give red, green, blue and alpha, 0 to 255, for each corner. map.rgba(color) gives them for a CSS color.`);
+  return new Uint8ClampedArray(all);
+}
+
 /** An OffscreenCanvas or ImageBitmap as something the page can take. The canvas stays usable. */
 async function bitmap(image) {
   if (image == null) return null;
   if (typeof image.width !== "number" || image.width > 4096 || image.height > 4096) throw new Error("An image must be an OffscreenCanvas or ImageBitmap of at most 4096 by 4096 pixels.");
   try { return await createImageBitmap(image); } catch { throw new Error("An image has nothing drawn on it yet."); }
+}
+
+/** Many things given as a list, under their name, or as an update of a list. */
+function listOf(spec, name) {
+  const all = Array.isArray(spec) ? spec : spec?.[name] ?? (spec && typeof spec === "object" ? Object.values(spec) : null);
+  if (!Array.isArray(all)) throw new Error(`map.${name} takes a list, such as map.${name}([{ ... }]).`);
+  return all;
 }
 
 /** One 3D thing on the globe that the code can change and take away. */
@@ -341,12 +371,18 @@ const map = {
   shows: (rows) => { stand([rows].flat()); },
   canvas: (width, height, draw) => { const made = new OffscreenCanvas(Math.min(4096, Math.max(1, width)), Math.min(4096, Math.max(1, height))); if (draw) draw(made.getContext("2d"), made); return made; },
   mesh: thing("mesh", async ({ positions, triangles, colors, color, image, uv, lit = false, seeThrough = false }) => {
-    const args = { positions: flat(positions), triangles: flat(triangles, Uint32Array), colors: colors ? flat(colors, Uint8ClampedArray) : null, color, uv: uv ? flat(uv, Float32Array) : null, lit, seeThrough, image: await bitmap(image) };
+    const args = { positions: flat(positions), triangles: flat(triangles, Uint32Array), colors: colors ? tintsOf(colors) : null, color, uv: uv ? flat(uv, Float32Array) : null, lit, seeThrough, image: await bitmap(image) };
     return { args, transfer: [args.positions.buffer, args.triangles.buffer, args.colors?.buffer, args.uv?.buffer, args.image].filter(Boolean) };
   }),
-  lines: thing("lines", async (spec) => ({ args: { lines: (Array.isArray(spec) ? spec : spec.lines ?? Object.values(spec)).map(({ points, color, width, glow, arrow }) => ({ points: flat(points.map(([lon, lat, height]) => [lon, lat, height ?? NaN])), color, width, glow, arrow })) }, transfer: [] })),
+  lines: thing("lines", async (spec) => ({ args: { lines: listOf(spec, "lines").map((one, at) => {
+    const { points, color, width, glow, arrow } = one ?? {};
+    if (!Array.isArray(points) && !ArrayBuffer.isView(points)) throw new Error(`Line ${at + 1} has no points. A line is { points: [[lon, lat, height], ...], color, width, glow, arrow }${one && typeof one === "object" ? `, and this one has ${Object.keys(one).join(", ") || "nothing"}` : ""}.`);
+    const lost = pairs(points).findIndex((spot) => !Number.isFinite(spot[0]) || !Number.isFinite(spot[1]));
+    if (lost >= 0) throw new Error(`Point ${lost + 1} of line ${at + 1} has no place. A point is [lon, lat, height], each a number.`);
+    return { points: flat(pairs(points).map(([lon, lat, height]) => [lon, lat, height ?? NaN])), color, width, glow, arrow };
+  }) }, transfer: [] })),
   sprites: thing("sprites", async (spec) => {
-    const all = Array.isArray(spec) ? spec : spec.sprites ?? Object.values(spec), images = [...new Set(all.map((one) => one.image))];
+    const all = listOf(spec, "sprites"), images = [...new Set(all.map((one) => one.image))];
     if (images.length > 256) throw new Error("Use at most 256 different images; many sprites can share one.");
     const pictures = await Promise.all(images.map(bitmap)), card = cardAt(), index = new Map(images.map((image, at) => [image, at]));
     return { args: { images: pictures, sprites: all.map(({ lon, lat, height, image, size, rotate, color }) => ({ card: card(lon, lat), lon, lat, height, image: index.get(image), size, rotate, color })) }, transfer: pictures.filter(Boolean) };
@@ -359,6 +395,8 @@ const map = {
   xyz,
   /** A named ramp or a list of colors as a function: a share from 0 to 1 gives a CSS color. */
   ramp: (colors = "heat") => { const at = rampAt(colors); return (share) => cssOf(at(share)); },
+  /** Any CSS color as [red, green, blue, alpha], each 0 to 255. */
+  rgba: (color) => [...paintOf(color ?? "", "map.rgba")],
   project: (lon, lat, height) => project(lon, lat, height),
   // The page looks up 5,000 at a time, so that a long list does not hold up the globe.
   async heights(points) {
@@ -435,7 +473,6 @@ function flush() { probe ??= new OffscreenCanvas(17, 17).getContext("2d", { will
 /** The rows that stand on the globe as sprites, lines or areas, known by their place or their shape. */
 function cardsOnGlobe() {
   const cards = new Set(), spots = new Map();
-  const listOf = (spec, name) => (Array.isArray(spec) ? spec : spec[name] ?? Object.values(spec));
   for (const { kind, spec } of placed.values()) {
     if (kind === "sprites") {
       if (!spots.size) for (const sets of given.values()) for (const { rows, first } of sets) rows.forEach((row, at) => { for (const [lon, lat] of [first[at], [row.lon, row.lat]]) { const key = `${lon},${lat}`; (spots.get(key) ?? spots.set(key, []).get(key)).push(row.card); } });
