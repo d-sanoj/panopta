@@ -49,12 +49,15 @@ function onCanvas(layer, draw, { fps = 0, rows = null, webgl = false } = {}) {
 const standing = new Set(), placed = new Map(); // 3D things by their number, with what they were made from
 const owners = new WeakMap(); // the shape of a row, or its coordinates → the row's card
 let counting = null, labels = { asked: 0, hidden: [] };
-/** Say that something other than the canvas (a mesh, a field) stands for these rows. Gives a function that takes it back. */
+// The rows a field was counted from, by the field, its values, or a landscape or picture made of it. Such a field is 0 where there
+// is nothing, and whatever shows it shows all of its rows.
+const counted = new WeakMap();
+const countedIn = (grid) => counted.get(grid) ?? (grid?.values && typeof grid.values === "object" ? counted.get(grid.values) : undefined);
+/** What a field shows: the rows it was counted from, or the row it came with. */
+const behind = (grid) => { const card = [grid, grid?.values, grid?.u].map((one) => (one && typeof one === "object" ? owners.get(one) : null)).find(Boolean); return countedIn(grid) ?? (card ? [{ card }] : null); };
 /** A block draws this field: the row it came from is on the map, though no single spot of it can be clicked. */
-function standField(grid) {
-  const card = [grid, grid?.values, grid?.u].map((one) => (one && typeof one === "object" ? owners.get(one) : null)).find(Boolean);
-  if (card) stand([{ card }]);
-}
+function standField(grid) { const rows = behind(grid); if (rows) stand(rows); }
+/** Say that something other than the canvas (a mesh, a field) stands for these rows. Gives a function that takes it back. */
 function stand(rows) { const one = { rows }; standing.add(one); return () => standing.delete(one); }
 
 // Parts of the canvas the person can take hold of or press, such as the line of a comparison. Told anew by every frame.
@@ -231,27 +234,37 @@ function shade(grid, paint, { size = 640 } = {}) {
     if (color) { sheet.data[at] = color[0]; sheet.data[at + 1] = color[1]; sheet.data[at + 2] = color[2]; sheet.data[at + 3] = color[3] ?? 255; }
   }
   ink.putImageData(sheet, 0, 0);
+  if (behind(grid)) counted.set(image, behind(grid));
   return { bbox: [wrap(grid.west), grid.south, wrap(grid.east) === -180 ? 180 : wrap(grid.east), grid.north], image };
 }
 
-/** A field as a landscape for map.mesh: height(value, about) in meters and color(value, about) as [red, green, blue, alpha]. */
-function relief(grid, { height, color, detail = 150 }) {
+/**
+ * A field as a landscape for map.mesh: height(value, about) in meters and color(value, about) as [red, green, blue, alpha].
+ * It is a body: what is nearly solid is made solid, or its far side would show through. Where a counted field has next to
+ * nothing the map stays clear, instead of lying under a floor of the weakest color.
+ */
+function relief(grid, { height, color, detail = 150 } = {}) {
   checkGrid(grid);
   if (typeof height !== "function" || typeof color !== "function") throw new Error("map.relief(grid, { height, color }) takes two functions: height: (value) => meters, color: (value) => [red, green, blue, alpha]. For a finished landscape use map.landscape(grid, { height_km, ramp }).");
   const wide = eastOf(grid) - grid.west, tall = grid.north - grid.south, columns = Math.round(Math.min(300, detail) * Math.min(1, wide / tall)) + 2, rows = Math.round(Math.min(300, detail) * Math.min(1, tall / wide)) + 2;
-  const positions = [], colors = [], triangles = [], known = [];
+  const positions = [], colors = [], triangles = [], known = [], rows0 = countedIn(grid), top = rows0 ? grid.values.reduce((all, one) => (one > all ? one : all), 0) : 0;
+  // Between its corners a triangle is flat and dips under the round Earth: wide ones are lifted by as much.
+  const cell = Math.hypot(wide / (columns - 1), tall / (rows - 1)), lift = cell > 0.7 ? RADII[0] * (1 - Math.cos(cell * RAD / 2)) : 0;
   for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
     const u = x / (columns - 1), v = y / (rows - 1), value = between(grid, u * (grid.width - 1), v * (grid.height - 1)), about = { lon: grid.west + u * wide, lat: grid.south + v * tall, edge: Math.min(1, Math.min(u, v, 1 - u, 1 - v) * 8) };
-    const tint = value == null ? null : color(value, about);
-    known.push(Boolean(tint) && (tint[3] ?? 255) > 2);
-    positions.push(about.lon, about.lat, value == null ? 0 : height(value, about));
-    colors.push(...(tint ? [tint[0], tint[1], tint[2], tint[3] ?? 255] : [0, 0, 0, 0]));
+    const tint = value == null ? null : paintOf(color(value, about), "The color function of map.relief"), up = value == null ? 0 : Number(height(value, about)), full = tint?.[3] ?? 255;
+    if (!Number.isFinite(up)) throw new Error(`The height function of map.relief gave ${up} for the value ${value}. Give meters.`);
+    const alpha = tint ? (full >= 180 ? 255 : full) * (top > 0 ? ease(value / top * 14) : 1) : 0;
+    known.push(alpha > 2);
+    positions.push(about.lon, about.lat, up + lift);
+    colors.push(...(tint ? [tint[0], tint[1], tint[2], alpha] : [0, 0, 0, 0]));
   }
   for (let y = 0; y < rows - 1; y++) for (let x = 0; x < columns - 1; x++) {
     const a = y * columns + x, b = a + 1, c = a + columns, d = c + 1;
     if (known[a] || known[b] || known[c] || known[d]) triangles.push(a, b, d, a, d, c);
   }
   if (!triangles.length) throw new Error("Nothing of this field has a color, so there is no landscape to draw.");
+  if (behind(grid)) counted.set(positions, behind(grid));
   return { positions, triangles, colors, lit: true };
 }
 
@@ -354,7 +367,14 @@ const map = {
     if (found.ahead.length === 2) { const up = found.ahead[0][2], end = found.ahead[1]; found.ahead = path(found.ahead, { step: 60 }).map((spot) => [spot[0], spot[1], up * Math.min(1, apart(spot, end) * 6371 / 200)]); }
     return found;
   },
-  path, along, shade, relief, density, sample,
+  path, along, shade, relief, sample,
+  density(points, options) {
+    if (!Array.isArray(points)) throw new Error('map.density takes rows or [lon, lat] pairs, such as map.density(await map.rows("r1"), { radius_km: 100 }).');
+    const grid = density(points, options ?? {});
+    counted.set(grid, points);
+    counted.set(grid.values, points);
+    return grid;
+  },
   /** The height of the ground over an area as a grid, in meters, also where the person has not looked yet. */
   terrain: ({ bbox, cells = 96 }) => call("terrain", { bbox, cells }),
   /** One of the map's finding tools, such as query_data. */
@@ -477,7 +497,8 @@ function cardsOnGlobe() {
     if (kind === "sprites") {
       if (!spots.size) for (const sets of given.values()) for (const { rows, first } of sets) rows.forEach((row, at) => { for (const [lon, lat] of [first[at], [row.lon, row.lat]]) { const key = `${lon},${lat}`; (spots.get(key) ?? spots.set(key, []).get(key)).push(row.card); } });
       for (const { lon, lat } of listOf(spec, "sprites")) for (const card of spots.get(`${lon},${lat}`) ?? []) cards.add(card);
-    } else if (kind === "lines") for (const { points } of listOf(spec, "lines")) { const card = points && typeof points === "object" ? owners.get(points) : null; if (card) cards.add(card); }
+    } else if (kind === "mesh" || kind === "ground") { for (const row of counted.get(kind === "mesh" ? spec.positions : spec.image) ?? []) if (row?.card) cards.add(row.card); }
+    else if (kind === "lines") for (const { points } of listOf(spec, "lines")) { const card = points && typeof points === "object" ? owners.get(points) : null; if (card) cards.add(card); }
     else if (kind === "area") { const card = spec.geometry?.card ?? owners.get(spec.geometry); if (card) cards.add(card); }
   }
   return cards;

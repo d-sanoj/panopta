@@ -51,7 +51,9 @@ test("a landscape is a solid mountain with a soft edge, of the height asked for"
   assert.ok(Math.abs(solid.positions.filter((_, at) => at % 3 === 2).reduce((a, b) => Math.max(a, b)) - 81000) < 1500);
   assert.equal(one.measure({ results: ["r1"] }).drawn.r1.drawn, 1);
   await go(`${HILL} await map.landscape(grid, { color: "#3388aa" }); await map.landscape(grid, { color: (value) => [value, 0, 0, 255] })`);
-  await assert.rejects(go(`await map.landscape("r1")`), /make one of points with map.density/);
+  // Plain rows are counted by area, and all of them are shown by it.
+  const plain = await go(`await map.landscape("r1", { height_km: 300 })`);
+  assert.ok(added(plain, "mesh").length && plain.measure({ results: ["r1"] }).drawn.r1.drawn === 300);
   await assert.rejects(go(`${HILL} await map.landscape(grid, { detail: 5000 })`), /detail is a number from 8 to 300/);
 });
 

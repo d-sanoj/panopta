@@ -2,7 +2,7 @@
 // names that begin with land come from blocks-ground.js.
 {
   /** A block that is made from options alone: update changes some of them. */
-  const alone = (name, make) => { const build = async (options = {}) => { if (options === null || typeof options !== "object" || Array.isArray(options)) throw new Error(`map.${name} takes its options in braces, such as map.${name}({ }).`); const { parts, more = {} } = await make(options); return handle(parts, { ...more, redo: (change) => build({ ...options, ...change }) }); }; block(name, build); };
+  const alone = (name, make) => { const build = async (options = {}) => { if (options === null || typeof options !== "object" || Array.isArray(options)) throw new Error(`map.${name} takes its options in braces, such as map.${name}({ }).`); const { parts, more = {} } = await optioned(name, options, make); return handle(parts, { ...more, redo: (change) => build({ ...options, ...change }) }); }; block(name, build); };
   /** The same number between 0 and 1 for the same thing, so that nothing jumps from frame to frame. */
   const chance = (at) => { const x = Math.sin(at * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
   /** Which way is up from a spot on the screen, as [x, y] in pixels for that many meters. Seen from straight above, height has no length, so it leans up the screen. */
@@ -46,8 +46,13 @@
   });
 
   // --- Landscape -------------------------------------------------------------------------------------------
-  rebuilt("landscape", async (what, { height_km: tall, value = "values", color = null, ramp = "heat", detail = 180 } = {}) => {
-    const { grid, rows, low, high } = await landGrid(what, value), span = eastOf(grid) - grid.west, round = span > 359, middle = clamp((grid.south + grid.north) / 2, -80, 80) * RAD;
+  rebuilt("landscape", async (what, { height_km: tall, value = "values", color = null, ramp = "heat", detail = 180, radius_km: radius } = {}) => {
+    // Many places instead of a field: the mountain is then how many of them lie around each spot.
+    const list = typeof what === "string" ? await map.rows(what) : what, spots = Array.isArray(list) && !list.some((one) => one?.grid) ? located(list) : [];
+    if (Array.isArray(list) && !list.length) throw new Error("There are no rows to show. Give a grid, or the rows of a result.");
+    const field = spots.length ? landField(spots, { radius: landNumber("radius_km", radius, null, 0.01, 5000) ?? landReach(spots) }) : list;
+    if (spots.length) counted.set(field.values, spots);
+    const { grid, rows, low, high } = await landGrid(field, spots.length ? "values" : value), span = eastOf(grid) - grid.west, round = span > 359, middle = clamp((grid.south + grid.north) / 2, -80, 80) * RAD;
     const wide = Math.max(span * Math.cos(middle), grid.north - grid.south) * 111, up = (landNumber("height_km", tall, null, 0.001, 5000) ?? clamp(wide * 0.12, 0.2, 900)) * 1000, tint = typeof color === "function" ? null : rampAt(color ?? ramp);
     landNumber("detail", detail, 0, 8, 300);
     const share = (one) => (one - low) / (high - low || 1), rim = (about) => (round ? 1 : ease(about.edge * 1.6)); // a field around the whole Earth has no edge

@@ -136,7 +136,7 @@ Data
 Shapes and fields (plain geometry; how it looks is yours)
 - map.path([[lon, lat], ...], {height, step}) is the way over the round Earth between places, raised to height in the middle when you want an arc. map.along(path, 0 to 1) gives {lon, lat, height, heading, km}, to move things along it.
 - A grid is {west, south, east, north, width, height, values}. map.density(points, {radius_km, weight: (row) => number}) makes one from many points; its most is the highest value. map.sample(grid, lon, lat) reads one spot; for wind it gives {value, u, v}, so particles can drift.
-- map.shade(grid, (value, {lon, lat, edge}) => [r, g, b, a]) paints a grid smoothly: await map.ground({...map.shade(...)}). edge runs from 0 at the border of the data to 1, to fade it out. map.relief(grid, {height: (value) => meters, color: (value) => [r, g, b, a]}) makes a landscape of it: await map.mesh(map.relief(...)).
+- map.shade(grid, (value, {lon, lat, edge}) => [r, g, b, a]) paints a grid smoothly: await map.ground({...map.shade(...)}). edge runs from 0 at the border of the data to 1, to fade it out. map.relief(grid, {height: (value) => meters, color: (value) => [r, g, b, a]}) makes a landscape of it: await map.mesh(map.relief(...)). A color may also be a CSS color, such as map.ramp gives; map.rgba("#ff8c00") gives its four numbers. For mountains of how many there are, await map.landscape(rows, {height_km}) does all of this.
 Canvas over the map, in screen pixels
 - map.frame(({ctx, width, height, time, dt, project, trace, spread, facing, touch, selected, view, calm}) => { ... }, {fps: 30}) is called whenever the map moves, and fps times a second when you animate. The canvas is cleared before each call. Leave fps out for a still picture.
 - project(lon, lat, height) gives {x, y, visible, front, distance, pixelsPerMetre}. Draw only what is front, or things on the far side of the Earth shine through. While the person flies along with a flight or satellite, its own row is not front either: they see it as a 3D model. Without a height it stands on the ground.
@@ -217,12 +217,12 @@ Words and numbers
 - map.tour([{title, text, lon, lat, height_km}, ...]) the answer in steps the person presses through.
 Earth effects
 - map.daylight({time: "now"}) the line between day and night.
-- map.landscape(grid, {height_km, ramp}) a grid as mountains.
+- map.landscape(grid or rows, {height_km, ramp, radius_km}) a grid as mountains, or how many of the rows lie around each spot. The right way to a 3D heat map.
 - map.water({level_m: 2, inside: "Netherlands"}) which land goes under at that level, from ground height alone. flooded_km2 and note say how much.
 - map.slice({from: 120, to: 150, rows}) a cut through the Earth with quakes at their depth.
 - map.strikes(rows, {minutes}) lightning, stroke by stroke.
 - map.weather(grid, {kind: "rain"}) rain or snow where it falls.
-Ramps: heat and cool run from dark for little to bright for much, split goes two ways from a middle, kinds has a hue for each kind; or give a list of colors. For your own shapes map.ramp("heat") gives a function: a share from 0 to 1 gives a color.\nWhat a block left out or does not know comes back with the answer of run_code. Say it to the person when it matters."""
+Ramps: heat and cool run from dark for little to bright for much, split goes two ways from a middle, kinds has a hue for each kind; or give a list of colors. For your own shapes map.ramp("heat") gives a function: a share from 0 to 1 gives a CSS color.\nWhat a block left out or does not know comes back with the answer of run_code. Say it to the person when it matters."""
 
 # What code sent with run_query can call (query-sandbox.js).
 QUERY = """Writing a query (run_query)
