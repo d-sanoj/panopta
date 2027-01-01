@@ -17,7 +17,7 @@ export const LAYER_GLYPHS = {
   "canada-active-fires": "fire", "canada-alerts": "alert", "canada-aqhi": "index", "canada-river-gauges": "gauge",
   "catalonia-cameras": "camera", "cell-towers": "tower", "climate-stations": "thermo",
   "close-approaches": "meteor-orbit", "clouds": "cloud", "commons-photos": "photo", "commons-ships": "ship",
-  "conflicts": "swords", "conflicts-live": "burst", "copernicus-ems": "assess", "coral-bleaching": "fish",
+  "conflicts": "swords", "conflicts-live": "burst", "copernicus-ems": "assess", "coral-bleaching": "fish", "country-population": "crowd",
   "cyclone-forecasts": "cyclone", "cyclones": "cyclone", "dams": "dam", "datacenters": "server",
   "deep-space-network": "broadcast", "delhi-transit": "stop", "denmark-ais-archive": "broadcast", "drone-airspace": "no-drone",
   "earth-night-lights": "stars", "earth-photos": "photo", "earth-search": "photo", "earthquakes": "quake",

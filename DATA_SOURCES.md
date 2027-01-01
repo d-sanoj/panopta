@@ -22,7 +22,7 @@ The app also lists nine sources that only lead to their provider, since they nee
 
 <!-- layers: written by scripts/data_sources.py -->
 
-**386 layers in 13 groups.** Press a group to open it.
+**387 layers in 13 groups.** Press a group to open it.
 
 <details>
 <summary><b>Flights &amp; space</b> · 43 layers</summary>
@@ -340,7 +340,7 @@ The app also lists nine sources that only lead to their provider, since they nee
 </details>
 
 <details>
-<summary><b>Society</b> · 7 layers</summary>
+<summary><b>Society</b> · 8 layers</summary>
 
 | Layer | Where | Renewed | Access | Source |
 |---|---|---|---|---|
@@ -351,6 +351,7 @@ The app also lists nine sources that only lead to their provider, since they nee
 | World languages | Worldwide | 30 days | Keyless | [Glottolog (CC BY 4.0)](https://glottolog.org/) |
 | Night sky darkness | Worldwide | 30 days | Keyless | [Globe at Night (NOIRLab, CC BY 4.0)](https://globeatnight.org/) |
 | Food insecurity (IPC) | Countries FEWS NET covers | 1 day | Free for personal, non-commercial use | [Famine Early Warning Systems Network (FEWS NET)](https://fews.net/) |
+| Population by country | Countries and territories the World Bank counts | 1 day | Keyless | [World Bank, World Development Indicators (CC BY 4.0)](https://data.worldbank.org/indicator/SP.POP.TOTL), [Natural Earth (public domain)](https://www.naturalearthdata.com/) |
 
 </details>
 
@@ -548,6 +549,7 @@ you use Panopta in a business.** The weather layers from Open-Meteo are free for
 | Whale-listening buoys | [WHOI Robots4Whales](https://robots4whales.whoi.edu/) detections as served by the [MARACOOS ERDDAP](https://erddap.maracoos.org/erddap/) (CC0): the list of detection datasets, then the last three days of each platform that reported this week. |
 | Hydrothermal vents | [InterRidge Vents Database 3.4](https://doi.org/10.1594/PANGAEA.917894) (Beaulieu and Szafrański 2020), listed by InterRidge as CC BY-NC-SA 4.0. A copy ships in `app/data/hydrothermal-vents.csv.gz`, so the layer needs no network. |
 | Food insecurity (IPC) | [FEWS NET](https://fews.net/) Data Warehouse, current-situation IPC phases from the newest classification (searched month by month for up to eight months, then cached a day). Credited as FEWS NET's [use and attribution policy](https://help.fews.net/fdp/data-and-information-use-and-attribution-policy) asks; FEWS NET does not endorse the map. |
+| Population by country | [World Bank](https://data.worldbank.org/indicator/SP.POP.TOTL), World Development Indicators, CC BY 4.0: four requests a day for the newest head count, density, growth and share living in towns of each country, drawn on Natural Earth outlines. No figure is published for Taiwan and a few territories, which are left off. |
 | Weather stations (Meteostat) | [Meteostat](https://meteostat.net/) station list (Parquet, cached a week) and, when a station is opened, its hourly CSV for the year. CC BY 4.0. |
 | ISS live telemetry | [NASA ISSLive](https://www.nasa.gov/international-space-station/) Lightstreamer feed, relayed from one shared server session that opens on demand and closes when idle (`app/services/feeds/iss_telemetry.py`). No published terms; on by default, `ISS_TELEMETRY_ENABLED=0` switches it off. |
 | Internet censorship tests | [OONI](https://ooni.org/data/) aggregation API, one request every six hours for last week's website tests per country. CC BY-NC-SA 4.0. |

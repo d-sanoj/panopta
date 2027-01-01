@@ -465,6 +465,23 @@
   {
    "who": [
     {
+     "text": "Population by country"
+    }
+   ],
+   "use": "",
+   "terms": [
+    {
+     "text": "World Bank",
+     "url": "https://data.worldbank.org/indicator/SP.POP.TOTL"
+    },
+    {
+     "text": ", World Development Indicators, CC BY 4.0: four requests a day for the newest head count, density, growth and share living in towns of each country, drawn on Natural Earth outlines. No figure is published for Taiwan and a few territories, which are left off."
+    }
+   ]
+  },
+  {
+   "who": [
+    {
      "text": "Weather stations (Meteostat)"
     }
    ],

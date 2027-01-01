@@ -1,7 +1,7 @@
 from functools import partial
 
 from app.models.layers import Layer, Source
-from app.services.feeds import aviation, cameras, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
+from app.services.feeds import aviation, cameras, countries, drones, ndw, expanded, extra, ghostmaps, hazards, live, media, more, optional, orbits, premium, surface, world
 from app.services.feeds import aviation_hazards, disasters, heritage, lightning, networks, observations, open_earth, open_space, power, public_media, rail, seas, space_events
 from app.services.feeds import gtfs_routes, iss_telemetry, noncommercial, seamarks, ways
 from app.services import overture
@@ -894,6 +894,11 @@ add("food-security", "Food insecurity (IPC)", "Society", "Countries FEWS NET cov
     "Credited to FEWS NET as its policy asks; FEWS NET does not endorse this map.",
     [("Famine Early Warning Systems Network (FEWS NET)", "https://fews.net/")],
     loader=noncommercial.food_security, refresh=86400, access=NONCOMMERCIAL, color="#e67800")
+add("country-population", "Population by country", "Society", "Countries and territories the World Bank counts",
+    "How many people live in each country, colored by the count, with density, growth and the share living in towns.",
+    [("World Bank, World Development Indicators (CC BY 4.0)", "https://data.worldbank.org/indicator/SP.POP.TOTL"),
+     ("Natural Earth (public domain)", "https://www.naturalearthdata.com/")],
+    loader=countries.population, refresh=86400, color="#f2c14d")
 add("weather-stations", "Weather stations (Meteostat)", "Weather", "Around the map center",
     "Weather stations within 400 km of the map center. Open one for its last three days of hourly temperature, humidity and wind.",
     [("Meteostat (CC BY 4.0)", "https://meteostat.net/")],

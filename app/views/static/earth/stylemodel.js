@@ -75,6 +75,7 @@ export const PLANS = {
   "conflicts-live": [["icon","fade","cluster"],null,"",0,1,0,"heat"],
   "copernicus-ems": [["icon","pulse"],null,"",0,1,0,"seq"],
   "coral-bleaching": [["raster","fill"],"Alert level","",0,5,0,"heat"],
+  "country-population": [["fill","outline"],"Population","people",0,1500000000,0,"heat"],
   "cyclone-forecasts": [["track","outline","timeline"],"Wind","kt",35,140,0,"heat"],
   "cyclones": [["icon","ring","label"],"Wind","kt",35,140,0,"heat"],
   "dams": [["icon","cluster"],null,"",0,1,0,"seq"],
