@@ -85,6 +85,20 @@ export function overTheEarth(points) {
 }
 
 const luminance = ([r, g, b]) => [r, g, b].map((part) => { const x = part / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }).reduce((sum, part, at) => sum + part * [0.2126, 0.7152, 0.0722][at], 0);
+/**
+ * How different two colors look, hue included, by their distance in the OKLab space (B. Ottosson, 2020): 0 for the same, 1
+ * between black and white. Contrast only compares brightness, so by it a strong orange fails on gray, where anyone sees it.
+ */
+export function apart(a, b) {
+  const lab = (color) => {
+    const [r, g, b] = color.map((part) => { const share = part / 255; return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4; });
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  const [one, other] = [lab(a), lab(b)];
+  return Math.hypot(...one.map((part, at) => part - other[at]));
+}
+
 /** How far two colors stand apart, 1 (the same) to 21 (black on white), as the web's accessibility rules measure it. */
 export function contrast(a, b) {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
@@ -112,6 +126,23 @@ export function standsOut(map, ink) {
   const found = [];
   for (let at = 0; at < map.length; at += 4) if (ink[at + 3] > 40) found.push(contrast([ink[at], ink[at + 1], ink[at + 2]], [map[at], map[at + 1], map[at + 2]]));
   return found.length < 12 ? null : found.sort((a, b) => b - a)[Math.floor(found.length / 10)];
+}
+
+/** What 3D things paint: the pixels of `after` that are not as in `before`, and nothing where the map is unchanged. RGBA bytes of one size. */
+export function changed(before, after) {
+  const out = new Uint8ClampedArray(after.length);
+  for (let at = 0; at < after.length; at += 4) {
+    if (Math.abs(after[at] - before[at]) + Math.abs(after[at + 1] - before[at + 1]) + Math.abs(after[at + 2] - before[at + 2]) < 18) continue;
+    out[at] = after[at]; out[at + 1] = after[at + 1]; out[at + 2] = after[at + 2]; out[at + 3] = 255;
+  }
+  return out;
+}
+
+/** Which part (0 to 1) of what is painted is all but black. Null when next to nothing is painted. */
+export function darkPart(ink) {
+  let all = 0, black = 0;
+  for (let at = 0; at < ink.length; at += 4) if (ink[at + 3] > 40) { all++; if (Math.max(ink[at], ink[at + 1], ink[at + 2]) < 26) black++; }
+  return all < 60 ? null : black / all;
 }
 
 /** What several drawings of one design measured, as one: a result counts as shown where any of them shows it. */

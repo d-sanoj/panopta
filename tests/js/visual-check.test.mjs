@@ -1,7 +1,7 @@
 // How a drawing is measured without moving the person's map (visual-check.js).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { around, contrast, lookIn, overTheEarth, times, together, turning, under } from "../../app/views/static/earth/visual-check.js";
+import { apart, around, contrast, lookIn, overTheEarth, times, together, turning, under } from "../../app/views/static/earth/visual-check.js";
 
 const R = 6378137, WIDE = 1, near = 1, far = 1e9;
 const projection = [1 / WIDE, 0, 0, 0, 0, 1 / WIDE, 0, 0, 0, 0, -(far + near) / (far - near), -1, 0, 0, (-2 * far * near) / (far - near), 0];
@@ -36,6 +36,9 @@ test("contrast is what the web's rules say", () => {
   assert.equal(contrast([255, 255, 255], [0, 0, 0]), 21);
   assert.equal(contrast([10, 20, 30], [10, 20, 30]), 1);
   assert.ok(contrast([242, 193, 77], [20, 30, 40]) > 8);
+  assert.ok(Math.abs(apart([255, 255, 255], [0, 0, 0]) - 1) < 1e-3 && apart([9, 8, 7], [9, 8, 7]) === 0);
+  const gray = [102, 104, 102]; // the dark map
+  assert.ok(apart([255, 122, 69], gray) > 0.26 && apart([154, 154, 154], gray) < 0.2, "orange is told apart by its hue, light gray is not");
 });
 
 test("the ground under a drawing is averaged only where it has ink", () => {
