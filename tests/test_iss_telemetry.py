@@ -39,6 +39,11 @@ def test_relay_reads_updates_and_signal():
     assert snap["groups"]["Solar arrays"][0]["value"] == 358.7
 
 
-def test_route_is_off_without_the_flag(app_client, monkeypatch):
-    monkeypatch.delenv("ISS_TELEMETRY_ENABLED", raising=False)
+def test_route_is_off_when_switched_off(app_client, monkeypatch):
+    monkeypatch.setenv("ISS_TELEMETRY_ENABLED", "0")
     assert app_client.get("/api/v1/iss/telemetry").json() == {"configured": False}
+
+
+def test_relay_is_on_by_default(monkeypatch):
+    monkeypatch.delenv("ISS_TELEMETRY_ENABLED", raising=False)
+    assert iss.enabled()

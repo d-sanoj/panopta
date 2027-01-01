@@ -1,7 +1,6 @@
 """Keyless lookup of coordinates, cities, airports and Wikidata landmarks."""
 
 import asyncio
-import gzip
 import json
 import math
 import re
@@ -11,6 +10,7 @@ from functools import lru_cache
 from threading import Lock
 
 from app.core.config import DATA_DIR
+from app.services import datastore, geography
 from app.services.building_mvt import point_features
 from app.services.feeds.geo import point
 from app.services.feeds.http import FeedError
@@ -18,8 +18,10 @@ from app.services.grid_coordinates import CoordinateError, grid_reference, is_pl
 from app.services.overture import FALLBACK_RELEASE
 from app.services.pmtiles import Archive, decompress
 
+# Every run of spaces is taken once and never given back (the "+" after a repeat), so a long odd text is refused at once.
 COORDINATE = re.compile(
-    r"^\s*(?:geo:)?\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*([NSns])?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([EWew])?\s*(?:;.*)?$"
+    r"^\s*+(?:geo:\s*+)?+(-?\d{1,2}(?:\.\d+)?)(?:\s*+°)?+(?:\s*+([NSns]))?+(?:\s*+[,;]\s*+|\s++)"
+    r"(-?\d{1,3}(?:\.\d+)?)(?:\s*+°)?+(?:\s*+([EWew]))?+\s*+(?:;.*)?$"
 )
 _landmark_lock = Lock()
 # Landmark rows whose type says they are a whole town or region are framed like a city, not a building.
@@ -31,14 +33,16 @@ ADDRESS_TILES = Archive(f"https://tiles.overturemaps.org/{FALLBACK_RELEASE}/addr
 ADDRESS_ZOOM = 14
 
 
-async def overture_addresses(client, lat, lon):
+def address_tile(lat, lon):
     scale = 2 ** ADDRESS_ZOOM
+    return (math.floor((lon + 180) / 360 * scale),
+            math.floor((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * scale))
 
-    def tile_x(longitude):
-        return math.floor((longitude + 180) / 360 * scale)
 
-    def tile_y(latitude):
-        return math.floor((1 - math.asinh(math.tan(math.radians(latitude))) / math.pi) / 2 * scale)
+async def overture_addresses(client, lat, lon, keep=None, reach=120):
+    """Mapped addresses within walking distance of a point. With `keep(address, street)`, the ones it accepts anywhere
+    in the tiles within `reach` metres instead: a street is longer than a walk from its middle."""
+    scale = 2 ** ADDRESS_ZOOM
 
     async def tile(x, y):
         async def load():
@@ -51,12 +55,16 @@ async def overture_addresses(client, lat, lon):
 
     # Include tiles across a seam within walking distance of the click.
     metres_lon = 111320 * math.cos(math.radians(lat))
-    dx, dy = 120 / metres_lon, 120 / 110540
-    tiles = await asyncio.gather(*(tile(x % scale, y) for x in range(tile_x(lon - dx), tile_x(lon + dx) + 1)
-                                   for y in range(tile_y(lat + dy), tile_y(lat - dy) + 1)),
+    dx, dy = reach / metres_lon, reach / 110540
+    (west, north), (east, south) = address_tile(lat + dy, lon - dx), address_tile(lat - dy, lon + dx)
+    tiles = await asyncio.gather(*(tile(x % scale, y) for x in range(west, east + 1) for y in range(north, south + 1)),
                                  return_exceptions=True)
     if all(isinstance(result, Exception) for result in tiles):
         raise FeedError("Overture address tiles are temporarily unavailable.")
+    if keep:
+        # A city tile holds up to 70,000 addresses.
+        tiles = await asyncio.to_thread(lambda: [[row for row in rows if keep(row[2], row[3])]
+                                                 for rows in tiles if not isinstance(rows, Exception)])
     matches = []
     seen = set()
     for result in tiles:
@@ -65,7 +73,7 @@ async def overture_addresses(client, lat, lon):
         for lon_, lat_, address, street, locality in result:
             distance = math.hypot(math.remainder(lon_ - lon, 360) * metres_lon, (lat_ - lat) * 110540)
             key = (lon_, lat_, address)
-            if distance <= 120 and key not in seen:
+            if (keep or distance <= reach) and key not in seen:
                 seen.add(key)
                 matches.append((distance, point(lon_, lat_, address, locality, address=address, street=street,
                                                 source="Overture Maps")))
@@ -126,22 +134,82 @@ def fold(text):
     return re.sub(r"[\W_]+", " ", text).strip()
 
 
-@lru_cache(maxsize=1)
+def same_writing(some, others):
+    """Whether two lists of words share a script, so that comparing them says anything."""
+    def scripts(words):
+        return {unicodedata.name(word[0], "").split(" ")[0] for word in words if word[0].isalpha()}
+    return bool(scripts(some) & scripts(others))
+
+
+@datastore.follows("places/cities.json")
 def cities():
-    payload = json.loads((DATA_DIR / "places" / "cities.json").read_text())
+    payload = datastore.read_json("places/cities.json")
     return [(fold(row[0]), row) for row in payload["rows"]]
 
 
-@lru_cache(maxsize=1)
+@datastore.follows("places/airports.json")
 def airports():
-    payload = json.loads((DATA_DIR / "places" / "airports.json").read_text())
+    payload = datastore.read_json("places/airports.json")
     return [(fold(row[2]), row) for row in payload["rows"]]
 
 
 @lru_cache(maxsize=1)
+def countries():
+    """Every country's names (CLDR, in the interface's languages) folded, to its ISO code."""
+    payload = json.loads((DATA_DIR / "places" / "countries.json").read_text())
+    return {fold(name): code for code, names in payload["rows"].items() for name in names if fold(name)}
+
+
+def country_code(text):
+    """The ISO code a country's name stands for ("the USA", "Pakistán"), or None."""
+    name = fold(text)
+    return countries().get(name) or countries().get(name.removeprefix("the "))
+
+
+def country_scope(query):
+    """ "Hyderabad, Pakistan", "Hyderabad in Pakistan" or "Hyderabad Pakistan" as ("Hyderabad", "PK", how), where
+    how says whether a comma or "in" set the country apart (explicit) or it was only the last words."""
+    for separator, explicit in ((",", True), (" in ", True)):
+        head, found, tail = query.rpartition(separator) if separator == "," else query.lower().rpartition(separator)
+        if found and head.strip():
+            code = country_code(tail)
+            if code:
+                return query[:len(head)].strip(), code, explicit
+    words = query.split()
+    for size in (3, 2, 1):
+        if len(words) > size:
+            code = country_code(" ".join(words[-size:]))
+            if code:
+                return " ".join(words[:-size]), code, False
+    return None
+
+
+@lru_cache(maxsize=1)
+def country_places():
+    """Every country with the middle of its largest part and a zoom that fits that part on the screen."""
+    names = {}
+    for name, code in countries().items():
+        names.setdefault(code, set()).add(name)
+    # CLDR writes "Trinidad & Tobago". England and Scotland carry the United Kingdom's code, whose names belong to the
+    # largest of them.
+    short = {re.sub(r" and ", " ", name): code for name, code in countries().items()}
+    code_of = lambda name: country_code(name) or short.get(re.sub(r" and ", " ", fold(name)))  # noqa: E731
+    rows = sorted(geography.countries_at(), key=lambda row: -row[4])
+    own = {name: code_of(name) for name, *_ in rows}
+    taken, named = set(own.values()), set()
+    out = []
+    for name, others, lat, lon, span_km in rows:
+        code = own[name] or next((found for found in map(code_of, others) if found and found not in taken), "")
+        called = {fold(name).removeprefix("the ")} | (set() if code in named and code else names.get(code) or {fold(one) for one in others})
+        taken.add(code)
+        named.add(code)
+        out.append((called, name, lat, lon, round(min(10, max(2, math.log2(40075 / max(span_km, 1)))), 1), code))
+    return out
+
+
+@datastore.follows("places/landmarks.json.gz")
 def landmark_index():
-    with gzip.open(DATA_DIR / "places" / "landmarks.json.gz", "rt", encoding="utf-8") as source:
-        rows = json.load(source)["rows"]
+    rows = datastore.read_json("places/landmarks.json.gz")["rows"]
     entries = []
     for index, row in enumerate(rows):
         name = fold(row[0])
@@ -188,7 +256,8 @@ def parse_coordinates(query):
 def coordinate_match(query, near):
     coordinates = parse_coordinates(query)
     if coordinates:
-        return *coordinates, "Coordinates"
+        lat, lon = coordinates
+        return lat, lon, "Coordinates"
     code, *rest = query.split(maxsplit=1)
     if is_plus_code(code):
         reference = near
@@ -200,7 +269,8 @@ def coordinate_match(query, near):
                 reference = (lat, lon)
             else:
                 raise CoordinateError("The locality next to the plus code could not be found in the bundled places.")
-        return *plus_code(code, reference), "Plus code"
+        lat, lon = plus_code(code, reference)
+        return lat, lon, "Plus code"
     return grid_reference(query)
 
 
@@ -218,11 +288,12 @@ def local_places(query, limit=8, *, near=None):
 def drop_copies(matches):
     """Wikidata also holds the cities and airports the other packs list (Paris, DFW). Those rows carry
     population, codes and the right zoom, so the Wikidata copy a few hundred metres away is dropped."""
-    anchors = [(lat, lon, fold(name), kind) for _, _, lat, lon, name, _, kind, _ in matches if kind != "landmark"]
+    anchors = [(lat, lon, fold(name), kind) for _, _, lat, lon, name, _, kind, *_ in matches if kind != "landmark"]
+    nations = {(fold(match[4]), match[8]) for match in matches if match[6] == "country"}
 
     def copy(match):
-        _, _, lat, lon, name, _, kind, _ = match
-        return kind == "landmark" and any(
+        _, _, lat, lon, name, _, kind, _, country = match
+        return kind == "landmark" and ((fold(name), country) in nations) or kind == "landmark" and any(
             abs(lat - other_lat) < 0.03 and abs(lon - other_lon) < 0.03
             and (other_kind == "airport" or fold(name) == other_name)
             for other_lat, other_lon, other_name, other_kind in anchors)
@@ -234,7 +305,24 @@ def named_places(query, near, limit):
     needle = fold(query)
     if len(needle) < 2:
         return []
+    matches = place_matches(query, needle)
+    # A country after the name ("Hyderabad, Pakistan") picks among places that share it. Only when the whole
+    # text names nothing exactly: "New Mexico" and "Papua New Guinea" stay themselves. A country set apart by a
+    # comma or "in" with no match there leaves the search to the place service rather than another country's.
+    scope = None if any(match[0] <= 2 for match in matches) else country_scope(query)
+    if scope:
+        place, country, explicit = scope
+        inside = [match for match in place_matches(place, fold(place)) if match[8] == country]
+        if explicit or any(match[0] <= 2 for match in inside):
+            matches = inside
+    return ordered(matches, near, limit)
 
+
+def place_matches(query, needle):
+    """Every bundled airport, city and landmark the text names, as
+    (rank, notability, lat, lon, title, subtitle, kind, zoom, country); a lower rank is a closer match."""
+    if len(needle) < 2:
+        return []
     matches = []
     code = query.upper()
     for label, row in airports():
@@ -249,7 +337,7 @@ def named_places(query, near, limit):
         else:
             continue
         title = f"{name} ({iata or ident})"
-        matches.append((rank, 100 if size == "large_airport" else 20, lat, lon, title, f"Airport · {city}, {country}", "airport", 13))
+        matches.append((rank, 100 if size == "large" else 20, lat, lon, title, f"Airport · {city}, {country}", "airport", 13, country))
     for folded, row in cities():
         if folded == needle:
             rank = 1
@@ -261,13 +349,21 @@ def named_places(query, near, limit):
             continue
         name, lat, lon, population, country, _wikidata = row
         matches.append((rank, 25 * math.log10(max(1, population)), lat, lon, name,
-                        f"City · {country} · population {population:,}", "city", 11))
+                        f"City · {country} · population {population:,}", "city", 11, country))
 
+    said = needle.removeprefix("the ")
+    for label, name, lat, lon, zoom, country in country_places():
+        # A country is what its bare name means: "India" is not the Indian Ocean, nor Indiana.
+        if said in label or (len(said) >= 3 and any(one.startswith(said) for one in label)):
+            matches.append((0 if said in label else 3, 400, lat, lon, name, "Country", "country", zoom, country))
     for rank, row in landmark_matches(needle):
         name, lat, lon, sitelinks, kind, country = row[:6]
         subtitle = " · ".join(part for part in (kind[:1].upper() + kind[1:] or "Landmark", country, "Wikidata") if part)
-        matches.append((rank, sitelinks, lat, lon, name, subtitle, "landmark", 15))
+        matches.append((rank, sitelinks, lat, lon, name, subtitle, "landmark", 15, country))
+    return matches
 
+
+def ordered(matches, near, limit):
     def order(match):
         rank, notability, lat, lon, name, *_ = match
         distance = 0
@@ -279,7 +375,7 @@ def named_places(query, near, limit):
         return rank, distance, -notability, name
 
     results = []
-    for _, _, lat, lon, name, subtitle, kind, zoom in sorted(drop_copies(matches), key=order):
+    for _, _, lat, lon, name, subtitle, kind, zoom, _country in sorted(drop_copies(matches), key=order):
         if kind == "landmark" and SETTLEMENT_KIND.search(subtitle):
             zoom = 11
         feature = point(lon, lat, name, subtitle, Kind=kind, Zoom=zoom)

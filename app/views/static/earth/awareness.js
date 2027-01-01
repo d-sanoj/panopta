@@ -2,11 +2,13 @@
 // the selected object (or the view centre), from /api/v1/awareness. A compass shows where each contact
 // lies; the globe draws the range ring and marks the contacts; a row flies to its contact.
 //
-// The idea follows an MIT-licensed awareness layer (THIRD_PARTY_NOTICES.md): one fixed radius, one cohort per source, and a
-// cohort whose feed cannot answer shown as unknown rather than zero. The look is a placeholder in the
+// There is one fixed radius and one group per source, and a group whose feed cannot answer is shown as unknown rather
+// than zero. The look is a placeholder in the
 // style of Panopta's other floating panels; the owner decides the design.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
+import { busyWhile } from "./busy.js";
 import { getJSON } from "./net.js";
 
 const REFRESH_MS = 30000;
@@ -31,7 +33,7 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
   box.hidden = true;
   box.setAttribute("aria-label", "Military context");
   box.innerHTML = `<header><strong>Military context</strong><span class="awareness-where"></span>
-    <button type="button" class="icon-button" aria-label="Close military context">×</button></header>
+    <button data-control="military.close" type="button" class="icon-button box-close" aria-label="Close military context">×</button></header>
     <div class="awareness-top"><svg class="awareness-compass" viewBox="0 0 120 120" aria-hidden="true"></svg>
     <p class="awareness-summary" role="status"></p></div><div class="awareness-body"></div>
     <p class="awareness-note">Only what public feeds show: transponders that broadcast, AIS that is switched on, and
@@ -66,8 +68,8 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
     request = new AbortController();
     if (!contacts.length) summary.textContent = "Looking around…";
     try {
-      const data = await getJSON(`${api}/awareness?lat=${centre.lat.toFixed(4)}&lon=${centre.lon.toFixed(4)}`,
-        { signal: request.signal });
+      const data = await busyWhile("awareness", getJSON(`${api}/awareness?lat=${centre.lat.toFixed(4)}&lon=${centre.lon.toFixed(4)}`,
+        { signal: request.signal }));
       render(data, centre);
     } catch (error) {
       if (error.name === "AbortError") return;
@@ -90,7 +92,7 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
       parts.push(`${cohort.count}${cohort.truncated ? "+" : ""} ${cohort.label.replace("Military ", "").toLowerCase()}`);
       const rows = cohort.items.slice(0, SHOWN_PER_COHORT).map((item) => {
         const index = contacts.push({ ...item, color }) - 1;
-        return `<li><button type="button" data-index="${index}"><span class="awareness-arrow" style="transform:rotate(${item.bearing}deg)">▲</span>
+        return `<li><button data-control="military.item" type="button" data-index="${index}"><span class="awareness-arrow" style="transform:rotate(${item.bearing}deg)">▲</span>
           <span class="awareness-name">${escape(item.title || "Unnamed")}</span>
           <span class="awareness-range">${item.km < 10 ? item.km.toFixed(1) : Math.round(item.km)} km ${compassPoint(item.bearing)}</span></button></li>`;
       }).join("");
@@ -126,7 +128,7 @@ export function createAwareness(app, { say = () => {}, api = "/api/v1" } = {}) {
       drawn.entities.add({
         position: Cesium.Cartesian3.fromDegrees(d.lon, d.lat),
         point: { pixelSize: 7, color: Cesium.Color.fromCssColorString(d.color), outlineColor: Cesium.Color.BLACK, outlineWidth: 1,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON },
       });
     }
   }

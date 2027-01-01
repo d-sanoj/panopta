@@ -1,231 +1,168 @@
-# Feature list
+# Features
 
-Every feature, what it does and its status.
+Everything Panopta does. Where the data comes from is in [DATA_SOURCES.md](DATA_SOURCES.md); a 🔑 marks what needs a key, and
+[API_KEYS.md](API_KEYS.md) says what each key costs.
 
-> **December 2026:** This list includes legacy MapLibre features. See [the work queue](docs/TODO.md) for the latest verified Cesium additions and remaining parity work.
+[MCP](#connect-an-ai-app-mcp) · [Globe](#globe-and-camera) · [3D world](#the-3d-world) · [Moving things](#aircraft-satellites-and-ships) ·
+[Transport](#transport-and-traffic) · [Hazards and weather](#hazards-and-weather) · [Cameras](#cameras-and-street-level) ·
+[Imagery](#imagery) · [Infrastructure](#infrastructure-and-places) · [Radio and news](#radio-and-news) · [Tools](#tools) · [Look](#look)
 
-**Status:** ✅ in Panopta · 🔑 in Panopta, appears when you add a free account key · 💰 skipped: needs a paid key · ⏭️ skipped: other reason (given)
+<table>
+  <tr>
+    <td width="33%"><img src="assets/features/grand-canyon.webp" alt="The Grand Canyon in 3D terrain" width="100%"><p align="center"><sub>Terrain of the Grand Canyon</sub></p></td>
+    <td width="33%"><img src="assets/features/railways.webp" alt="Railway lines drawn over the map" width="100%"><p align="center"><sub>Railways, drawn as raised tracks</sub></p></td>
+    <td width="33%"><img src="assets/features/seafloor.webp" alt="The sea floor in 3D with the water taken away" width="100%"><p align="center"><sub>The sea floor without the sea</sub></p></td>
+  </tr>
+</table>
 
-## Globe, camera and navigation
+## Connect an AI app (MCP)
 
-| Feature | What it does | Status |
-|---|---|---|
-| 3D globe | Rotating Earth with imagery, borders and a coordinate grid | ✅ |
-| Basemap stack | Esri satellite imagery by default; switch to NASA Blue Marble, OpenStreetMap or Outline | ✅ |
-| Street detail and 3D city | Vector streets, and every OpenStreetMap building with game-style shader facades (floors and windows in meters, six styles, sky reflections, lit windows at night by the real sun), set on the terrain | ✅ |
-| Landmark roofs | OpenStreetMap roof shapes and colours (dome, onion, gabled, hipped, pyramidal, skillion…) built as real geometry, from Overpass, cached per tile for 30 days | ✅ |
-| Opening screen | Holds the globe until the map engine, imagery, 3D engines and first live data are loaded (25 s cap, Open now after 5 s) | ✅ |
-| Terrain relief | Elevation with satellite imagery at close zoom | ✅ |
-| Photoreal 3D cities | Google Photorealistic 3D Tiles in CesiumJS, straight from Google with `GOOGLE_MAPS_BROWSER_KEY`, through this server's proxy with `GOOGLE_MAPS_API_KEY`, or via `CESIUM_ION_TOKEN` | 🔑 |
-| Public textured 3D cities | Municipal 3D Tiles for Hong Kong, Helsinki and Lyon in the same globe as live layers | ✅ |
-| Data Library | 96 searchable catalog entries. 54 are renderable by default, with additional supported entries available via provider opt-in | ✅ |
-| Reset globe | One control back to the full Earth | ✅ |
-| Tilt and north up | 3D on/off and a north-up reset. Zoom stays on the screen center and never tilts or turns the camera by itself | ✅ |
-| Home country | Opens on the visitor's country (CDN country header, else time zone, else language region; no location request); ⌂ returns there, the `world` command shows the whole globe | ✅ |
-| Keyless search | Coordinates, `geo:` URIs and bundled cities/airports fly without a geocoder; Photon after (with a 6 s cap, falling back to the bundled list) | ✅ |
-| Mark places and distance | `dallas and new york` pins both; `distance` draws the great-circle link with km/mi and flight time on each leg; `clear pins` | ✅ |
-| Share links | Camera, optics, layers, city mesh, imagery and drawings in a scene link | ✅ |
-| First-run missions | Presets that stage layers and fly the camera (space, environment, explore) | ✅ |
-| Faster worldwide aircraft (optional) | A free OpenSky account (`OPENSKY_CLIENT_ID`/`OPENSKY_CLIENT_SECRET`) refreshes worldwide positions every 90 s instead of every 20 min | 🔑 |
-| Keyboard shortcuts | `1`–`5` optics, `H` HUD, `D` detection, `T` track, `C` chase, `I` in view, `W` wind, `N` north, `/` command, `` ` `` frame rate, `Esc` out | ✅ |
+Panopta has no AI of its own. An app you already use connects, reads the data and works the map.
 
-## Look and HUD
+| Feature | What it does |
+|---|---|
+| **Copy one prompt** | The yellow MCP button gives you a prompt to paste into your AI app. Its code works once, within five minutes |
+| **Ask in Panopta** | Once connected, a chat opens beside the map. What you type goes to your AI app, and its steps, drawings and answers show there. It folds into the MCP button, and Stop stops the work |
+| **62 tools** | Search, count, rank, compare and combine every layer inside real borders; routes, passes, briefs, tracks |
+| **The app draws** | It writes its own code for every answer, in a closed sandbox, from 36 building blocks or from nothing |
+| **Steps with checks** | Question, plan, queries, design, drawing, review, answer. Panopta checks each step before the next one opens |
+| **A team of specialists** | One helper for each kind of data, all at the same time, on a model the app chooses |
+| **Every control** | 177 buttons, switches and settings of the map by name ([list](docs/CONTROLS.md)); nine stay yours: files, keys, consent, the base map |
+| **Follow-ups** | “Make it blue”, “only the large ones”: an answer can be read, changed and taken over |
+| **Click for details** | Everything drawn opens the same card as in a normal layer |
+| **Live drawings** | A drawing can follow moving things and keep itself current |
+| **You decide** | The chat shows what the app is doing. Disconnect at any time; unused for half an hour, the connection ends by itself |
 
-| Feature | What it does | Status |
-|---|---|---|
-| Day and night | Night side shaded from the Sun's real position, with soft twilight and a warm glow at the terminator; updates every minute and follows the weather timeline | ✅ |
-| Optics modes | Night vision, thermal (FLIR), CRT looks over the live globe | ✅ |
-| Noir optics | High-contrast black-and-white look | ✅ |
-| Tactical HUD | Clock, camera telemetry and heading tape over the view | ✅ |
-| Detection overlay | Screen-space boxes and IDs on visible contacts, with a density setting | ✅ |
-| Frame-rate meter | On-screen FPS readout | ✅ |
-| AI HUD summary | Five-word AI readout of the current view | 💰 OpenAI key |
+More: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
 
-## Tracking and inspection
+## Globe and camera
 
-| Feature | What it does | Status |
-|---|---|---|
-| Click-to-inspect | Card with source fields, photo and links for any feature | ✅ |
-| Click-to-track | Camera locks on a moving contact and draws a fading trail | ✅ |
-| Chase / cockpit view | Camera rides behind a tracked aircraft along its heading | ✅ |
-| Nearby | Contacts within 25–1,000 km of the selected item, across loaded layers | ✅ |
-| Inspect (context) | With nothing selected, summarizes what each active layer has in view | ✅ |
-| Layer query filter | Filter contacts by text, altitude or speed (e.g. only Delta flights, above 40,000 ft) | ✅ |
-| Satellite passes | Next rise, peak and set of a satellite over the map center, with visibility | ✅ |
-| 3D fleet models | 125 procedural aircraft/ship/train 3D models near the camera | ⏭️ needs a 3D-model renderer |
-| Heading arrows | Aircraft, vessels and trains draw as arrows turned to their reported course | ✅ |
+| Feature | What it does |
+|---|---|
+| **One real globe** | Satellite imagery and terrain from space down to a street, with names of countries, seas and places |
+| **Search** | Places and addresses worldwide, coordinates, call signs of flights, and layers. Each address says whether it is exact |
+| **Two places at once** | Type `Dallas and New York` to pin both, with the distance and flight time |
+| **Click to fly there** | A click on anything goes to it. Aircraft and satellites stay where they are, with their path or orbit |
+| **Lit up on the ground** | A selected country, airport, dam, port or building, or the area of a warning, shines in its true outline; a spot gets a ring |
+| **Heat maps you can click** | One thing is selected, a crowded spot opens up, and maps of ship traffic, people and land cover tell the number at the spot |
+| **2D, 3D, north, orbit** | Tilt, turn north up, circle a point, or see the whole Earth with one key |
+| **Links** | Share copies the view with its layers, dates and selection |
+| **Clean map** | The × in the map controls takes away layers, drawings and the selection |
+| **Shortcuts** | Press <kbd>?</kbd> for all of them |
 
-## Movement layers
+## The 3D world
 
-| Feature | What it does | Status |
-|---|---|---|
-| Live flights | Every tracked aircraft worldwide (OpenSky), live ADS-B near the view, with photo and registration lookup | ✅ |
-| Flight routes | Every airline flight with a published route shows a raised 3D arc: it climbs from the origin, holds the aircraft's reported altitude and descends to the destination. The leg flown glows; the leg ahead is dashed. Selecting a flight highlights its route | ✅ |
-| Sky in 3D | Aircraft at their true barometric altitude and satellites at their true SGP4 altitude and true physical size, all to the globe's scale and hidden behind the Earth. Sizes: published dimensions for large spacecraft (ISS 109 m, Tiangong, Hubble, Starlink), CelesTrak radar cross-section for most others, a typical size by type otherwise. Objects smaller than a pixel show as a faint 1-pixel speck. Optional markers and aircraft height ×10/×25/×50 for visibility. Adds an All active satellites layer (about 15,800). Drawn on the GPU, so about 11,000 aircraft with routes stay smooth | ✅ |
-| Space view | Zooming out past the map's limit keeps going into space until the Earth is a dot, showing every orbit shell; the background is pitch black with no decorative stars | ✅ |
-| Motion-graphics look | Default look: each route is a tall glowing bow (height grows with route length) that brightens toward the aircraft, with light flowing toward the destination; airports glow like city lights; aircraft are bright heads with comet tails. Satellites sparkle in their orbit regime's color (LEO cyan, MEO gold, GEO violet, high orbits pink), sized by physical size, with the LEO, MEO and GEO shells outlined and labelled; a selected satellite shows its orbit as a glowing ring. Switch Look to True scale for real heights and sizes | ✅ |
-| Military flights | Worldwide military ADS-B traffic in amber | ✅ |
-| Emergency squawks | Aircraft broadcasting 7500/7600/7700 in red | ✅ |
-| GNSS integrity | Daily map of GPS interference hot spots (GPSJAM) | ✅ |
-| Satellites by class | Stations, imaging, weather, GNSS, telecom, Starlink and debris, each toggled with a count | ✅ |
-| Orbit rings | Ground track of one orbit for a selected satellite | ✅ |
-| ISS | Space station position and NASA live video link | ✅ |
-| Live vessels (AISStream) | Global AIS ships | ⏭️ AISStream closed new keys and shuts down 2026-12-31 |
-| Baltic vessels | Keyless Fintraffic AIS | ✅ |
-| Norway vessels | Ships along the Norwegian coast with course and speed, from the Norwegian Coastal Administration's Kystdatahuset web API | ✅ |
-| Transit | 60 registered GTFS-Realtime feeds. Selecting an identified vehicle records a trail from incoming position fixes | ✅ |
-| Vessel bridge and satellite ride | Bridge view follows an AIS or WSF position with course and speed. Satellite ride offers a nadir view | ✅ |
-| Rail | Live trains: Amtrak, Brightline and Via (North America), Finland, Ireland, Spain (Renfe), Norway (Entur), Malaysia (KTMB) and Queensland | ✅ |
-| Washington State ferries | Every WSF vessel in service with route, speed and heading | ✅ |
-| German motorway warnings | Jams, hazards and closures on every Autobahn | ✅ |
-| US airport delays | FAA ground stops, ground delays, arrival/departure delays and closures | ✅ |
-| Airports | About 5,300 large and medium airports (OurAirports) | ✅ |
-| Bikeshare | Nearest GBFS system's station availability | ✅ |
-| Traffic simulation | Vehicles on every road in view from city zoom (11+): how many and how fast follow road class and the local time of day, with slower rush hours; green, yellow and red show speed; 1× to 60× | ✅ |
-| TomTom daily budget | Stops fetching TomTom tiles after `TOMTOM_DAILY_TILES` (default 20,000) a day | ✅ |
-| Live speeds in the simulation | With a TomTom key, each road takes its live relative speed from TomTom's vector flow tiles (proxied, refreshed every 2 minutes) | 🔑 `TOMTOM_API_KEY` |
-| Finland road speeds | About 500 Fintraffic road sensors: 5-minute speed and vehicles per hour each way | ✅ |
-| London road disruptions | TfL road works, incidents and closures | ✅ |
-| Shared scooters and bikes | Live free-floating e-scooters, e-bikes and mopeds from about 960 GBFS systems near the map center | ✅ |
-| Public GPS traces | GPS tracks uploaded to OpenStreetMap near the map center (historical) | ✅ |
-| Live traffic flow | TomTom congestion colors, tiles proxied so the key stays on the server | 🔑 `TOMTOM_API_KEY` |
+| Feature | What it does |
+|---|---|
+| **Buildings everywhere** | With their real heights and roof shapes, standing on the terrain |
+| **Landmarks** | Detailed models of well-known places, renewed one by one when their makers change them |
+| **National models** | Japan, the Netherlands and Switzerland from their official 3D data |
+| **Photographed cities** | Hong Kong, Helsinki and Lyon as textured models |
+| **Photorealistic cities** 🔑 | Google's 3D cities, also through Cesium ion |
+| **Terrain** | Worldwide; down to one metre in the United States and New Zealand |
+| **Sea floor** | Take the water away and see trenches and ridges |
+| **3D models** | Over 200 aircraft and helicopter types, ships, trains, buses, about 200 spacecraft and rocket stages, launch rockets, and what stands on the map: wind turbines, dams, cameras, chargers, masts, measuring stations ([credits](app/views/static/models/CREDITS.md)) |
 
-## Events, hazards and weather
+## Aircraft, satellites and ships
 
-| Feature | What it does | Status |
-|---|---|---|
-| Earthquakes | USGS quakes | ✅ |
-| Natural events | NASA EONET events | ✅ |
-| Fire perimeters | NIFC wildfire boundaries | ✅ |
-| Active fires | NASA FIRMS satellite fire detections, last 24 h (keyless CSV) | ✅ |
-| Cyclone advisories | NHC/CPHC storm centers and JTWC warnings | ✅ |
-| Cyclone tracks and cones | NHC forecast tracks and uncertainty cones | ✅ |
-| Rain radar, lightning, clouds | NOAA nowCOAST observations | ✅ |
-| Weather timeline | Scrub and play the last 3 hours of radar, clouds and lightning | ✅ |
-| Animated wind | Global NOAA GFS and ECMWF IFS wind particles with optional temperature or pressure colors | ✅ |
-| Wind vectors and point weather | Model wind grid, current weather, air quality, METARs | ✅ |
-| Air-quality stations | OpenAQ monitoring locations near the map center | 🔑 `OPENAQ_API_KEY` |
-| Aurora, buoys, river gauges | NOAA and USGS observations | ✅ |
-| US weather alerts | Active NWS warnings, watches and advisories drawn over their zones, colored by severity | ✅ |
-| Global disaster alerts | GDACS earthquakes, cyclones, floods, volcanoes, droughts and wildfires, colored green/orange/red by expected impact | ✅ |
-| Tsunami messages | Latest bulletins from the US Tsunami Warning Centers (NTWC, PTWC) | ✅ |
-| Volcano alerts | US volcanoes above normal, colored by aviation color code (USGS) | ✅ |
-| Weather balloons | Radiosondes in flight with altitude, climb rate and drift (SondeHub) | ✅ |
-| Radiation readings | Latest Safecast Geiger-counter reading per device, last 24 h | ✅ |
-| Air-quality sensors | About 9,000 citizen PM2.5/PM10 sensors, colored by US EPA band (Sensor.Community) | ✅ |
-| Space missions | Upcoming launches with pad, rocket and mission details (Launch Library 2) | ✅ |
-| Conflict events | GDELT event-file reports of physical violence | ✅ |
-| Mapped news | GDELT geocoded news and local headlines | ✅ |
-| Liveuamap / World News API | Paid or quota-bound news sources | 💰 Liveuamap paid; local news already keyless via Google News RSS |
+| Feature | What it does |
+|---|---|
+| **Live aircraft** | Worldwide, and every few seconds near the view, with photo, type, operator and registration. Challenger, Legacy and Praetor jets are drawn as their exact version where it is known |
+| **Routes and trails** | Where a flight came from, where it goes and the path it has flown |
+| **Flight view** | Chase, cockpit or free camera, with the aircraft in 3D and its height, speed and course |
+| **Military and emergency flights** | Shown apart, with the emergency codes 7500, 7600 and 7700 in red |
+| **Satellites** | About 20,000 objects at their true height, by class: stations, imaging, weather, navigation, Starlink, debris. TESS and the James Webb telescope stand at their real distance, far beyond the others |
+| **Docked ships** | The card of a space station lists the ships docked there; each opens with its own model and orbit |
+| **Orbits and passes** | The orbit of a satellite, the ground it sees, and when it next rises over a place |
+| **Zoom to a satellite** | Zooming in on a selected satellite stays with it as it flies, down to its 3D model, and out again to the whole Earth |
+| **Ride along** | Follow a satellite in orbit; the space station with NASA's live telemetry and video |
+| **Launches** | Coming and recent launches with pad, rocket and mission |
+| **Airspace** | Controlled and restricted airspace in 3D, and temporary flight restrictions |
+| **Ships** | The Baltic, Norway and Washington's ferries live, with a view from the bridge; replay of a historical ship file |
 
-| Germany weather warnings | DWD warnings by district | ✅ |
-| Ireland weather warnings | Met Éireann warnings in force | ✅ |
-| German river levels | About 690 live federal waterway gauges, low/normal/high | ✅ |
-| Rain radar worldwide | RainViewer's global radar mosaic, every 10 minutes | ✅ |
-| Geomagnetic storm level | Current Kp index and storm scale in the aurora layer's note | ✅ |
-| Europe weather warnings | Countries with Moderate or worse warnings, from Meteoalarm | ✅ |
-| Canada weather alerts | Environment Canada warnings, watches and advisories with areas | ✅ |
-| England flood warnings | Environment Agency alerts and warnings in force | ✅ |
-| Earthquakes (EMSC) | Last 24 hours, fastest in Europe | ✅ |
-| Tide gauges | Latest water level at the 20 NOAA gauges nearest the map center | ✅ |
-| PurpleAir sensors | 10-minute PM2.5 near the map center | 🔑 `PURPLEAIR_API_KEY` |
-| Bird sightings | eBird reports from the last 3 days near the map center | 🔑 `EBIRD_API_KEY` |
-| Ongoing disasters (ReliefWeb) | UN OCHA's list of ongoing disasters by country | 🔑 `RELIEFWEB_APPNAME` |
+## Transport and traffic
+
+| Feature | What it does |
+|---|---|
+| **Buses, trams, trains, ferries** | Live from 358 transit feeds in 22 countries and several national railways |
+| **Bikes and scooters** | Stations and free vehicles from shared systems worldwide |
+| **Railways, runways, bus routes** | Railway lines drawn as tracks, runways with their real outline, bus lines in their colours |
+| **Traffic simulation** | Vehicles on every road, that keep lanes, queue and turn, by road class and local time |
+| **Live traffic** 🔑 | TomTom's traffic colours, which also set the simulation's speeds |
+| **Roads and airports** | Roadworks, closures, road weather and airport delays where agencies publish them |
+
+## Hazards and weather
+
+| Feature | What it does |
+|---|---|
+| **Earthquakes** | From several networks, with plate edges, shaking and nearby places |
+| **Fires** | Satellite detections of the last day and the outlines of large wildfires |
+| **Storms** | Tropical storms with forecast track and cone |
+| **Floods, volcanoes, tsunamis, landslides** | Official warnings and observations |
+| **Warnings** | National weather warnings of the United States, Canada and Europe |
+| **Radar, clouds, lightning** | Live, with a timeline of the last hours to play |
+| **Wind** | The whole planet's wind moving, coloured by speed, temperature or pressure, from two forecast models |
+| **Air, sun and space** | Air quality, aurora, geomagnetic storms, meteors, radiation readings, weather balloons |
+| **Water** | River gauges, tide gauges, buoys, waves and currents |
+| **Buoys and beacons** | The channel, cardinal, danger and special marks of a harbour in 3D, with their colour, shape and light. Not for navigation |
 
 ## Cameras and street level
 
-| Feature | What it does | Status |
-|---|---|---|
-| Public road cameras | 16 official camera feeds (London, Singapore, Hong Kong, Finland, NSW, Norway, …) | ✅ |
-| More camera regions | Austin, Caltrans, Tallinn, Oregon, Japan rivers and other keyless catalogs | ✅ |
-| Live TV (11 layers) | About 5,000 public channels from iptv-org in groups: news, parliament, main channels, business, weather, sports, music, culture and documentary, kids, religious, entertainment. Regional channels sit in their state or city (from broadcast area, name or language), national ones at the capital; click to watch in the page. Film, series, classic-film, cartoon and comedy channels are left out, and a daily check hides streams that don't answer | ✅ |
-| Live radio | About 22,000 internet radio stations with a location and a secure stream (Radio Browser); click to listen in the page. The last good station list is kept on disk for when the directory is down | ✅ |
-| ISS live video | The ISS card has a Watch live button with NASA's live stream | ✅ |
-| Wildfire cameras | About 1,200 ALERTCalifornia mountain-top cameras with heading | ✅ |
-| Volcano cameras | About 240 USGS and FAA volcano cameras | ✅ |
-| YouTube live streams | Geotagged live streams near the map center, playing in the card | 🔑 `YOUTUBE_API_KEY` |
-| National park webcams | About 235 NPS webcams | 🔑 `NPS_API_KEY` |
-| Windy webcams | Webcams near the map center with live and timelapse players | 🔑 `WINDY_API_KEY` |
-| More road cameras | Texas statewide (about 4,200, TxDOT), Iceland (about 500), New Zealand (about 250) and Catalonia | ✅ |
-| Photos nearby | Geotagged Wikimedia Commons photos around the map center, credited | ✅ |
-| Live CCTV video | Live video in the camera card from Caltrans (about 2,200 cameras), Maryland CHART (about 550), DelDOT (about 370) and Norway (about 150); live cameras are red dots, and a click on a shared spot opens the live one | ✅ |
-| 511 live cameras | Wisconsin, Georgia, Louisiana and Ontario 511 cameras with live video | 🔑 `WI511_API_KEY`, `GA511_API_KEY`, `LA511_API_KEY`, `ON511_API_KEY` (free) |
-| Live HLS video | In-card live video where the agency publishes HLS | ✅ |
-| Camera viewsheds | Estimated view cones where a camera publishes its direction | ✅ |
-| Camera projection | Camera snapshots and live HLS on a plane in the globe with adjustable heading, pitch and range | ✅ |
-| King County, Estonia and Houston | King County snapshots are keyless. Estonia needs a Tark Tee key. Houston needs external-display permission and an explicit opt-in | Configurable |
-| Mapped ALPR cameras | License-plate-reader locations tagged in OpenStreetMap | ✅ |
-| KartaView, Panoramax | Keyless street-level photos | ✅ |
-| Mapillary | Street-level photos near the map center | 🔑 `MAPILLARY_CLIENT_TOKEN` |
-| Google Street View | Interactive panoramas open in the camera panel | 🔑 `GOOGLE_STREET_VIEW_EMBED_KEY` |
+| Feature | What it does |
+|---|---|
+| **Road cameras** | Thousands across North America, Europe, Asia and Oceania, many with live video |
+| **Mountain and volcano cameras** | Wildfire look-outs in California, volcanoes watched by the USGS |
+| **Projection** | Lay a camera's picture onto the globe, and see the area it looks at |
+| **Street photos** | KartaView and Panoramax; Mapillary 🔑 and Google Street View 🔑 |
+| **More webcams** 🔑 | Windy, YouTube live streams, US national parks |
+
+## Imagery
+
+| Feature | What it does |
+|---|---|
+| **Recent pictures** | The newest clear Sentinel-2 scenes of any place |
+| **Time machine** | High-resolution pictures back to 2014, yearly mosaics since 2018, daily satellite views |
+| **Before and after** | Two dates side by side with a swipe |
+| **Data Library** | 90 more maps and data sets, read straight from the agencies that make them: aerial photos, relief, geology, seas, infrastructure, hazards and others |
+| **More of Sentinel, and Planet** 🔑 | Burn scars, plant health, radar through clouds; monthly pictures of the whole Earth |
 
 ## Infrastructure and places
 
-| Feature | What it does | Status |
-|---|---|---|
-| Datacenters | 4,352 OpenStreetMap datacenters (bundled, ODbL) | ✅ |
-| Dams | 706 OpenStreetMap dams (bundled, ODbL) | ✅ |
-| Submarine cables | TeleGeography cable routes and landing points (fetched live) | ✅ |
-| Internet outages | Countries with IODA connectivity outage signals in the last 6 h, with affected regions | ✅ |
-| Mapped installations | OpenStreetMap military sites in view | ✅ |
-| Restricted airspace | FAA prohibited and restricted areas | ✅ |
-| OSM places | "find hospitals"-style place queries around the view, via public Overpass mirrors | ✅ |
-| Shipwrecks, wildlife, buoys | Heritage wrecks, iNaturalist and Acartia sightings | ✅ |
-
-| Country facts | Clicking a country shows its capital, income group, population, GDP, GDP per person, life expectancy, electricity and internet access (World Bank) | ✅ |
-| Power plants | About 21,000 plants of 10 MW and more, colored by fuel (WRI, 2021) | ✅ |
-| Wikipedia nearby | Articles about places within 10 km, with photo and summary | ✅ |
-| Refugees on the country card | Refugees from and hosted by each country, and people displaced inside it (UNHCR) | ✅ |
-| Aircraft feed backup | adsb.fi takes over live positions near the map center when adsb.lol fails | ✅ |
-| GB grid carbon intensity | Carbon intensity and generation mix for each GB region this half hour | ✅ |
-| Texas grid demand | ERCOT demand and spare capacity, every 5 minutes | ✅ |
-| US grid demand | Hourly demand of about 45 balancing authorities (EIA) | ✅ (shared demo key; `EIA_API_KEY` for more) |
-| Internet probes | About 15,700 connected RIPE Atlas probes | ✅ |
-| France fuel prices | Live pump prices at about 9,800 stations, colored cheap to dear | ✅ |
-| Street crime | Crimes within a mile of the map center, latest month (England, Wales, Northern Ireland) | ✅ |
-| EV chargers | Open Charge Map locations near the map center | 🔑 `OPENCHARGEMAP_API_KEY` |
-| Cell towers | OpenCelliD cell positions near the map center | 🔑 `OPENCELLID_API_KEY` |
-
-## Audio
-
-| Feature | What it does | Status |
-|---|---|---|
-| World radio | Geolocated stations from Radio Browser; clicking one plays it in the page, never a new tab | ✅ |
-| Radio mini player | Round play/pause button on the globe; hovering names the station and, with the radio layer on, rings its location | ✅ |
-| Radio tuner | Drag a needle across nearby stations; the globe flies to each and plays it | ✅ |
-| SDR receiver | Plot aircraft from your own dump1090/readsb receiver on the local network | ✅ |
-
-## Tools and authoring
-
-| Feature | What it does | Status |
-|---|---|---|
-| Directions | Two-click driving route | ✅ |
-| Walk and cycle routes, steps, fly-along | More profiles, turn-by-turn list and a camera flight along the route | ✅ |
-| Draw | Area, line and pin annotations with colors and names, saved in the browser | ✅ |
-| Measure | Distance and area readouts while drawing | ✅ |
-| Import | Load your own GeoJSON, GPX or KML files onto the globe | ✅ |
-| Scene director | Record camera keyframes, play them as a tour, export and import scene files | ✅ |
-| Stories | Order scenes into chapters, add captions, play them back and share a chapter or story file | ✅ |
-| Analysis workflows | Find cameras near the view or calculate the next pass of a satellite, with selectable results | ✅ |
-| Recent imagery | Drape the newest low-cloud Sentinel-2 scene preview over the map center; pick from the last 45 days | ✅ |
-| MCP server | Lets Claude and other agents query layers and add annotations to a shared canvas | ✅ |
-| Provider status | Each provider's last result since start: answering, serving cache, or failing | ✅ |
-| Agent pins | Shared annotation board: pins from the MCP server or the HTTP API appear on every open globe | ✅ |
-| Docker | Dockerfile and compose file with a cache volume | ✅ |
-
-## AI and voice
-
-| Feature | What it does | Status |
-|---|---|---|
-| Talk to it (voice) | Live OpenAI WebRTC speech, captions and local map actions, with browser integration tested against a simulated provider | 💰 `OPENAI_REALTIME_API_KEY` |
-| Chat | Typed AI chat with the same map actions | 💰 OpenAI key (Gemini free tier not used) |
-| Command bar | Keyless typed commands: "go to Tokyo", "night vision", "turn on flights", "reset" | ✅ |
-| Visual grounding | AI reads signage from a screenshot | 💰 OpenAI key |
-
-## Not carried over
-
-| Feature | Reason |
+| Feature | What it does |
 |---|---|
-| Nepal flood scene | Bundled non-commercial dataset for one demo; the scene director covers the capability |
-| CCTV calibration gizmo | The projection plane has heading, pitch and range controls. Terrain-aware calibration is pending |
-| Codex/ChatGPT OAuth voice | Tied to the OpenAI voice feature |
+| **Energy** | About 21,000 power plants by fuel, wind turbines, dams, grids and their demand |
+| **Networks** | Submarine cables with landing points, pipelines, data centres, internet outages |
+| **Countries** | Click one for its people, economy, health and more |
+| **Around a point** | Find hospitals, schools, pharmacies and other places nearby; Wikipedia articles and photos |
+| **Nature and history** | Wildlife sightings, shipwrecks, ancient places, historical landslides and tsunamis |
+
+## Radio and news
+
+| Feature | What it does |
+|---|---|
+| **World radio** | About 22,000 stations on the map, with a tuner that flies from one to the next |
+| **News** | Headlines and reported events where they happen |
+| **Broadcasts** | NASA and ESA streams |
+| **Your own antenna** | Aircraft from a receiver on your network, or from an RTL-SDR stick in the browser (not yet tried with a real one) |
+
+## Tools
+
+| Feature | What it does |
+|---|---|
+| **Directions** | Drive, walk or cycle, with steps and a flight along the route |
+| **Import** | GeoJSON, KML, KMZ, GPX, CSV and ship position files. They stay on your computer |
+| **World clock and replay** | Set the globe's time, and replay the aircraft of the last hours |
+| **Drone check** | What is known about flying a drone here. A help, never a permission |
+| **Sonar and nearby** | Sweep the surroundings of a point for everything that is loaded |
+| **Refresh data** | Fetch new airports, cities, landmarks and other stored lists; only what changed is loaded |
+| **Data credits** | Every source, 3D model and library with its terms, behind the *i* at the top right, with a search |
+
+## Look
+
+| Feature | What it does |
+|---|---|
+| **Styles** | Normal, thermal, night vision, CRT, black and white |
+| **Detection labels** | Frames and names on what is in view, with a setting for how many |
+| **Clusters** | Crowded places become one numbered bubble that opens as you come closer |
+| **Clean view** | Hide every panel with <kbd>V</kbd> |
+| **15 languages** | The whole interface |

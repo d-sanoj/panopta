@@ -2,10 +2,9 @@
 // frequencies. Drag the dial, scroll over it, or press [ and ] to tune; soft static plays between
 // stations, and letting go opens the station under the needle (its card plays the stream). The dial
 // follows the view, so flying somewhere new retunes it to that region's stations.
-// The dial model (a virtual tape of ticks around a continuous coordinate, the needle snapping to the
-// nearest station on release) and the synthesized tuning static follow MIT-licensed prior work (THIRD_PARTY_NOTICES.md). Placeholder look; the owner decides the design.
+// The dial is a tape of ticks round a continuous coordinate, and the static is synthesized, not a recording.
+// Placeholder look; the owner decides the design.
 
-import { Cesium } from "./scene.js";
 
 const LAYER = "live-radio";   // the Live radio layer: streams that play in the page
 const LIMIT = 240;          // stations on one dial, nearest the view centre first
@@ -56,14 +55,14 @@ export function createRadioTuner({ earth, layers }, { open: openStation }) {
   box.hidden = true;
   box.setAttribute("aria-label", "Radio tuner");
   box.innerHTML = `<header><strong>Radio tuner</strong><span class="radio-count"></span>
-      <button type="button" class="icon-button radio-close" aria-label="Close radio tuner">×</button></header>
+      <button data-control="radio.close" type="button" class="icon-button box-close radio-close" aria-label="Close radio tuner">×</button></header>
     <div class="radio-readout" aria-live="polite"><b class="radio-name"></b><small class="radio-meta"></small></div>
     <div class="radio-dial" role="slider" tabindex="0" aria-label="Station dial" aria-valuemin="1">
       <canvas></canvas></div>
     <div class="radio-buttons">
-      <button type="button" class="radio-prev" aria-label="Previous station ([)">◀</button>
-      <button type="button" class="radio-play">Listen</button>
-      <button type="button" class="radio-next" aria-label="Next station (])">▶</button>
+      <button data-control="radio.previous" type="button" class="radio-prev" aria-label="Previous station ([)">◀</button>
+      <button data-control="radio.listen" type="button" class="radio-play">Listen</button>
+      <button data-control="radio.next" type="button" class="radio-next" aria-label="Next station (])">▶</button>
     </div>`;
   document.body.append(box);
   const dial = box.querySelector(".radio-dial");

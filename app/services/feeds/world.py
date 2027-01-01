@@ -12,14 +12,14 @@ import os
 import zipfile
 from asyncio import gather
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 
 import h3
 import httpx
 
-from app.core.config import DATA_DIR
-from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape
+from app.services import datastore
+from app.services.feeds.geo import collect, finite, json_data, point, reported_at, safe_link, shape
 from app.services.feeds.http import FeedError
 
 # Aircraft --------------------------------------------------------------------------------
@@ -49,6 +49,7 @@ def aircraft_point(row, subtitle, **extra):
             "Vertical rate (ft/min)": row.get("baro_rate", row.get("geom_rate")),
             "Squawk": row.get("squawk"),
             "Seconds since position": row.get("seen_pos"),
+            "_at": reported_at(row),
             **extra,
         },
     )
@@ -142,7 +143,11 @@ async def active_fires(client, *_):
     url = "https://firms.modaps.eosdis.nasa.gov/data/active_fire/modis-c6.1/csv/MODIS_C6_1_Global_24h.csv"
     text = (await client.read(url, max_bytes=20_000_000)).decode("utf-8", "replace")
     features = []
-    for row in csv.DictReader(io.StringIO(text)):
+    rows = csv.DictReader(io.StringIO(text))
+    if not {"latitude", "longitude"} <= set(rows.fieldnames or ()):
+        # An error page or an empty body has no rows either; only the real table, even an empty one, may mean "no fires".
+        raise FeedError("NASA FIRMS answered without its fire table.")
+    for row in rows:
         confidence = finite(row.get("confidence"))
         if confidence is not None and confidence < 50:
             continue
@@ -233,20 +238,6 @@ async def irish_rail(client):
     return collect(features)
 
 
-async def rail(client, *_):
-    from app.services.feeds import extra  # late import: extra builds on modules that import this one
-    operators = {"Amtrak": amtrak, "Finland": finland_trains, "Ireland": irish_rail, "Spain": extra.renfe_trains,
-                 "Norway": extra.norway_trains, "Malaysia": extra.ktmb_trains, "Queensland": extra.queensland_trains}
-    results = await gather(*(load(client) for load in operators.values()), return_exceptions=True)
-    features = [feature for result in results if not isinstance(result, Exception) for feature in result]
-    if all(isinstance(result, Exception) for result in results):
-        raise FeedError("No rail operator responded.")
-    failed = [name for name, result in zip(operators, results) if isinstance(result, Exception)]
-    note = ("Live trains from Amtrak (US/Canada), Fintraffic (Finland), Irish Rail, Renfe (Spain), Entur (Norway), "
-            "KTMB (Malaysia) and Queensland Rail.")
-    return features, note + (f" Unavailable now: {', '.join(failed)}." if failed else "")
-
-
 # Bikeshare (CityBikes aggregates GBFS and operator feeds) -------------------------------------
 
 def distance_km(lat_a, lon_a, lat_b, lon_b):
@@ -257,8 +248,14 @@ def distance_km(lat_a, lon_a, lat_b, lon_b):
 
 
 async def bikeshare(client, lat, lon):
-    networks = await client.cached(("citybikes-networks",), 86400,
-        lambda: json_data(client, "https://api.citybik.es/v2/networks?fields=id,name,location,company"))
+    async def listing():
+        found = await json_data(client, "https://api.citybik.es/v2/networks?fields=id,name,location,company")
+        # CityBikes lists hundreds of networks; an answer without that list is a failure, not a world without bikeshare.
+        if not isinstance(found, dict) or not isinstance(found.get("networks"), list) or not found["networks"]:
+            raise FeedError("CityBikes answered without its list of networks.")
+        return found
+
+    networks = await client.cached(("citybikes-networks",), 86400, listing)
     nearby = sorted(
         ((distance_km(lat, lon, item["location"]["latitude"], item["location"]["longitude"]), item)
          for item in networks.get("networks", []) if item.get("location")),
@@ -266,11 +263,13 @@ async def bikeshare(client, lat, lon):
     )[:2]
     nearby = [(distance, item) for distance, item in nearby if distance < 60]
     if not nearby:
-        return [], "No bikeshare network within 60 km of the map center."
+        return [], "No bikeshare network within 60 km of the map center.", None, True  # none covers here: not a count of zero
     features = []
     for _distance, network in nearby:
         payload = await json_data(client, f"https://api.citybik.es/v2/networks/{network['id']}")
-        for station in (payload.get("network") or {}).get("stations") or []:
+        if not isinstance(payload, dict) or not isinstance(payload.get("network"), dict):
+            raise FeedError(f"CityBikes answered without the stations of {network.get('name') or 'a network'}.")
+        for station in payload["network"].get("stations") or []:
             extra = station.get("extra") or {}
             features.append(point(station.get("longitude"), station.get("latitude"), station.get("name"),
                                   f"{network.get('name')} · {station.get('free_bikes')} bikes, {station.get('empty_slots')} docks",
@@ -278,7 +277,7 @@ async def bikeshare(client, lat, lon):
                                      "E-bikes": extra.get("ebikes"), "Network": network.get("name"),
                                      "Operator": ", ".join(network.get("company") or []) or None, "Updated": station.get("timestamp")}))
     names = " and ".join(item["name"] for _d, item in nearby)
-    return collect(features), f"Station availability for {names}, via CityBikes."
+    return collect(features), f"Station availability for {names}, via CityBikes.", None, False
 
 
 # Conflict events (GDELT 2.0 event export) -----------------------------------------------------
@@ -363,50 +362,35 @@ async def cyclone_forecasts(client, *_):
 
 # Infrastructure ---------------------------------------------------------------------------------
 
-def bundled_lines(name):
-    path = DATA_DIR / "infrastructure" / name
-    with path.open() as handle:
-        return [json.loads(line) for line in handle if line.strip()]
+def packed_rows(name):
+    """Rows of a bundled list (its column names once, then short rows whose empty tail is left out) as dicts."""
+    table = datastore.read_json(name)
+    empty = [""] * len(table["columns"])
+    for row in table["rows"]:
+        yield {key: None if value == "" else value for key, value in zip(table["columns"], row + empty[len(row):], strict=True)}
 
 
-def centroid(geometry):
-    coords = []
-
-    def walk(value):
-        if isinstance(value, list) and value and isinstance(value[0], (int, float)):
-            coords.append(value)
-        elif isinstance(value, list):
-            for item in value:
-                walk(item)
-
-    walk(geometry.get("coordinates"))
-    if not coords:
-        return None, None
-    return sum(c[0] for c in coords) / len(coords), sum(c[1] for c in coords) / len(coords)
+def reference(ref):
+    """The page about a listed thing: "way/12" on OpenStreetMap, "wikidata/12" on Wikidata."""
+    site, number = ref.split("/")
+    return f"https://www.wikidata.org/wiki/Q{number}" if site == "wikidata" else f"https://www.openstreetmap.org/{ref}"
 
 
-def infrastructure_points(file_name, kind):
-    features = []
-    for row in bundled_lines(file_name):
-        tags = (row.get("properties") or {}).get("tags") or {}
-        lon, lat = centroid(row.get("geometry") or {})
-        osm_id = row.get("id")
-        url = None
-        if isinstance(osm_id, int):
-            url = f"https://www.openstreetmap.org/{'way' if osm_id > 0 else 'relation'}/{abs(osm_id)}"
-        features.append(point(lon, lat, tags.get("name") or tags.get("operator") or kind, kind, url=url,
-                              **{"Operator": tags.get("operator"), "Owner": tags.get("owner"), "Website": safe_link(tags.get("website")),
-                                 "Capacity": tags.get("capacity") or tags.get("telecom:capacity"), "Height (m)": tags.get("height"),
-                                 "Waterway": tags.get("waterway"), "Start date": tags.get("start_date")}))
-    return collect(features)
+def infrastructure_points(name, kind, capacity):
+    return collect([
+        point(row["lon"], row["lat"], row["name"] or row["operator"] or kind, kind, url=reference(row["ref"]),
+              **{"Operator": row["operator"], "Owner": row["owner"], "Website": safe_link(row["website"]), "Capacity": row[capacity],
+                 "Height (m)": row.get("height"), "Start date": row["start"]})
+        for row in packed_rows(name)])
 
 
 async def datacenters(_client, *_):
-    return infrastructure_points("datacenters.geojsonl", "Datacenter"), "OpenStreetMap datacenters (bundled snapshot, ODbL)."
+    return infrastructure_points("infrastructure/datacenters.json", "Datacenter", "power"), "OpenStreetMap datacenters (bundled snapshot, ODbL)."
 
 
 async def dams(_client, *_):
-    return infrastructure_points("dams.geojsonl", "Dam"), "OpenStreetMap dams via Open Infrastructure Map (bundled snapshot, ODbL)."
+    return infrastructure_points("infrastructure/dams.json", "Dam", "output"), (
+        "Dams that make power, stand 15 m or taller, or have a Wikipedia article: OpenStreetMap (ODbL) and Wikidata (bundled snapshot).")
 
 
 async def submarine_cables(client, *_):
@@ -414,6 +398,8 @@ async def submarine_cables(client, *_):
         json_data(client, "https://www.submarinecablemap.com/api/v3/cable/cable-geo.json"),
         json_data(client, "https://www.submarinecablemap.com/api/v3/landing-point/landing-point-geo.json"),
     )
+    if not all(isinstance(part, dict) and isinstance(part.get("features"), list) for part in (cables, landings)):
+        raise FeedError("The submarine cable map answered without its cables or landing points.")
     features = []
     for item in cables.get("features", []):
         props = item.get("properties") or {}
@@ -431,6 +417,7 @@ async def submarine_cables(client, *_):
 # An empty OVERPASS_URLS (as .env.example ships it) means the defaults, not "no mirrors".
 OVERPASS = [url.strip() for url in (os.environ.get("OVERPASS_URLS", "").strip() or ",".join((
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.openstreetmap.fr/api/interpreter",
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
@@ -446,8 +433,14 @@ async def overpass(client, query):
             if "json" not in response.headers.get("content-type", ""):
                 raise ValueError("Overpass returned an error page.")
             payload = response.json()
-            if payload.get("remark", "").startswith("runtime error"):
-                raise ValueError(payload["remark"])
+            # A busy server answers 200 with only a remark ("runtime error: ... timed out", "Dispatcher ...");
+            # treating that as an empty map would show "nothing here" where there is plenty.
+            remark = str(payload.get("remark") or "")
+            if remark and (not payload.get("elements") or remark.startswith("runtime error")):
+                raise ValueError(remark)
+            # Even an empty map is {"elements": []}: an answer without that list is a failure, not "nothing here".
+            if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
+                raise ValueError("Overpass answered without its list of elements.")
             return payload
         except (httpx.HTTPError, ValueError) as error:
             last_error = error
@@ -532,26 +525,19 @@ async def osm_places(client, kind, lat, lon):
 
 # Camera packs (bundled catalogs with published poses) ------------------------------------------
 
-def camera_pack(file_name):
-    rows = json.loads((DATA_DIR / "camera-packs" / file_name).read_text())
-    features = []
-    for row in rows:
-        image = row.get("snapshotUrl") or (row.get("url") if row.get("feedType") == "image" else None)
-        stream = row.get("url") if row.get("feedType") == "hls" else None
-        features.append(point(row.get("lon"), row.get("lat"), row.get("name"), f"{row.get('provider')} · {row.get('city')}",
-                              photo=image, **{"Live HLS": safe_link(stream), "Heading (°)": finite(row.get("headingDeg")),
-                                              "Field of view (°)": finite(row.get("fovDeg")), "Range (m)": finite(row.get("rangeM")),
-                                              "Pose": row.get("headingConfidence") and f"estimated ({row.get('headingConfidence')} confidence)",
-                                              "License": row.get("license")}))
-    return collect(features)
-
-
-async def tallinn_cameras(_client, *_):
-    return camera_pack("tallinn.json"), "City of Tallinn intersection cameras with estimated view directions."
+TRIPCHECK_IMAGES = "https://www.tripcheck.com/roadcams/cams/"
 
 
 async def world_cameras(_client, *_):
-    return camera_pack("world-image-cameras.json"), "ODOT TripCheck (Oregon) and MLIT river cameras (Japan)."
+    features = []
+    for row in packed_rows("cameras/oregon-tokyo.json"):
+        if row["source"] == "oregon":
+            features.append(point(row["lon"], row["lat"], row["name"], "TripCheck (ODOT) · Oregon", photo=TRIPCHECK_IMAGES + quote(row["media"]),
+                                  **{"License": "Oregon DOT TripCheck public CCTV inventory"}))
+        else:
+            features.append(point(row["lon"], row["lat"], row["name"], "River camera · Tokyo", url=f"https://www.youtube.com/watch?v={row['media']}",
+                                  **{"YouTube": row["media"], "License": "Tokyo Metropolitan Government open data, CC BY 4.0"}))
+    return collect(features), "ODOT TripCheck road cameras (Oregon) and live river cameras of the Tokyo Metropolitan Government."
 
 
 async def austin_cameras(client, *_):

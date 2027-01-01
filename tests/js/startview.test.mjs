@@ -1,12 +1,21 @@
 // Where the globe opens: a remembered spot, else the time zone's longitude, and a browser fix clamped for the view.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { guessStart, START_HEIGHT, startFromFix } from "../../app/views/static/earth/startview.js";
+import { guessStart, openingHeight, startFromFix } from "../../app/views/static/earth/startview.js";
 
 const home = { longitude: 7, latitude: 24 };
 
-test("the opening view is wider than the old 16,000 km", () => {
-  assert.ok(START_HEIGHT > 1.6e7 && START_HEIGHT <= 3.5e7);
+test("the whole globe fills the room between the pill rows, for any window", () => {
+  const radius = 6378137;
+  const diameter = (view, height, fovy) => view.height * Math.tan(Math.asin(radius / (radius + height))) / Math.tan(fovy / 2);
+  for (const view of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 2560, height: 1440 }, { width: 1920, height: 1080 }]) {
+    const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / Math.max(1, view.width / view.height));
+    const height = openingHeight({ fovy }, radius, view);
+    assert.ok(Math.abs(diameter(view, height, fovy) - (view.height - 125)) < 0.01, JSON.stringify(view));
+  }
+  // A tall, narrow window is held by its width instead.
+  const narrow = { width: 700, height: 1000 }, fovy = Math.PI / 3;
+  assert.ok(Math.abs(diameter(narrow, openingHeight({ fovy }, radius, narrow), fovy) - 660) < 0.01);
 });
 
 test("time zone sets the longitude", () => {

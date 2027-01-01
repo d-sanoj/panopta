@@ -4,9 +4,9 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: [main, duetedits_feature]
   pull_request:
-    branches: [main]
+    branches: [main, duetedits_feature]
   schedule:
     - cron: "41 4 * * 1"
   workflow_dispatch:
@@ -33,6 +33,8 @@ jobs:
         language: [python, javascript-typescript]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}

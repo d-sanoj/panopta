@@ -18,7 +18,7 @@
   position: absolute; left: 10px; bottom: 8px; margin: 0; padding: 2px 8px; border-radius: 10px;
   font-size: 11px; letter-spacing: 0.04em; color: var(--accent); background: color-mix(in srgb, var(--bg) 65%, transparent); border: 1px solid var(--line);
 }
-.aircraft-hero-credit { margin: 0; padding: 4px 16px 0; font-size: 11px; color: var(--faint); }
+.aircraft-hero-credit { margin: 0; padding: 4px 16px 0; font-size: 11px; color: var(--muted); }
 .aircraft-hero-tabs { display: flex; gap: 6px; padding: 8px 16px 0; }
 .aircraft-hero-tabs button {
   flex: 0 0 auto; height: 26px; padding: 0 12px; border-radius: 13px; font: inherit; font-size: 12px; cursor: pointer;

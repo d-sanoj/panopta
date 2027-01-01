@@ -164,3 +164,15 @@ def test_types_route(app_with):
     assert data == {"aaaaaa": {"type": "R44", "registration": "G-ABCD", "name": "Robinson R44 Raven"}}
     assert client.get("/api/v1/aircraft/types", params={"hex": ",,,,,,"}).status_code == 422
     assert client.get("/api/v1/aircraft/types").status_code == 422
+
+
+def test_every_aircraft_says_when_it_was_there():
+    """The browser moves it on from that moment, so an answer from a cache does not put it back."""
+    from app.services.feeds import world
+
+    now = time.time()
+    assert aviation.estimated_aircraft(opensky_row(), now).properties["_at"] == round(now, 1)
+    row = {"hex": "abc123", "lat": 1, "lon": 2, "seen_pos": 30}
+    for made in (aviation.aircraft(row), world.aircraft_point(row, "x")):
+        assert abs(now - 30 - made.properties["_at"]) < 2
+    assert abs(now - aviation.aircraft({**row, "seen_pos": None}).properties["_at"]) < 2

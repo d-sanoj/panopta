@@ -56,35 +56,58 @@ export function isShortPlusCode(text) {
   return /^(?:[23456789CFGHJMPQRVWX]{2}){0,3}\+[23456789CFGHJMPQRVWX]{2,7}(?:\s|$)/i.test(String(text ?? "").trim());
 }
 
-export function placeSearchUrl(api, text, near) {
+export function addressQuery(text) {
+  if (/^\d+\s+[NS]\s*[, ]\s*\d+\s+[EW]$/i.test(text.trim())) return false;
+  return /^\d+[a-z]?(?:-\d+[a-z]?)?\s+.*\p{L}/iu.test(text.trim()) &&
+    !/^\d+\s+(?:km|mi|miles?|flights?|aircraft|planes?|ships?|satellites?|earthquakes?|fastest|highest|nearest|largest|closest)\b/i.test(text.trim());
+}
+
+export function placeSearchUrl(api, text, near, { suggest = false } = {}) {
   const params = new URLSearchParams({ q: text.slice(0, 100) });
+  if (suggest) params.set("suggest", "true");
   if (near) params.set("near", `${Number(near.lat).toFixed(4)},${Number(near.lon).toFixed(4)}`);
   return `${api}/places?${params}`;
 }
 
+// Where an address pin came from and how sure it is, for the line under the address:
+// OpenStreetMap, exact; or US Census, estimated along the block.
+export function addressSource(properties = {}) {
+  const source = String(properties.Source ?? "").replace(/\s*\(.*\)$/, "");
+  const pin = properties.Pin ? String(properties.Pin).toLowerCase() : "";
+  return [source, pin].filter(Boolean).join(", ");
+}
+
 // Resolve a place name to { name, lat, lon }. Many places share a name ("Apple Park" is a suburb in South
 // Africa and parks in five US states), so when the caller knows roughly where the place is (`hint`, e.g.
-// coordinates the assistant's model knows for a landmark) the match nearest the hint wins, and the hint
+// coordinates a connected app knows for a landmark) the match nearest the hint wins, and the hint
 // itself is used when no match lies within `within` km or the geocoders are down. Without a hint the
 // geocoders' best match is taken.
 export async function resolvePlace(api, name, hint = null, { within = 40 } = {}) {
   const text = String(name ?? "").trim();
   const coordinate = /^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/.exec(text);
   if (coordinate && Math.abs(+coordinate[1]) <= 90 && Math.abs(+coordinate[2]) <= 180) return { name: text, lat: +coordinate[1], lon: +coordinate[2] };
-  const near = usable(hint) ? { lat: Number(hint.lat), lon: Number(hint.lon) } : null;
+  const address = addressQuery(text);
+  const near = !address && usable(hint) ? { lat: Number(hint.lat), lon: Number(hint.lon) } : null;
   if (text.length < 2) {
     if (near) return { name: text || "There", ...near };
     throw new Error("Which place?");
   }
   let features = [];
   try {
-    const data = await getJSON(placeSearchUrl(api, text, near));
+    // An address is never moved to the hint, but the geocoders still look near it first.
+    const data = await getJSON(placeSearchUrl(api, text, near ?? (address && usable(hint) ? hint : null)));
     features = (Array.isArray(data) ? data : data?.features ?? []).filter((f) => f?.geometry?.type === "Point");
   } catch (error) {
     if (near && error.status !== 422) return { name: text, ...near, approximate: true };
     throw new Error(error.status === 404 ? `I could not find a place called “${text}”.` : error.message);
   }
-  const found = features.map((f) => ({ name: f.properties?.title ?? text, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], kind: f.properties?.Kind, subtitle: f.properties?.subtitle }));
+  if (address && (features.length !== 1 || !features[0].properties?.["Locality verified"])) {
+    throw new Error("I could not confirm one building. Add the city and postal code, or choose a search result.");
+  }
+  if (!near && features[0]?.properties?.missing_number) {
+    throw new Error(`House number ${features[0].properties.missing_number} is not on the map there. Check the address, or name the street alone.`);
+  }
+  const found = features.map((f) => ({ name: f.properties?.title ?? text, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], kind: address ? "address" : f.properties?.Kind, subtitle: f.properties?.subtitle }));
   if (near) {
     const best = found[0];
     if (best && (best.kind === "coordinates" || distanceKm(best, near) <= within)) return best;

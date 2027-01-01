@@ -12,6 +12,7 @@
 
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
+import { BANDS, placeImagery } from "./layermodel.js";
 
 const GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
 const day = (offset) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
@@ -119,7 +120,7 @@ export function createTimeMachine(earth, { api, say }) {
     try { made = await Promise.resolve(provider(side)); } catch { made = null; }
     if (!made) return;
     // Dated imagery sits just above the basemap, below data overlays.
-    side.layer = viewer.imageryLayers.addImageryProvider(made, 1);
+    side.layer = placeImagery(viewer.imageryLayers, new Cesium.ImageryLayer(made), BANDS.dated);
     side.layer.splitDirection = compare ? (sideName === "before" ? Cesium.SplitDirection.LEFT : Cesium.SplitDirection.RIGHT) : Cesium.SplitDirection.NONE;
     made.errorEvent?.addEventListener((error) => { error.retry = false; });
   }
@@ -285,7 +286,7 @@ export function createTimeMachine(earth, { api, say }) {
       const item = byDay.get(key);
       const clear = item ? Math.max(0.08, 1 - (item.cloud ?? 100) / 100) : 0;
       const colour = !item ? "transparent" : (item.cloud ?? 100) <= 10 ? "var(--accent, #7ae5ff)" : (item.cloud ?? 100) <= 40 ? "#9fb3c2" : "#56626d";
-      const bar = el("button", {
+      const bar = el("button", { "data-control": "imagery.day", 
         type: "button", class: "day-bar", disabled: !item,
         title: item ? `${key}: ${item.sensor}, ${item.cloud ?? "?"}% cloud, ${item.resolution_m} m` : `${key}: no pass`,
         "aria-label": item ? `${key}, ${item.cloud ?? "unknown"} percent cloud` : `${key}, no pass`,
@@ -316,9 +317,9 @@ export function createTimeMachine(earth, { api, say }) {
     return el("div", { class: "drawer-note start-here" },
       el("strong", {}, "Start here: "),
       `${best.sensor}, ${when(best)}${best.cloud != null ? `, ${best.cloud}% cloud` : ""}, ${best.resolution_m} m. `,
-      el("button", { type: "button", class: "chip", onclick: () => showRecent(best.id, "after") }, "Show"),
+      el("button", { "data-control": "imagery.show-best", type: "button", class: "chip", onclick: () => showRecent(best.id, "after") }, "Show"),
       " ",
-      before ? el("button", { type: "button", class: "chip", title: `${before.sensor}, ${when(before)}${before.cloud != null ? `, ${before.cloud}% cloud` : ""}`, onclick: () => compareRecent() },
+      before ? el("button", { "data-control": "imagery.compare-best", type: "button", class: "chip", title: `${before.sensor}, ${when(before)}${before.cloud != null ? `, ${before.cloud}% cloud` : ""}`, onclick: () => compareRecent() },
         `Compare with ${when(before)}`) : null);
   }
 
@@ -337,32 +338,32 @@ export function createTimeMachine(earth, { api, say }) {
     const kind = SOURCES[side.source].kind;
     const onchange = (event) => { side.value = event.target.value; apply(); };
     if (kind === "release") {
-      return el("select", { onchange, "aria-label": `${sideName} date` },
+      return el("select", { "data-control": "imagery.date", onchange, "aria-label": `${sideName} date` },
         ...releases.map((item) => el("option", { value: item.id, selected: String(item.id) === String(side.value ?? releases[0]?.id) }, item.date)));
     }
     if (kind === "year") {
-      return el("select", { onchange, "aria-label": `${sideName} year` },
+      return el("select", { "data-control": "imagery.date", onchange, "aria-label": `${sideName} year` },
         ...YEARS.map((year) => el("option", { value: year, selected: String(year) === String(side.value ?? YEARS[0]) }, String(year))));
     }
     if (kind === "mosaic") {
-      return el("select", { onchange, "aria-label": `${sideName} month` },
+      return el("select", { "data-control": "imagery.date", onchange, "aria-label": `${sideName} month` },
         ...mosaics.map((item) => el("option", { value: item.name, selected: item.name === (side.value ?? mosaics[0]?.name) }, item.date.slice(0, 7))));
     }
     if (kind === "date") {
       const fallback = side.source === "hls" ? day(5) : day(1);
-      const input = el("input", { type: "date", value: side.value ?? fallback, max: day(0), min: side.source === "hls" ? "2015-11-28" : side.source === "sh-radar" ? "2014-10-03" : side.source.startsWith("sh-") ? "2015-07-01" : "2012-01-19", onchange, "aria-label": `${sideName} day` });
+      const input = el("input", { "data-control": "imagery.date", type: "date", value: side.value ?? fallback, max: day(0), min: side.source === "hls" ? "2015-11-28" : side.source === "sh-radar" ? "2014-10-03" : side.source.startsWith("sh-") ? "2015-07-01" : "2012-01-19", onchange, "aria-label": `${sideName} day` });
       const step = (delta) => () => {
         const next = new Date(`${input.value}T00:00:00Z`);
         next.setUTCDate(next.getUTCDate() + delta);
         side.value = next.toISOString().slice(0, 10);
         apply();
       };
-      return el("span", { class: "tm-date" }, el("button", { type: "button", class: "chip", onclick: step(-1), "aria-label": "Previous day" }, "‹"), input,
-        el("button", { type: "button", class: "chip", onclick: step(1), "aria-label": "Next day" }, "›"));
+      return el("span", { class: "tm-date" }, el("button", { "data-control": "imagery.day-step", type: "button", class: "chip", onclick: step(-1), "aria-label": "Previous day" }, "‹"), input,
+        el("button", { "data-control": "imagery.day-step", type: "button", class: "chip", onclick: step(1), "aria-label": "Next day" }, "›"));
     }
     if (kind === "recent") {
-      if (!recent.results.length) return el("button", { type: "button", class: "button", onclick: findScenes }, "Search this view");
-      return el("select", { onchange, "aria-label": `${sideName} image` },
+      if (!recent.results.length) return el("button", { "data-control": "imagery.search", type: "button", class: "button", onclick: findScenes }, "Search this view");
+      return el("select", { "data-control": "imagery.scene", onchange, "aria-label": `${sideName} image` },
         ...recent.results.map((item) => el("option", { value: item.id, selected: item.id === (side.value ?? recent.best) },
           `${item.day} · ${item.sensor} · ${item.resolution_m} m${item.cloud != null ? ` · ${item.cloud}% cloud` : ""}`)));
     }
@@ -373,7 +374,7 @@ export function createTimeMachine(earth, { api, say }) {
     const side = sides[sideName];
     return el("fieldset", { class: "tm-side" },
       el("legend", {}, title),
-      el("select", {
+      el("select", { "data-control": "imagery.source", 
         "aria-label": `${title} source`,
         onchange: (event) => { side.source = event.target.value; side.value = null; if (side.source === "recent" && !recent.results.length) findScenes(); else apply(); },
       }, ...Object.entries(SOURCES).map(([id, source]) => el("option", { value: id, selected: id === side.source }, source.name))),
@@ -397,29 +398,29 @@ export function createTimeMachine(earth, { api, say }) {
     const visible = recent.results.filter((item) => (recent.detail === "all" || String(item.resolution_m) === recent.detail)
       && (recent.cloud >= 100 || (item.cloud != null && item.cloud <= recent.cloud) || (item.cloud == null && item.product === "viirs" && recent.cloud >= 100)));
     if (recent.sort === "clearest") visible.sort((a, b) => (a.cloud ?? 101) - (b.cloud ?? 101) || a.resolution_m - b.resolution_m || b.day.localeCompare(a.day));
-    const chips = (options, value, set) => el("div", { class: "segmented recent-chips" }, ...options.map(([v, label]) =>
-      el("button", { type: "button", class: String(v) === String(value) ? "is-on" : "", onclick: () => { set(v); render(); } }, label)));
+    const chips = (id, options, value, set) => el("div", { class: "segmented recent-chips" }, ...options.map(([v, label]) =>
+      el("button", { "data-control": id, type: "button", class: String(v) === String(value) ? "is-on" : "", onclick: () => { set(v); render(); } }, label)));
     const card = (item) => {
       const a = shownId("before") === item.id, b = shownId("after") === item.id;
       return el("li", { class: `recent-card${b ? " is-shown" : ""}${a ? " is-before" : ""}${item.id === recent.best ? " is-best" : ""}` },
-        el("button", { type: "button", class: "recent-pick", onclick: () => showRecent(item.id, "after"), title: "Show on the globe" },
+        el("button", { "data-control": "imagery.show-scene", type: "button", class: "recent-pick", onclick: () => showRecent(item.id, "after"), title: "Show on the globe" },
           el("img", { src: thumbOf(item), alt: "", loading: "lazy", onerror: (event) => { event.target.style.visibility = "hidden"; } }),
           el("span", { class: "recent-day" }, new Date(`${item.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" })),
           el("span", { class: "recent-meta" }, `${item.sensor} · ${item.resolution_m} m`),
           el("span", { class: "recent-meta" }, [item.cloud != null ? `${item.cloud}% cloud` : "daily mosaic", item.coverage < 100 ? `${item.coverage}% of view` : null].filter(Boolean).join(" · ")),
           item.id === recent.best ? el("span", { class: "recent-badge" }, "Start here") : item.id === recent.before ? el("span", { class: "recent-badge" }, "Before") : null),
-        el("button", { type: "button", class: "recent-ab", title: "Compare: put this on the left of the swipe", onclick: () => showRecent(item.id, "before") }, a ? "A ✓" : "A"));
+        el("button", { "data-control": "imagery.compare-scene", type: "button", class: "recent-ab", title: "Compare: put this on the left of the swipe", onclick: () => showRecent(item.id, "before") }, a ? "A ✓" : "A"));
     };
     return el("section", { class: "recent" },
       el("div", { class: "recent-head" },
         el("h3", {}, "Recent imagery"),
-        el("button", { type: "button", class: "button is-primary", onclick: () => findScenes(), disabled: recent.busy }, recent.busy ? "Searching…" : recent.results.length ? "Search this view again" : "Search this view")),
+        el("button", { "data-control": "imagery.search", type: "button", class: "button is-primary", onclick: () => findScenes(), disabled: recent.busy }, recent.busy ? "Searching…" : recent.results.length ? "Search this view again" : "Search this view")),
       el("p", { class: "drawer-fine" }, "Every satellite pass over the view in the last 30 days. Click one to drape it; A puts it on the left of a before/after swipe."),
       ...(recent.results.length ? dayStrip() : []),
       recent.results.length ? startHere() : null,
-      recent.results.length ? chips([["newest", "Newest"], ["clearest", "Clearest"]], recent.sort, (v) => { recent.sort = v; }) : null,
-      recent.results.length ? chips(CLOUDS, recent.cloud, (v) => { recent.cloud = v; }) : null,
-      recent.results.length ? chips(DETAILS, recent.detail, (v) => { recent.detail = v; }) : null,
+      recent.results.length ? chips("imagery.sort", [["newest", "Newest"], ["clearest", "Clearest"]], recent.sort, (v) => { recent.sort = v; }) : null,
+      recent.results.length ? chips("imagery.cloud", CLOUDS, recent.cloud, (v) => { recent.cloud = v; }) : null,
+      recent.results.length ? chips("imagery.detail", DETAILS, recent.detail, (v) => { recent.detail = v; }) : null,
       recent.error ? el("p", { class: "drawer-note" }, recent.error) : null,
       ...recent.notes.map((note) => el("p", { class: "drawer-fine" }, note)),
       recent.results.length ? el("ul", { class: "recent-list" }, ...visible.map(card)) : null,
@@ -431,15 +432,15 @@ export function createTimeMachine(earth, { api, say }) {
       recentSection(),
       el("p", { class: "drawer-note" }, "Dated satellite imagery over the terrain. Compare two dates with the swipe divider."),
       el("label", { class: "switch" },
-        el("input", { type: "checkbox", checked: active, onchange: async (event) => { active = event.target.checked; if (active) await loadReleases(); apply(); } }),
+        el("input", { "data-control": "imagery.on", type: "checkbox", checked: active, onchange: async (event) => { active = event.target.checked; if (active) await loadReleases(); apply(); } }),
         el("span", {}, "Show dated imagery")),
       el("label", { class: "switch" },
-        el("input", { type: "checkbox", checked: compare, onchange: async (event) => { compare = event.target.checked; if (compare) { active = true; await loadReleases(); } apply(); } }),
+        el("input", { "data-control": "imagery.compare", type: "checkbox", checked: compare, onchange: async (event) => { compare = event.target.checked; if (compare) { active = true; await loadReleases(); } apply(); } }),
         el("span", {}, "Before / after swipe")),
       compare ? sideRow("before", "Before (left)") : null,
       sideRow("after", compare ? "After (right)" : "Imagery"),
       el("div", { class: "actions" },
-        el("button", { type: "button", class: "button", onclick: () => { active = false; compare = false; apply(); } }, "Clear")),
+        el("button", { "data-control": "imagery.clear", type: "button", class: "button", onclick: () => { active = false; compare = false; apply(); } }, "Clear")),
       el("p", { class: "drawer-fine" },
         "Wayback: Esri, Maxar, Earthstar Geographics. Sentinel-2 mosaics: EOX (2018+ non-commercial). HLS and VIIRS: NASA GIBS. Recent Sentinel-2: Copernicus (ESA) via Element 84 Earth Search and AWS Open Data."),
     ].filter(Boolean));
@@ -455,6 +456,14 @@ export function createTimeMachine(earth, { api, say }) {
     compareRecent,
     get recent() { return recent; },
     viewBox,
+    /** Take the dated imagery off the globe. Gives the way back, or null when there was none. */
+    clear() {
+      if (!active) return null;
+      const was = compare;
+      active = false; compare = false;
+      void apply();
+      return () => { active = true; compare = was; void apply(); };
+    },
     async compareYears(before, after) {
       await loadReleases();
       const pick = (year) => (releases.find((item) => item.date.startsWith(String(year))) ?? releases.at(-1))?.id;

@@ -1,10 +1,33 @@
-// Where the globe opens when the address names no view: the whole Earth, turned to face the visitor.
+// Where the globe opens when the address names no view: Earth turned to face the visitor.
 // It opens at once on a guess from the browser's time zone (no prompt, nothing sent anywhere), then asks the
 // browser for its location and, if the answer comes before the visitor has moved the camera, turns the globe
 // there. The answer is kept in this browser only, so later visits open on it straight away.
 
-/** Camera height for the opening view: the whole disc with a margin of space around it. */
-export const START_HEIGHT = 3.0e7;
+// The pill rows' fixed places (sidebar.css): the top row ends 54 px down and the foot row starts 51 px up. The whole
+// globe sits between them with 10 px clear of each, so this is the band it may fill.
+export const PILL_BANDS = { top: 64, bottom: 61, side: 20 };
+
+/**
+ * Camera height at which the whole globe just fills the room between the pill rows, for this window's size. The
+ * globe's edge is the tangent from the eye: at distance d its half-angle is asin(R / d), and that angle spans the
+ * wanted number of pixels through the vertical field of view.
+ * @param {{ fovy: number }} frustum
+ * @param {number} radius metres
+ * @param {{ width: number, height: number }} view the canvas in CSS pixels
+ */
+export function openingHeight({ fovy }, radius, { width, height }, bands = PILL_BANDS) {
+  const across = Math.max(120, Math.min(height - bands.top - bands.bottom, width - 2 * bands.side));
+  const tangent = Math.tan(fovy / 2) * (across / height);
+  return radius * (Math.hypot(1, 1 / tangent) - 1);
+}
+
+/** The same height for a live viewer, from its canvas. */
+export function wholeGlobeHeight(Cesium, viewer) {
+  const canvas = viewer.scene.canvas;
+  return openingHeight(viewer.camera.frustum, Cesium.Ellipsoid.WGS84.maximumRadius,
+    { width: canvas.clientWidth || innerWidth, height: canvas.clientHeight || innerHeight });
+}
+
 const SAVED_KEY = "panopta.start-place";
 const SAVED_FOR_MS = 30 * 24 * 3600 * 1000;
 // Past these latitudes the opening view would show mostly ice and the globe's edge.
@@ -43,8 +66,9 @@ function readSaved(storage) {
  * @param {{ Cesium: any, viewer: any, home: {longitude:number, latitude:number}, geolocation?: Geolocation, storage?: Storage }} deps
  */
 export function openFacingVisitor({ Cesium, viewer, home, geolocation = globalThis.navigator?.geolocation, storage = globalThis.localStorage }) {
+  const height = wholeGlobeHeight(Cesium, viewer);
   const start = guessStart({ offsetMinutes: new Date().getTimezoneOffset(), saved: readSaved(storage), home });
-  viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(start.lon, start.lat, START_HEIGHT) });
+  viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(start.lon, start.lat, height) });
   if (!geolocation?.getCurrentPosition) return start;
   const opened = Cesium.Cartesian3.clone(viewer.camera.positionWC);
   geolocation.getCurrentPosition((fix) => {
@@ -52,7 +76,7 @@ export function openFacingVisitor({ Cesium, viewer, home, geolocation = globalTh
     try { storage?.setItem(SAVED_KEY, JSON.stringify({ lon: place.lon, lat: place.lat, at: Date.now() })); } catch { /* private mode */ }
     // Once the visitor has moved the globe, the view is theirs: never pull it back.
     if (Cesium.Cartesian3.distance(opened, viewer.camera.positionWC) > 1) return;
-    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(place.lon, place.lat, START_HEIGHT), duration: 1.6 });
+    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(place.lon, place.lat, height), duration: 1.6 });
   }, () => { /* refused or unavailable: the time-zone guess stands */ },
   { enableHighAccuracy: false, timeout: 10000, maximumAge: 3600 * 1000 });
   return start;

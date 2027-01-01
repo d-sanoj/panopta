@@ -1,161 +1,443 @@
-# Panopta
+<p align="center">
+  <img src="app/views/static/earth/panopta-loading.svg" alt="Panopta logo" width="140">
+</p>
 
-A live 3D globe served by FastAPI and drawn with CesiumJS: aircraft, ships, satellites, weather, hazards, cameras, news and live media from public feeds, on real terrain and satellite imagery, with an assistant that drives it by voice or text. Everything works without a key; optional keys add more (see the **API keys** panel).
+<h1 align="center">Panopta</h1>
 
-## Run locally
+<p align="center"><b>The whole world, live, on one globe. Ask your AI app a question and watch the answer appear on it.</b></p>
 
-Install [uv](https://docs.astral.sh/uv/), then from this directory:
+<p align="center">
+  <img src="https://img.shields.io/badge/layers-387-F2C14D?style=flat-square&labelColor=111111" alt="387 layers">
+  <img src="https://img.shields.io/badge/API%20keys%20needed-none-F2C14D?style=flat-square&labelColor=111111" alt="No API keys needed">
+  <img src="https://img.shields.io/badge/MCP-62%20tools-F2C14D?style=flat-square&labelColor=111111&logo=modelcontextprotocol&logoColor=white" alt="62 MCP tools">
+  <img src="https://img.shields.io/badge/Python-3.13-F2C14D?style=flat-square&labelColor=111111&logo=python&logoColor=white" alt="Python 3.13">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-F2C14D?style=flat-square&labelColor=111111" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/FastAPI-111111?style=flat-square&logo=fastapi&logoColor=F2C14D" alt="FastAPI">
+  <img src="https://img.shields.io/badge/CesiumJS-111111?style=flat-square&logo=cesium&logoColor=F2C14D" alt="CesiumJS">
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#ask-the-globe-through-mcp">MCP</a> ·
+  <a href="#explore-it-yourself">The globe</a> ·
+  <a href="FEATURES.md">Features</a> ·
+  <a href="DATA_SOURCES.md">Data sources</a> ·
+  <a href="API_KEYS.md">API keys</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/globe.webp" alt="The Panopta globe turning, with live aircraft and satellites around it" width="100%">
+</p>
+
+Panopta is a 3D globe of what is happening on Earth right now: aircraft, ships, satellites, weather, earthquakes, fires, cameras, news,
+power, transport and more, on real terrain and satellite imagery. It runs on your own computer and reads open, public sources.
+
+Turn layers on by hand, or connect an AI app through [MCP](https://modelcontextprotocol.io) and just ask.
+
+| At a glance | |
+|---|---|
+| **387 layers** | From [public sources](DATA_SOURCES.md) in 13 groups, each with its provider and terms |
+| **No key, no account** | Everything here works without one; [optional keys](API_KEYS.md) add a few extras |
+| **Any MCP client** | 62 tools to search, compare, draw and work every switch of the map |
+| **Runs at home** | No tracking, no built-in AI, nothing sent to an AI service by Panopta |
+
+---
+
+## Ask the globe through MCP
+
+Panopta has no AI of its own. Your AI app does the thinking, Panopta gives it the live data and the globe. **There are no ready-made markers:
+for every question the app writes its own drawing**, so the answer looks like the question. Every recording below was
+made over MCP with real data, live or historical.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Show me flights from India to Japan”</b></p>
+      <img src="assets/readme/mcp-flights.webp" alt="Arcs from Indian airports to Japan over a dark globe, with aircraft on them" width="100%">
+      <p align="center"><sub>337 ways to fly, direct or with one stop, and the 26 aircraft on them right now</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>“How hard did the ground shake in Turkey in February 2023?”</b></p>
+      <img src="assets/readme/mcp-shaking.webp" alt="A glowing orange mountain of shaking intensity over southern Turkey" width="100%">
+      <p align="center"><sub>The shaking itself as a landscape: the higher, the stronger</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Show me hurricane Milton”</b></p>
+      <img src="assets/readme/mcp-hurricane.webp" alt="A spiral storm moving along its track from the Gulf of Mexico across Florida" width="100%">
+      <p align="center"><sub>Its path, its strength at every point, and the storm turning as it moves</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>“How busy is the sky right now?”</b></p>
+      <img src="assets/readme/mcp-sky.webp" alt="Purple and orange mountains of air traffic over North America and Europe" width="100%">
+      <p align="center"><sub>Every aircraft in the air, turned into mountains of traffic</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Show me the February 2023 earthquake in Turkey”</b></p>
+      <img src="assets/readme/mcp-earthquake.webp" alt="Two rings spread from the epicentre while labels give the arrival time in each town" width="100%">
+      <p align="center"><sub>Both shock waves spreading out, the clock running, and when each town felt it</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Show me nuclear power by country in Europe”</b></p>
+      <img src="assets/readme/mcp-nuclear.webp" alt="European countries raised as blocks, France far above the rest" width="100%">
+      <p align="center"><sub>Countries raised by how much they can produce</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Show me the cables that carry the internet across the Atlantic”</b></p>
+      <img src="assets/readme/mcp-cables.webp" alt="Glowing cables with moving lights between America, Europe and Africa" width="100%">
+      <p align="center"><sub>Light running along every cable, from landing point to landing point</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Show me every satellite around the Earth”</b></p>
+      <img src="assets/readme/mcp-satellites.webp" alt="The Earth inside a shell of blue dots with a ring of pink satellites far outside" width="100%">
+      <p align="center"><sub>About 20,000 objects at their true height: low orbit, navigation, geostationary</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Where is the world burning now?”</b></p>
+      <img src="assets/readme/mcp-fires.webp" alt="Orange six-sided columns across Africa, higher where there are more fires" width="100%">
+      <p align="center"><sub>A day of satellite fire detections, stacked where they are densest</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Which planes are around Tokyo, and where did they come from?”</b></p>
+      <img src="assets/readme/mcp-tokyo.webp" alt="Golden flight trails converging on Tokyo over a satellite image of Japan" width="100%">
+      <p align="center"><sub>The path each one has flown, fading behind it</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Show me the wind and temperature over Europe”</b></p>
+      <img src="assets/readme/mcp-weather.webp" alt="A coloured weather field over Europe with pressure lines and moving wind" width="100%">
+      <p align="center"><sub>Temperature as colour, pressure as lines, wind as moving streaks</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>“Show this week's earthquakes in the order they happened”</b></p>
+      <img src="assets/readme/mcp-timeline.webp" alt="Glowing rings spread from each earthquake on a turning globe while the days count up" width="100%">
+      <p align="center"><sub>Seven days in ten seconds: bigger when stronger, purple when deep</sub></p>
+    </td>
+  </tr>
+</table>
+
+Everything drawn can be clicked for its details. **Clean map** (the × in the map controls) takes it all away again.
+
+### Connect in three steps
+
+<table>
+  <tr>
+    <td width="42%" valign="top">
+      <br>
+      <b>1.</b> Press the yellow <b>MCP</b> button on the map.<br><br>
+      <b>2.</b> Press <b>Copy prompt</b> and paste it into your AI app on the same computer, such as Claude Code. Nothing else has to be set up.<br><br>
+      <b>3.</b> The chat opens beside the map. Type there: your AI app does the work and answers in it, until you press <b>Disconnect</b>.<br><br>
+      <sub>The code in the prompt works once, within five minutes.</sub>
+    </td>
+    <td width="58%"><img src="assets/readme/mcp-connect.webp" alt="Pressing the MCP button: the menu drips open like a drop of glass and the app connects" width="100%"></td>
+  </tr>
+</table>
+
+To give an app Panopta's tools for good, add them once:
+
+| App | How |
+|---|---|
+| **Claude Code** | `claude mcp add --scope user --transport http panopta http://127.0.0.1:4173/mcp` |
+| **Claude app** | With Panopta running, open `http://127.0.0.1:4173/api/v1/connect/panopta.mcpb` and press Install |
+| **Any other client** | The address `http://127.0.0.1:4173/mcp` |
+| **A client that starts its own server** | `uv run --directory /path/to/panopta python -m app.mcp_server` |
+
+### From your words to the picture
+
+A connected app does not guess. It goes through steps, and Panopta checks each one before the next opens.
+
+```mermaid
+flowchart LR
+  Q(["Your question"]) --> A["Understand<br/>what, where, when"]
+  A --> P["Plan<br/>one specialist per<br/>kind of data"]
+  P --> D["Query<br/>live layers"]
+  D --> S["Design<br/>and draw"]
+  S --> R["Look at the picture<br/>and improve it"]
+  R --> E(["Answer with<br/>its sources"])
+  S -. "not right yet" .-> S
+```
+
+- **It understands loose questions.** “Flights from India to Japan” also means the ones with a stop, and the aircraft on them now.
+- **It works as a team.** The app starts one helper for each kind of data, side by side, on a fast, mid-sized model of its choice.
+- **It writes code, safely.** Queries and drawings run in closed sandboxes that reach no network, file or key.
+- **It can be anything.** 36 building blocks (heat, contours, waves, shells, storms, routes, columns, clouds, timelines, 3D models …) or pure code.
+- **It is honest.** A source that is down is never counted as zero, an estimate is called one, and every number needs a source.
+- **The map stays yours.** The app sees no keys and no files, and your view moves only when you ask for it.
+
+<details>
+<summary><b>More to ask</b></summary>
+<br>
+
+| To | Say |
+|---|---|
+| **Compare** | “Compare the air in Delhi and Beijing” · “Which country has the most active fires?” |
+| **Relate** | “Which nuclear plants are within 200 km of this week's earthquakes?” |
+| **Explain** | “What is happening around Taiwan?” · “Brief me on Iceland” |
+| **Follow** | “Follow the space station” · “When does it pass over me next?” |
+| **Control** | “Switch to night vision” · “Loop the radar” · “Turn on submarine cables” |
+| **Change it** | “Make it blue” · “Only the ones above 10,000 metres” |
+
+</details>
+
+The full guide: [Connecting through MCP](docs/CONNECT-THROUGH-MCP.md).
+
+---
+
+## Explore it yourself
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Fly along with any aircraft</b></p>
+      <img src="assets/readme/flight-view.webp" alt="An airliner over the Alps, the camera swinging from behind it to its side" width="100%">
+      <p align="center"><sub>Chase, cockpit or free camera, with its route, height and speed</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Ride the space station</b></p>
+      <img src="assets/readme/iss-ride.webp" alt="The International Space Station close up, its solar wings turning past above the blue edge of the Earth" width="100%">
+      <p align="center"><sub>As a detailed model at its real place in orbit, like any of 20,000 satellites</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>3D buildings everywhere</b></p>
+      <img src="assets/readme/hong-kong.webp" alt="The camera gliding along Hong Kong's towers between harbour and hills" width="100%">
+      <p align="center"><sub>Real heights and roofs on real terrain, here Hong Kong</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Traffic on every road</b></p>
+      <img src="assets/readme/traffic.webp" alt="Cars on the wide roads around Dubai's Museum of the Future" width="100%">
+      <p align="center"><sub>A simulation that keeps lanes, queues and turns, by local time of day</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Terrain you can fly through</b></p>
+      <img src="assets/readme/everest.webp" alt="The camera flying past the snow-covered summit of Everest" width="100%">
+      <p align="center"><sub>Down to one metre in the United States and New Zealand</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>The wind of the whole planet</b></p>
+      <img src="assets/readme/wind.webp" alt="Wind streaks curling into storms over the southern Indian Ocean" width="100%">
+      <p align="center"><sub>Live forecast wind, by speed, temperature or pressure</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Clusters that open as you come closer</b></p>
+      <img src="assets/readme/clusters.webp" alt="Numbered bubbles over Europe splitting into smaller ones" width="100%">
+      <p align="center"><sub>21,000 power plants, coloured by fuel</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Find and switch on any layer</b></p>
+      <img src="assets/readme/layers.webp" alt="Searching for earthquakes in the layer panel and switching them on" width="100%">
+      <p align="center"><sub>Search every layer by name or topic</sub></p>
+    </td>
+  </tr>
+</table>
+
+### And a few postcards
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Las Vegas</b></p>
+      <img src="assets/readme/sphere.webp" alt="Circling the Las Vegas Sphere while the Earth turns on its screen" width="100%">
+      <p align="center"><sub>The Sphere, playing the Earth</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Grand Canyon</b></p>
+      <img src="assets/readme/grand-canyon.webp" alt="The camera gliding over the cliffs of the Grand Canyon" width="100%">
+      <p align="center"><sub>Terrain and satellite imagery</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Europe at night</b></p>
+      <img src="assets/readme/night-lights.webp" alt="City lights of Europe at night" width="100%">
+      <p align="center"><sub>Lights seen from orbit</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Ring of Fire</b></p>
+      <img src="assets/readme/earthquakes.webp" alt="Earthquake clusters along the plate boundaries of the western Pacific" width="100%">
+      <p align="center"><sub>A week of earthquakes and the plate edges</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Southern California</b></p>
+      <img src="assets/readme/airspace.webp" alt="Blue and purple airspace volumes over Los Angeles and San Diego" width="100%">
+      <p align="center"><sub>Controlled airspace in 3D</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Rain and lightning</b></p>
+      <img src="assets/readme/radar.webp" alt="Rain radar and lightning over the east of the United States" width="100%">
+      <p align="center"><sub>Live radar over North America</sub></p>
+    </td>
+  </tr>
+</table>
+
+## What is inside
+
+| Topic | What you find |
+|---|---|
+| **Air and space** | Every tracked aircraft with its route and trail, 20,000 satellites with orbits and passes, the ISS with live telemetry, launches, airspace and meteors |
+| **Sea and land** | Ships, trains, ferries, 358 live transit feeds, bike and scooter sharing, railways, runways, bus routes, traffic simulation |
+| **Hazards** | Earthquakes, volcanoes, fires, floods, tsunamis, storms with their forecast cones, landslides, official warnings |
+| **Weather** | Radar, lightning, clouds, animated global wind, air quality, aurora, a timeline of the last hours |
+| **Cameras** | Road, wildfire, volcano and river cameras, many with live video, projected onto the globe |
+| **3D world** | Buildings everywhere, landmark models, national and photographed city models, 3D vehicles and spacecraft |
+| **Imagery** | New satellite pictures of any place, a time machine back to 2014, before and after with a swipe |
+| **Infrastructure** | Power plants, wind turbines, dams, data centres, pipelines, submarine cables, internet outages |
+| **Media** | 22,000 radio stations with a tuner, news on the map, NASA and ESA broadcasts |
+| **Tools** | Directions, address search worldwide, file import (GeoJSON, KML, GPX), world clock, drone check, share links, 15 languages |
+
+The whole list: [FEATURES.md](FEATURES.md).
+
+---
+
+## Quick start
+
+You need [uv](https://docs.astral.sh/uv/) and a computer with a graphics card. Panopta is made for a desktop browser.
 
 ```sh
+git clone https://github.com/d-sanoj/panopta.git
+cd panopta
 uv sync --locked
 uv run fastapi dev --port 4173
 ```
 
-Open [the globe](http://127.0.0.1:4173) or [the interactive API docs](http://127.0.0.1:4173/docs).
+Open **http://127.0.0.1:4173**. The API and its documentation are at [/docs](http://127.0.0.1:4173/docs).
 
-## The globe
-
-The app lives in `app/views/static/earth/` and uses the backend's API for every layer.
-
-- **Terrain and imagery.** Keyless terrain from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen Terrarium), decoded in a worker pool (Cesium World Terrain with `CESIUM_ION_TOKEN`; Re:Earth as a fallback). The default base blends [EOxCloudless](https://cloudless.eox.at/) Sentinel-2 from afar with Esri World Imagery up close; Esri only, Sentinel-2, OpenStreetMap, dark and NASA Blue Marble are one click away. The view and about 100 km around it are fetched ahead while the camera rests, so panning, turning and zooming nearby draw from the cache.
-- **3D buildings everywhere.** Under **Globe & 3D**, the keyless building layer renders Overture and OpenStreetMap footprints, building parts, heights, courtyards and roofs where mapped. Façades are generated. The Taj Mahal and Statue of Liberty use bundled reconstructions with two levels of detail. Google and Cesium building options are also available with their respective keys.
-- **Aircraft.** Every aircraft worldwide; the nearest 40 become 3D airliners. **Flight view** follows one in chase, cockpit or free camera, with a trail curtain from its OpenSky track and live altitude, ground speed, vertical speed and an altitude chart.
-- **Satellites** at their SGP4 positions, with orbits and a ride-along camera.
-- **Sun, Moon and planets** at their true positions (on by default; switch under Air & space). Computed on the server with [Astronomy Engine](https://github.com/cosinekitty/astronomy) (VSOP87 and a full lunar theory, about an arcminute from JPL Horizons) and turned into Earth-fixed coordinates every frame, so they rise and set with the real sky. The Moon is a sunlit sphere showing its true phase; planets are named dots at their real distance. Click one for distance, light time, brightness and constellation, or ask "where is Mars?" (`GET /api/v1/sky?time=`).
-- **Weather in motion** (Weather panel). **Animated wind** draws streaks drifting with NOAA GFS 10 m wind worldwide (press **W**); the field loads once and the streaks keep flowing as you turn the globe. Radar, lightning and infrared layers get a **timeline** to loop or scrub the last three hours in 10-minute frames.
-- **Traffic simulation** (Transport panel). Below about 30 km, vehicles drive every road around the view: roads come from OpenStreetMap, set on the terrain in background workers; cars turn at junctions and keep to one-way streets. Their number and speed follow road class and local rush hours, colored by speed, at 1× to 60×. With `TOMTOM_API_KEY`, each road's speed comes from TomTom's live flow. Vehicle positions are always simulated.
-- **Recent imagery** (⧗, top of the panel; or ask "latest satellite image of Dubai"). Every satellite pass over the view in the last 30 days, newest first, as picture cards with date, satellite, resolution, cloud cover and how much of the view it covers: Sentinel-2 at 10 m ([Element 84 Earth Search](https://earth-search.aws.element84.com/v1), rendered into tiles by this server from each scene's true-colour COG on AWS Open Data with [rio-tiler](https://github.com/cogeotiff/rio-tiler)), NASA HLS Sentinel-2 and Landsat 8/9 at 30 m (found in NASA CMR, drawn from NASA GIBS) and VIIRS at 250 m (daily). It starts on the newest clear image at the finest detail; filter by cloud (≤50/20/10%) and resolution, click a card to drape it, or press A to swipe it against another. All keyless (`GET /api/v1/imagery/latest?bbox=w,s,e,n`).
-- **Imagery time machine** (⧗). Esri Wayback (every release since 2014), yearly Sentinel-2 mosaics, NASA HLS (30 m) and VIIRS daily imagery. A before/after swipe divider compares any two of them. Planet monthly basemaps and Sentinel Hub band combinations and radar appear when their keys are set.
-- **Directions** (➤). Driving, cycling and walking routes with turn-by-turn steps, or a flight arc for long trips, and a camera that can fly the route.
-- **Director** (✎). Draw pins, paths and areas, measure distances, record camera shots and play them as a tour, or orbit a point. Save the whole scene (camera, layers, imagery dates, drawings, tour) as a file or a link.
-- **Assistant** (✦ Ask, Ctrl+K). Type or speak "show wildfires in California", "earthquakes in Japan above 4", "flights from JFK to London", "follow UA 837 in cockpit", "loop the radar" or "simulate traffic". Gemini or OpenAI (`ASSISTANT_PROVIDER`) turns the request into globe actions. A search shows **only** what matched, with the region outlined and a scrollable results list on the right (filter box, click a row to fly there, Follow for flights); × clears it. Regions come from OpenStreetMap Nominatim (`GET /api/v1/regions?q=`); flight origins and destinations from the Virtual Radar Server route table.
-- **Optics.** Night vision, thermal, CRT and black-and-white post-processing.
-- **API keys panel** (⚿). Lists every optional key, whether it is set, its tier (free, metered or paid), what it unlocks and where to get it (`GET /api/v1/keys`; values never leave the server).
-
-**Links.** The globe opens with no layers on; `?layers=flights,gdacs` turns layers on; `?c=lat,lon,zoom,bearing,pitch` opens on a place (web-map zoom; pitch 0 looks straight down), for example [Tokyo](http://127.0.0.1:4173/?c=35.68,139.76,12,0,50); `?city=new-york` opens a preset city (`boston`, `paris`, `toronto`, `hong-kong`, `london`, `mumbai`, `singapore`, `tokyo`); `?wind=1` starts the wind. Director scene links carry everything else.
-
-Keys: `/` search · Ctrl+K ask · hold Space to talk · `W` animated wind · `Esc` close.
-
-## Structure
-
-- `app/main.py` assembles the application and mounts the static assets.
-- `app/controllers/` handles page and REST routes, request handling, and HTTP responses.
-- `app/models/` defines validated Pydantic response models.
-- `app/services/` supplies globe configuration and the data feeds independently of the HTTP layer.
-- `app/views/` renders the page and contains the template and browser assets.
-- `app/core/` contains shared paths and API configuration.
-- `app/data/` contains bundled data (country boundaries from Natural Earth 1:110m, [terms](https://www.naturalearthdata.com/about/terms-of-use/)).
-
-The globe gets its configuration from `GET /api/v1/globe`; country polygons are at `GET /api/v1/countries` and World Bank facts at `GET /api/v1/countries/facts`. The health check is `GET /healthz`. For future feeds, keep provider access in the service layer and consume its API from the browser.
-
-The renderer is [CesiumJS](https://cesium.com/platform/cesiumjs/) (Apache-2.0), vendored under `app/views/static/vendor/cesium/`.
-
-## MCP server
-
-Agents can use the globe through MCP. With the web app running:
-
-```sh
-uv run python -m app.mcp_server
-```
-
-It speaks stdio and offers 47 tools. Most take a place name or lat/lon and answer nearest first:
-
-- **Air and space:** `aircraft_in_area` (with `military` and `group_by`), `find_aircraft`, `get_aircraft_track`,
-  `get_aircraft_info`, `flight_route`, `get_flight_briefing`, `next_satellite_pass`, `satellite_passes`,
-  `satellites_overhead`, `get_recent_launches`, `get_gnss_integrity`.
-- **Sea:** `vessels_in_area`, `find_vessel`, `get_vessel_track` (trails are recorded while the app reads AIS).
-- **Hazards and weather:** `get_earthquakes`, `get_active_fires`, `get_fire_perimeters`, `get_cyclones`, `get_alerts`,
-  `get_weather`, `get_wind`, `get_air_quality`.
-- **City:** `find_cctv_cameras`, `find_alpr_cameras`, `get_bike_share`, `get_transit_vehicles`, `get_traffic_flow`,
-  `plan_route`, `places_nearby`, `search_places`, `find_radio_stations`.
-- **Infrastructure:** `find_submarine_cables`, `find_infrastructure`, `find_military_installations`.
-- **Briefs:** `situation_brief`, `military_awareness`, `get_regional_brief`, `get_news`, `get_recent_imagery`.
-- **Globe:** `list_layers`, `get_layer_features`, `add_annotation`, `add_drawing`, `remove_annotation`,
-  `clear_annotations`, `show_in_panopta` (a link to a view), `provider_status`.
-
-Pins and drawings it adds appear on every open globe. For Claude Code, register it with:
-
-```sh
-claude mcp add panopta -- uv run --directory /path/to/panopta python -m app.mcp_server
-```
-
-Set `GLOBE_URL` if the app is not on `http://127.0.0.1:4173`, and `ANNOTATIONS_TOKEN` on both sides to require a token for writing pins.
-
-## Docker
+<details>
+<summary><b>With Docker</b></summary>
+<br>
 
 ```sh
 docker compose up --build
 ```
 
-The compose file publishes the app on `127.0.0.1:4173`, reads `.env` if present, and keeps the satellite element cache in a volume.
+The app listens on `127.0.0.1:4173`, reads `.env` if there is one, and keeps its cache in a volume. MCP needs the app without Docker:
+in a container every request looks as if it came from another computer, and Panopta refuses those.
 
-## CI and releases
+</details>
 
-GitHub Actions (`.github/workflows/`) checks every push and pull request to `main`:
+<details>
+<summary><b>With keys</b></summary>
+<br>
 
-| Workflow | When | What |
-|---|---|---|
-| `ci.yml` | push, pull request | Ruff, `uv lock --check`, actionlint; Python tests with coverage; browser-module tests; a core set of end-to-end checks in headless Chromium against a keyless server; the Docker image must report healthy. |
-| `nightly-smoke.yml` | nightly, on demand | The full end-to-end suite; screenshots kept 7 days. Never blocks a pull request. |
-| `codeql.yml` | push, pull request, weekly | Code scanning for Python and JavaScript (public repositories only). |
-| `security.yml` | push, pull request, weekly | pip-audit over the locked dependencies; gitleaks over the history. |
-| `release.yml` | tag `v*`, on demand | Runs CI, then publishes `ghcr.io/<owner>/panopta` (amd64 and arm64, with provenance and an SBOM) and a GitHub release. |
+Nothing needs one. To add some, copy `.env.example` to `.env`, fill in what you have, and start with:
 
-Dependabot (`.github/dependabot.yml`) opens weekly updates for Python, Actions and the Docker base image.
-To release: `git tag v0.2.0 && git push origin v0.2.0`.
+```sh
+uv run --env-file .env fastapi dev --port 4173
+```
 
-Actions minutes are free and unlimited on public repositories (Settings → General → Danger Zone → Change
-visibility). On a private repository they count against the account's monthly allowance and CodeQL is skipped.
-`.env` is git-ignored and the workflows use no secrets beyond GitHub's own token: check `git log -p` for keys
-before making the repository public, and rotate any key that was ever committed.
+[API_KEYS.md](API_KEYS.md) says what each key adds, what it costs and how much is free.
 
-## Public data
+</details>
 
-Turn feeds on from the layer groups in the left rail, or search for a layer by name. Each layer's ⓘ lists its provider, coverage and access terms; **More sources** in each group lists the ones that need a key or are not built yet.
+<details>
+<summary><b>Links that open a view</b></summary>
+<br>
 
-- [Browse aircraft over New York](http://127.0.0.1:4173/?city=new-york&layers=flights)
-- [See Hong Kong traffic cameras](http://127.0.0.1:4173/?city=hong-kong&layers=hong-kong-cameras)
-- [See Singapore traffic cameras](http://127.0.0.1:4173/?city=singapore&layers=singapore-cameras)
-- [Watch live Delaware road cameras](http://127.0.0.1:4173/?c=38.99,-75.45,10,0,0&layers=delaware-cameras): red dots stream live video; Caltrans and Norway cameras do too
-- [Watch live Maryland road cameras](http://127.0.0.1:4173/?c=39.28,-76.62,10,0,0&layers=maryland-cameras)
-- [US weather alerts, airport delays and weather balloons](http://127.0.0.1:4173/?c=38,-95,3.5,0,0&layers=nws-alerts,airport-delays,sondes)
-- [Global disasters, volcanoes and tsunami messages](http://127.0.0.1:4173/?c=20,0,1.5,0,0&layers=gdacs,volcano-alerts,tsunami)
-- [Air quality sensors and radiation across Europe](http://127.0.0.1:4173/?c=50,12,4,0,0&layers=air-sensors,radiation)
-- [Internet outages](http://127.0.0.1:4173/?c=20,20,1.5,0,0&layers=internet-outages) and [ships off Norway](http://127.0.0.1:4173/?c=63,8,4.5,0,0&layers=norway-ships)
-- [Watch live news TV from around the world](http://127.0.0.1:4173/?c=30,20,1.6,0,0&layers=news-tv), parliament, music, sports and other channels from the **Live TV & radio** group, and the ISS card's **Watch live** button
-- [Listen to live radio](http://127.0.0.1:4173/?c=52.37,4.9,8&layers=live-radio): about 22,000 stations at their location
-- [Wildfire and volcano cameras](http://127.0.0.1:4173/?c=40,-125,3.5,0,0&layers=alertca-cameras,volcano-cameras)
-- [Shared scooters and bikes in Paris](http://127.0.0.1:4173/?city=paris&layers=scooters)
-- [Europe weather warnings and Canada alerts](http://127.0.0.1:4173/?c=52,-30,2.2,0,0&layers=europe-warnings,canada-alerts)
-- [France fuel prices](http://127.0.0.1:4173/?c=46.6,2.4,5.5,0,0&layers=france-fuel) and [GB grid carbon by region](http://127.0.0.1:4173/?c=54,-3,5,0,0&layers=uk-carbon)
-- [Live trains in Spain and Norway](http://127.0.0.1:4173/?c=50,5,3.5,0,0&layers=rail), [Washington ferries](http://127.0.0.1:4173/?c=47.8,-122.6,8,0,0&layers=wa-ferries) and [Autobahn warnings with German river levels](http://127.0.0.1:4173/?c=51,10,5.5,0,0&layers=autobahn,german-rivers)
-- [Texas highway cameras](http://127.0.0.1:4173/?c=30.27,-97.74,10,0,0&layers=texas-cameras) and [Iceland road cameras](http://127.0.0.1:4173/?c=64.9,-18.6,5.5,0,0&layers=iceland-cameras)
-- [Rain radar worldwide](http://127.0.0.1:4173/?c=30,10,2,0,0&layers=world-radar)
-- [Wikipedia and photos around the Eiffel Tower](http://127.0.0.1:4173/?c=48.8584,2.2945,14,0,0&layers=wikipedia,commons-photos)
-- [See Boston transit vehicles](http://127.0.0.1:4173/?city=boston&layers=transit)
-- [Procedural Manhattan](http://127.0.0.1:4173/?buildings=1&c=40.712,-74.009,15,35,55), [Taj Mahal](http://127.0.0.1:4173/?buildings=1&c=27.17502,78.04209,16.7,0,64), and [Statue of Liberty](http://127.0.0.1:4173/?buildings=1&c=40.68925,-74.04455,16.1,315,65)
-- [See Panoramax and KartaView in Paris](http://127.0.0.1:4173/?city=paris&layers=panoramax,kartaview)
-- [Explore textured Hong Kong with public cameras](http://127.0.0.1:4173/?mesh=hong-kong&layers=hong-kong-cameras)
-- [Open Delaware's live road cameras](http://127.0.0.1:4173/?c=39.16,-75.52,9,0,0&layers=delaware-cameras) and select a camera to project its feed onto the globe.
+| Add to the address | Opens |
+|---|---|
+| `?layers=flights,earthquakes` | With these layers on |
+| `?c=35.68,139.76,12,0,50` | At a place: latitude, longitude, zoom, direction, tilt |
+| `?city=new-york` | A city: `boston`, `paris`, `toronto`, `hong-kong`, `london`, `mumbai`, `singapore`, `tokyo`, `helsinki`, `lyon` |
+| `?wind=1` | With the wind moving |
 
-The tap/click inspector links each record to its source. A feature's observation time appears when the feed supplies it. A layer's **fetched** time reports when the app read the provider. An empty valid response, stale cached data, and a provider error have different status messages.
+**Share** copies a link with everything: camera, layers, dates, searches and what is selected.
 
-The [source inventory](DATA_SOURCES.md) includes API endpoints and coverage. All default adapters use keyless access. Optional keyed layers (Mapillary, OpenAQ, TomTom, YouTube, NPS, Windy, PurpleAir, eBird, Open Charge Map, OpenCelliD, 511 cameras) become live when their free keys are set in `.env`; see [FEATURES.md](FEATURES.md) for the full feature list. Open-Meteo-based layers use its free noncommercial endpoint. Public-source links can require a separate key, permission, or provider agreement. Each layer's ⓘ lists those conditions.
+</details>
 
-**Globe tools.** Data Library searches 96 maps and datasets, with terms and coverage for each one. Weather lets you switch between NOAA GFS and ECMWF IFS and color the globe by wind speed, pressure or temperature. Analysis Workflows finds cameras near the center and computes upcoming satellite passes. Stories captures reusable scenes with captions and chapter links. In Globe & 3D, `H` toggles camera telemetry and `D` toggles brackets on enabled map features.
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
+<br>
 
-## Configuration
+| Key | Does | Key | Does |
+|---|---|---|---|
+| <kbd>/</kbd> | Search | <kbd>W</kbd> | Wind |
+| <kbd>F</kbd> | What is on the map | <kbd>C</kbd> | Traffic cameras here |
+| <kbd>G</kbd> | Whole Earth | <kbd>L</kbd> | World clock |
+| <kbd>T</kbd> | 2D or 3D | <kbd>R</kbd> | Radio tuner |
+| <kbd>N</kbd> | North up | <kbd>S</kbd> | Sonar sweep |
+| <kbd>O</kbd> | Orbit this point | <kbd>M</kbd> | Military context |
+| <kbd>+</kbd> <kbd>−</kbd> | Zoom | <kbd>U</kbd> | May I fly a drone here? |
+| <kbd>1</kbd>–<kbd>5</kbd> | Normal, thermal, night vision, CRT, black and white | <kbd>V</kbd> | Hide every panel |
+| <kbd>I</kbd> | Import a map file | <kbd>?</kbd> | All shortcuts |
 
-Copy `.env.example` to `.env` to set optional keys, then start the server with `uv run --env-file .env fastapi dev --port 4173`.
+</details>
 
-**Local building data.** Set `OVERTURE_PMTILES_PATH` to a downloaded Overture-compatible z14 vector archive to render buildings from disk. The archive needs a `building` layer and may include `building_part`. Areas outside the archive have no procedural footprints. The landmark models are bundled. Other globe layers use their configured sources.
+---
 
-**Interactive Street View and realtime voice.** Set `GOOGLE_STREET_VIEW_EMBED_KEY` for the Cameras drawer's panorama. Use a Google Cloud browser key restricted to your application's HTTP referrers and the Maps Embed API. Set `OPENAI_REALTIME_API_KEY` to enable live voice in a loopback browser session. The server keeps the long-lived OpenAI key and supplies short-lived session credentials.
+## Privacy and safety
 
-**More live cameras.** Wisconsin, Georgia, Louisiana and Ontario publish live camera video through their 511 sites, which need a free developer key. Register on each site's developer page (for example [511wi.gov/developers/doc](https://511wi.gov/developers/doc)), put the key in `.env` as `WI511_API_KEY`, `GA511_API_KEY`, `LA511_API_KEY` or `ON511_API_KEY`, and restart. Until then each one is listed under **More sources** with the key it needs.
+- Panopta runs on your computer. There is no account, no analytics and no tracking.
+- It contacts the public sources of the layers you turn on, and no AI service. What your own AI app sends is between you and that app.
+- Keys stay in `.env`. The app shows whether one is set, never its value, and a connected app can neither read nor change them.
+- MCP listens on this computer only. An app gets the open map only with a code that you copied for it.
+- Positions, warnings and forecasts can be late, partial or wrong. **Do not use Panopta for navigation, flying or in an emergency.**
 
-**More keys, more layers.** Each of these free keys switches on a layer; until it is set, **More sources** lists the layer with the key it needs: `YOUTUBE_API_KEY` (live YouTube streams near the map center), `NPS_API_KEY` (national park webcams), `WINDY_API_KEY` (Windy webcams), `PURPLEAIR_API_KEY`, `EBIRD_API_KEY`, `OPENCHARGEMAP_API_KEY`, `OPENCELLID_API_KEY`, `EIA_API_KEY` (US grid demand works without it on a shared demo key) and `RELIEFWEB_APPNAME`. `TOMTOM_API_KEY` adds the live flow layer and gives the traffic simulation real speeds.
+## How it is built
 
-**Photorealistic 3D tiles.** Google's [Photorealistic 3D Tiles](https://developers.google.com/maps/documentation/tile/3d-tiles) need a Google Cloud key with the **Map Tiles API** enabled (billing account required; Google's monthly free usage covers light personal use, check its pricing page). Put it in `.env` as `GOOGLE_MAPS_API_KEY`; the server passes tiles through `/v1/3dtiles/…` and adds the key itself, so it never reaches the browser. Alternatively a free [Cesium ion](https://ion.cesium.com/) token as `CESIUM_ION_TOKEN` streams the same tiles through Cesium ion (asset 2275207); that token is sent to the browser, so use one scoped to that asset. Google's terms require its attribution, which the footer shows while the tiles are on.
+[FastAPI](https://fastapi.tiangolo.com/) collects, caches and serves the data. The browser draws it with [CesiumJS](https://cesium.com/platform/cesiumjs/)
+and WebGL, in plain JavaScript modules: no framework and no build step.
 
-**Fresher worldwide aircraft.** Without an account, OpenSky allows about 100 worldwide downloads a day, so positions refresh every 20 minutes and are moved forward along each track in between. With a free account they refresh every 90 seconds: sign in at opensky-network.org, open **Account**, create an **API client**, and put its id and secret in `.env` as `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET`. If the sign-in is rejected, the app falls back to anonymous access for an hour and logs a warning.
+```text
+app/
+├── controllers/          HTTP routes, all under /api/v1
+├── services/             search, places, jobs for connected apps, refresh of the stored lists
+│   └── feeds/            one module for each family of sources
+├── data/                 bundled lists: cities, airports, landmarks, outlines
+├── mcp_server.py         the MCP server, 62 tools
+└── views/static/earth/   the globe: layers, aircraft, satellites, buildings, weather …
+    └── sandbox/          the building blocks for an app's own drawings
+assets/                   pictures of these documents
+docs/                     architecture, MCP guide, controls, source health
+scripts/                  browser checks and generators
+tests/                    Python and JavaScript unit tests
+```
+
+```sh
+uv run pytest -q                                                       # Python, no network needed
+node --import ./tests/js/setup.mjs --test 'tests/js/*.test.mjs'        # browser modules
+uv run --with playwright==1.58.0 python scripts/smoke.py --only wind   # one check in a real browser
+```
+
+GitHub runs the tests, 76 browser checks, a real MCP client, the Docker image, code scanning and a library audit on every push.
+
+## Documentation
+
+| Read | To know |
+|---|---|
+| [FEATURES.md](FEATURES.md) | Everything Panopta can do |
+| [DATA_SOURCES.md](DATA_SOURCES.md) | Every layer, who provides it and on what terms |
+| [API_KEYS.md](API_KEYS.md) | Which keys exist, what they add, what is free |
+| [docs/CONNECT-THROUGH-MCP.md](docs/CONNECT-THROUGH-MCP.md) | How a connected app works the map |
+| [docs/CONTROLS.md](docs/CONTROLS.md) | Every control such an app can use, and the eight it cannot |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it is built |
+| [docs/SOURCE-HEALTH.md](docs/SOURCE-HEALTH.md) | Which sources answered at the last check |
+| [docs/TODO.md](docs/TODO.md) | What is still open |
+| [AGENTS.md](AGENTS.md) | Rules for coding agents that work on Panopta |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences of the code, models and styles it uses |
+| [3D model credits](app/views/static/models/CREDITS.md) | Who made each model |
+
+## Credits and licence
+
+Panopta stands on open data and open source: thank you to everyone behind the [sources](DATA_SOURCES.md), the
+[libraries](THIRD_PARTY_NOTICES.md) and the [3D models](app/views/static/models/CREDITS.md). In the app, the *i* at the top right
+lists them all.
+
+Panopta's own code is under the [MIT License](LICENSE). The licence covers the code only: data, imagery, 3D models and libraries keep the
+terms of their makers. Panopta is a non-commercial project, and some sources allow only non-commercial use; they are
+[listed separately](DATA_SOURCES.md#non-commercial-and-special-terms).

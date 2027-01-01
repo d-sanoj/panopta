@@ -1,48 +1,32 @@
-# Wikidata cities pack
+# Cities and towns
 
-World cities and towns for naming a spot (the nearest city), the places
-around it and finding a place by name, read by `src/data/wikidataCities.js`. The app reads this file; it
-does not call Wikidata or any place service for these.
+`cities.json` holds every living settlement with 15,000 people or more that Wikidata knows: cities, towns, and
+municipalities that are a place. `app/services/places.py` reads it to name a spot, to list the places around it and to
+find a place by its name; the app never calls Wikidata for these.
 
-| File | Contents |
-|------|----------|
-| `cities.json` | Human settlements with coordinates and a population at or above the cut-off (see `meta.minPopulation`), largest first |
+Each row is `[name, lat, lon, population, country, wikidata]`, largest first: the English label (else Wikidata's label
+for any language), three decimals, the ISO 3166-1 alpha-2 code and the Wikidata id. Where Wikidata states two countries
+or none, the country the point is drawn in is taken; land held against the count of the United Nations (Crimea, Western
+Sahara) goes by that count. `meta` names the source, the licence, the build time and the count.
 
-Each row is `[name, lat, lon, population, country, wikidata]`: the English
-label, coordinates to three decimals, the largest stated population, the
-ISO 3166-1 alpha-2 country code (empty when Wikidata gives none) and the
-Wikidata id.
+**Population:** the latest count, not the largest. A count that jumps fourfold or loses nine in ten within ten years is
+checked against the others and passed over when they disagree. Forecasts, withdrawn counts and places last counted
+before 1950 do not count.
 
-**Source:** Wikidata, read once from the Wikidata Query Service by
-`scripts/build-wikidata-cities.mjs`. The build time and row count are in the
-file's `meta` header.
+**Left out:** metropolitan areas and other groupings, unless the entry is also a city under a city's own name (Lagos);
+parts of a city (wards, neighbourhoods), but for the few known worldwide by their own name (Hollywood); counties and
+rural units, whose towns have rows of their own; former places; places without an English or general label; and
+millions of people in a place hardly anyone has written about, which is a mistyped figure. The classes are listed with
+their reasons in `app/services/refresh/places.py`.
 
-**License:** CC0 1.0 (https://www.wikidata.org/wiki/Wikidata:Licensing). No
-attribution is legally required.
+**One row a place:** a municipality gives way to its town, and of two entries with one name close together the better
+known stays. A dissolved city stays while no living place of its size lies within 10 km: many of Vietnam's cities ended
+as units in 2025 and still stand.
 
-**What is left out:** metropolitan areas, urban agglomerations, conurbations
-and similar groupings of settlements, so a view is named after the city
-rather than the area around it (an item of a narrower grouping kind that is
-also a city stays: Istanbul is a metropolitan municipality and a megacity);
-places that no longer stand (former entities, ghost towns, abandoned
-villages, archaeological sites) unless they are also a living settlement;
-and places Wikidata states as dissolved or abolished (P576) where another
-place within 15 km still names the spot. A dissolved unit with nothing
-else near it stays: many of Vietnam's provincial cities ended as units in
-2025 and still stand under their names. Also left out: places below the population cut-off and
-places without an English label.
+- Source: Wikidata, https://www.wikidata.org, read through QLever. Licence: CC0 1.0.
+- Refresh: every 60 days into `.cache/data/places/`, three queries, about half a minute; into this file with
+  `uv run python -m app.services.refresh cities --bundle`. It fails and keeps the current list when a well-known city is
+  missing, a known grouping gets in, or the list shrinks by more than 10%. A listed place stays when only its type, its
+  label or its coordinates went missing in Wikidata.
 
-**Rebuild:** `node scripts/build-wikidata-cities.mjs [--min-population 15000]`.
-The build runs one query at a time with pauses and honours the service's
-Retry-After; it takes about ten minutes. It fails if a short list of
-well-known cities is missing from the result, or a known grouping gets in.
-`meta.built` keeps its earlier date when the rows are unchanged.
-
-**Limits:** populations are whatever Wikidata states and differ in date and
-definition between places (city proper, municipality, urban district). Some
-districts and suburbs appear as their own rows.
-
-**Finding a place by name:** `findPlace` takes the nearest place of the name
-within 150 km of the view, else the largest city of the name. When asked,
-the smaller places of `../wikidata_places` near the view count too, so a
-village in view comes before a bigger namesake far away.
+**Limits:** Wikidata's counts differ in date and in what they cover: a Chinese city's covers its whole prefecture.

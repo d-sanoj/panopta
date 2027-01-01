@@ -1,341 +1,521 @@
-// Your own map files on the globe: GeoJSON, GPX, KML and KMZ, picked or dropped onto the window.
+// The user's own map files on the globe: GeoJSON, GPX, KML and KMZ. A file is read here in the browser and never
+// uploaded, and whatever it is becomes a GeoJSON FeatureCollection.
 //
-// Files are read in this browser and never uploaded. Everything becomes GeoJSON first, so one drawing path
-// serves every format, and nothing in a file can make the app fetch anything: KML network links, remote
-// icons, overlays, models and descriptions are dropped, and only names and plain values are kept. Size
-// limits stop a huge or hostile file before it can freeze the page (50 MB, 250,000 positions, 20,000
-// features, and a KMZ may not unpack past 120 MB).
-//
-// The limits, format sniffing, zip reader and GPX reading are adapted from MIT-licensed prior work (THIRD_PARTY_NOTICES.md); the KML reader is Panopta's own.
+// Files come from anywhere, so nothing in one is trusted. Only names, plain values, line colours and positions are
+// taken over; links, icons, overlays, 3D models and HTML are left out, so a file cannot make the browser ask for
+// anything. Every read is counted against a limit, and nested parts are walked with a list, not by recursion.
 
-import { Cesium } from "./scene.js";
 import { SHIP_FILES } from "./aisreplay.js";
+import { control } from "./controls.js";
+import { TO_HORIZON } from "./farside.js";
+import { Cesium } from "./scene.js";
 
-export const ACCEPT = ".geojson,.json,.kml,.kmz,.gpx";
-const MAX_BYTES = 50 * 1024 * 1024;
-const MAX_INFLATED = 120 * 1024 * 1024;
-export const MAX_FILES = 12;
-export const MAX_POSITIONS = 250_000;
+const ACCEPT = ".geojson,.json,.kml,.kmz,.gpx";
+const MAX_FILES = 12;
+const MAX_FILE_MB = 50;
+const MB = 2 ** 20;
+const MAX_UNPACKED = 120 * MB; // of a KMZ once unpacked
+const MAX_POSITIONS = 250_000;
 export const MAX_FEATURES = 20_000;
-const COLORS = ["#ff9f43", "#5ad1ff", "#c38bff", "#ffd166", "#6ee7a8", "#ff6b9a", "#9fb4ff", "#f4a261"];
+const MAX_VALUES = 24, MAX_KEY = 60, MAX_VALUE = 300; // what a card can show
 
+// One hue after another, all light enough for a dark globe; neighbours in the list are far apart in hue.
+const COLORS = ["#4fd1ff", "#ffb347", "#b8f25c", "#ff7ab8", "#ffe95c", "#9d8cff", "#4ff0b5", "#ff7f66"];
+
+/** A problem with a file, in words for the person who chose it. */
 export class ImportError extends Error {}
 
-/** 'geojson' | 'kml' | 'kmz' | 'gpx' | null, from the name first and the first bytes second. */
-export function detectFormat(name, head) {
-  const ext = /\.([a-z0-9]+)$/i.exec(String(name || ""))?.[1]?.toLowerCase();
-  if (ext === "geojson") return "geojson";
-  if (ext === "kml" || ext === "kmz" || ext === "gpx") return ext;
-  if (!head?.length) return ext === "json" ? "geojson" : null;
-  if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) return "kmz";
-  const text = new TextDecoder().decode(head.subarray(0, 1024)).replace(/^﻿/, "").trimStart();
-  if (text.startsWith("{")) return "geojson";
-  if (text.startsWith("<")) {
-    if (/<kml[\s>]/i.test(text)) return "kml";
-    if (/<gpx[\s>]/i.test(text)) return "gpx";
+// Counts what is read of one file, so that a huge one stops early.
+class Budget {
+  positions = 0;
+  features = 0;
+
+  position() {
+    if (++this.positions > MAX_POSITIONS) throw tooMany(MAX_POSITIONS, "positions");
   }
-  return ext === "json" ? "geojson" : null;
+
+  feature() {
+    if (++this.features > MAX_FEATURES) throw tooMany(MAX_FEATURES, "features");
+  }
+}
+const tooMany = (most, what) => new ImportError(`That file has more than ${most.toLocaleString("en-US")} ${what}, the import limit.`);
+
+// --- Which kind of file ------------------------------------------------------------------------------
+
+const EXTENSIONS = { geojson: "geojson", json: "geojson", gpx: "gpx", kml: "kml", kmz: "kmz" };
+const HEAD_BYTES = 4096; // the first element of a map file stands well within these
+
+function decodeText(bytes) {
+  const mark = bytes.length > 1 ? bytes[0] * 256 + bytes[1] : 0;
+  return new TextDecoder(mark === 0xfffe ? "utf-16le" : mark === 0xfeff ? "utf-16be" : "utf-8").decode(bytes);
 }
 
+/** The name of the first element, past the declaration, comments and document type that may come before it. */
+function rootName(text) {
+  let at = 0;
+  for (;;) {
+    while (at < text.length && text.charCodeAt(at) <= 32) at++;
+    const end = text.startsWith("<?", at) ? "?>" : text.startsWith("<!--", at) ? "-->" : text.startsWith("<!", at) ? ">" : null;
+    if (!end) break;
+    const close = text.indexOf(end, at + 2);
+    if (close < 0) return null;
+    at = close + end.length;
+  }
+  return /^<(?:[\w.-]{1,40}:)?([\w.-]{1,40})[\s/>]/.exec(text.slice(at, at + 90))?.[1] ?? null;
+}
+
+/** "geojson", "gpx", "kml", "kmz" or null, from the file's name or else its first bytes. */
+export function detectFormat(name, headBytes) {
+  const extension = /\.([a-z]+)\s*$/i.exec(name ?? "")?.[1].toLowerCase() ?? "";
+  if (Object.hasOwn(EXTENSIONS, extension)) return EXTENSIONS[extension];
+  if (!headBytes?.length) return null;
+  const [a, b, c, d] = headBytes;
+  if (a === 0x50 && b === 0x4b && c === 3 && d === 4) return "kmz";
+  const text = decodeText(headBytes.subarray(0, HEAD_BYTES)).trimStart();
+  if (text[0] === "{") return "geojson";
+  const root = rootName(text);
+  return root === "gpx" || root === "kml" ? root : null;
+}
+
+/** A file's name as it can be shown: one line, not too long, never empty. */
 export function displayName(name) {
-  const clean = String(name || "").replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  const clean = String(name ?? "").replace(/\p{Cc}+/gu, "").trim();
   if (!clean) return "Imported file";
-  return clean.length > 60 ? `${clean.slice(0, 57)}…` : clean;
+  // 57 and the ellipsis; a pair of surrogates is not cut in half.
+  return clean.length > 60 ? `${clean.slice(0, 57).replace(/[\ud800-\udbff]$/, "")}…` : clean;
 }
 
-// --- Zip (KMZ) -----------------------------------------------------------------------------------
+// --- KMZ: a zip archive around KML ---------------------------------------------------------------------
+// The layout is PKWARE's APPNOTE.TXT, sections 4.3.7 (file header), 4.3.12 (central directory), 4.3.16 (its end).
 
-async function inflateRaw(bytes, maxBytes) {
-  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+const END_RECORD = 22, DIRECTORY_ENTRY = 46, FILE_HEADER = 30;
+const unreadable = () => new ImportError("That file is not a real KMZ.");
+const damaged = () => new ImportError("That KMZ is broken: its contents cannot be read.");
+
+async function inflate(data, room) {
   const chunks = [];
-  let total = 0;
+  let size = 0;
   try {
+    const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      total += value.length;
-      if (total > maxBytes) throw new ImportError("That KMZ unpacks to more than the import limit.");
+      size += value.length;
+      if (size > room) { reader.cancel().catch(() => {}); break; }
       chunks.push(value);
     }
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    throw error instanceof ImportError ? error : new ImportError("That KMZ is damaged and could not be unpacked.");
-  }
-  const out = new Uint8Array(total);
+  } catch { throw damaged(); }
+  if (size > room) throw new ImportError("That KMZ is too large once it is unpacked.");
+  const whole = new Uint8Array(size);
   let at = 0;
-  for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
-  return out;
+  for (const chunk of chunks) { whole.set(chunk, at); at += chunk.length; }
+  return whole;
 }
 
-/** Entries of a zip archive (stored or deflated; no encryption, no ZIP64) as path → bytes. */
-export async function readZip(bytes, maxInflated = MAX_INFLATED) {
+/** The KML documents of a zip archive, by path. What they unpack to is counted as it comes out: the sizes an archive
+ *  states about itself prove nothing. */
+export async function readZip(bytes, maxInflated = MAX_UNPACKED) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const fail = (message = "That KMZ is not a readable zip archive.") => { throw new ImportError(message); };
-  let eocd = -1;
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i--) {
-    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  // The end record is the last thing in the file, except for a comment of up to 65,535 bytes.
+  let end = bytes.length - END_RECORD;
+  const earliest = Math.max(0, end - 0xffff);
+  const isEnd = (at) => view.getUint32(at, true) === 0x06054b50 && at + END_RECORD + view.getUint16(at + 20, true) <= bytes.length;
+  while (end >= earliest && !isEnd(end)) end--;
+  if (end < earliest) throw unreadable();
+  const count = view.getUint16(end + 10, true), size = view.getUint32(end + 12, true), start = view.getUint32(end + 16, true);
+  // Fields filled with ones say that the real values stand in ZIP64 records.
+  const zip64 = () => new ImportError("That KMZ uses a newer kind of zip that Panopta cannot open.");
+  if (count === 0xffff || size === 0xffffffff || start === 0xffffffff) throw zip64();
+  if (start + size > end) throw unreadable();
+
+  const documents = new Map();
+  let room = maxInflated;
+  for (let i = 0, at = start; i < count; i++) {
+    if (at + DIRECTORY_ENTRY > end || view.getUint32(at, true) !== 0x02014b50) throw unreadable();
+    const flags = view.getUint16(at + 8, true), method = view.getUint16(at + 10, true), packed = view.getUint32(at + 20, true);
+    const nameLength = view.getUint16(at + 28, true), header = view.getUint32(at + 42, true);
+    const path = decodeText(bytes.subarray(at + DIRECTORY_ENTRY, at + DIRECTORY_ENTRY + nameLength));
+    at += DIRECTORY_ENTRY + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    if (!/\.kml$/i.test(path) || documents.has(path)) continue;
+    if (flags & 1) throw new ImportError("That KMZ is locked with a password.");
+    if (method !== 0 && method !== 8) throw new ImportError("That KMZ is packed in a way Panopta cannot open.");
+    if (packed === 0xffffffff || header === 0xffffffff) throw zip64();
+    if (header + FILE_HEADER > start || view.getUint32(header, true) !== 0x04034b50) throw damaged();
+    const from = header + FILE_HEADER + view.getUint16(header + 26, true) + view.getUint16(header + 28, true);
+    if (from + packed > start) throw damaged();
+    const data = bytes.subarray(from, from + packed);
+    if (method === 0 && packed > room) throw new ImportError("That KMZ is too large once it is unpacked.");
+    const content = method === 0 ? data : await inflate(data, room);
+    room -= content.length;
+    documents.set(path, content);
   }
-  if (eocd < 0) fail();
-  const count = view.getUint16(eocd + 10, true);
-  const dirSize = view.getUint32(eocd + 12, true);
-  let at = view.getUint32(eocd + 16, true);
-  if (count === 0xffff || at === 0xffffffff || at + dirSize > eocd) fail("That KMZ uses a zip format this import does not read.");
-  const entries = new Map();
-  const names = new TextDecoder();
-  let inflated = 0;
-  for (let n = 0; n < count; n++) {
-    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) fail();
-    const flags = view.getUint16(at + 8, true);
-    const method = view.getUint16(at + 10, true);
-    const compressed = view.getUint32(at + 20, true);
-    const nameLength = view.getUint16(at + 28, true);
-    const extraLength = view.getUint16(at + 30, true);
-    const commentLength = view.getUint16(at + 32, true);
-    const local = view.getUint32(at + 42, true);
-    const name = names.decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    at += 46 + nameLength + extraLength + commentLength;
-    if (name.endsWith("/")) continue;
-    if (flags & 0x1) fail("That KMZ is encrypted.");
-    if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50) fail();
-    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-    if (start + compressed > bytes.length) fail();
-    // Only KML documents are read; images and models inside the archive are not used.
-    if (!/\.kml$/i.test(name)) continue;
-    const data = bytes.subarray(start, start + compressed);
-    let contents;
-    if (method === 0) contents = data;
-    else if (method === 8) contents = await inflateRaw(data, maxInflated - inflated);
-    else fail("That KMZ uses a compression method this import does not read.");
-    inflated += contents.length;
-    if (inflated > maxInflated) fail("That KMZ unpacks to more than the import limit.");
-    entries.set(name, contents);
-  }
-  return entries;
+  return documents;
 }
 
-function mainKml(entries) {
-  if (entries.has("doc.kml")) return "doc.kml";
-  return [...entries.keys()].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))[0] ?? null;
-}
-
-// --- XML -----------------------------------------------------------------------------------------
-
-function decodeXml(bytes) {
-  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
-  return new TextDecoder(encoding).decode(bytes);
-}
-
-function parseXml(text, what) {
-  const doc = new DOMParser().parseFromString(String(text).replace(/^﻿/, ""), "application/xml");
-  if (doc.getElementsByTagName("parsererror").length) throw new ImportError(`That ${what} file is not valid XML.`);
-  return doc;
-}
-
-const children = (el, name) => [...(el?.children ?? [])].filter((child) => child.localName === name);
-const childText = (el, name) => children(el, name)[0]?.textContent?.trim() ?? "";
-const descendants = (el, name) => [...el.getElementsByTagName("*")].filter((child) => child.localName === name);
-
-// Counts positions as they are read and stops past the limits.
-function budget() {
-  let positions = 0;
-  let features = 0;
-  return {
-    point(lon, lat) {
-      if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-      if (++positions > MAX_POSITIONS) throw new ImportError(`That file has more than ${MAX_POSITIONS.toLocaleString()} positions, the import limit.`);
-      return [lon, lat];
-    },
-    feature() {
-      if (++features > MAX_FEATURES) throw new ImportError(`That file has more than ${MAX_FEATURES.toLocaleString()} features, the import limit.`);
-    },
-    get positions() { return positions; },
-  };
-}
-
-/** GPX waypoints become points, routes lines, and each track a MultiLineString (one line per segment). */
-export function gpxToGeoJson(doc) {
-  const root = doc.documentElement;
-  if (root?.localName !== "gpx") throw new ImportError("That GPX file has no <gpx> document.");
-  const limit = budget();
-  const features = [];
-  const at = (el) => limit.point(Number(el.getAttribute("lon")), Number(el.getAttribute("lat")));
-  const add = (name, geometry, kind) => { limit.feature(); features.push({ type: "Feature", properties: { title: name || kind, Kind: kind }, geometry }); };
-  for (const wpt of children(root, "wpt")) {
-    const point = at(wpt);
-    if (point) add(childText(wpt, "name"), { type: "Point", coordinates: point }, "Waypoint");
+/** The document a KMZ opens with: doc.kml, else the one that lies least deep. */
+function mainDocument(documents) {
+  let best = null, depth = Infinity;
+  for (const [path, bytes] of documents) {
+    const level = path.toLowerCase() === "doc.kml" ? -1 : path.split("/").length;
+    if (level < depth) { depth = level; best = bytes; }
   }
-  for (const rte of children(root, "rte")) {
-    const line = children(rte, "rtept").map(at).filter(Boolean);
-    if (line.length >= 2) add(childText(rte, "name"), { type: "LineString", coordinates: line }, "Route");
-  }
-  for (const trk of children(root, "trk")) {
-    const lines = children(trk, "trkseg").map((seg) => children(seg, "trkpt").map(at).filter(Boolean)).filter((line) => line.length >= 2);
-    if (lines.length) add(childText(trk, "name"), { type: "MultiLineString", coordinates: lines }, "Track");
-  }
-  return { type: "FeatureCollection", features };
+  if (!best) throw new ImportError("There is no KML inside that KMZ.");
+  return best;
 }
 
-// KML colours are aabbggrr hex.
-function kmlColor(value) {
-  const hex = String(value ?? "").trim().replace(/^#/, "");
-  if (!/^[0-9a-f]{8}$/i.test(hex)) return null;
-  return `#${hex.slice(6, 8)}${hex.slice(4, 6)}${hex.slice(2, 4)}`;
+// --- Geometry and properties, the same for every format --------------------------------------------------
+
+const isPosition = (lon, lat) => Math.abs(lon) <= 180 && Math.abs(lat) <= 90; // false for NaN
+
+/** A ring of a polygon, closed; null when fewer than three corners are left. */
+function closeRing(line) {
+  const first = line[0], last = line.at(-1);
+  const closed = line.length > 1 && first[0] === last[0] && first[1] === last[1];
+  if (line.length < (closed ? 4 : 3)) return null;
+  return closed ? line : [...line, [...first]];
 }
 
-/** KML (already parsed) to GeoJSON: Placemarks with points, lines, polygons, multi-geometries and tracks. */
-export function kmlToGeoJson(doc) {
-  if (doc.documentElement?.localName !== "kml") throw new ImportError("That KML file has no <kml> document.");
-  const limit = budget();
-  const styles = new Map();
-  for (const style of descendants(doc, "Style")) {
-    const id = style.getAttribute("id");
-    if (!id) continue;
-    const line = children(style, "LineStyle")[0];
-    const poly = children(style, "PolyStyle")[0];
-    styles.set(`#${id}`, { stroke: kmlColor(childText(line, "color")), fill: kmlColor(childText(poly, "color")) });
+const asLine = (line) => (line.length > 1 ? line : null);
+
+/** A polygon from its rings, the outer one first; null without an outer ring. Holes that fell apart are left out. */
+function asPolygon([outer, ...holes]) {
+  const ring = outer && closeRing(outer);
+  return ring && [ring, ...holes.map(closeRing).filter(Boolean)];
+}
+
+/** One geometry for what a feature holds: null for nothing, a collection for several. */
+const combine = (shapes) => (shapes.length > 1 ? { type: "GeometryCollection", geometries: shapes } : shapes[0] ?? null);
+
+// Cesium gives colours, widths and markers of these names a meaning, and fails on values it cannot read.
+const STYLE_VALUES = {
+  stroke: isHexColor, fill: isHexColor, "stroke-width": Number.isFinite, "stroke-opacity": Number.isFinite, "fill-opacity": Number.isFinite,
+  "marker-color": () => false, "marker-size": () => false, "marker-symbol": () => false, // drawn as dots; a symbol would load a picture
+};
+function isHexColor(value) { return typeof value === "string" && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value); }
+// Names that Cesium's own property list answers to, and names beginning with "_", which this module keeps for itself.
+const TAKEN = /^(?:_.*|propertyNames|isConstant|definitionChanged|getValue|merge|equals|(?:has|add|remove)Property)$/s;
+
+/** The plain values of [key, value] pairs, as many and as long as a card can show. */
+function plainValues(pairs) {
+  const values = {};
+  let count = 0;
+  for (const [name, value] of pairs) {
+    const type = typeof value;
+    if ((type !== "string" && type !== "number" && type !== "boolean") || value === "" || TAKEN.test(name)) continue;
+    if (Object.hasOwn(STYLE_VALUES, name) && !STYLE_VALUES[name](value)) continue;
+    values[name.slice(0, MAX_KEY)] = type === "string" ? value.slice(0, MAX_VALUE) : value;
+    if (++count === MAX_VALUES) break;
   }
-  for (const map of descendants(doc, "StyleMap")) {
-    const id = map.getAttribute("id");
-    const normal = children(map, "Pair").find((pair) => childText(pair, "key") === "normal");
-    if (id && normal) styles.set(`#${id}`, styles.get(childText(normal, "styleUrl")) ?? {});
+  return values;
+}
+
+const titleOf = (text, otherwise) => String(text ?? "").trim().slice(0, MAX_VALUE) || otherwise;
+const collection = (features) => ({ type: "FeatureCollection", features });
+
+// --- GeoJSON (RFC 7946) ------------------------------------------------------------------------------------
+
+const list = (value) => (Array.isArray(value) ? value : []);
+
+/** The usable positions of a GeoJSON list, without heights. */
+function readLine(coordinates, budget) {
+  const line = [];
+  for (const position of list(coordinates)) {
+    budget.position();
+    const lon = position?.[0], lat = position?.[1];
+    if (typeof lon === "number" && typeof lat === "number" && isPosition(lon, lat)) line.push([lon, lat]);
   }
-  const coords = (el) => {
-    const out = [];
-    for (const tuple of (childText(el, "coordinates") || "").split(/\s+/)) {
-      if (!tuple) continue;
-      const [lon, lat] = tuple.split(",").map(Number);
-      const point = limit.point(lon, lat);
-      if (point) out.push(point);
-    }
-    return out;
-  };
-  function geometryOf(el) {
-    switch (el.localName) {
-      case "Point": { const c = coords(el); return c.length ? { type: "Point", coordinates: c[0] } : null; }
-      case "LineString": { const c = coords(el); return c.length >= 2 ? { type: "LineString", coordinates: c } : null; }
-      case "Polygon": {
-        const outer = children(el, "outerBoundaryIs").flatMap((b) => children(b, "LinearRing")).map(coords);
-        const inner = children(el, "innerBoundaryIs").flatMap((b) => children(b, "LinearRing")).map(coords);
-        const rings = [...outer, ...inner].filter((ring) => ring.length >= 4);
-        return rings.length ? { type: "Polygon", coordinates: rings } : null;
-      }
-      case "Track": {
-        // A recorded path (gx:Track) draws as its vertices, not as a timed animation.
-        const line = children(el, "coord").map((c) => { const [lon, lat] = c.textContent.trim().split(/\s+/).map(Number); return limit.point(lon, lat); }).filter(Boolean);
-        return line.length >= 2 ? { type: "LineString", coordinates: line } : null;
-      }
-      case "MultiGeometry": case "MultiTrack": {
-        const parts = [...el.children].map(geometryOf).filter(Boolean);
-        return parts.length ? { type: "GeometryCollection", geometries: parts } : null;
-      }
-      default: return null;
+  return line;
+}
+
+const readRings = (coordinates, budget) => asPolygon(list(coordinates).map((ring) => readLine(ring, budget)));
+const some = (parts) => (parts.length ? parts : null);
+
+// For each type, its coordinates cleaned, or null when nothing of them can be drawn.
+const SHAPES = {
+  Point: (coordinates, budget) => readLine([coordinates], budget)[0] ?? null,
+  MultiPoint: (coordinates, budget) => some(readLine(coordinates, budget)),
+  LineString: (coordinates, budget) => asLine(readLine(coordinates, budget)),
+  MultiLineString: (coordinates, budget) =>
+    some(list(coordinates).map((line) => asLine(readLine(line, budget))).filter(Boolean)),
+  Polygon: readRings,
+  MultiPolygon: (coordinates, budget) => some(list(coordinates).map((rings) => readRings(rings, budget)).filter(Boolean)),
+};
+
+function cleanGeometry(geometry, budget) {
+  const shapes = [], waiting = [geometry];
+  while (waiting.length) {
+    const next = waiting.pop();
+    if (next?.type === "GeometryCollection") {
+      const inner = list(next.geometries); // last one first, so that they come off in order
+      for (let i = inner.length - 1; i >= 0; i--) waiting.push(inner[i]);
+    } else if (Object.hasOwn(SHAPES, next?.type ?? "")) {
+      const coordinates = SHAPES[next.type](next.coordinates, budget);
+      if (coordinates) shapes.push({ type: next.type, coordinates });
     }
   }
-  const features = [];
-  for (const placemark of descendants(doc, "Placemark")) {
-    const geometryEl = [...placemark.children].find((child) => ["Point", "LineString", "Polygon", "MultiGeometry", "Track", "MultiTrack"].includes(child.localName));
-    const geometry = geometryEl && geometryOf(geometryEl);
+  return combine(shapes);
+}
+
+/** A GeoJSON text as a clean FeatureCollection. */
+export function readGeoJson(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new ImportError("That file cannot be read as JSON."); }
+  const type = data?.type;
+  let features;
+  if (type === "FeatureCollection") {
+    features = data.features;
+    if (!Array.isArray(features)) throw new ImportError("That GeoJSON has no features list.");
+  } else if (type === "Feature") features = [data];
+  else if (type === "GeometryCollection" || Object.hasOwn(SHAPES, type ?? "")) features = [{ geometry: data }];
+  else throw new ImportError("That JSON file holds no GeoJSON.");
+
+  const budget = new Budget(), kept = [];
+  for (const feature of features) {
+    budget.feature();
+    const geometry = cleanGeometry(feature?.geometry, budget);
     if (!geometry) continue;
-    limit.feature();
-    const style = styles.get(childText(placemark, "styleUrl")) ?? {};
-    const own = children(placemark, "Style")[0];
-    const properties = { title: childText(placemark, "name") || "Placemark" };
-    // Plain values from ExtendedData (no HTML descriptions: they are never rendered).
-    for (const data of descendants(placemark, "Data")) {
-      const key = data.getAttribute("name");
-      const value = childText(data, "value");
-      if (key && value && Object.keys(properties).length < 24) properties[key.slice(0, 60)] = value.slice(0, 300);
+    const given = feature.properties && typeof feature.properties === "object" ? feature.properties : {};
+    const properties = plainValues(Object.entries(given));
+    const names = [given.title, given.name, given.Name, given.NAME];
+    properties.title = titleOf(names.find((name) => typeof name === "string" && name.trim()), "Feature");
+    kept.push({ type: "Feature", properties, geometry });
+  }
+  return collection(kept);
+}
+
+// --- XML: GPX and KML -----------------------------------------------------------------------------------------
+// Elements are matched by their local name, because files use all kinds of prefixes and namespace versions.
+
+function parseXml(text, format) {
+  // Neither format needs entities of its own; a file that defines some can make a small text unfold into a vast one.
+  const tree = text.includes("<!ENTITY") ? null : new DOMParser().parseFromString(text, "application/xml");
+  if (!tree?.documentElement || tree.getElementsByTagNameNS("*", "parsererror").length) {
+    throw new ImportError(`That ${format.toUpperCase()} file is not valid XML.`);
+  }
+  return tree;
+}
+
+function* childrenOf(element, name) {
+  for (let child = element?.firstElementChild; child; child = child.nextElementSibling) {
+    if (!name || child.localName === name) yield child;
+  }
+}
+const childOf = (element, name) => childrenOf(element, name).next().value ?? null;
+
+/** The text that stands directly in an element. Not `textContent`: with elements packed into one another by the
+ *  thousand, that would read the same text again at every step down. */
+function ownText(element) {
+  let text = "";
+  for (let node = element?.firstChild; node; node = node.nextSibling) if (node.nodeType === 3 || node.nodeType === 4) text += node.data;
+  return text.trim();
+}
+const textOf = (element, name) => ownText(childOf(element, name));
+const numberOf = (text) => (text?.trim() ? Number(text) : NaN); // Number("") is 0, which is a place
+
+/** GPX: waypoints, routes and tracks. */
+export function readGpx(text) {
+  const root = parseXml(text, "gpx").documentElement;
+  if (root.localName !== "gpx") throw new ImportError("That GPX file has no <gpx> document.");
+  const budget = new Budget(), features = [];
+  const place = (element) => {
+    budget.position();
+    const lon = numberOf(element.getAttribute("lon")), lat = numberOf(element.getAttribute("lat"));
+    return isPosition(lon, lat) ? [lon, lat] : null;
+  };
+  const lineOf = (element, name) => {
+    const line = [];
+    for (const child of childrenOf(element, name)) { const at = place(child); if (at) line.push(at); }
+    return asLine(line);
+  };
+  const add = (element, Kind, type, coordinates) => {
+    if (!coordinates) return;
+    features.push({ type: "Feature", properties: { title: titleOf(textOf(element, "name"), Kind), Kind }, geometry: { type, coordinates } });
+  };
+  for (const element of childrenOf(root)) {
+    const kind = element.localName;
+    if (kind !== "wpt" && kind !== "rte" && kind !== "trk") continue;
+    budget.feature();
+    if (kind === "wpt") add(element, "Waypoint", "Point", place(element));
+    else if (kind === "rte") add(element, "Route", "LineString", lineOf(element, "rtept"));
+    else {
+      const segments = [];
+      for (const segment of childrenOf(element, "trkseg")) { const line = lineOf(segment, "trkpt"); if (line) segments.push(line); }
+      add(element, "Track", "MultiLineString", some(segments));
     }
-    properties._stroke = kmlColor(childText(children(own, "LineStyle")[0], "color")) ?? style.stroke ?? null;
-    properties._fill = kmlColor(childText(children(own, "PolyStyle")[0], "color")) ?? style.fill ?? null;
+  }
+  return collection(features);
+}
+
+/** The positions of a KML <coordinates>: "lon,lat,height" tuples with space between them. Some writers also put a
+ *  space after the comma, so a comma always goes on with the tuple. */
+function readTuples(text, budget) {
+  const line = [], tuple = [NaN, NaN];
+  let part = -1, joined = false;
+  const keep = () => { if (part >= 0 && isPosition(tuple[0], tuple[1])) line.push([tuple[0], tuple[1]]); };
+  for (const [word] of text.matchAll(/[^\s,]+|,/g)) {
+    if (word === ",") { if (part >= 0) { joined = true; part++; } continue; }
+    if (!joined) {
+      keep();
+      budget.position();
+      part = 0;
+      tuple[0] = tuple[1] = NaN;
+    }
+    if (part < 2) tuple[part] = Number(word);
+    joined = false;
+  }
+  keep();
+  return line;
+}
+
+/** The line through a gx:Track, whose <gx:coord> values are "lon lat height". */
+function readTrack(element, budget) {
+  const line = [];
+  for (const child of childrenOf(element, "coord")) {
+    budget.position();
+    const [lon, lat] = ownText(child).split(/\s+/, 2).map(numberOf);
+    if (isPosition(lon, lat)) line.push([lon, lat]);
+  }
+  return asLine(line);
+}
+
+const coordinatesOf = (element, budget) => readTuples(textOf(element, "coordinates"), budget);
+
+function kmlRings(element, budget) {
+  const rings = [coordinatesOf(childOf(childOf(element, "outerBoundaryIs"), "LinearRing"), budget)];
+  for (const inner of childrenOf(element, "innerBoundaryIs")) {
+    for (const ring of childrenOf(inner, "LinearRing")) rings.push(coordinatesOf(ring, budget));
+  }
+  return asPolygon(rings);
+}
+
+const KML_SHAPES = {
+  Point: ["Point", (element, budget) => coordinatesOf(element, budget)[0]],
+  LineString: ["LineString", (element, budget) => asLine(coordinatesOf(element, budget))],
+  LinearRing: ["LineString", (element, budget) => closeRing(coordinatesOf(element, budget))],
+  Polygon: ["Polygon", kmlRings],
+  Track: ["LineString", readTrack],
+};
+
+function readKmlShape(placemark, budget) {
+  const shapes = [], waiting = [placemark];
+  while (waiting.length) {
+    const element = waiting.pop(), kind = element.localName;
+    if (element === placemark || kind === "MultiGeometry" || kind === "MultiTrack") {
+      const inner = [...childrenOf(element)];
+      for (let i = inner.length - 1; i >= 0; i--) waiting.push(inner[i]);
+    } else if (Object.hasOwn(KML_SHAPES, kind)) {
+      const [type, read] = KML_SHAPES[kind], coordinates = read(element, budget);
+      if (coordinates) shapes.push({ type, coordinates });
+    }
+  }
+  return combine(shapes);
+}
+
+/** KML writes colours as opacity, blue, green, red. */
+function kmlColor(text) {
+  const found = /^#?[\da-f]{2}([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(text);
+  return found && `#${found[3]}${found[2]}${found[1]}`.toLowerCase();
+}
+
+/** Finds the line and fill colours of a placemark: its own, or else those of the document's style it names. */
+function kmlStyles(tree) {
+  const byId = new Map();
+  for (const name of ["Style", "StyleMap"]) {
+    for (const element of tree.getElementsByTagNameNS("*", name)) {
+      const id = element.getAttribute("id");
+      if (id && !byId.has(id)) byId.set(id, element);
+    }
+  }
+  const styleAt = (address) => byId.get(address.replace(/^#/, "")); // an address in another file finds nothing
+  const styleIn = (element) => childOf(element, "Style") ?? childOf(element, "StyleMap");
+  function colorsOf(style) {
+    // A style map names the style for the normal look, which may be another map. A few steps are enough, and end a loop.
+    for (let step = 0; style?.localName === "StyleMap" && step < 4; step++) {
+      let normal = null;
+      for (const pair of childrenOf(style, "Pair")) if (textOf(pair, "key") === "normal") { normal = pair; break; }
+      style = styleIn(normal) ?? styleAt(textOf(normal, "styleUrl"));
+    }
+    return { stroke: kmlColor(textOf(childOf(style, "LineStyle"), "color")), fill: kmlColor(textOf(childOf(style, "PolyStyle"), "color")) };
+  }
+  const shared = new Map(); // address of a style → its colours, worked out once
+  return (placemark) => {
+    const own = colorsOf(styleIn(placemark)), address = textOf(placemark, "styleUrl");
+    if (!shared.has(address)) shared.set(address, colorsOf(styleAt(address)));
+    const common = shared.get(address);
+    return { _stroke: own.stroke ?? common.stroke, _fill: own.fill ?? common.fill };
+  };
+}
+
+function* kmlValues(placemark) {
+  for (const child of childrenOf(placemark)) {
+    if (!/^ExtendedData$/.test(child.localName)) continue; // a pattern: in quotes it would be listed as a text to translate
+    for (const data of childrenOf(child, "Data")) yield [(data.getAttribute("name") ?? "").trim(), textOf(data, "value")];
+  }
+}
+
+/** KML: every placemark, in whatever folders it lies. */
+export function readKml(text) {
+  const tree = parseXml(text, "kml");
+  if (tree.documentElement.localName !== "kml") throw new ImportError("That KML file has no <kml> document.");
+  const budget = new Budget(), features = [], colors = kmlStyles(tree);
+  for (const placemark of tree.getElementsByTagNameNS("*", "Placemark")) {
+    budget.feature();
+    const geometry = readKmlShape(placemark, budget);
+    if (!geometry) continue;
+    const properties = { ...plainValues(kmlValues(placemark)), title: titleOf(textOf(placemark, "name"), "Placemark"), ...colors(placemark) };
     features.push({ type: "Feature", properties, geometry });
   }
-  return { type: "FeatureCollection", features };
+  return collection(features);
 }
 
-/** Check GeoJSON text and count its positions against the limits. */
-export function readGeoJson(text) {
-  let value;
-  try { value = JSON.parse(text); } catch { throw new ImportError("That file is not valid JSON."); }
-  const types = new Set(["FeatureCollection", "Feature", "Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon", "GeometryCollection"]);
-  if (!value || typeof value !== "object" || !types.has(value.type)) throw new ImportError("That JSON file is not GeoJSON.");
-  const features = value.type === "FeatureCollection" ? value.features : value.type === "Feature" ? [value] : [{ type: "Feature", properties: {}, geometry: value }];
-  if (!Array.isArray(features)) throw new ImportError("That GeoJSON has no features list.");
-  if (features.length > MAX_FEATURES) throw new ImportError(`That file has more than ${MAX_FEATURES.toLocaleString()} features, the import limit.`);
-  const limit = budget();
-  const clean = (coords) => {
-    if (typeof coords?.[0] === "number") return limit.point(coords[0], coords[1]);
-    return Array.isArray(coords) ? coords.map(clean).filter(Boolean) : null;
-  };
-  const geometry = (g) => {
-    if (!g || !types.has(g.type)) return null;
-    if (g.type === "GeometryCollection") return { type: g.type, geometries: (g.geometries ?? []).map(geometry).filter(Boolean) };
-    const coordinates = clean(g.coordinates);
-    return coordinates && (typeof coordinates[0] === "number" || coordinates.length) ? { type: g.type, coordinates } : null;
-  };
-  const out = [];
-  for (const feature of features) {
-    const g = geometry(feature?.geometry);
-    if (!g) continue;
-    const properties = {};
-    for (const [key, value_] of Object.entries(feature.properties ?? {})) {
-      if (value_ == null || typeof value_ === "object" || Object.keys(properties).length >= 24) continue;
-      properties[String(key).slice(0, 60)] = typeof value_ === "string" ? value_.slice(0, 300) : value_;
-    }
-    properties.title ??= properties.name ?? properties.Name ?? properties.NAME ?? "Feature";
-    out.push({ type: "Feature", properties, geometry: g });
-  }
-  return { type: "FeatureCollection", features: out };
-}
+// --- A file as a whole ------------------------------------------------------------------------------------------
 
-/** Read one file into { name, format, geojson }. */
-export async function readFile(file) {
-  if (!file || !Number.isFinite(file.size)) throw new ImportError("Nothing to import.");
-  if (file.size > MAX_BYTES) throw new ImportError(`That file is larger than ${MAX_BYTES / 1024 / 1024} MB.`);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const format = detectFormat(file.name, bytes.subarray(0, 1024));
-  if (!format) throw new ImportError("Only GeoJSON, KML, KMZ and GPX files can be imported.");
-  let geojson;
+const READERS = {
+  geojson: (bytes) => readGeoJson(decodeText(bytes)),
+  gpx: (bytes) => readGpx(decodeText(bytes)),
+  kml: (bytes) => readKml(decodeText(bytes)),
+  kmz: async (bytes) => readKml(decodeText(mainDocument(await readZip(bytes)))),
+};
+
+async function readFile(file) {
+  if (!file?.size) throw new ImportError("That file is empty.");
+  if (file.size > MAX_FILE_MB * MB) throw new ImportError(`That file is larger than ${MAX_FILE_MB} MB.`);
+  let format = detectFormat(file.name), geojson;
   try {
-    if (format === "geojson") geojson = readGeoJson(new TextDecoder().decode(bytes));
-    else if (format === "gpx") geojson = gpxToGeoJson(parseXml(decodeXml(bytes), "GPX"));
-    else {
-      let text;
-      if (format === "kmz") {
-        const entries = await readZip(bytes);
-        const main = mainKml(entries);
-        if (!main) throw new ImportError("That KMZ holds no KML document.");
-        text = decodeXml(entries.get(main));
-      } else text = decodeXml(bytes);
-      geojson = kmlToGeoJson(parseXml(text, "KML"));
-    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    format ??= detectFormat("", bytes);
+    if (!format) throw new ImportError("That kind of file cannot be opened. Use GeoJSON, KML, KMZ or GPX.");
+    geojson = await READERS[format](bytes);
   } catch (error) {
     if (error instanceof ImportError) throw error;
-    throw new ImportError(`That ${format.toUpperCase()} file could not be read.`);
+    console.warn(error);
+    throw new ImportError(`That ${format ? `${format.toUpperCase()} ` : ""}file could not be read.`);
   }
-  if (!geojson.features.length) throw new ImportError("That file has nothing to draw.");
+  if (!geojson.features.length) throw new ImportError("That file holds no places, lines or areas.");
   return { name: displayName(file.name), format, geojson };
 }
 
-// --- Drawing -------------------------------------------------------------------------------------
-
-function flatPoints(geometry, out = []) {
-  if (!geometry) return out;
-  if (geometry.type === "GeometryCollection") { for (const g of geometry.geometries) flatPoints(g, out); return out; }
-  const walk = (c) => { if (typeof c[0] === "number") out.push(c); else for (const x of c) walk(x); };
-  walk(geometry.coordinates);
-  return out;
-}
-
+/** The box {west, south, east, north} around everything in a FeatureCollection, or null when it is empty. */
 export function boundsOf(geojson) {
-  let west = 180, south = 90, east = -180, north = -90;
-  for (const feature of geojson.features) {
-    for (const [lon, lat] of flatPoints(feature.geometry)) {
-      west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat);
-    }
+  let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+  const waiting = geojson.features.map((feature) => feature.geometry);
+  while (waiting.length) {
+    const part = waiting.pop();
+    if (!part) continue;
+    if (!Array.isArray(part)) { // a geometry; what it holds comes next
+      if (part.geometries) for (const inner of part.geometries) waiting.push(inner);
+      else waiting.push(part.coordinates);
+    } else if (typeof part[0] === "number") {
+      if (part[0] < west) west = part[0];
+      if (part[0] > east) east = part[0];
+      if (part[1] < south) south = part[1];
+      if (part[1] > north) north = part[1];
+    } else for (const inner of part) waiting.push(inner);
   }
   return west <= east ? { west, south, east, north } : null;
 }
+
+// --- On the globe ---------------------------------------------------------------------------------------------------
 
 /**
  * The import manager: reads files, draws each as its own Cesium data source, and lists them.
@@ -370,7 +550,7 @@ export function createGeoImport(earth, { say = () => {}, ships = null } = {}) {
         // Small round markers, drawn on top, rather than the default pin images.
         entity.billboard = undefined;
         entity.point = new Cesium.PointGraphics({ pixelSize: 9, color, outlineColor: Cesium.Color.fromCssColorString("#06141c"), outlineWidth: 2,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY });
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON });
       }
       entity.pick = { kind: "imported", layer, feature };
     }
@@ -441,8 +621,8 @@ export function createGeoImport(earth, { say = () => {}, ships = null } = {}) {
     add(event.dataTransfer.files);
   });
 
-  // A file picker that is not tied to any panel, for the I shortcut and the assistant.
-  const picker = Object.assign(document.createElement("input"), { type: "file", accept: ACCEPT, multiple: true, hidden: true });
+  // A file picker that is not tied to any panel, for the I shortcut and a connected app.
+  const picker = Object.assign(control("import.file", document.createElement("input")), { type: "file", accept: ACCEPT, multiple: true, hidden: true });
   picker.addEventListener("change", () => { const chosen = [...picker.files]; picker.value = ""; if (chosen.length) add(chosen); });
   document.body.append(picker);
 

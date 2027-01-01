@@ -8,7 +8,7 @@ import json
 import pytest
 from google.transit import gtfs_realtime_pb2
 
-from app.services.feeds import extra, surface
+from app.services.feeds import extra, more, surface
 from app.services.feeds.http import FeedError
 from feedkit import answer, by_title, run, valid
 
@@ -55,11 +55,12 @@ async def test_gtfs_realtime_trains(feed, loader, pattern, operator):
 
 
 async def test_norway_trains(feed):
-    data = {"data": {"vehicles": [{"location": {"latitude": 59.9, "longitude": 10.75}, "line": {"publicCode": "R10", "lineName": "Drammen - Lillehammer"},
+    data = {"data": {"vehicles": [{"vehicleId": "75-12", "location": {"latitude": 59.9, "longitude": 10.75}, "line": {"publicCode": "R10", "lineName": "Drammen - Lillehammer"},
                                    "bearing": 12.5, "codespace": {"codespaceId": "VYG"}},
                                   {"location": {}, "codespace": {"codespaceId": "XXX"}}]}}
     features, calls = await run(extra.norway_trains, feed, routes=[("POST", r"api\.entur\.io", answer(data))])
     [train] = valid(features)
+    assert train.properties["_vehicle"] == "Vy:75-12"  # nine trains can share one line name
     assert train.properties["title"] == "Vy R10" and calls.calls[0].request.headers["ET-Client-Name"] == "panopta"
     assert "vehicles(mode: RAIL)" in json.loads(calls.calls[0].request.content)["query"]
 
@@ -141,7 +142,7 @@ async def test_autobahn(feed):
             return answer(closure)
         return answer({}) if "A99" in path else answer("<html>", 500)
 
-    (features, _), calls = await run(extra.autobahn, feed, routes=[
+    (features, *_), calls = await run(extra.autobahn, feed, routes=[
         ("GET", r"verkehr\.autobahn\.de/o/autobahn/$", answer(roads)), ("GET", r"/services/", service)])
     titles = by_title(valid(features, 2))
     assert titles["A1 | Köln"].properties["_color"] == "#ff4d4d" and titles["A1 | Köln"].properties["Details"] == "Stau 10 km"
@@ -236,7 +237,7 @@ async def test_refugee_totals_fall_back_a_year(feed):
             return answer({"items": [{"coo_iso": "SYR", "refugees": 6_000_000, "idps": 7_000_000}]})
         return answer({"items": [{"coa_iso": "TUR", "refugees": 3_000_000}, {"coa_iso": "SYR", "refugees": 10}]})
 
-    table, calls = await run(extra.refugee_totals, feed, routes=[("GET", r"api\.unhcr\.org", population)])
+    table, calls = await run(more.refugee_totals, feed, routes=[("GET", r"api\.unhcr\.org", population)])
     year = extra.datetime.now(extra.UTC).year - 2
     assert table["SYR"] == [6_000_000, 10, 7_000_000, year] and table["TUR"] == [None, 3_000_000, None, year]
     assert len(calls.calls) == 4

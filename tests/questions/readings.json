@@ -1,0 +1,500 @@
+{
+ "read_by": "Claude, from the words and Panopta's eight suggestions alone, without the answers, on 2026-12-26. Not an independent app: the same model helped to build Panopta.",
+ "readings": [
+  {
+   "says": "keep the first 3",
+   "kind": "refine",
+   "layer": null
+  },
+  {
+   "says": "full globe view",
+   "kind": "control",
+   "layer": null
+  },
+  {
+   "says": "earthquakes this week",
+   "kind": "show",
+   "layer": "earthquakes"
+  },
+  {
+   "says": "where is it burning",
+   "kind": "show",
+   "layer": "active-fires"
+  },
+  {
+   "says": "nice walks around Chamonix",
+   "kind": "show",
+   "layer": "hiking-routes"
+  },
+  {
+   "says": "Starlink against everything else up there",
+   "kind": "compare",
+   "layer": "sat-starlink"
+  },
+  {
+   "says": "where will the moon cover the sun",
+   "kind": "show",
+   "layer": "solar-eclipses"
+  },
+  {
+   "says": "tag along behind some airliner",
+   "kind": "follow",
+   "layer": "all-aircraft"
+  },
+  {
+   "says": "atomic stations in earthquake country",
+   "kind": "relate",
+   "layer": "power-plants"
+  },
+  {
+   "says": "right whales off Cape Cod",
+   "kind": "show",
+   "layer": "whale-buoys"
+  },
+  {
+   "says": "is the A2 near Utrecht stuck",
+   "kind": "find",
+   "layer": "ndw-speeds"
+  },
+  {
+   "says": "what does Piccadilly look like this minute",
+   "kind": "show",
+   "layer": "london-cameras"
+  },
+  {
+   "says": "are birds migrating tonight",
+   "kind": "find",
+   "layer": "bird-migration-live"
+  },
+  {
+   "says": "undersea internet cables",
+   "kind": "show",
+   "layer": "submarine-cables"
+  },
+  {
+   "says": "reserve a table for two",
+   "kind": "outside",
+   "layer": null
+  },
+  {
+   "says": "the three biggest please",
+   "kind": "refine",
+   "layer": null
+  },
+  {
+   "says": "when is the next solar eclipse",
+   "kind": "find",
+   "layer": "solar-eclipses"
+  },
+  {
+   "says": "who shakes more, Japan or Indonesia",
+   "kind": "compare",
+   "layer": "earthquakes"
+  },
+  {
+   "says": "is there a tsunami coming",
+   "kind": "find",
+   "layer": "tsunami"
+  },
+  {
+   "says": "pick a jet and stay with it",
+   "kind": "follow",
+   "layer": "all-aircraft"
+  },
+  {
+   "says": "is it radioactive near Fukushima",
+   "kind": "find",
+   "layer": "radiation"
+  },
+  {
+   "says": "polluted land close to my house in Texas",
+   "kind": "show",
+   "layer": "library-superfund-sites"
+  },
+  {
+   "says": "military planes near Ukraine",
+   "kind": "show",
+   "layer": "military-flights"
+  },
+  {
+   "says": "can I go jogging or is the smog too bad",
+   "kind": "find",
+   "layer": "air-quality"
+  },
+  {
+   "says": "has anybody heard whales this week",
+   "kind": "find",
+   "layer": "whale-buoys"
+  },
+  {
+   "says": "let me see the shadow of night",
+   "kind": "control",
+   "layer": null
+  },
+  {
+   "says": "fiber lines between continents",
+   "kind": "show",
+   "layer": "submarine-cables"
+  },
+  {
+   "says": "what is NATO flying today",
+   "kind": "show",
+   "layer": "military-flights"
+  },
+  {
+   "says": "bikes to rent near me in Barcelona",
+   "kind": "show",
+   "layer": "bikeshare"
+  },
+  {
+   "says": "traffic cameras in London",
+   "kind": "show",
+   "layer": "london-cameras"
+  },
+  {
+   "says": "what's in the news in Nairobi",
+   "kind": "find",
+   "layer": "google-news"
+  },
+  {
+   "says": "army camps around here",
+   "kind": "show",
+   "layer": "installations"
+  },
+  {
+   "says": "show every satellite",
+   "kind": "show",
+   "layer": "all-satellites"
+  },
+  {
+   "says": "how crowded is space around us",
+   "kind": "show",
+   "layer": "all-satellites"
+  },
+  {
+   "says": "all the stuff people put in orbit",
+   "kind": "show",
+   "layer": "all-satellites"
+  },
+  {
+   "says": "coal versus solar plants in India",
+   "kind": "compare",
+   "layer": "power-plants"
+  },
+  {
+   "says": "just keep delayed Amtraks",
+   "kind": "refine",
+   "layer": "rail"
+  },
+  {
+   "says": "military bases in Djibouti",
+   "kind": "show",
+   "layer": "installations"
+  },
+  {
+   "says": "make the night side dark",
+   "kind": "control",
+   "layer": null
+  },
+  {
+   "says": "biggest power stations by fuel",
+   "kind": "show",
+   "layer": "power-plants"
+  },
+  {
+   "says": "giant wave warning in the Pacific",
+   "kind": "find",
+   "layer": "tsunami"
+  },
+  {
+   "says": "hiking trails in the Alps",
+   "kind": "show",
+   "layer": "hiking-routes"
+  },
+  {
+   "says": "where did factories poison the ground",
+   "kind": "show",
+   "layer": "library-superfund-sites"
+  },
+  {
+   "says": "nuclear plants near fault lines",
+   "kind": "relate",
+   "layer": "power-plants"
+  },
+  {
+   "says": "air force jets by the Black Sea",
+   "kind": "show",
+   "layer": "military-flights"
+  },
+  {
+   "says": "sunken boats I could dive to",
+   "kind": "show",
+   "layer": "shipwrecks"
+  },
+  {
+   "says": "toxic waste sites near Houston",
+   "kind": "show",
+   "layer": "library-superfund-sites"
+  },
+  {
+   "says": "how much ice is left at the North Pole",
+   "kind": "find",
+   "layer": "sea-ice"
+  },
+  {
+   "says": "anything happening in Kyiv that papers write about",
+   "kind": "find",
+   "layer": "google-news"
+  },
+  {
+   "says": "go up with a balloon that measures the sky",
+   "kind": "follow",
+   "layer": "sondes"
+  },
+  {
+   "says": "book me a hotel",
+   "kind": "outside",
+   "layer": null
+  },
+  {
+   "says": "how does the web get across the ocean",
+   "kind": "explain",
+   "layer": "submarine-cables"
+  },
+  {
+   "says": "headlines from Brazil",
+   "kind": "find",
+   "layer": "google-news"
+  },
+  {
+   "says": "wildfires in California right now",
+   "kind": "show",
+   "layer": "active-fires"
+  },
+  {
+   "says": "cheapest petrol in Lyon",
+   "kind": "find",
+   "layer": "france-fuel"
+  },
+  {
+   "says": "do quakes follow the edges of plates",
+   "kind": "relate",
+   "layer": "earthquakes"
+  },
+  {
+   "says": "shipwrecks near Greece",
+   "kind": "show",
+   "layer": "shipwrecks"
+  },
+  {
+   "says": "just the top three",
+   "kind": "refine",
+   "layer": null
+  },
+  {
+   "says": "frozen sea in the Arctic",
+   "kind": "show",
+   "layer": "sea-ice"
+  },
+  {
+   "says": "where did that weather balloon drift off to",
+   "kind": "follow",
+   "layer": "sondes"
+  },
+  {
+   "says": "quake count per country",
+   "kind": "find",
+   "layer": "earthquakes"
+  },
+  {
+   "says": "where the Earth's crust is cracked",
+   "kind": "show",
+   "layer": "tectonic-plate-boundaries"
+  },
+  {
+   "says": "order a pizza to my door",
+   "kind": "outside",
+   "layer": null
+  },
+  {
+   "says": "how do countries make their electricity",
+   "kind": "show",
+   "layer": "ember-electricity"
+  },
+  {
+   "says": "show the whole Earth",
+   "kind": "control",
+   "layer": null
+  },
+  {
+   "says": "how many satellites are weather ones and how many are for GPS",
+   "kind": "compare",
+   "layer": "all-satellites"
+  },
+  {
+   "says": "any city bikes free around here",
+   "kind": "show",
+   "layer": "bikeshare"
+  },
+  {
+   "says": "can ships get through the polar ice",
+   "kind": "find",
+   "layer": "sea-ice"
+  },
+  {
+   "says": "I want to grab a hire bike",
+   "kind": "show",
+   "layer": "bikeshare"
+  },
+  {
+   "says": "track a weather balloon",
+   "kind": "follow",
+   "layer": "sondes"
+  },
+  {
+   "says": "day turning to night path",
+   "kind": "control",
+   "layer": null
+  },
+  {
+   "says": "jams on Dutch roads",
+   "kind": "find",
+   "layer": "ndw-speeds"
+  },
+  {
+   "says": "where are soldiers stationed",
+   "kind": "show",
+   "layer": "installations"
+  },
+  {
+   "says": "big blazes satellites have spotted",
+   "kind": "show",
+   "layer": "active-fires"
+  },
+  {
+   "says": "let me look at a street in London live",
+   "kind": "show",
+   "layer": "london-cameras"
+  },
+  {
+   "says": "where are whales right now",
+   "kind": "show",
+   "layer": "whale-buoys"
+  },
+  {
+   "says": "back out until I see the whole planet",
+   "kind": "control",
+   "layer": null
+  },
+  {
+   "says": "Geiger counter readings",
+   "kind": "find",
+   "layer": "radiation"
+  },
+  {
+   "says": "which reactors sit where the ground shakes",
+   "kind": "relate",
+   "layer": "power-plants"
+  },
+  {
+   "says": "where should I fill up my car in France",
+   "kind": "find",
+   "layer": "france-fuel"
+  },
+  {
+   "says": "why do earthquakes line up",
+   "kind": "explain",
+   "layer": "earthquakes"
+  },
+  {
+   "says": "how fast is traffic moving in the Netherlands",
+   "kind": "find",
+   "layer": "ndw-speeds"
+  },
+  {
+   "says": "what bird did I just hear",
+   "kind": "find",
+   "layer": "bird-song"
+  },
+  {
+   "says": "does Japan or Chile have more earthquakes",
+   "kind": "compare",
+   "layer": "earthquakes"
+  },
+  {
+   "says": "how dirty is the air in Beijing",
+   "kind": "find",
+   "layer": "air-quality"
+  },
+  {
+   "says": "diesel price around Marseille",
+   "kind": "find",
+   "layer": "france-fuel"
+  },
+  {
+   "says": "where did old ships go down",
+   "kind": "show",
+   "layer": "shipwrecks"
+  },
+  {
+   "says": "follow a plane over the Atlantic",
+   "kind": "follow",
+   "layer": "all-aircraft"
+  },
+  {
+   "says": "only trains that are late",
+   "kind": "refine",
+   "layer": "rail"
+  },
+  {
+   "says": "did the earth move anywhere lately",
+   "kind": "find",
+   "layer": "earthquakes"
+  },
+  {
+   "says": "where can I go trekking",
+   "kind": "show",
+   "layer": "hiking-routes"
+  },
+  {
+   "says": "turn on day and night shading",
+   "kind": "control",
+   "layer": null
+  },
+  {
+   "says": "which kind of satellite is most common",
+   "kind": "find",
+   "layer": "all-satellites"
+  },
+  {
+   "says": "nuclear radiation levels today",
+   "kind": "find",
+   "layer": "radiation"
+  },
+  {
+   "says": "which birds sing around here",
+   "kind": "show",
+   "layer": "bird-song"
+  },
+  {
+   "says": "air quality in Delhi",
+   "kind": "find",
+   "layer": "air-quality"
+  },
+  {
+   "says": "hide the punctual trains",
+   "kind": "refine",
+   "layer": "rail"
+  },
+  {
+   "says": "tremors around the world",
+   "kind": "show",
+   "layer": "earthquakes"
+  },
+  {
+   "says": "do I need to get off the beach",
+   "kind": "find",
+   "layer": "tsunami"
+  }
+ ]
+}

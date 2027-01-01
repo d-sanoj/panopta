@@ -1,6 +1,7 @@
 """Shared test setup: no test may reach the internet, and upstream answers are simulated with respx."""
 
 import ipaddress
+import os
 import socket
 import tempfile
 from pathlib import Path
@@ -9,6 +10,10 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
+
+# Tests read the data as shipped, never this machine's refreshed copies, and never start a refresh.
+os.environ["DATA_REFRESH"] = "off"
+os.environ["DATA_REFRESH_DIR"] = tempfile.mkdtemp(prefix="panopta-data-")
 
 _connect = socket.socket.connect
 
@@ -19,7 +24,7 @@ def _local_only(self, address):
         if isinstance(host, str) and (host == "localhost" or ipaddress.ip_address(host).is_loopback):
             return _connect(self, address)
     except ValueError:
-        pass
+        pass  # a name, not an address: refused below
     raise ConnectionRefusedError(f"tests may not reach the network ({host})")
 
 
@@ -32,6 +37,16 @@ def no_network(monkeypatch):
 from app.services import aircraft_types  # noqa: E402
 
 aircraft_types.reset_for_tests(Path(tempfile.mkdtemp(prefix="panopta-types-")) / "aircraft-types.json")
+
+# So are the last worldwide aircraft positions: with them, a test's answer would depend on what flew here a moment ago.
+from app.services.feeds import aviation  # noqa: E402
+
+# Orbits kept from the last visit to CelesTrak or Horizons are this machine's too.
+from app.services.feeds import far_spacecraft, orbits  # noqa: E402
+
+orbits.CACHE_DIR = Path(tempfile.mkdtemp(prefix="panopta-orbits-"))
+far_spacecraft.CACHE_DIR = Path(tempfile.mkdtemp(prefix="panopta-horizons-"))
+aviation.OPENSKY_CACHE = Path(tempfile.mkdtemp(prefix="panopta-opensky-")) / "opensky-states.json"
 
 
 @pytest.fixture(autouse=True)
@@ -109,3 +124,18 @@ def app_with():
 
     yield start
     stack.close()
+
+
+@pytest.fixture
+def globe(monkeypatch):
+    """The address of the real web app on this computer, with the MCP server pointed at it."""
+    from app import mcp_server as mcp
+    from app.services import live
+    from mcpkit import point_at, real_app
+
+    live.LIVE.__init__()  # one fresh pairing board per test
+    monkeypatch.setattr(live, "WAIT_SECONDS", 1)  # short long polls, so the server stops at once
+    with real_app() as url:
+        point_at(monkeypatch, mcp, url)
+        yield url
+    live.LIVE.__init__()

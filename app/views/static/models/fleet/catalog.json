@@ -1,2502 +1,308 @@
 {
- "a139": {
-  "category": "helicopters",
-  "file": "helicopters/a139.glb",
-  "min": [
-   -8.045,
-   -6.626,
-   -1.575
-  ],
-  "max": [
-   7.638,
-   6.626,
-   2.979
-  ],
-  "length": 15.683,
-  "beam": 13.253,
-  "clearance": 1.575,
-  "tris": 1464,
-  "icon": "heli",
-  "parts": 6
- },
- "a320": {
-  "category": "aircraft",
-  "file": "aircraft/a320.glb",
-  "min": [
-   -18.785,
-   -17.806,
-   -3.063
-  ],
-  "max": [
-   18.785,
-   17.806,
-   7.56
-  ],
-  "length": 37.57,
-  "beam": 35.611,
-  "clearance": 3.063,
-  "tris": 2538,
-  "icon": "jet",
-  "parts": 16
- },
- "a333": {
-  "category": "aircraft",
-  "file": "aircraft/a333.glb",
-  "min": [
-   -31.845,
-   -29.842,
-   -4.251
-  ],
-  "max": [
-   31.845,
-   29.842,
-   10.854
-  ],
-  "length": 63.69,
-  "beam": 59.684,
-  "clearance": 4.251,
-  "tris": 2538,
-  "icon": "widebody",
-  "parts": 16
- },
- "a343": {
-  "category": "aircraft",
-  "file": "aircraft/a343.glb",
-  "min": [
-   -31.845,
-   -29.842,
-   -3.343
-  ],
-  "max": [
-   31.845,
-   29.842,
-   10.854
-  ],
-  "length": 63.69,
-  "beam": 59.684,
-  "clearance": 3.343,
-  "tris": 2838,
-  "icon": "quad",
-  "parts": 20
- },
- "a359": {
-  "category": "aircraft",
-  "file": "aircraft/a359.glb",
-  "min": [
-   -33.4,
-   -32.106,
-   -4.83
-  ],
-  "max": [
-   33.4,
-   32.106,
-   11.233
-  ],
-  "length": 66.8,
-  "beam": 64.212,
-  "clearance": 4.83,
-  "tris": 2538,
-  "icon": "widebody",
-  "parts": 16
- },
- "a388": {
-  "category": "aircraft",
-  "file": "aircraft/a388.glb",
-  "min": [
-   -36.36,
-   -39.291,
-   -4.827
-  ],
-  "max": [
-   37.527,
-   39.291,
-   14.899
-  ],
-  "length": 73.887,
-  "beam": 78.582,
-  "clearance": 4.827,
-  "tris": 2858,
-  "icon": "quad",
-  "parts": 20
- },
- "articulated_bus": {
-  "category": "transit",
-  "file": "transit/articulated_bus.glb",
-  "min": [
-   -9.05,
-   -1.32,
-   -0.0
-  ],
-  "max": [
-   9.05,
-   1.355,
-   3.33
-  ],
-  "length": 18.1,
-  "beam": 2.675,
-  "clearance": 0.0,
-  "tris": 604,
-  "icon": "bus",
-  "parts": 5
- },
- "as50": {
-  "category": "helicopters",
-  "file": "helicopters/as50.glb",
-  "min": [
-   -5.465,
-   -4.709,
-   -1.365
-  ],
-  "max": [
-   6.023,
-   4.709,
-   2.267
-  ],
-  "length": 11.488,
-  "beam": 9.418,
-  "clearance": 1.365,
-  "tris": 1488,
-  "icon": "heli",
-  "parts": 4
- },
- "at72": {
-  "category": "aircraft",
-  "file": "aircraft/at72.glb",
-  "min": [
-   -13.585,
-   -13.255,
-   -1.402
-  ],
-  "max": [
-   13.585,
-   13.255,
-   5.503
-  ],
-  "length": 27.17,
-  "beam": 26.509,
-  "clearance": 1.402,
-  "tris": 2500,
-  "icon": "turboprop",
-  "parts": 16
- },
- "b06": {
-  "category": "helicopters",
-  "file": "helicopters/b06.glb",
-  "min": [
-   -6.695,
-   -1.029,
-   -1.265
-  ],
-  "max": [
-   5.294,
-   1.029,
-   1.91
-  ],
-  "length": 11.989,
-  "beam": 2.057,
-  "clearance": 1.265,
-  "tris": 1476,
-  "icon": "heli",
-  "parts": 4
- },
- "b407": {
-  "category": "helicopters",
-  "file": "helicopters/b407.glb",
-  "min": [
-   -7.137,
-   -5.335,
-   -1.315
-  ],
-  "max": [
-   5.83,
-   5.335,
-   2.128
-  ],
-  "length": 12.967,
-  "beam": 10.67,
-  "clearance": 1.315,
-  "tris": 1500,
-  "icon": "heli",
-  "parts": 4
- },
- "b738": {
-  "category": "aircraft",
-  "file": "aircraft/b738.glb",
-  "min": [
-   -19.735,
-   -17.802,
-   -2.528
-  ],
-  "max": [
-   19.735,
-   17.802,
-   8.122
-  ],
-  "length": 39.47,
-  "beam": 35.603,
-  "clearance": 2.528,
-  "tris": 2550,
-  "icon": "jet",
-  "parts": 16
- },
- "b744": {
-  "category": "aircraft",
-  "file": "aircraft/b744.glb",
-  "min": [
-   -35.33,
-   -31.777,
-   -3.786
-  ],
-  "max": [
-   35.809,
-   31.777,
-   12.595
-  ],
-  "length": 71.139,
-  "beam": 63.554,
-  "clearance": 3.786,
-  "tris": 3110,
-  "icon": "quad",
-  "parts": 20
- },
- "b763": {
-  "category": "aircraft",
-  "file": "aircraft/b763.glb",
-  "min": [
-   -27.45,
-   -23.692,
-   -3.852
-  ],
-  "max": [
-   27.45,
-   23.692,
-   10.008
-  ],
-  "length": 54.9,
-  "beam": 47.385,
-  "clearance": 3.852,
-  "tris": 2538,
-  "icon": "widebody",
-  "parts": 16
- },
- "b77w": {
-  "category": "aircraft",
-  "file": "aircraft/b77w.glb",
-  "min": [
-   -36.95,
-   -31.752,
-   -5.444
-  ],
-  "max": [
-   36.95,
-   31.752,
-   11.469
-  ],
-  "length": 73.9,
-  "beam": 63.504,
-  "clearance": 5.444,
-  "tris": 2386,
-  "icon": "widebody",
-  "parts": 16
- },
- "b789": {
-  "category": "aircraft",
-  "file": "aircraft/b789.glb",
-  "min": [
-   -31.4,
-   -29.449,
-   -4.769
-  ],
-  "max": [
-   31.4,
-   29.449,
-   10.973
-  ],
-  "length": 62.8,
-  "beam": 58.898,
-  "clearance": 4.769,
-  "tris": 2386,
-  "icon": "widebody",
-  "parts": 16
- },
- "balloon": {
-  "category": "other",
-  "file": "other/balloon.glb",
-  "min": [
-   -8.5,
-   -8.5,
-   -5.95
-  ],
-  "max": [
-   8.5,
-   8.5,
-   19.55
-  ],
-  "length": 16.999,
-  "beam": 16.999,
-  "clearance": 5.95,
-  "tris": 504,
-  "icon": "balloon",
-  "parts": 2
- },
- "barrel_yellow": {
-  "category": "buoys",
-  "file": "buoys/barrel_yellow.glb",
-  "min": [
-   -0.85,
-   -0.5,
-   -0.3
-  ],
-  "max": [
-   0.85,
-   0.5,
-   0.85
-  ],
-  "length": 1.7,
-  "beam": 1.0,
-  "clearance": 0.3,
-  "tris": 80,
-  "icon": "buoy",
-  "parts": 1
- },
- "bcs3": {
-  "category": "aircraft",
-  "file": "aircraft/bcs3.glb",
-  "min": [
-   -19.35,
-   -17.439,
-   -3.196
-  ],
-  "max": [
-   19.35,
-   17.439,
-   7.086
-  ],
-  "length": 38.7,
-  "beam": 34.879,
-  "clearance": 3.196,
-  "tris": 2538,
-  "icon": "jet",
-  "parts": 16
- },
- "be20": {
-  "category": "aircraft",
-  "file": "aircraft/be20.glb",
-  "min": [
-   -6.67,
-   -8.139,
-   -0.871
-  ],
-  "max": [
-   7.162,
-   8.139,
-   3.351
-  ],
-  "length": 13.832,
-  "beam": 16.278,
-  "clearance": 0.871,
-  "tris": 2586,
-  "icon": "turboprop",
-  "parts": 16
- },
- "blimp": {
-  "category": "other",
-  "file": "other/blimp.glb",
-  "min": [
-   -37.5,
-   -8.427,
-   -10.6
-  ],
-  "max": [
-   37.5,
-   8.427,
-   8.427
-  ],
-  "length": 75.0,
-  "beam": 16.855,
-  "clearance": 10.6,
-  "tris": 1044,
-  "icon": "balloon",
-  "parts": 2
- },
- "bulk_carrier": {
-  "category": "ships",
-  "file": "ships/bulk_carrier.glb",
-  "min": [
-   -98.8,
-   -16.0,
-   -10.88
-  ],
-  "max": [
-   95.0,
-   16.0,
-   30.76
-  ],
-  "length": 193.8,
-  "beam": 32.0,
-  "clearance": 10.88,
-  "tris": 3121,
-  "icon": "ship",
-  "parts": 7
- },
- "buoy_cardinal_east": {
-  "category": "buoys",
-  "file": "buoys/buoy_cardinal_east.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   5.7
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 654,
-  "icon": "buoy",
-  "parts": 1
- },
- "buoy_cardinal_north": {
-  "category": "buoys",
-  "file": "buoys/buoy_cardinal_north.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   5.7
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 606,
-  "icon": "buoy",
-  "parts": 1
- },
- "buoy_cardinal_south": {
-  "category": "buoys",
-  "file": "buoys/buoy_cardinal_south.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   5.7
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 606,
-  "icon": "buoy",
-  "parts": 1
- },
- "buoy_cardinal_west": {
-  "category": "buoys",
-  "file": "buoys/buoy_cardinal_west.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   5.7
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 654,
-  "icon": "buoy",
-  "parts": 1
- },
- "buoy_isolated_danger": {
-  "category": "buoys",
-  "file": "buoys/buoy_isolated_danger.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   5.65
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 986,
-  "icon": "buoy",
-  "parts": 1
- },
- "buoy_lateral_port": {
-  "category": "buoys",
-  "file": "buoys/buoy_lateral_port.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   4.95
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 558,
-  "icon": "buoy",
-  "parts": 1
- },
- "buoy_lateral_starboard": {
-  "category": "buoys",
-  "file": "buoys/buoy_lateral_starboard.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   4.95
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 528,
-  "icon": "buoy",
-  "parts": 1
- },
- "buoy_safe_water": {
-  "category": "buoys",
-  "file": "buoys/buoy_safe_water.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   4.95
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 694,
-  "icon": "buoy",
-  "parts": 1
- },
- "buoy_special": {
-  "category": "buoys",
-  "file": "buoys/buoy_special.glb",
-  "min": [
-   -1.56,
-   -1.56,
-   -3.2
-  ],
-  "max": [
-   1.56,
-   1.56,
-   5.202
-  ],
-  "length": 3.12,
-  "beam": 3.12,
-  "clearance": 3.2,
-  "tris": 514,
-  "icon": "buoy",
-  "parts": 1
- },
- "c17": {
-  "category": "aircraft",
-  "file": "aircraft/c17.glb",
-  "min": [
-   -26.52,
-   -25.688,
-   -3.467
-  ],
-  "max": [
-   28.899,
-   25.688,
-   11.893
-  ],
-  "length": 55.419,
-  "beam": 51.377,
-  "clearance": 3.467,
-  "tris": 2968,
-  "icon": "widebody",
-  "parts": 20
- },
- "c172": {
-  "category": "aircraft",
-  "file": "aircraft/c172.glb",
-  "min": [
-   -4.416,
-   -5.39,
-   -1.49
-  ],
-  "max": [
-   4.548,
-   5.39,
-   1.97
-  ],
-  "length": 8.964,
-  "beam": 10.78,
-  "clearance": 1.49,
-  "tris": 2162,
-  "icon": "light",
-  "parts": 9
- },
- "c30j": {
-  "category": "aircraft",
-  "file": "aircraft/c30j.glb",
-  "min": [
-   -14.895,
-   -19.801,
-   -2.328
-  ],
-  "max": [
-   15.001,
-   19.801,
-   9.051
-  ],
-  "length": 29.896,
-  "beam": 39.602,
-  "clearance": 2.328,
-  "tris": 3000,
-  "icon": "turboprop",
-  "parts": 20
- },
- "c56x": {
-  "category": "aircraft",
-  "file": "aircraft/c56x.glb",
-  "min": [
-   -7.895,
-   -8.413,
-   -0.911
-  ],
-  "max": [
-   8.028,
-   8.413,
-   3.458
-  ],
-  "length": 15.923,
-  "beam": 16.827,
-  "clearance": 0.911,
-  "tris": 2398,
-  "icon": "rear_jet",
-  "parts": 16
- },
- "cable_tram": {
-  "category": "transit",
-  "file": "transit/cable_tram.glb",
-  "min": [
-   -4.3,
-   -1.445,
-   -0.0
-  ],
-  "max": [
-   4.3,
-   1.445,
-   3.13
-  ],
-  "length": 8.6,
-  "beam": 2.89,
-  "clearance": 0.0,
-  "tris": 384,
-  "icon": "tram",
-  "parts": 5
- },
- "can_red": {
-  "category": "buoys",
-  "file": "buoys/can_red.glb",
-  "min": [
-   -0.8,
-   -0.8,
-   -0.6
-  ],
-  "max": [
-   0.8,
-   0.8,
-   1.18
-  ],
-  "length": 1.6,
-  "beam": 1.6,
-  "clearance": 0.6,
-  "tris": 228,
-  "icon": "buoy",
-  "parts": 1
- },
- "can_red_cylinder": {
-  "category": "buoys",
-  "file": "buoys/can_red_cylinder.glb",
-  "min": [
-   -0.8,
-   -0.8,
-   -0.6
-  ],
-  "max": [
-   0.8,
-   0.8,
-   1.9
-  ],
-  "length": 1.6,
-  "beam": 1.6,
-  "clearance": 0.6,
-  "tris": 308,
-  "icon": "buoy",
-  "parts": 1
- },
- "car": {
-  "category": "other",
-  "file": "other/car.glb",
-  "min": [
-   -2.31,
-   -1.075,
-   0.018
-  ],
-  "max": [
-   2.31,
-   1.075,
-   1.84
-  ],
-  "length": 4.62,
-  "beam": 2.15,
-  "clearance": 0.0,
-  "tris": 736,
-  "icon": "vehicle",
-  "parts": 3
- },
- "car_carrier": {
-  "category": "ships",
-  "file": "ships/car_carrier.glb",
-  "min": [
-   -101.0,
-   -16.0,
-   -8.96
-  ],
-  "max": [
-   100.0,
-   18.315,
-   38.525
-  ],
-  "length": 201.0,
-  "beam": 34.315,
-  "clearance": 8.96,
-  "tris": 3949,
-  "icon": "ship",
-  "parts": 3
- },
- "city_bus": {
-  "category": "transit",
-  "file": "transit/city_bus.glb",
-  "min": [
-   -6.05,
-   -1.32,
-   -0.0
-  ],
-  "max": [
-   6.05,
-   1.355,
-   3.33
-  ],
-  "length": 12.1,
-  "beam": 2.675,
-  "clearance": 0.0,
-  "tris": 432,
-  "icon": "bus",
-  "parts": 4
- },
- "cl35": {
-  "category": "aircraft",
-  "file": "aircraft/cl35.glb",
-  "min": [
-   -10.46,
-   -10.446,
-   -1.189
-  ],
-  "max": [
-   12.27,
-   10.446,
-   4.351
-  ],
-  "length": 22.73,
-  "beam": 20.892,
-  "clearance": 1.189,
-  "tris": 2634,
-  "icon": "rear_jet",
-  "parts": 16
- },
- "coach": {
-  "category": "transit",
-  "file": "transit/coach.glb",
-  "min": [
-   -6.51,
-   -1.32,
-   -0.0
-  ],
-  "max": [
-   6.5,
-   1.355,
-   3.739
-  ],
-  "length": 13.01,
-  "beam": 2.675,
-  "clearance": 0.0,
-  "tris": 474,
-  "icon": "bus",
-  "parts": 5
- },
- "commuter_emu": {
-  "category": "transit",
-  "file": "transit/commuter_emu.glb",
-  "min": [
-   -49.05,
-   -1.53,
-   -0.0
-  ],
-  "max": [
-   49.05,
-   1.53,
-   5.733
-  ],
-  "length": 98.1,
-  "beam": 3.06,
-  "clearance": 0.0,
-  "tris": 1570,
-  "icon": "rail",
-  "parts": 20
- },
- "conical_green": {
-  "category": "buoys",
-  "file": "buoys/conical_green.glb",
-  "min": [
-   -0.85,
-   -0.85,
-   -0.6
-  ],
-  "max": [
-   0.85,
-   0.85,
-   1.7
-  ],
-  "length": 1.7,
-  "beam": 1.7,
-  "clearance": 0.6,
-  "tris": 172,
-  "icon": "buoy",
-  "parts": 1
- },
- "conical_green_cone": {
-  "category": "buoys",
-  "file": "buoys/conical_green_cone.glb",
-  "min": [
-   -0.85,
-   -0.85,
-   -0.6
-  ],
-  "max": [
-   0.85,
-   0.85,
-   2.42
-  ],
-  "length": 1.7,
-  "beam": 1.7,
-  "clearance": 0.6,
-  "tris": 222,
-  "icon": "buoy",
-  "parts": 1
- },
- "container_ship": {
-  "category": "ships",
-  "file": "ships/container_ship.glb",
-  "min": [
-   -159.9,
-   -24.0,
-   -13.92
-  ],
-  "max": [
-   150.0,
-   24.0,
-   47.94
-  ],
-  "length": 309.9,
-  "beam": 48.0,
-  "clearance": 13.92,
-  "tris": 14337,
-  "icon": "ship",
-  "parts": 3
- },
- "crj9": {
-  "category": "aircraft",
-  "file": "aircraft/crj9.glb",
-  "min": [
-   -18.1,
-   -12.347,
-   -1.339
-  ],
-  "max": [
-   18.396,
-   12.347,
-   5.684
-  ],
-  "length": 36.496,
-  "beam": 24.694,
-  "clearance": 1.339,
-  "tris": 2534,
-  "icon": "rear_jet",
-  "parts": 16
- },
- "cruise_ship": {
-  "category": "ships",
-  "file": "ships/cruise_ship.glb",
-  "min": [
-   -168.0,
-   -22.5,
-   -8.4
-  ],
-  "max": [
-   150.0,
-   22.5,
-   67.55
-  ],
-  "length": 318.0,
-  "beam": 45.0,
-  "clearance": 8.4,
-  "tris": 3759,
-  "icon": "passenger",
-  "parts": 3
- },
- "dh8d": {
-  "category": "aircraft",
-  "file": "aircraft/dh8d.glb",
-  "min": [
-   -16.4,
-   -13.916,
-   -1.339
-  ],
-  "max": [
-   16.4,
-   13.916,
-   5.709
-  ],
-  "length": 32.8,
-  "beam": 27.832,
-  "clearance": 1.339,
-  "tris": 2564,
-  "icon": "turboprop",
-  "parts": 16
- },
- "double_decker": {
-  "category": "transit",
-  "file": "transit/double_decker.glb",
-  "min": [
-   -5.55,
-   -1.32,
-   -0.0
-  ],
-  "max": [
-   5.55,
-   1.355,
-   4.387
-  ],
-  "length": 11.1,
-  "beam": 2.675,
-  "clearance": 0.0,
-  "tris": 442,
-  "icon": "bus",
-  "parts": 4
- },
- "dredger": {
-  "category": "ships",
-  "file": "ships/dredger.glb",
-  "min": [
-   -53.0,
-   -10.06,
-   -7.0
-  ],
-  "max": [
-   50.0,
-   11.0,
-   17.955
-  ],
-  "length": 103.0,
-  "beam": 21.06,
-  "clearance": 7.0,
-  "tris": 2597,
-  "icon": "ship",
-  "parts": 3
- },
- "e175": {
-  "category": "aircraft",
-  "file": "aircraft/e175.glb",
-  "min": [
-   -15.84,
-   -12.917,
-   -2.427
-  ],
-  "max": [
-   15.84,
-   12.917,
-   5.818
-  ],
-  "length": 31.68,
-  "beam": 25.835,
-  "clearance": 2.427,
-  "tris": 2538,
-  "icon": "jet",
-  "parts": 16
- },
- "e55p": {
-  "category": "aircraft",
-  "file": "aircraft/e55p.glb",
-  "min": [
-   -7.95,
-   -8.042,
-   -0.896
-  ],
-  "max": [
-   8.222,
-   8.042,
-   3.469
-  ],
-  "length": 16.172,
-  "beam": 16.084,
-  "clearance": 0.896,
-  "tris": 2614,
-  "icon": "rear_jet",
-  "parts": 16
- },
- "ec35": {
-  "category": "helicopters",
-  "file": "helicopters/ec35.glb",
-  "min": [
-   -6.834,
-   -5.1,
-   -1.365
-  ],
-  "max": [
-   5.304,
-   5.1,
-   2.0
-  ],
-  "length": 12.138,
-  "beam": 10.2,
-  "clearance": 1.365,
-  "tris": 1420,
-  "icon": "heli",
-  "parts": 4
- },
- "ec45": {
-  "category": "helicopters",
-  "file": "helicopters/ec45.glb",
-  "min": [
-   -7.472,
-   -5.5,
-   -1.54
-  ],
-  "max": [
-   6.032,
-   5.5,
-   2.65
-  ],
-  "length": 13.504,
-  "beam": 11.0,
-  "clearance": 1.54,
-  "tris": 1420,
-  "icon": "heli",
-  "parts": 4
- },
- "fast_ferry": {
-  "category": "ships",
-  "file": "ships/fast_ferry.glb",
-  "min": [
-   -22.4,
-   -5.56,
-   -1.32
-  ],
-  "max": [
-   20.0,
-   5.56,
-   8.3
-  ],
-  "length": 42.4,
-  "beam": 11.12,
-  "clearance": 1.32,
-  "tris": 4754,
-  "icon": "passenger",
-  "parts": 2
- },
- "feeder": {
-  "category": "ships",
-  "file": "ships/feeder.glb",
-  "min": [
-   -79.95,
-   -11.5,
-   -6.67
-  ],
-  "max": [
-   75.0,
-   11.5,
-   28.09
-  ],
-  "length": 154.95,
-  "beam": 23.0,
-  "clearance": 6.67,
-  "tris": 3519,
-  "icon": "ship",
-  "parts": 3
- },
- "ferry": {
-  "category": "ships",
-  "file": "ships/ferry.glb",
-  "min": [
-   -70.2,
-   -12.9,
-   -5.28
-  ],
-  "max": [
-   65.05,
-   12.9,
-   31.575
-  ],
-  "length": 135.25,
-  "beam": 25.8,
-  "clearance": 5.28,
-  "tris": 3157,
-  "icon": "passenger",
-  "parts": 4
- },
- "fire_truck": {
-  "category": "other",
-  "file": "other/fire_truck.glb",
-  "min": [
-   -6.408,
-   -1.507,
-   0.029
-  ],
-  "max": [
-   5.51,
-   1.507,
-   3.64
-  ],
-  "length": 11.918,
-  "beam": 3.014,
-  "clearance": 0.0,
-  "tris": 1016,
-  "icon": "vehicle",
-  "parts": 5
- },
- "fishing_boat": {
-  "category": "ships",
-  "file": "ships/fishing_boat.glb",
-  "min": [
-   -7.2,
-   -2.0,
-   -1.2
-  ],
-  "max": [
-   6.0,
-   2.0,
-   5.753
-  ],
-  "length": 13.2,
-  "beam": 4.0,
-  "clearance": 1.2,
-  "tris": 2839,
-  "icon": "boat",
-  "parts": 2
- },
- "funicular": {
-  "category": "transit",
-  "file": "transit/funicular.glb",
-  "min": [
-   -7.05,
-   -1.345,
-   -0.0
-  ],
-  "max": [
-   7.05,
-   1.345,
-   5.43
-  ],
-  "length": 14.1,
-  "beam": 2.69,
-  "clearance": 0.0,
-  "tris": 308,
-  "icon": "rail",
-  "parts": 3
- },
- "general_cargo": {
-  "category": "ships",
-  "file": "ships/general_cargo.glb",
-  "min": [
-   -47.7,
-   -7.0,
-   -5.32
-  ],
-  "max": [
-   45.0,
-   7.0,
-   18.846
-  ],
-  "length": 92.7,
-  "beam": 14.0,
-  "clearance": 5.32,
-  "tris": 2797,
-  "icon": "ship",
-  "parts": 5
- },
- "generic_heli": {
-  "category": "helicopters",
-  "file": "helicopters/generic_heli.glb",
-  "min": [
-   -7.37,
-   -5.5,
-   -1.365
-  ],
-  "max": [
-   5.927,
-   5.5,
-   2.28
-  ],
-  "length": 13.297,
-  "beam": 11.0,
-  "clearance": 1.365,
-  "tris": 1272,
-  "icon": "heli",
-  "parts": 4
- },
- "generic_plane": {
-  "category": "aircraft",
-  "file": "aircraft/generic_plane.glb",
-  "min": [
-   -18.0,
-   -16.66,
-   -2.906
-  ],
-  "max": [
-   18.0,
-   16.66,
-   7.373
-  ],
-  "length": 36.0,
-  "beam": 33.32,
-  "clearance": 2.906,
-  "tris": 2366,
-  "icon": "jet",
-  "parts": 16
- },
- "generic_vessel": {
-  "category": "ships",
-  "file": "ships/generic_vessel.glb",
-  "min": [
-   -21.6,
-   -4.5,
-   -2.7
-  ],
-  "max": [
-   20.0,
-   4.5,
-   11.6
-  ],
-  "length": 41.6,
-  "beam": 9.0,
-  "clearance": 2.7,
-  "tris": 2389,
-  "icon": "ship",
-  "parts": 2
- },
- "glf4": {
-  "category": "aircraft",
-  "file": "aircraft/glf4.glb",
-  "min": [
-   -13.46,
-   -11.79,
-   -1.189
-  ],
-  "max": [
-   15.73,
-   11.79,
-   5.022
-  ],
-  "length": 29.19,
-  "beam": 23.58,
-  "clearance": 1.189,
-  "tris": 2674,
-  "icon": "rear_jet",
-  "parts": 16
- },
- "glider": {
-  "category": "aircraft",
-  "file": "aircraft/glider.glb",
-  "min": [
-   -3.4,
-   -7.396,
-   -0.398
-  ],
-  "max": [
-   3.561,
-   7.396,
-   1.384
-  ],
-  "length": 6.961,
-  "beam": 14.793,
-  "clearance": 0.398,
-  "tris": 2314,
-  "icon": "light",
-  "parts": 5
- },
- "gondola": {
-  "category": "transit",
-  "file": "transit/gondola.glb",
-  "min": [
-   -1.05,
-   -0.938,
-   0.014
-  ],
-  "max": [
-   1.05,
-   0.938,
-   4.6
-  ],
-  "length": 2.1,
-  "beam": 1.876,
-  "clearance": 0.0,
-  "tris": 282,
-  "icon": "unknown",
-  "parts": 1
- },
- "h47": {
-  "category": "helicopters",
-  "file": "helicopters/h47.glb",
-  "min": [
-   -10.3,
-   -9.151,
-   -2.588
-  ],
-  "max": [
-   13.921,
-   8.103,
-   4.78
-  ],
-  "length": 24.221,
-  "beam": 17.254,
-  "clearance": 2.588,
-  "tris": 1430,
-  "icon": "heli_tandem",
-  "parts": 7
- },
- "h60": {
-  "category": "helicopters",
-  "file": "helicopters/h60.glb",
-  "min": [
-   -10.774,
-   -8.18,
-   -1.765
-  ],
-  "max": [
-   9.13,
-   8.18,
-   3.265
-  ],
-  "length": 19.904,
-  "beam": 16.36,
-  "clearance": 1.765,
-  "tris": 1560,
-  "icon": "heli",
-  "parts": 6
- },
- "h64": {
-  "category": "helicopters",
-  "file": "helicopters/h64.glb",
-  "min": [
-   -9.875,
-   -7.315,
-   -1.475
-  ],
-  "max": [
-   8.545,
-   7.315,
-   2.742
-  ],
-  "length": 18.42,
-  "beam": 14.63,
-  "clearance": 1.475,
-  "tris": 2040,
-  "icon": "heli",
-  "parts": 7
- },
- "high_speed": {
-  "category": "transit",
-  "file": "transit/high_speed.glb",
-  "min": [
-   -103.1,
-   -1.555,
-   -0.0
-  ],
-  "max": [
-   103.1,
-   1.555,
-   5.285
-  ],
-  "length": 206.2,
-  "beam": 3.11,
-  "clearance": 0.0,
-  "tris": 2844,
-  "icon": "rail",
-  "parts": 36
- },
- "inland_cargo": {
-  "category": "ships",
-  "file": "ships/inland_cargo.glb",
-  "min": [
-   -56.32,
-   -5.725,
-   -3.0
-  ],
-  "max": [
-   55.0,
-   5.725,
-   9.995
-  ],
-  "length": 111.32,
-  "beam": 11.45,
-  "clearance": 3.0,
-  "tris": 3277,
-  "icon": "ship",
-  "parts": 3
- },
- "inland_tanker": {
-  "category": "ships",
-  "file": "ships/inland_tanker.glb",
-  "min": [
-   -56.32,
-   -5.725,
-   -3.2
-  ],
-  "max": [
-   55.0,
-   5.725,
-   7.5
-  ],
-  "length": 111.32,
-  "beam": 11.45,
-  "clearance": 3.2,
-  "tris": 2709,
-  "icon": "tanker",
-  "parts": 2
- },
- "intercity": {
-  "category": "transit",
-  "file": "transit/intercity.glb",
-  "min": [
-   -91.4,
-   -1.545,
-   -0.0
-  ],
-  "max": [
-   91.45,
-   1.545,
-   5.933
-  ],
-  "length": 182.85,
-  "beam": 3.09,
-  "clearance": 0.0,
-  "tris": 3168,
-  "icon": "rail",
-  "parts": 32
- },
- "k35r": {
-  "category": "aircraft",
-  "file": "aircraft/k35r.glb",
-  "min": [
-   -20.765,
-   -19.541,
-   -2.478
-  ],
-  "max": [
-   28.186,
-   19.541,
-   8.482
-  ],
-  "length": 48.951,
-  "beam": 39.082,
-  "clearance": 2.478,
-  "tris": 2826,
-  "icon": "jet",
-  "parts": 20
- },
- "light_rail": {
-  "category": "transit",
-  "file": "transit/light_rail.glb",
-  "min": [
-   -14.1,
-   -1.405,
-   -0.0
-  ],
-  "max": [
-   14.1,
-   1.405,
-   5.641
-  ],
-  "length": 28.2,
-  "beam": 2.81,
-  "clearance": 0.0,
-  "tris": 760,
-  "icon": "tram",
-  "parts": 10
- },
- "lng_carrier": {
-  "category": "ships",
-  "file": "ships/lng_carrier.glb",
-  "min": [
-   -152.25,
-   -23.0,
-   -11.5
-  ],
-  "max": [
-   145.0,
-   23.0,
-   45.38
-  ],
-  "length": 297.25,
-  "beam": 46.0,
-  "clearance": 11.5,
-  "tris": 2951,
-  "icon": "tanker",
-  "parts": 3
- },
- "md11": {
-  "category": "aircraft",
-  "file": "aircraft/md11.glb",
-  "min": [
-   -30.8,
-   -25.74,
-   -4.162
-  ],
-  "max": [
-   33.345,
-   25.74,
-   10.88
-  ],
-  "length": 64.145,
-  "beam": 51.48,
-  "clearance": 4.162,
-  "tris": 2676,
-  "icon": "widebody",
-  "parts": 18
- },
- "metro": {
-  "category": "transit",
-  "file": "transit/metro.glb",
-  "min": [
-   -57.55,
-   -1.53,
-   -0.0
-  ],
-  "max": [
-   57.55,
-   1.53,
-   3.691
-  ],
-  "length": 115.1,
-  "beam": 3.06,
-  "clearance": 0.0,
-  "tris": 2226,
-  "icon": "subway",
-  "parts": 27
- },
- "monorail": {
-  "category": "transit",
-  "file": "transit/monorail.glb",
-  "min": [
-   -27.75,
-   -1.53,
-   0.0
-  ],
-  "max": [
-   27.75,
-   1.53,
-   3.587
-  ],
-  "length": 55.5,
-  "beam": 3.06,
-  "clearance": 0.0,
-  "tris": 814,
-  "icon": "subway",
-  "parts": 3
- },
- "motor_yacht": {
-  "category": "ships",
-  "file": "ships/motor_yacht.glb",
-  "min": [
-   -9.92,
-   -2.3,
-   -1.15
-  ],
-  "max": [
-   9.2,
-   2.3,
-   5.46
-  ],
-  "length": 19.12,
-  "beam": 4.6,
-  "clearance": 1.15,
-  "tris": 2477,
-  "icon": "boat",
-  "parts": 2
- },
- "mq9": {
-  "category": "aircraft",
-  "file": "aircraft/mq9.glb",
-  "min": [
-   -5.5,
-   -9.8,
-   -1.616
-  ],
-  "max": [
-   5.85,
-   9.8,
-   1.582
-  ],
-  "length": 11.35,
-  "beam": 19.6,
-  "clearance": 1.616,
-  "tris": 2136,
-  "icon": "light",
-  "parts": 13
- },
- "p28a": {
-  "category": "aircraft",
-  "file": "aircraft/p28a.glb",
-  "min": [
-   -3.901,
-   -5.228,
-   -1.341
-  ],
-  "max": [
-   3.877,
-   5.228,
-   1.801
-  ],
-  "length": 7.778,
-  "beam": 10.457,
-  "clearance": 1.341,
-  "tris": 2136,
-  "icon": "light",
-  "parts": 9
- },
- "patrol": {
-  "category": "ships",
-  "file": "ships/patrol.glb",
-  "min": [
-   -36.0,
-   -4.5,
-   -2.7
-  ],
-  "max": [
-   30.0,
-   4.5,
-   19.6
-  ],
-  "length": 66.0,
-  "beam": 9.0,
-  "clearance": 2.7,
-  "tris": 2587,
-  "icon": "ship",
-  "parts": 4
- },
- "pc12": {
-  "category": "aircraft",
-  "file": "aircraft/pc12.glb",
-  "min": [
-   -7.62,
-   -8.053,
-   -1.435
-  ],
-  "max": [
-   7.3,
-   8.053,
-   3.396
-  ],
-  "length": 14.92,
-  "beam": 16.106,
-  "clearance": 1.435,
-  "tris": 2492,
-  "icon": "turboprop",
-  "parts": 13
- },
- "pile_green_cone": {
-  "category": "buoys",
-  "file": "buoys/pile_green_cone.glb",
-  "min": [
-   -0.35,
-   -0.35,
-   -1.5
-  ],
-  "max": [
-   0.35,
-   0.35,
-   4.72
-  ],
-  "length": 0.7,
-  "beam": 0.7,
-  "clearance": 1.5,
-  "tris": 138,
-  "icon": "buoy",
-  "parts": 1
- },
- "pile_red_cylinder": {
-  "category": "buoys",
-  "file": "buoys/pile_red_cylinder.glb",
-  "min": [
-   -0.35,
-   -0.35,
-   -1.5
-  ],
-  "max": [
-   0.35,
-   0.35,
-   4.72
-  ],
-  "length": 0.7,
-  "beam": 0.7,
-  "clearance": 1.5,
-  "tris": 168,
-  "icon": "buoy",
-  "parts": 1
- },
- "pilot_boat": {
-  "category": "ships",
-  "file": "ships/pilot_boat.glb",
-  "min": [
-   -10.54,
-   -2.88,
-   -1.3
-  ],
-  "max": [
-   8.5,
-   2.88,
-   8.716
-  ],
-  "length": 19.04,
-  "beam": 5.76,
-  "clearance": 1.3,
-  "tris": 2985,
-  "icon": "boat",
-  "parts": 3
- },
- "product_tanker": {
-  "category": "ships",
-  "file": "ships/product_tanker.glb",
-  "min": [
-   -58.76,
-   -9.5,
-   -6.46
-  ],
-  "max": [
-   56.5,
-   9.5,
-   25.672
-  ],
-  "length": 115.26,
-  "beam": 19.0,
-  "clearance": 6.46,
-  "tris": 2995,
-  "icon": "tanker",
-  "parts": 4
- },
- "psv": {
-  "category": "ships",
-  "file": "ships/psv.glb",
-  "min": [
-   -45.05,
-   -9.5,
-   -6.27
-  ],
-  "max": [
-   42.5,
-   9.5,
-   24.119
-  ],
-  "length": 87.55,
-  "beam": 19.0,
-  "clearance": 6.27,
-  "tris": 3059,
-  "icon": "ship",
-  "parts": 3
- },
- "pushback": {
-  "category": "other",
-  "file": "other/pushback.glb",
-  "min": [
-   -3.45,
-   -1.398,
-   0.025
-  ],
-  "max": [
-   3.05,
-   1.398,
-   2.14
-  ],
-  "length": 6.5,
-  "beam": 2.795,
-  "clearance": 0.0,
-  "tris": 490,
-  "icon": "vehicle",
-  "parts": 3
- },
- "r44": {
-  "category": "helicopters",
-  "file": "helicopters/r44.glb",
-  "min": [
-   -7.116,
-   -0.744,
-   -1.14
-  ],
-  "max": [
-   5.079,
-   0.744,
-   2.03
-  ],
-  "length": 12.195,
-  "beam": 1.488,
-  "clearance": 1.14,
-  "tris": 1172,
-  "icon": "heli",
-  "parts": 4
- },
- "radio_mast": {
-  "category": "other",
-  "file": "other/radio_mast.glb",
-  "min": [
-   -0.7,
-   -0.815,
-   0.0
-  ],
-  "max": [
-   1.2,
-   0.815,
-   11.8
-  ],
-  "length": 1.9,
-  "beam": 1.63,
-  "clearance": 0.0,
-  "tris": 940,
-  "icon": "vehicle",
-  "parts": 1
- },
- "regional_dmu": {
-  "category": "transit",
-  "file": "transit/regional_dmu.glb",
-  "min": [
-   -24.75,
-   -1.53,
-   -0.0
-  ],
-  "max": [
-   24.75,
-   1.53,
-   4.36
-  ],
-  "length": 49.5,
-  "beam": 3.06,
-  "clearance": 0.0,
-  "tris": 770,
-  "icon": "rail",
-  "parts": 9
- },
- "river_cruise": {
-  "category": "ships",
-  "file": "ships/river_cruise.glb",
-  "min": [
-   -69.12,
-   -5.7,
-   -1.8
-  ],
-  "max": [
-   67.5,
-   5.7,
-   9.9
-  ],
-  "length": 136.62,
-  "beam": 11.4,
-  "clearance": 1.8,
-  "tris": 2675,
-  "icon": "passenger",
-  "parts": 2
- },
- "s76": {
-  "category": "helicopters",
-  "file": "helicopters/s76.glb",
-  "min": [
-   -8.949,
-   -6.705,
-   -1.525
-  ],
-  "max": [
-   7.428,
-   6.705,
-   2.776
-  ],
-  "length": 16.377,
-  "beam": 13.41,
-  "clearance": 1.525,
-  "tris": 1356,
-  "icon": "heli",
-  "parts": 6
- },
- "sailboat": {
-  "category": "ships",
-  "file": "ships/sailboat.glb",
-  "min": [
-   -7.8,
-   -2.05,
-   -2.695
-  ],
-  "max": [
-   6.5,
-   2.05,
-   18.698
-  ],
-  "length": 14.3,
-  "beam": 4.1,
-  "clearance": 2.695,
-  "tris": 2421,
-  "icon": "sail",
-  "parts": 1
- },
- "spar_lateral_port": {
-  "category": "buoys",
-  "file": "buoys/spar_lateral_port.glb",
-  "min": [
-   -0.47,
-   -0.47,
-   -1.5
-  ],
-  "max": [
-   0.47,
-   0.47,
-   3.36
-  ],
-  "length": 0.94,
-  "beam": 0.94,
-  "clearance": 1.5,
-  "tris": 290,
-  "icon": "buoy",
-  "parts": 1
- },
- "spar_lateral_starboard": {
-  "category": "buoys",
-  "file": "buoys/spar_lateral_starboard.glb",
-  "min": [
-   -0.47,
-   -0.47,
-   -1.5
-  ],
-  "max": [
-   0.47,
-   0.47,
-   3.36
-  ],
-  "length": 0.94,
-  "beam": 0.94,
-  "clearance": 1.5,
-  "tris": 262,
-  "icon": "buoy",
-  "parts": 1
- },
- "speedboat": {
-  "category": "ships",
-  "file": "ships/speedboat.glb",
-  "min": [
-   -4.96,
-   -1.3,
-   -0.55
-  ],
-  "max": [
-   4.45,
-   1.3,
-   2.03
-  ],
-  "length": 9.41,
-  "beam": 2.6,
-  "clearance": 0.55,
-  "tris": 2369,
-  "icon": "boat",
-  "parts": 1
- },
- "spherical_green": {
-  "category": "buoys",
-  "file": "buoys/spherical_green.glb",
-  "min": [
-   -0.75,
-   -0.739,
-   -0.4
-  ],
-  "max": [
-   0.75,
-   0.739,
-   1.25
-  ],
-  "length": 1.5,
-  "beam": 1.477,
-  "clearance": 0.4,
-  "tris": 344,
-  "icon": "buoy",
-  "parts": 1
- },
- "spherical_yellow": {
-  "category": "buoys",
-  "file": "buoys/spherical_yellow.glb",
-  "min": [
-   -0.75,
-   -0.739,
-   -0.4
-  ],
-  "max": [
-   0.75,
-   0.739,
-   1.25
-  ],
-  "length": 1.5,
-  "beam": 1.477,
-  "clearance": 0.4,
-  "tris": 344,
-  "icon": "buoy",
-  "parts": 1
- },
- "spherical_yellow_x": {
-  "category": "buoys",
-  "file": "buoys/spherical_yellow_x.glb",
-  "min": [
-   -0.75,
-   -0.739,
-   -0.4
-  ],
-  "max": [
-   0.75,
-   0.739,
-   2.019
-  ],
-  "length": 1.5,
-  "beam": 1.477,
-  "clearance": 0.4,
-  "tris": 380,
-  "icon": "buoy",
-  "parts": 1
- },
- "sr22": {
-  "category": "aircraft",
-  "file": "aircraft/sr22.glb",
-  "min": [
-   -4.3,
-   -5.723,
-   -1.325
-  ],
-  "max": [
-   4.124,
-   5.723,
-   1.765
-  ],
-  "length": 8.424,
-  "beam": 11.446,
-  "clearance": 1.325,
-  "tris": 2428,
-  "icon": "light",
-  "parts": 9
- },
- "stake_green_cone": {
-  "category": "buoys",
-  "file": "buoys/stake_green_cone.glb",
-  "min": [
-   -0.198,
-   -0.198,
-   -1.5
-  ],
-  "max": [
-   0.198,
-   0.198,
-   3.63
-  ],
-  "length": 0.396,
-  "beam": 0.396,
-  "clearance": 1.5,
-  "tris": 78,
-  "icon": "buoy",
-  "parts": 1
- },
- "stake_red_cylinder": {
-  "category": "buoys",
-  "file": "buoys/stake_red_cylinder.glb",
-  "min": [
-   -0.154,
-   -0.154,
-   -1.5
-  ],
-  "max": [
-   0.154,
-   0.154,
-   3.63
-  ],
-  "length": 0.308,
-  "beam": 0.308,
-  "clearance": 1.5,
-  "tris": 108,
-  "icon": "buoy",
-  "parts": 1
- },
- "stake_yellow_x": {
-  "category": "buoys",
-  "file": "buoys/stake_yellow_x.glb",
-  "min": [
-   -0.08,
-   -0.232,
-   -1.5
-  ],
-  "max": [
-   0.08,
-   0.232,
-   3.769
-  ],
-  "length": 0.16,
-  "beam": 0.463,
-  "clearance": 1.5,
-  "tris": 64,
-  "icon": "buoy",
-  "parts": 1
- },
- "starship": {
-  "category": "rockets",
-  "file": "rockets/starship.glb",
-  "min": [
-   -62.2,
-   -9.3,
-   -4.75
-  ],
-  "max": [
-   62.2,
-   9.3,
-   9.3
-  ],
-  "length": 124.4,
-  "beam": 18.6,
-  "clearance": 4.75,
-  "tris": 3684,
-  "icon": "rocket",
-  "parts": 1
- },
- "starship_ship": {
-  "category": "rockets",
-  "file": "rockets/starship_ship.glb",
-  "min": [
-   -26.05,
-   -8.5,
-   -4.5
-  ],
-  "max": [
-   26.05,
-   8.5,
-   4.75
-  ],
-  "length": 52.1,
-  "beam": 17.0,
-  "clearance": 4.5,
-  "tris": 1132,
-  "icon": "rocket",
-  "parts": 1
- },
- "super_heavy": {
-  "category": "rockets",
-  "file": "rockets/super_heavy.glb",
-  "min": [
-   -36.15,
-   -9.3,
-   -4.75
-  ],
-  "max": [
-   36.15,
-   9.3,
-   9.3
-  ],
-  "length": 72.3,
-  "beam": 18.6,
-  "clearance": 4.75,
-  "tris": 2552,
-  "icon": "rocket",
-  "parts": 1
- },
- "superyacht": {
-  "category": "ships",
-  "file": "ships/superyacht.glb",
-  "min": [
-   -36.0,
-   -5.25,
-   -3.15
-  ],
-  "max": [
-   30.0,
-   5.25,
-   17.565
-  ],
-  "length": 66.0,
-  "beam": 10.5,
-  "clearance": 3.15,
-  "tris": 2689,
-  "icon": "passenger",
-  "parts": 2
- },
- "t38": {
-  "category": "aircraft",
-  "file": "aircraft/t38.glb",
-  "min": [
-   -7.07,
-   -3.773,
-   -0.746
-  ],
-  "max": [
-   7.074,
-   3.773,
-   2.592
-  ],
-  "length": 14.144,
-  "beam": 7.546,
-  "clearance": 0.746,
-  "tris": 2446,
-  "icon": "fighter",
-  "parts": 14
- },
- "tanker": {
-  "category": "ships",
-  "file": "ships/tanker.glb",
-  "min": [
-   -130.0,
-   -22.0,
-   -14.96
-  ],
-  "max": [
-   125.0,
-   22.0,
-   35.608
-  ],
-  "length": 255.0,
-  "beam": 44.0,
-  "clearance": 14.96,
-  "tris": 3393,
-  "icon": "tanker",
-  "parts": 4
- },
- "tex2": {
-  "category": "aircraft",
-  "file": "aircraft/tex2.glb",
-  "min": [
-   -5.452,
-   -4.993,
-   -1.293
-  ],
-  "max": [
-   5.134,
-   4.993,
-   2.168
-  ],
-  "length": 10.586,
-  "beam": 9.986,
-  "clearance": 1.293,
-  "tris": 2580,
-  "icon": "turboprop",
-  "parts": 13
- },
- "tour_boat": {
-  "category": "ships",
-  "file": "ships/tour_boat.glb",
-  "min": [
-   -14.5,
-   -3.0,
-   -1.68
-  ],
-  "max": [
-   12.5,
-   3.0,
-   5.57
-  ],
-  "length": 27.0,
-  "beam": 6.0,
-  "clearance": 1.68,
-  "tris": 2449,
-  "icon": "boat",
-  "parts": 2
- },
- "tower": {
-  "category": "other",
-  "file": "other/tower.glb",
-  "min": [
-   -0.696,
-   -1.135,
-   -0.016
-  ],
-  "max": [
-   1.296,
-   1.135,
-   60.6
-  ],
-  "length": 1.992,
-  "beam": 2.27,
-  "clearance": 0.016,
-  "tris": 568,
-  "icon": "vehicle",
-  "parts": 1
- },
- "tram": {
-  "category": "transit",
-  "file": "transit/tram.glb",
-  "min": [
-   -15.0,
-   -1.28,
-   -0.0
-  ],
-  "max": [
-   15.0,
-   1.28,
-   5.241
-  ],
-  "length": 30.0,
-  "beam": 2.56,
-  "clearance": 0.0,
-  "tris": 1004,
-  "icon": "tram",
-  "parts": 10
- },
- "trawler": {
-  "category": "ships",
-  "file": "ships/trawler.glb",
-  "min": [
-   -12.1,
-   -6.338,
-   -2.8
-  ],
-  "max": [
-   11.0,
-   6.338,
-   12.529
-  ],
-  "length": 23.1,
-  "beam": 12.676,
-  "clearance": 2.8,
-  "tris": 3121,
-  "icon": "ship",
-  "parts": 5
- },
- "trolleybus": {
-  "category": "transit",
-  "file": "transit/trolleybus.glb",
-  "min": [
-   -6.05,
-   -1.32,
-   -0.0
-  ],
-  "max": [
-   6.05,
-   1.355,
-   5.656
-  ],
-  "length": 12.1,
-  "beam": 2.675,
-  "clearance": 0.0,
-  "tris": 458,
-  "icon": "bus",
-  "parts": 5
- },
- "tug": {
-  "category": "ships",
-  "file": "ships/tug.glb",
-  "min": [
-   -15.8,
-   -5.35,
-   -3.7
-  ],
-  "max": [
-   14.4,
-   5.35,
-   14.1
-  ],
-  "length": 30.2,
-  "beam": 10.7,
-  "clearance": 3.7,
-  "tris": 3661,
-  "icon": "ship",
-  "parts": 2
- },
- "ultralight": {
-  "category": "aircraft",
-  "file": "aircraft/ultralight.glb",
-  "min": [
-   -3.51,
-   -5.243,
-   -1.217
-  ],
-  "max": [
-   3.6,
-   5.243,
-   1.644
-  ],
-  "length": 7.11,
-  "beam": 10.486,
-  "clearance": 1.217,
-  "tris": 2068,
-  "icon": "light",
-  "parts": 9
- },
- "v22": {
-  "category": "aircraft",
-  "file": "aircraft/v22.glb",
-  "min": [
-   -8.74,
-   -11.647,
-   -1.468
-  ],
-  "max": [
-   8.74,
-   11.647,
-   4.569
-  ],
-  "length": 17.48,
-  "beam": 23.294,
-  "clearance": 1.468,
-  "tris": 2450,
-  "icon": "turboprop",
-  "parts": 16
- },
- "van": {
-  "category": "other",
-  "file": "other/van.glb",
-  "min": [
-   -2.76,
-   -1.22,
-   0.018
-  ],
-  "max": [
-   2.76,
-   1.22,
-   2.56
-  ],
-  "length": 5.52,
-  "beam": 2.44,
-  "clearance": 0.0,
-  "tris": 736,
-  "icon": "vehicle",
-  "parts": 3
- }
+ "737": {"label": "Boeing 737", "file": "aircraft/737.glb", "length": 39.47, "beam": 35.78},
+ "747-8": {"label": "Boeing 747-8", "file": "aircraft/747-8.glb", "length": 76.26, "beam": 68.4},
+ "747": {"label": "Boeing 747", "file": "aircraft/747.glb", "length": 70.66, "beam": 64.44},
+ "767": {"label": "Boeing 767", "file": "aircraft/767.glb", "length": 54.96, "beam": 47.58},
+ "777": {"label": "Boeing 777", "file": "aircraft/777.glb", "length": 73.85, "beam": 64.8},
+ "787": {"label": "Boeing 787", "file": "aircraft/787.glb", "length": 62.82, "beam": 60.14},
+ "a220": {"label": "Airbus A220", "file": "aircraft/a220.glb", "length": 38.71, "beam": 35.08},
+ "a300": {"label": "Airbus A300", "file": "aircraft/a300.glb", "length": 54.07, "beam": 44.84},
+ "a310": {"label": "Airbus A310", "file": "aircraft/a310.glb", "length": 46.69, "beam": 43.89},
+ "a318": {"label": "Airbus A318", "file": "aircraft/a318.glb", "length": 31.45, "beam": 34.11},
+ "a319": {"label": "Airbus A319", "file": "aircraft/a319.glb", "length": 33.83, "beam": 34.11},
+ "a320": {"label": "Airbus A320", "file": "aircraft/a320.glb", "length": 37.58, "beam": 34.11},
+ "a321": {"label": "Airbus A321", "file": "aircraft/a321.glb", "length": 44.5, "beam": 35.81},
+ "a330": {"label": "Airbus A330", "file": "aircraft/a330.glb", "length": 63.7, "beam": 60.29},
+ "a340-600": {"label": "Airbus A340-600", "file": "aircraft/a340-600.glb", "length": 75.35, "beam": 63.46},
+ "a340": {"label": "Airbus A340", "file": "aircraft/a340.glb", "length": 63.7, "beam": 60.29},
+ "a350": {"label": "Airbus A350", "file": "aircraft/a350.glb", "length": 66.61, "beam": 64.75},
+ "a380": {"label": "Airbus A380", "file": "aircraft/a380.glb", "length": 72.72, "beam": 79.77},
+ "a400m": {"label": "Airbus A400M", "file": "aircraft/a400m.glb", "length": 45.11, "beam": 42.4},
+ "aero-commander": {"label": "Aero Commander", "file": "aircraft/aero-commander.glb", "length": 11.22, "beam": 14.94},
+ "atr-42": {"label": "ATR 42", "file": "aircraft/atr-42.glb", "length": 22.68, "beam": 24.6},
+ "atr-72": {"label": "ATR 72", "file": "aircraft/atr-72.glb", "length": 27.16, "beam": 27.04},
+ "beech-1900": {"label": "Beechcraft 1900", "file": "aircraft/beech-1900.glb", "length": 17.59, "beam": 17.68},
+ "beech-baron": {"label": "Beech Baron", "file": "aircraft/beech-baron.glb", "length": 9.08, "beam": 11.52},
+ "beech-bonanza": {"label": "Beech Bonanza", "file": "aircraft/beech-bonanza.glb", "length": 8.05, "beam": 10.21},
+ "beech-musketeer": {"label": "Beech Musketeer", "file": "aircraft/beech-musketeer.glb", "length": 7.83, "beam": 10.0},
+ "beech-travel-air": {"label": "Beech Travel Air", "file": "aircraft/beech-travel-air.glb", "length": 7.89, "beam": 11.52},
+ "beech-twin-bonanza": {"label": "Beech Twin Bonanza", "file": "aircraft/beech-twin-bonanza.glb", "length": 9.6, "beam": 13.81},
+ "beechjet-400": {"label": "Beechjet 400", "file": "aircraft/beechjet-400.glb", "length": 14.75, "beam": 13.26},
+ "blimp": {"label": "Blimp", "file": "aircraft/blimp.glb", "length": 53.0, "beam": 17.17},
+ "boeing-717": {"label": "Boeing 717", "file": "aircraft/boeing-717.glb", "length": 37.79, "beam": 28.44},
+ "boeing-757": {"label": "Boeing 757", "file": "aircraft/boeing-757.glb", "length": 47.33, "beam": 38.04},
+ "bt7": {"label": "Boeing T-7 Red Hawk", "file": "aircraft/bt7.glb", "length": 14.3, "beam": 9.33},
+ "c-130j": {"label": "Lockheed Martin C-130", "file": "aircraft/c-130j.glb", "length": 29.79, "beam": 40.41},
+ "c-17": {"label": "Boeing C-17", "file": "aircraft/c-17.glb", "length": 53.03, "beam": 51.76},
+ "cessna-150": {"label": "Cessna 150", "file": "aircraft/cessna-150.glb", "length": 7.28, "beam": 10.12},
+ "cessna-152": {"label": "Cessna 152", "file": "aircraft/cessna-152.glb", "length": 7.35, "beam": 10.12},
+ "cessna-170": {"label": "Cessna 170", "file": "aircraft/cessna-170.glb", "length": 7.62, "beam": 10.97},
+ "cessna-172": {"label": "Cessna 172", "file": "aircraft/cessna-172.glb", "length": 8.29, "beam": 11.0},
+ "cessna-177": {"label": "Cessna 177", "file": "aircraft/cessna-177.glb", "length": 8.32, "beam": 10.82},
+ "cessna-180": {"label": "Cessna 180", "file": "aircraft/cessna-180.glb", "length": 7.8, "beam": 10.91},
+ "cessna-182": {"label": "Cessna 182", "file": "aircraft/cessna-182.glb", "length": 8.84, "beam": 10.97},
+ "cessna-206": {"label": "Cessna 206", "file": "aircraft/cessna-206.glb", "length": 8.63, "beam": 10.97},
+ "cessna-208": {"label": "Cessna 208", "file": "aircraft/cessna-208.glb", "length": 12.67, "beam": 15.88},
+ "cessna-210": {"label": "Cessna 210", "file": "aircraft/cessna-210.glb", "length": 8.6, "beam": 11.22},
+ "cessna-310": {"label": "Cessna 310", "file": "aircraft/cessna-310.glb", "length": 9.75, "beam": 11.25},
+ "cessna-320": {"label": "Cessna 320", "file": "aircraft/cessna-320.glb", "length": 9.75, "beam": 11.25},
+ "cessna-400": {"label": "Cessna 400", "file": "aircraft/cessna-400.glb", "length": 7.68, "beam": 11.0},
+ "cessna-402": {"label": "Cessna 402", "file": "aircraft/cessna-402.glb", "length": 11.1, "beam": 13.47},
+ "cessna-414": {"label": "Cessna 414", "file": "aircraft/cessna-414.glb", "length": 11.1, "beam": 13.47},
+ "cessna-421": {"label": "Cessna 421", "file": "aircraft/cessna-421.glb", "length": 11.09, "beam": 12.53},
+ "challenger-350": {"label": "Challenger 350", "file": "aircraft/challenger-350.glb", "length": 20.91, "beam": 21.0},
+ "challenger-650": {"label": "Challenger 650", "file": "aircraft/challenger-650.glb", "length": 20.9, "beam": 19.61},
+ "cirrus-sr20": {"label": "Cirrus SR20", "file": "aircraft/cirrus-sr20.glb", "length": 7.93, "beam": 11.67},
+ "cirrus-sr22": {"label": "Cirrus SR22", "file": "aircraft/cirrus-sr22.glb", "length": 7.93, "beam": 11.67},
+ "citabria": {"label": "Citabria", "file": "aircraft/citabria.glb", "length": 6.91, "beam": 10.2},
+ "citation-excel": {"label": "Citation Excel", "file": "aircraft/citation-excel.glb", "length": 15.79, "beam": 17.16},
+ "citation-i": {"label": "Citation I", "file": "aircraft/citation-i.glb", "length": 13.26, "beam": 14.36},
+ "citation-ii": {"label": "Citation II", "file": "aircraft/citation-ii.glb", "length": 14.42, "beam": 15.76},
+ "citation-latitude": {"label": "Citation Latitude", "file": "aircraft/citation-latitude.glb", "length": 18.99, "beam": 22.04},
+ "citation-longitude": {"label": "Citation Longitude", "file": "aircraft/citation-longitude.glb", "length": 22.31, "beam": 21.0},
+ "citation-mustang": {"label": "Citation Mustang", "file": "aircraft/citation-mustang.glb", "length": 12.38, "beam": 13.17},
+ "citation-sovereign": {"label": "Citation Sovereign", "file": "aircraft/citation-sovereign.glb", "length": 19.35, "beam": 19.23},
+ "citation-v": {"label": "Citation V", "file": "aircraft/citation-v.glb", "length": 14.9, "beam": 16.49},
+ "citation-x": {"label": "Citation X", "file": "aircraft/citation-x.glb", "length": 22.04, "beam": 19.39},
+ "citationjet-cj1": {"label": "CitationJet CJ1", "file": "aircraft/citationjet-cj1.glb", "length": 12.98, "beam": 14.3},
+ "citationjet-cj2": {"label": "CitationJet CJ2", "file": "aircraft/citationjet-cj2.glb", "length": 14.54, "beam": 15.18},
+ "citationjet-cj3": {"label": "CitationJet CJ3", "file": "aircraft/citationjet-cj3.glb", "length": 15.61, "beam": 16.25},
+ "citationjet-cj4": {"label": "CitationJet CJ4", "file": "aircraft/citationjet-cj4.glb", "length": 16.25, "beam": 15.48},
+ "crj-900": {"label": "CRJ900", "file": "aircraft/crj-900.glb", "length": 36.21, "beam": 24.84},
+ "crj1000": {"label": "CRJ1000", "file": "aircraft/crj1000.glb", "length": 39.1, "beam": 26.2},
+ "crj200": {"label": "CRJ200", "file": "aircraft/crj200.glb", "length": 26.76, "beam": 20.94},
+ "crj700": {"label": "CRJ700", "file": "aircraft/crj700.glb", "length": 32.49, "beam": 23.26},
+ "dash-8-100": {"label": "Dash 8-100", "file": "aircraft/dash-8-100.glb", "length": 22.25, "beam": 25.91},
+ "dash-8": {"label": "Dash 8-400", "file": "aircraft/dash-8.glb", "length": 32.86, "beam": 28.44},
+ "dc-10": {"label": "McDonnell Douglas DC-10", "file": "aircraft/dc-10.glb", "length": 55.35, "beam": 50.38},
+ "diamond-da20": {"label": "Diamond DA20", "file": "aircraft/diamond-da20.glb", "length": 7.16, "beam": 10.88},
+ "diamond-da40": {"label": "Diamond DA40", "file": "aircraft/diamond-da40.glb", "length": 8.02, "beam": 11.95},
+ "diamond-da42": {"label": "Diamond DA42", "file": "aircraft/diamond-da42.glb", "length": 8.56, "beam": 13.56},
+ "e-3": {"label": "Boeing E-3 Sentry", "file": "aircraft/e-3.glb", "length": 46.61, "beam": 44.42},
+ "e170": {"label": "E170", "file": "aircraft/e170.glb", "length": 29.9, "beam": 26},
+ "e175": {"label": "E175", "file": "aircraft/e175.glb", "length": 31.68, "beam": 26},
+ "e190": {"label": "E190", "file": "aircraft/e190.glb", "length": 36.24, "beam": 28.71},
+ "e195": {"label": "E195", "file": "aircraft/e195.glb", "length": 38.65, "beam": 28.71},
+ "epic": {"label": "Epic E1000", "file": "aircraft/epic.glb", "length": 10.91, "beam": 13.11},
+ "erj-135": {"label": "ERJ 135", "file": "aircraft/erj-135.glb", "length": 26.33, "beam": 20.04},
+ "erj-145": {"label": "ERJ 145", "file": "aircraft/erj-145.glb", "length": 29.87, "beam": 20.06},
+ "eurofighter": {"label": "Eurofighter", "file": "aircraft/eurofighter.glb", "length": 15.96, "beam": 10.95},
+ "f-15": {"label": "F-15", "file": "aircraft/f-15.glb", "length": 19.45, "beam": 13.05},
+ "f-16": {"label": "F-16", "file": "aircraft/f-16.glb", "length": 15.06, "beam": 9.97},
+ "f-22": {"label": "F-22", "file": "aircraft/f-22.glb", "length": 18.93, "beam": 13.56},
+ "f-35": {"label": "F-35", "file": "aircraft/f-35.glb", "length": 15.7, "beam": 10.7},
+ "fa-18": {"label": "F/A-18", "file": "aircraft/fa-18.glb", "length": 17.07, "beam": 12.31},
+ "falcon-20": {"label": "Falcon 20", "file": "aircraft/falcon-20.glb", "length": 17.16, "beam": 16.31},
+ "falcon-2000": {"label": "Falcon 2000", "file": "aircraft/falcon-2000.glb", "length": 20.21, "beam": 19.32},
+ "falcon-50": {"label": "Falcon 50", "file": "aircraft/falcon-50.glb", "length": 18.53, "beam": 18.87},
+ "falcon-6x": {"label": "Falcon 6X", "file": "aircraft/falcon-6x.glb", "length": 25.68, "beam": 25.94},
+ "falcon-7x": {"label": "Falcon 7X", "file": "aircraft/falcon-7x.glb", "length": 23.19, "beam": 26.21},
+ "falcon-8x": {"label": "Falcon 8X", "file": "aircraft/falcon-8x.glb", "length": 24.44, "beam": 26.3},
+ "falcon-900": {"label": "Falcon 900", "file": "aircraft/falcon-900.glb", "length": 20.21, "beam": 19.32},
+ "generic-plane": {"label": "Generic airliner", "file": "aircraft/generic-plane.glb", "length": 35.0, "beam": 34.16},
+ "glasair": {"label": "Glasair", "file": "aircraft/glasair.glb", "length": 6.5, "beam": 7.09},
+ "glider": {"label": "Glider", "file": "aircraft/glider.glb", "length": 6.79, "beam": 17.08},
+ "global-5000": {"label": "Global 5000", "file": "aircraft/global-5000.glb", "length": 29.5, "beam": 28.65},
+ "global-7500": {"label": "Global 7500", "file": "aircraft/global-7500.glb", "length": 33.71, "beam": 31.79},
+ "global-express": {"label": "Global Express", "file": "aircraft/global-express.glb", "length": 30.3, "beam": 28.65},
+ "grumman-aa-5": {"label": "Grumman AA-5", "file": "aircraft/grumman-aa-5.glb", "length": 6.71, "beam": 9.57},
+ "grumman-cougar": {"label": "Grumman Cougar", "file": "aircraft/grumman-cougar.glb", "length": 8.75, "beam": 11.22},
+ "gulfstream-g200": {"label": "Gulfstream G200", "file": "aircraft/gulfstream-g200.glb", "length": 18.99, "beam": 17.71},
+ "gulfstream-g280": {"label": "Gulfstream G280", "file": "aircraft/gulfstream-g280.glb", "length": 20.36, "beam": 19.2},
+ "gulfstream-g500": {"label": "Gulfstream G500", "file": "aircraft/gulfstream-g500.glb", "length": 27.79, "beam": 26.32},
+ "gulfstream-g550": {"label": "Gulfstream G550", "file": "aircraft/gulfstream-g550.glb", "length": 29.4, "beam": 28.5},
+ "gulfstream-g600": {"label": "Gulfstream G600", "file": "aircraft/gulfstream-g600.glb", "length": 29.29, "beam": 28.7},
+ "gulfstream-g650": {"label": "Gulfstream G650", "file": "aircraft/gulfstream-g650.glb", "length": 30.42, "beam": 30.39},
+ "gulfstream-iv": {"label": "Gulfstream IV", "file": "aircraft/gulfstream-iv.glb", "length": 26.91, "beam": 23.71},
+ "hang-glider": {"label": "Hang glider", "file": "aircraft/hang-glider.glb", "length": 4.6, "beam": 10.34},
+ "hawk": {"label": "BAE Hawk", "file": "aircraft/hawk.glb", "length": 11.85, "beam": 9.39},
+ "hawker-800": {"label": "Hawker 800", "file": "aircraft/hawker-800.glb", "length": 15.61, "beam": 15.67},
+ "hondajet": {"label": "HondaJet", "file": "aircraft/hondajet.glb", "length": 12.53, "beam": 12.16},
+ "hot-air-balloon": {"label": "Hot-air balloon", "file": "aircraft/hot-air-balloon.glb", "length": 17.98, "beam": 17.98},
+ "il-62": {"label": "Ilyushin Il-62", "file": "aircraft/il-62.glb", "length": 53.12, "beam": 43.2},
+ "kc-135": {"label": "Boeing KC-135", "file": "aircraft/kc-135.glb", "length": 44.9, "beam": 39.87},
+ "king-air-200": {"label": "King Air 200", "file": "aircraft/king-air-200.glb", "length": 13.35, "beam": 16.61},
+ "king-air-300": {"label": "King Air 300", "file": "aircraft/king-air-300.glb", "length": 13.36, "beam": 16.61},
+ "king-air-350": {"label": "King Air 350", "file": "aircraft/king-air-350.glb", "length": 14.23, "beam": 17.65},
+ "king-air-90": {"label": "King Air 90", "file": "aircraft/king-air-90.glb", "length": 10.82, "beam": 15.33},
+ "l-1011": {"label": "Lockheed L-1011 TriStar", "file": "aircraft/l-1011.glb", "length": 54.17, "beam": 47.35},
+ "learjet-35": {"label": "Learjet 35", "file": "aircraft/learjet-35.glb", "length": 14.84, "beam": 12.04},
+ "learjet-45": {"label": "Learjet 45", "file": "aircraft/learjet-45.glb", "length": 17.68, "beam": 14.57},
+ "learjet-60": {"label": "Learjet 60", "file": "aircraft/learjet-60.glb", "length": 17.89, "beam": 13.35},
+ "learjet-75": {"label": "Learjet 75", "file": "aircraft/learjet-75.glb", "length": 17.68, "beam": 15.51},
+ "m-346": {"label": "M-346 Master", "file": "aircraft/m-346.glb", "length": 11.49, "beam": 9.72},
+ "md-11": {"label": "McDonnell Douglas MD-11", "file": "aircraft/md-11.glb", "length": 61.63, "beam": 51.97},
+ "md-80": {"label": "McDonnell Douglas MD-80", "file": "aircraft/md-80.glb", "length": 45.05, "beam": 32.89},
+ "mooney-m20": {"label": "Mooney M20", "file": "aircraft/mooney-m20.glb", "length": 7.52, "beam": 11.0},
+ "mq-1": {"label": "MQ-1 Predator", "file": "aircraft/mq-1.glb", "length": 8.22, "beam": 14.8},
+ "mq-9": {"label": "MQ-9 Reaper", "file": "aircraft/mq-9.glb", "length": 11.0, "beam": 20},
+ "p-8": {"label": "Boeing P-8 Poseidon", "file": "aircraft/p-8.glb", "length": 39.47, "beam": 37.67},
+ "paraglider": {"label": "Paraglider", "file": "aircraft/paraglider.glb", "length": 3.19, "beam": 10.53},
+ "pc-21": {"label": "PC-21", "file": "aircraft/pc-21.glb", "length": 11.22, "beam": 9.11},
+ "pc-24": {"label": "PC-24", "file": "aircraft/pc-24.glb", "length": 16.8, "beam": 17.0},
+ "pc-7": {"label": "PC-7", "file": "aircraft/pc-7.glb", "length": 9.77, "beam": 10.4},
+ "pc-9": {"label": "PC-9", "file": "aircraft/pc-9.glb", "length": 10.14, "beam": 10.17},
+ "phenom-100": {"label": "Phenom 100", "file": "aircraft/phenom-100.glb", "length": 12.83, "beam": 12.28},
+ "phenom-300": {"label": "Phenom 300", "file": "aircraft/phenom-300.glb", "length": 15.64, "beam": 15.91},
+ "piaggio-p180": {"label": "Piaggio P180", "file": "aircraft/piaggio-p180.glb", "length": 14.42, "beam": 14.02},
+ "pilatus-pc-12": {"label": "Pilatus PC-12", "file": "aircraft/pilatus-pc-12.glb", "length": 14.42, "beam": 16.25},
+ "piper-aztec": {"label": "Piper Aztec", "file": "aircraft/piper-aztec.glb", "length": 9.51, "beam": 11.34},
+ "piper-comanche": {"label": "Piper Comanche", "file": "aircraft/piper-comanche.glb", "length": 7.56, "beam": 10.97},
+ "piper-malibu": {"label": "Piper Malibu", "file": "aircraft/piper-malibu.glb", "length": 8.81, "beam": 13.11},
+ "piper-meridian": {"label": "Piper Meridian", "file": "aircraft/piper-meridian.glb", "length": 9.02, "beam": 13.11},
+ "piper-navajo": {"label": "Piper Navajo", "file": "aircraft/piper-navajo.glb", "length": 9.94, "beam": 12.4},
+ "piper-pa-28": {"label": "Piper PA-28", "file": "aircraft/piper-pa-28.glb", "length": 7.25, "beam": 10.67},
+ "piper-pa-32": {"label": "Piper PA-32", "file": "aircraft/piper-pa-32.glb", "length": 8.41, "beam": 10},
+ "piper-seminole": {"label": "Piper Seminole", "file": "aircraft/piper-seminole.glb", "length": 8.41, "beam": 11.77},
+ "piper-seneca": {"label": "Piper Seneca", "file": "aircraft/piper-seneca.glb", "length": 8.72, "beam": 11.86},
+ "piper-super-cub": {"label": "Piper Super Cub", "file": "aircraft/piper-super-cub.glb", "length": 6.86, "beam": 10.76},
+ "piper-twin-comanche": {"label": "Piper Twin Comanche", "file": "aircraft/piper-twin-comanche.glb", "length": 7.68, "beam": 11.22},
+ "pipistrel-alpha-trainer": {"label": "Pipistrel Alpha Trainer", "file": "aircraft/pipistrel-alpha-trainer.glb", "length": 6.5, "beam": 10.5},
+ "pipistrel-virus": {"label": "Pipistrel Virus", "file": "aircraft/pipistrel-virus.glb", "length": 6.5, "beam": 10.7},
+ "praetor-500": {"label": "Praetor 500", "file": "aircraft/praetor-500.glb", "length": 19.68, "beam": 21.5},
+ "praetor-600": {"label": "Praetor 600", "file": "aircraft/praetor-600.glb", "length": 20.74, "beam": 21.5},
+ "rq-4": {"label": "RQ-4 Global Hawk", "file": "aircraft/rq-4.glb", "length": 14.5, "beam": 39.9},
+ "saab-2000": {"label": "Saab 2000", "file": "aircraft/saab-2000.glb", "length": 27.28, "beam": 24.78},
+ "saab-340": {"label": "Saab 340", "file": "aircraft/saab-340.glb", "length": 19.73, "beam": 21.44},
+ "small-drone": {"label": "Small drone", "file": "aircraft/small-drone.glb", "length": 0.47, "beam": 0.69},
+ "t-38": {"label": "T-38", "file": "aircraft/t-38.glb", "length": 14.11, "beam": 7.71},
+ "t-45": {"label": "T-45", "file": "aircraft/t-45.glb", "length": 11.98, "beam": 9.39},
+ "t-6-texan-ii": {"label": "T-6 Texan II", "file": "aircraft/t-6-texan-ii.glb", "length": 10.12, "beam": 10.18},
+ "t-6-texan": {"label": "T-6 Texan", "file": "aircraft/t-6-texan.glb", "length": 8.84, "beam": 12.8},
+ "tb-30": {"label": "TB-30 Epsilon", "file": "aircraft/tb-30.glb", "length": 7.59, "beam": 7.92},
+ "tbm-700": {"label": "TBM 700", "file": "aircraft/tbm-700.glb", "length": 10.64, "beam": 12.68},
+ "tbm-850": {"label": "TBM 850", "file": "aircraft/tbm-850.glb", "length": 10.64, "beam": 12.68},
+ "tbm-900": {"label": "TBM 900", "file": "aircraft/tbm-900.glb", "length": 10.73, "beam": 12.83},
+ "tu-204": {"label": "Tupolev Tu-204", "file": "aircraft/tu-204.glb", "length": 46.14, "beam": 41.8},
+ "ultralight": {"label": "Ultralight", "file": "aircraft/ultralight.glb", "length": 5.82, "beam": 9.07},
+ "v-22": {"label": "Bell Boeing V-22 Osprey", "file": "aircraft/v-22.glb", "length": 17.47, "beam": 24.12},
+ "vans-rv-12": {"label": "Van's RV-12", "file": "aircraft/vans-rv-12.glb", "length": 6.07, "beam": 8.17},
+ "vans-rv-6": {"label": "Van's RV-6", "file": "aircraft/vans-rv-6.glb", "length": 6.15, "beam": 7.01},
+ "vans-rv-7": {"label": "Van's RV-7", "file": "aircraft/vans-rv-7.glb", "length": 6.2, "beam": 7.62},
+ "vans-rv-8": {"label": "Van's RV-8", "file": "aircraft/vans-rv-8.glb", "length": 6.46, "beam": 7.32},
+ "vision-jet": {"label": "Vision Jet", "file": "aircraft/vision-jet.glb", "length": 9.36, "beam": 11.8},
+ "challenger-600": {"label": "Challenger 600", "file": "aircraft/challenger-600.glb", "length": 20.86, "beam": 18.85},
+ "challenger-601": {"label": "Challenger 601", "file": "aircraft/challenger-601.glb", "length": 20.86, "beam": 19.61},
+ "challenger-604": {"label": "Challenger 604", "file": "aircraft/challenger-604.glb", "length": 20.85, "beam": 19.6},
+ "challenger-605": {"label": "Challenger 605", "file": "aircraft/challenger-605.glb", "length": 20.86, "beam": 19.61},
+ "legacy-450": {"label": "Legacy 450", "file": "aircraft/legacy-450.glb", "length": 19.68, "beam": 20.25},
+ "legacy-500": {"label": "Legacy 500", "file": "aircraft/legacy-500.glb", "length": 20.74, "beam": 20.25},
+ "cardinal-east": {"label": "Cardinal east buoy", "file": "buoys/cardinal-east.glb", "length": 1.78, "beam": 1.78},
+ "cardinal-north": {"label": "Cardinal north buoy", "file": "buoys/cardinal-north.glb", "length": 1.78, "beam": 1.78},
+ "cardinal-south": {"label": "Cardinal south buoy", "file": "buoys/cardinal-south.glb", "length": 1.78, "beam": 1.78},
+ "cardinal-west": {"label": "Cardinal west buoy", "file": "buoys/cardinal-west.glb", "length": 1.78, "beam": 1.78},
+ "isolated-danger": {"label": "Isolated-danger buoy", "file": "buoys/isolated-danger.glb", "length": 1.78, "beam": 1.78},
+ "lateral-port": {"label": "Port-hand buoy", "file": "buoys/lateral-port.glb", "length": 1.78, "beam": 1.78},
+ "lateral-starboard": {"label": "Starboard-hand buoy", "file": "buoys/lateral-starboard.glb", "length": 1.78, "beam": 1.78},
+ "red-can": {"label": "Red can buoy", "file": "buoys/red-can.glb", "length": 1.55, "beam": 1.55},
+ "safe-water": {"label": "Safe-water buoy", "file": "buoys/safe-water.glb", "length": 1.82, "beam": 1.82},
+ "special": {"label": "Special mark", "file": "buoys/special.glb", "length": 1.78, "beam": 1.78},
+ "yellow-barrel": {"label": "Yellow barrel buoy", "file": "buoys/yellow-barrel.glb", "length": 1.6, "beam": 1.6},
+ "red-can-cylinder": {"label": "Red can buoy with topmark", "file": "buoys/red-can-cylinder.glb", "length": 1.55, "beam": 1.55},
+ "green-cone": {"label": "Green conical buoy", "file": "buoys/green-cone.glb", "length": 1.52, "beam": 1.52},
+ "green-cone-topmark": {"label": "Green conical buoy with topmark", "file": "buoys/green-cone-topmark.glb", "length": 1.49, "beam": 1.49},
+ "green-pile": {"label": "Green pile beacon", "file": "buoys/green-pile.glb", "length": 0.74, "beam": 0.74},
+ "red-pile": {"label": "Red pile beacon", "file": "buoys/red-pile.glb", "length": 0.74, "beam": 0.74},
+ "port-spar": {"label": "Red spar buoy", "file": "buoys/port-spar.glb", "length": 0.42, "beam": 0.42},
+ "starboard-spar": {"label": "Green spar buoy", "file": "buoys/starboard-spar.glb", "length": 0.42, "beam": 0.42},
+ "green-sphere": {"label": "Green spherical buoy", "file": "buoys/green-sphere.glb", "length": 1.46, "beam": 1.46},
+ "yellow-sphere": {"label": "Yellow spherical buoy", "file": "buoys/yellow-sphere.glb", "length": 1.46, "beam": 1.46},
+ "yellow-sphere-x": {"label": "Yellow spherical buoy with topmark", "file": "buoys/yellow-sphere-x.glb", "length": 1.46, "beam": 1.46},
+ "green-stake": {"label": "Green stake", "file": "buoys/green-stake.glb", "length": 0.19, "beam": 0.19},
+ "red-stake": {"label": "Red stake", "file": "buoys/red-stake.glb", "length": 0.19, "beam": 0.19},
+ "yellow-stake-x": {"label": "Yellow stake with topmark", "file": "buoys/yellow-stake-x.glb", "length": 0.24, "beam": 1.11},
+ "red-cone": {"label": "Red conical buoy", "file": "buoys/red-cone.glb", "length": 1.52, "beam": 1.52},
+ "green-can": {"label": "Green can buoy", "file": "buoys/green-can.glb", "length": 1.55, "beam": 1.55},
+ "red-pillar-cone": {"label": "Red pillar buoy with cone", "file": "buoys/red-pillar-cone.glb", "length": 1.78, "beam": 1.78},
+ "green-pillar-can": {"label": "Green pillar buoy with can", "file": "buoys/green-pillar-can.glb", "length": 1.78, "beam": 1.78},
+ "ah-1": {"label": "AH-1 Cobra", "file": "helicopters/ah-1.glb", "length": 14.82, "beam": 13.03},
+ "ah-64": {"label": "AH-64 Apache", "file": "helicopters/ah-64.glb", "length": 17.42, "beam": 14.02},
+ "as350": {"label": "AS350", "file": "helicopters/as350.glb", "length": 11.94, "beam": 9.05},
+ "as355": {"label": "AS355", "file": "helicopters/as355.glb", "length": 11.85, "beam": 9.05},
+ "as365": {"label": "AS365", "file": "helicopters/as365.glb", "length": 13.83, "beam": 11.59},
+ "aw109": {"label": "AW109", "file": "helicopters/aw109.glb", "length": 13.59, "beam": 10.52},
+ "aw119": {"label": "AW119", "file": "helicopters/aw119.glb", "length": 13.46, "beam": 10.52},
+ "aw139": {"label": "AW139", "file": "helicopters/aw139.glb", "length": 16.67, "beam": 13.14},
+ "aw169": {"label": "AW169", "file": "helicopters/aw169.glb", "length": 14.56, "beam": 11.58},
+ "aw189": {"label": "AW189", "file": "helicopters/aw189.glb", "length": 17.32, "beam": 13.9},
+ "bell-206": {"label": "Bell 206", "file": "helicopters/bell-206.glb", "length": 10.11, "beam": 9.87},
+ "bell-212": {"label": "Bell 212", "file": "helicopters/bell-212.glb", "length": 13.82, "beam": 14.22},
+ "bell-407": {"label": "Bell 407", "file": "helicopters/bell-407.glb", "length": 12.72, "beam": 10.36},
+ "bell-412": {"label": "Bell 412", "file": "helicopters/bell-412.glb", "length": 15.94, "beam": 13.61},
+ "bell-429": {"label": "Bell 429", "file": "helicopters/bell-429.glb", "length": 13.66, "beam": 10.65},
+ "bell-505": {"label": "Bell 505", "file": "helicopters/bell-505.glb", "length": 11.21, "beam": 10.96},
+ "bo-105": {"label": "Bo 105", "file": "helicopters/bo-105.glb", "length": 11.34, "beam": 9.55},
+ "ch-47": {"label": "CH-47 Chinook", "file": "helicopters/ch-47.glb", "length": 27.17, "beam": 18.01},
+ "ec130": {"label": "EC130", "file": "helicopters/ec130.glb", "length": 11.69, "beam": 9.05},
+ "ec135": {"label": "EC135", "file": "helicopters/ec135.glb", "length": 12.21, "beam": 9.9},
+ "ec145": {"label": "EC145", "file": "helicopters/ec145.glb", "length": 13.08, "beam": 10.68},
+ "ec155": {"label": "EC155", "file": "helicopters/ec155.glb", "length": 15.0, "beam": 12.04},
+ "ec175": {"label": "EC175", "file": "helicopters/ec175.glb", "length": 17.91, "beam": 14.1},
+ "eh101": {"label": "EH101", "file": "helicopters/eh101.glb", "length": 22.22, "beam": 17.71},
+ "generic-helicopter": {"label": "Generic helicopter", "file": "helicopters/generic-helicopter.glb", "length": 12.13, "beam": 9.31},
+ "gyrocopter": {"label": "Gyrocopter", "file": "helicopters/gyrocopter.glb", "length": 5.12, "beam": 8.08},
+ "h-60": {"label": "H-60 Black Hawk", "file": "helicopters/h-60.glb", "length": 18.63, "beam": 15.9},
+ "hughes-269": {"label": "Hughes 269", "file": "helicopters/hughes-269.glb", "length": 8.2, "beam": 6.45},
+ "lynx": {"label": "Westland Lynx", "file": "helicopters/lynx.glb", "length": 15.04, "beam": 12.43},
+ "md-500": {"label": "MD 500", "file": "helicopters/md-500.glb", "length": 9.78, "beam": 7.68},
+ "nh90": {"label": "NH90", "file": "helicopters/nh90.glb", "length": 19.07, "beam": 15.95},
+ "robinson-r22": {"label": "Robinson R22", "file": "helicopters/robinson-r22.glb", "length": 6.66, "beam": 7.44},
+ "robinson-r44": {"label": "Robinson R44", "file": "helicopters/robinson-r44.glb", "length": 9.54, "beam": 9.76},
+ "robinson-r66": {"label": "Robinson R66", "file": "helicopters/robinson-r66.glb", "length": 9.56, "beam": 9.76},
+ "s-76": {"label": "S-76", "file": "helicopters/s-76.glb", "length": 15.95, "beam": 13.02},
+ "s-92": {"label": "S-92", "file": "helicopters/s-92.glb", "length": 20.17, "beam": 16.8},
+ "tiger": {"label": "Eurocopter Tiger", "file": "helicopters/tiger.glb", "length": 15.64, "beam": 12.68},
+ "uh-1": {"label": "UH-1 Huey", "file": "helicopters/uh-1.glb", "length": 13.8, "beam": 14.23},
+ "control-tower": {"label": "Control tower", "file": "other/control-tower.glb", "length": 18.69, "beam": 18.69},
+ "radio-mast": {"label": "Radio mast", "file": "other/radio-mast.glb", "length": 6.61, "beam": 6.03},
+ "articulated-truck": {"label": "Articulated truck", "file": "road/articulated-truck.glb", "length": 16.99, "beam": 2.82},
+ "box-truck": {"label": "Box truck", "file": "road/box-truck.glb", "length": 8.44, "beam": 2.8},
+ "car": {"label": "Car", "file": "road/car.glb", "length": 4.58, "beam": 2.1},
+ "fire-truck": {"label": "Fire truck", "file": "road/fire-truck.glb", "length": 8.7, "beam": 2.67},
+ "pickup-truck": {"label": "Pickup truck", "file": "road/pickup-truck.glb", "length": 5.74, "beam": 2.28},
+ "pushback-tug": {"label": "Pushback tug", "file": "road/pushback-tug.glb", "length": 7.39, "beam": 3.56},
+ "van": {"label": "Van", "file": "road/van.glb", "length": 5.7, "beam": 2.34},
+ "bulk-carrier": {"label": "Bulk carrier", "file": "ships/bulk-carrier.glb", "length": 229.09, "beam": 38.33},
+ "car-carrier": {"label": "Car carrier", "file": "ships/car-carrier.glb", "length": 191.23, "beam": 38},
+ "container-ship": {"label": "Container ship", "file": "ships/container-ship.glb", "length": 347.67, "beam": 52.24},
+ "cruise-ship": {"label": "Cruise ship", "file": "ships/cruise-ship.glb", "length": 306.63, "beam": 48.44},
+ "dredger": {"label": "Dredger", "file": "ships/dredger.glb", "length": 79.66, "beam": 27.4},
+ "fast-ferry": {"label": "Fast ferry", "file": "ships/fast-ferry.glb", "length": 45.63, "beam": 14.78},
+ "feeder": {"label": "Feeder", "file": "ships/feeder.glb", "length": 129.4, "beam": 26},
+ "ferry": {"label": "Ferry", "file": "ships/ferry.glb", "length": 114.89, "beam": 28.86},
+ "fishing-boat": {"label": "Fishing boat", "file": "ships/fishing-boat.glb", "length": 17.75, "beam": 10.8},
+ "general-cargo": {"label": "General cargo", "file": "ships/general-cargo.glb", "length": 139.03, "beam": 24.14},
+ "generic-vessel": {"label": "Generic vessel", "file": "ships/generic-vessel.glb", "length": 45.8, "beam": 11.5},
+ "inland-cargo": {"label": "Inland cargo", "file": "ships/inland-cargo.glb", "length": 94.99, "beam": 13.52},
+ "inland-tanker": {"label": "Inland tanker", "file": "ships/inland-tanker.glb", "length": 89.99, "beam": 12.11},
+ "lng-carrier": {"label": "LNG carrier", "file": "ships/lng-carrier.glb", "length": 263.2, "beam": 44.17},
+ "motor-yacht": {"label": "Motor yacht", "file": "ships/motor-yacht.glb", "length": 23.81, "beam": 6.67},
+ "patrol": {"label": "Patrol", "file": "ships/patrol.glb", "length": 42.65, "beam": 8.6},
+ "pilot-boat": {"label": "Pilot boat", "file": "ships/pilot-boat.glb", "length": 15.52, "beam": 5.18},
+ "product-tanker": {"label": "Product tanker", "file": "ships/product-tanker.glb", "length": 159.02, "beam": 29.09},
+ "river-cruise": {"label": "River cruise", "file": "ships/river-cruise.glb", "length": 114.98, "beam": 14.32},
+ "sailboat": {"label": "Sailboat", "file": "ships/sailboat.glb", "length": 12.03, "beam": 3.25},
+ "speedboat": {"label": "Speedboat", "file": "ships/speedboat.glb", "length": 8.44, "beam": 2.35},
+ "superyacht": {"label": "Superyacht", "file": "ships/superyacht.glb", "length": 70.07, "beam": 15.11},
+ "supply-vessel": {"label": "Supply vessel", "file": "ships/supply-vessel.glb", "length": 68.39, "beam": 17.37},
+ "tanker": {"label": "Tanker", "file": "ships/tanker.glb", "length": 288.44, "beam": 50},
+ "tour-boat": {"label": "Tour boat", "file": "ships/tour-boat.glb", "length": 26, "beam": 7.22},
+ "trawler": {"label": "Trawler", "file": "ships/trawler.glb", "length": 38.42, "beam": 21.03},
+ "tug": {"label": "Tug", "file": "ships/tug.glb", "length": 27.69, "beam": 13.68},
+ "articulated-bus": {"label": "Articulated bus", "file": "transit/articulated-bus.glb", "length": 17.87, "beam": 3.05},
+ "cable-tram": {"label": "Cable tram", "file": "transit/cable-tram.glb", "length": 8.4, "beam": 3.07},
+ "city-bus": {"label": "City bus", "file": "transit/city-bus.glb", "length": 12.05, "beam": 3.05},
+ "coach": {"label": "Coach", "file": "transit/coach.glb", "length": 13.04, "beam": 3.04},
+ "commuter-train": {"label": "Commuter train", "file": "transit/commuter-train.glb", "length": 55.38, "beam": 3.11},
+ "double-decker": {"label": "Double-decker bus", "file": "transit/double-decker.glb", "length": 10.14, "beam": 3.12},
+ "funicular": {"label": "Funicular", "file": "transit/funicular.glb", "length": 9.06, "beam": 3.11},
+ "gondola": {"label": "Gondola", "file": "transit/gondola.glb", "length": 2.64, "beam": 2.96},
+ "high-speed-train": {"label": "High-speed train", "file": "transit/high-speed-train.glb", "length": 77.84, "beam": 3.11},
+ "intercity": {"label": "Intercity", "file": "transit/intercity.glb", "length": 72.58, "beam": 3.11},
+ "light-rail": {"label": "Light rail", "file": "transit/light-rail.glb", "length": 34.38, "beam": 2.71},
+ "metro": {"label": "Metro", "file": "transit/metro.glb", "length": 49.38, "beam": 3.11},
+ "monorail": {"label": "Monorail", "file": "transit/monorail.glb", "length": 26.97, "beam": 3.08},
+ "regional-train": {"label": "Regional train", "file": "transit/regional-train.glb", "length": 45.16, "beam": 3.11},
+ "tram": {"label": "Tram", "file": "transit/tram.glb", "length": 25.39, "beam": 2.71},
+ "trolleybus": {"label": "Trolleybus", "file": "transit/trolleybus.glb", "length": 12.18, "beam": 3.15}
 }

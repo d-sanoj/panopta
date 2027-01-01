@@ -1,12 +1,12 @@
 // Every single-key shortcut in one place, and the "?" panel that lists them.
 //
 // Keys go to the page only when no text field has focus and no Cmd, Ctrl or Alt is held (those chords
-// belong to the browser; Ctrl/Cmd+K is the assistant's own). Shift is not a chord, except Shift+N.
-// The key set follows MIT-licensed prior work (THIRD_PARTY_NOTICES.md): number keys for visual
-// styles, H, D, O, V, F, C, P and N/Shift+N; Panopta adds its own (T, G, W, I, `, ?).
+// belong to the browser; Ctrl/Cmd+K goes to the search box). Shift is not a chord, except Shift+N.
+// Number keys are the visual styles; a letter stands for the word it begins where that is free.
 
 import { Cesium } from "./scene.js";
 import { membersAt } from "./smart.js";
+import { control } from "./controls.js";
 
 const STYLE_KEYS = { 1: "off", 2: "flir", 3: "nvg", 4: "crt", 5: "mono" };
 
@@ -14,9 +14,7 @@ const STYLE_KEYS = { 1: "off", 2: "flir", 3: "nvg", 4: "crt", 5: "mono" };
 export const SHORTCUTS = [
   ["General", [
     ["?", "Show or hide this list"],
-    ["/", "Search places, flights, layers or coordinates"],
-    ["Ctrl K  ·  ⌘ K", "Ask the globe"],
-    ["Hold Space", "Talk to the globe (when the browser can listen)"],
+    ["/  ·  Ctrl K  ·  ⌘ K", "Search places, flights, layers or coordinates"],
     ["Esc", "Close a panel; stop following, riding or touring"],
   ]],
   ["Camera", [
@@ -82,7 +80,7 @@ export function actionFor(event) {
 const isTyping = (target) => Boolean(target?.closest?.("input, textarea, select, [contenteditable], [contenteditable=true]"));
 
 export function createShortcuts(app, { say = () => {} } = {}) {
-  const { earth, layers, nav, director, weather, tactical, optics, ui, imports, clockUI, awareness, droneCheck, radioTuner, sonar } = app;
+  const { earth, layers, nav, scenes, weather, tactical, optics, ui, imports, clockUI, awareness, droneCheck, radioTuner, sonar } = app;
   const { viewer, scene } = earth;
   const camera = viewer.camera;
   let pointer = null;
@@ -101,9 +99,9 @@ export function createShortcuts(app, { say = () => {} } = {}) {
   const head = document.createElement("header");
   const title = document.createElement("h2");
   title.textContent = "Keyboard shortcuts";
-  const closeButton = document.createElement("button");
+  const closeButton = control("shortcuts.close", document.createElement("button"));
   closeButton.type = "button";
-  closeButton.className = "icon-button";
+  closeButton.className = "icon-button box-close";
   closeButton.setAttribute("aria-label", "Close shortcuts");
   closeButton.textContent = "×";
   closeButton.addEventListener("click", () => help(false));
@@ -140,19 +138,11 @@ export function createShortcuts(app, { say = () => {} } = {}) {
   sheet.addEventListener("click", (event) => { if (event.target === sheet) help(false); });
   document.body.append(sheet);
 
-  // A visible way in for people who do not know to press "?".
-  const opener = document.createElement("button");
-  opener.type = "button";
-  opener.className = "status-link";
-  opener.title = "Keyboard shortcuts (?)";
-  opener.textContent = "Shortcuts";
-  opener.addEventListener("click", () => help(true));
-  document.querySelector(".statusbar .credits-box")?.before(opener);
-
+  // Opened with "?". The owner took the status-bar button away; focus returns to the map when it closes.
   function help(show = sheet.hidden) {
     sheet.hidden = !show;
     if (show) closeButton.focus({ preventScroll: true });
-    else if (sheet.contains(document.activeElement)) opener.focus({ preventScroll: true });
+    else if (sheet.contains(document.activeElement)) document.activeElement.blur();
   }
 
   // --- Actions --------------------------------------------------------------------------------
@@ -199,13 +189,29 @@ export function createShortcuts(app, { say = () => {} } = {}) {
   });
 
   function toggleOrbit() {
-    if (orbiting || document.body.classList.contains("is-touring")) { director.stop(); orbiting = false; return; }
+    if (orbiting || document.body.classList.contains("is-touring")) { scenes.stop(); orbiting = false; return; }
     orbiting = true;
-    director.orbit();
+    scenes.orbit();
   }
+
+  const focusButton = control("app.clean", document.createElement("button"));
+  focusButton.type = "button";
+  focusButton.className = "workspace-focus nav-button";
+  focusButton.title = "Clean view (V)";
+  focusButton.setAttribute("aria-label", focusButton.title);
+  focusButton.setAttribute("aria-pressed", "false");
+  focusButton.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>';
+  focusButton.addEventListener("click", () => setClean());
+  // With the other view buttons. In clean view those are hidden, so it stands alone in the corner and brings them back.
+  const placeFocus = (alone) => { const row = document.querySelector(".nav-controls"); if (alone || !row) document.body.append(focusButton); else row.append(focusButton); };
+  placeFocus(false);
 
   function setClean(on = !document.body.classList.contains("is-clean")) {
     document.body.classList.toggle("is-clean", on);
+    const held = document.activeElement === focusButton;
+    placeFocus(on);
+    if (held) focusButton.focus(); // moving it lets go of it
+    focusButton.setAttribute("aria-pressed", String(on));
     if (on) say("Clean view. Press V to bring the panels back.", { ttl: 2400 });
   }
 

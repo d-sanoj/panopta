@@ -11,7 +11,7 @@ export const BOOT_STAGES = Object.freeze([
   { id: "engine", text: "Starting the 3D engine…", slow: "The 3D engine is taking a while: the graphics driver may be busy." },
   { id: "layers", text: "Loading the data layers…", slow: "Still loading the layer list…" },
   { id: "view", text: "Drawing the first view…", slow: "The map tiles are slow to arrive: the globe opens anyway in a moment." },
-  { id: "ready", text: "Finishing terrain, imagery and models…", slow: "Still finishing: the globe opens in a moment." },
+  { id: "ready", text: "Finishing terrain and imagery…", slow: "Still finishing: the globe opens in a moment." },
 ]);
 
 const FAILURES = {

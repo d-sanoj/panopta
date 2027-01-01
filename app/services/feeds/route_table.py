@@ -22,11 +22,13 @@ _failed_at = 0.0
 
 QUERY = """
 SELECT r.Callsign,
-       f.Iata, f.Icao, f.Location, f.Latitude, f.Longitude,
-       t.Iata, t.Icao, t.Location, t.Latitude, t.Longitude
+       f.Iata, f.Icao, f.Location, f.Latitude, f.Longitude, a.Name,
+       t.Iata, t.Icao, t.Location, t.Latitude, t.Longitude, b.Name
 FROM Route r
 JOIN Airport f ON f.AirportId = r.FromAirportId
 JOIN Airport t ON t.AirportId = r.ToAirportId
+LEFT JOIN Country a ON a.CountryId = f.CountryId
+LEFT JOIN Country b ON b.CountryId = t.CountryId
 WHERE r.Callsign IN ({marks})
 """
 
@@ -63,17 +65,17 @@ def _lookup(path, call_signs):
             chunk = signs[start:start + 900]
             for row in db.execute(QUERY.format(marks=",".join("?" * len(chunk))), chunk):
                 sign, *rest = row
-                origin, destination = _airport(rest[:5]), _airport(rest[5:])
+                origin, destination = _airport(rest[:6]), _airport(rest[6:])
                 if origin and destination:
                     routes[sign.upper()] = (origin, destination)
     return routes
 
 
 def _airport(row):
-    iata, icao, place, lat, lon = row
+    iata, icao, place, lat, lon, country = row
     if lat is None or lon is None:
         return None
-    return {"code": iata or icao or "?", "place": place or "", "lat": lat, "lon": lon}
+    return {"code": iata or icao or "?", "place": place or "", "lat": lat, "lon": lon, "country": country}
 
 
 async def lookup(client, call_signs):

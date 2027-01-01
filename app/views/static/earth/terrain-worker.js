@@ -1,5 +1,5 @@
 // Fetches and decodes Terrarium elevation tiles off the main thread, so terrain streaming never
-// stalls a frame. In: {id, url, timeout, seafloor}. Out: {id, heights: Int16Array(256*256)} in metres, or
+// stalls a frame. In: {id, url, timeout, seafloor}. Out: {id, heights: Float32Array(256*256)} in metres, or
 // {id, error}.
 //
 // Terrarium packs height in the RGB channels: h = R*256 + G + B/256 - 32768.
@@ -17,12 +17,13 @@ self.onmessage = async ({ data: { id, url, timeout = 4200, seafloor = false } })
     ctx.drawImage(bitmap, 0, 0, 256, 256);
     bitmap.close();
     const rgba = ctx.getImageData(0, 0, 256, 256).data;
-    const heights = new Int16Array(256 * 256);
+    // Keep the fractions: whole metres turn gentle slopes into steps once samples are a few metres apart.
+    const heights = new Float32Array(256 * 256);
     for (let i = 0, p = 0; i < heights.length; i++, p += 4) {
       const h = rgba[p] * 256 + rgba[p + 1] + rgba[p + 2] / 256 - 32768;
       // Sea floor flattened to sea level (the imagery shows the sea surface), unless the sea-floor view asks
       // for the bathymetry.
-      heights[i] = h < 0 && !seafloor ? 0 : Math.round(h);
+      heights[i] = h < 0 && !seafloor ? 0 : h;
     }
     self.postMessage({ id, heights }, [heights.buffer]);
   } catch (error) {

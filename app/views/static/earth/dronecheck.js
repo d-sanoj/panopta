@@ -2,6 +2,7 @@
 // the rules that apply, most restrictive first, and a one-line verdict. Opened with U (the view centre)
 // or from a Drone airspace card (the point that was clicked). Placeholder look; the owner decides.
 
+import { TO_HORIZON } from "./farside.js";
 import { Cesium } from "./scene.js";
 import { getJSON } from "./net.js";
 
@@ -19,7 +20,7 @@ export function createDroneCheck({ earth }, { api = "/api/v1" } = {}) {
   box.hidden = true;
   box.setAttribute("aria-label", "Drone check");
   box.innerHTML = `<header><strong>Can I fly a drone here?</strong>
-    <button type="button" class="icon-button" aria-label="Close drone check">×</button></header>
+    <button data-control="drone.close" type="button" class="icon-button box-close" aria-label="Close drone check">×</button></header>
     <p class="drone-verdict" role="status"></p><ul class="drone-rules"></ul><p class="drone-note"></p>`;
   // In the right-hand column, under the details card (panels.css).
   (document.querySelector("#panels") ?? document.body).append(box);
@@ -29,7 +30,7 @@ export function createDroneCheck({ earth }, { api = "/api/v1" } = {}) {
   box.querySelector("button").addEventListener("click", () => close());
   const marker = viewer.entities.add({ show: false, position: Cesium.Cartesian3.ZERO,
     point: { pixelSize: 11, color: Cesium.Color.WHITE, outlineColor: Cesium.Color.fromCssColorString("#ffb020"), outlineWidth: 3,
-      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: TO_HORIZON } });
   let request = null;
   let lastClick = null;
 

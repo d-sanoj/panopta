@@ -1,8 +1,7 @@
 // Cyber Sonar: a sweep that turns around the middle of the screen every 5.2 seconds, with range
 // rings, lighting up each tracked contact (aircraft, ships, quakes...) as the beam passes and
 // letting it fade until the next pass. Pure theatre over the live data; it changes nothing else.
-// Timing and sector maths follow MIT-licensed prior work (THIRD_PARTY_NOTICES.md). The look here is a
-// placeholder: the owner decides the design.
+// The look is a placeholder: the owner decides the design.
 
 import { Cesium } from "./scene.js";
 
@@ -157,7 +156,7 @@ export function createSonar(earth, layers) {
   addEventListener("earth:layeroff", refresh);
   addEventListener("resize", () => { if (on) resize(); });
 
-  function persist() { try { localStorage.setItem(STORE, JSON.stringify({ on, settings })); } catch { /* private mode */ } }
+  function persist() { try { localStorage.setItem(STORE, JSON.stringify({ settings })); } catch { /* private mode */ } }
 
   function set(next) {
     on = Boolean(next);
@@ -169,8 +168,6 @@ export function createSonar(earth, layers) {
     for (const listener of listeners) listener(on);
     return on;
   }
-
-  try { if (JSON.parse(localStorage.getItem(STORE) || "{}").on) set(true); } catch { /* off */ }
 
   return {
     set,

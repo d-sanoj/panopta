@@ -2,16 +2,19 @@
 name = "panopta"
 version = "0.1.0"
 requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 dependencies = [
-    "astronomy-engine>=2.1",
-    "fastapi[standard]>=0.165.2",
+    "fastapi[standard]>=0.168.4",
     "gtfs-realtime-bindings>=3.0.0",
     "h3>=4.5.1",
+    "h5py>=3.12",
     "httpx>=0.29.0",
-    "mcp>=2.3.0",
+    "mcp>=2.4.0",
     "mgrs>=1.7.1",
     "openlocationcode>=1.0.1",
     "pyarrow>=20",
+    "pymseed>=0.8",
     "pyproj>=3.8.0",
     "rasterio>=1.5.2",
     "rio-tiler>=7",
@@ -20,6 +23,13 @@ dependencies = [
 
 [tool.fastapi]
 entrypoint = "app.main:app"
+
+# orjson 3.13.0, the newest release, has open memory-safety advisories with no fix yet (GHSA-gxwc-9pfr-x84p,
+# GHSA-xx49-6mph-j9xm, GHSA-8w9h-qcf8-jg86, GHSA-x24x-6cph-g679). Only pymseed pulls it in, as an optional
+# speed-up that falls back to the standard json module, and it would parse JSON headers inside MiniSEED
+# records fetched from outside. Leave it out until a fixed release ships, then drop this line.
+[tool.uv]
+exclude-dependencies = ["orjson"]
 
 [dependency-groups]
 dev = [

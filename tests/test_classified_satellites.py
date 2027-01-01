@@ -13,8 +13,8 @@ from app.services.feeds.http import FeedError
 L2 = "2 90001  97.9000 120.0000 0010000  90.0000 270.0000 14.80000000 10000"
 
 
-def line1(number, day):
-    return f"1 {number:05d}U 00000A   26{day:012.8f}  .00000000  00000-0  00000-0 0  9990"
+def line1(number, day, year=2026):
+    return f"1 {number:05d}U 00000A   {year % 100:02d}{day:012.8f}  .00000000  00000-0  00000-0 0  9990"
 
 
 def test_epoch_and_newest_set_wins():
@@ -24,7 +24,7 @@ def test_epoch_and_newest_set_wins():
     newer = f"USA 1 (new)\n{line1(90001, 342.5)}\n{L2}\n"
     stale = f"OLD\n{line1(90002, 200.0)}\n{L2.replace('90001', '90002')}\n"
     rows = orbits.merge_amateur([older, newer, stale], now)
-    assert [row[0] for row in rows] == ["USA 1 (new)"]
+    assert [element.name for element, _lines in rows] == ["USA 1 (new)"]
 
 
 def test_nothing_current_is_an_error():
@@ -59,9 +59,9 @@ def zipped(name, text):
 def test_loader_reads_zips_caches_and_falls_back(tmp_path, monkeypatch):
     import asyncio
     monkeypatch.setattr(orbits, "CACHE_DIR", tmp_path)
-    monkeypatch.setattr(orbits, "_amateur_failed", 0.0)
-    day = datetime.now(UTC).timetuple().tm_yday + 0.5
-    text = f"USA 999\n{line1(90001, day)}\n{L2}\n"
+    monkeypatch.setitem(orbits._amateur, "failed", 0.0)
+    now = datetime.now(UTC)
+    text = f"USA 999\n{line1(90001, now.timetuple().tm_yday + 0.5, now.year)}\n{L2}\n"
     files = {"classfd.zip": zipped("classfd.tle", text), "inttles.zip": zipped("inttles.tle", text)}
     rows = asyncio.run(orbits.amateur_elements(StubClient(files)))
     assert [row[0] for row in rows] == ["USA 999"] and (tmp_path / "classified.tle").exists()

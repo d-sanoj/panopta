@@ -25,3 +25,23 @@
 .globe-label.is-macrohood, .globe-label.is-neighborhood, .globe-label.is-microhood {
   font-size: 11px; font-weight: 500; letter-spacing: 0.04em; color: var(--map-label-local);
 }
+
+.globe-label.is-street { color: var(--map-label-local); font-size: 11px; }
+
+.globe-label.is-facility, .globe-label.is-poi, .globe-label.is-park,
+.globe-label.is-water, .globe-label.is-airport { font-size: 11px; }
+.globe-label.is-water { color: var(--map-label-region); font-style: italic; }
+.globe-label.is-poi, .globe-label.is-park { color: var(--map-label-local); }
+.globe-label.is-address { font-size: 9px; color: var(--map-label-local); }
+
+/* The places of a layer that is too far away to draw itself (whereabouts.js), and the area one covers. */
+.globe-label.is-spot { font-weight: 600; transition: none; }
+.globe-label.is-area { font-size: 13px; font-weight: 600; color: var(--accent); transition: none; }
+
+.feature-label {
+  position: absolute; left: 0; top: 0; padding: 4px 9px; max-width: 190px; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; border-radius: 20px; font: 600 11px/14px var(--font);
+  color: #a6eeff; background: #061122dd; border: 1px solid #80ddff80;
+}
+.feature-label.is-selected { background: #191c24ed; color: var(--accent); border-color: var(--accent); padding: 5px 12px; }
+.is-clean .feature-label { display: none; }

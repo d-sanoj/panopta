@@ -1,8 +1,7 @@
-"""Imaging sensors of Earth-observation satellites (app/data/imaging-sensors.json): which platform a
-satellite is, how wide a strip of ground its sensor images, and how far to the side it can point.
+"""Cameras and radars of imaging satellites (app/data/imaging-sensors.json, which says what its fields mean): which one a
+satellite carries, how wide a strip of ground it sees and how far to the side it can look.
 
-Matched by exact NORAD number first, then by CelesTrak name pattern in file order. The globe draws the
-swath along the satellite's ground track (space.js) and the info panel lists the sensor."""
+The globe draws the strip along the satellite's ground track (swath.js), and its card lists the instrument."""
 
 import json
 import re
@@ -11,69 +10,38 @@ from functools import lru_cache
 from app.core.config import APP_DIR
 
 PATH = APP_DIR / "data" / "imaging-sensors.json"
+VIEWS = {"strip": "Continuous strip", "agile": "Tasked, points to targets", "side": "Side-looking radar", "disk": "Geostationary imager"}
 
 
 @lru_cache(maxsize=1)
 def _index():
-    entries = json.loads(PATH.read_text())["entries"]
-    by_norad, patterns = {}, []
-    for entry in entries:
-        match = entry.get("match") or {}
-        for norad in match.get("norad") or []:
-            by_norad.setdefault(int(norad), entry)
-        pattern = match.get("nameRegex")
-        if pattern:
-            try:
-                patterns.append((re.compile(pattern, re.IGNORECASE), entry))
-            except re.error:
-                continue
-    return by_norad, patterns
+    """The rows by catalog number, and the name patterns of families that keep growing."""
+    rows = json.loads(PATH.read_text(encoding="utf-8"))["sensors"]
+    numbers = {number: row for row in rows for number in row.get("norad", ())}
+    return numbers, [(re.compile(row["names"], re.IGNORECASE), row) for row in rows if row.get("names")]
 
 
 @lru_cache(maxsize=20000)
 def match(norad: int | None, name: str | None):
-    """The sensor entry for a satellite, or None."""
-    by_norad, patterns = _index()
-    if norad is not None and int(norad) in by_norad:
-        return by_norad[int(norad)]
+    """The sensor of a satellite, or None: by its catalog number, else by its CelesTrak name."""
+    numbers, patterns = _index()
+    if norad is not None and int(norad) in numbers:
+        return numbers[int(norad)]
     text = (name or "").strip()
-    for pattern, entry in patterns:
-        if text and pattern.search(text):
-            return entry
-    return None
-
-
-def standard_swath_km(entry):
-    modes = entry.get("modes") or []
-    index = entry.get("standardMode")
-    if isinstance(index, int) and 0 <= index < len(modes):
-        width = modes[index].get("swathKm")
-        if isinstance(width, (int, float)) and width > 0:
-            return width
-    width = entry.get("narrowestSwathKm")
-    return width if isinstance(width, (int, float)) and width > 0 else None
-
-
-def best_resolution_m(entry):
-    values = [mode.get("gsdM") for mode in entry.get("modes") or [] if isinstance(mode.get("gsdM"), (int, float))]
-    return min(values) if values else None
-
-
-MODE_NAMES = {"continuous_pushbroom": "Continuous strip", "tasked_agile": "Tasked, points to targets",
-              "side_looking_sar": "Side-looking radar", "geostationary": "Geostationary imager"}
+    return next((row for pattern, row in patterns if pattern.search(text)), None) if text else None
 
 
 def fields(norad, name):
-    """Info-panel rows for a satellite with a known imaging sensor (empty otherwise)."""
-    entry = match(norad, name)
-    if not entry:
+    """The rows of a satellite's card about its sensor; empty when it has none that is known."""
+    row = match(norad, name)
+    if not row:
         return {}
-    swath = standard_swath_km(entry)
-    resolution = best_resolution_m(entry)
-    return {
-        "Sensor": f"{entry.get('sensor')} ({entry.get('type')})" if entry.get("sensor") else entry.get("type"),
-        "Platform": entry.get("label"),
-        "Swath (km)": swath,
-        "Best resolution (m)": resolution,
-        "Imaging": MODE_NAMES.get(entry.get("imagingMode"), entry.get("imagingMode")),
-    }
+    kind = "radar" if row["view"] == "side" else "optical"
+    return {"Sensor": f"{row['instrument']} ({kind})", "Platform": row["name"], "Swath (km)": row.get("swath_km"),
+            "Best resolution (m)": row.get("best_m"), "Imaging": VIEWS[row["view"]]}
+
+
+def for_globe(row):
+    """What the globe needs to draw where a sensor looks (swath.js)."""
+    return row and {"id": row["id"], "name": row["name"], "view": row["view"], "swathKm": row.get("swath_km"), "tiltDeg": row.get("tilt_deg"),
+                    "sides": row.get("sides"), "usualSide": row.get("usual"), "reachDeg": row.get("reach_deg"), "stripDeg": row.get("strip_deg")}

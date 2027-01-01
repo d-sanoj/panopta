@@ -1,0 +1,387 @@
+.side-a { position: fixed; top: var(--top); left: 10px; bottom: calc(var(--status) + 10px); width: 272px; z-index: 20;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; background: var(--glass);
+  border: 1px solid var(--line); backdrop-filter: blur(16px); box-shadow: 0 20px 50px color-mix(in srgb, var(--shadow) 40%, transparent);
+  animation: slide 0.18s ease; contain: layout paint; }
+.side-a[hidden] { display: none; }
+.side-a svg { flex: none; }
+.side-a-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; margin: 0 4px; }
+
+.side-a-head { display: flex; gap: 6px; align-items: center; }
+.side-a-search { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--shadow) 25%, transparent); outline: none; }
+.side-a-search:focus { border-color: var(--accent); }
+
+.side-a-on { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; scrollbar-width: none; }
+.side-a ::-webkit-scrollbar { display: none; } /* Safari before 18.2 */
+.side-a-on[hidden] { display: none; }
+.side-a-chip { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line-strong); border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: 12px; }
+.side-a-chip.is-focus { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.side-a-chip.is-error { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+.side-a-chip-main { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 4px 3px 7px; border: 0; background: none; cursor: pointer; }
+.side-a-chip-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.side-a-chip-main small { color: var(--muted); white-space: nowrap; }
+.side-a-chip-x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 3px 8px 3px 2px; font-size: 11px; }
+.side-a-chip-clear { padding: 3px 9px; color: var(--muted); background: none; cursor: pointer; }
+.side-a-chip-clear:hover, .side-a-chip-auto:hover { color: var(--accent); }
+.side-a-chip-auto { border: 0; border-left: 1px solid var(--line-strong); background: none; color: var(--muted); cursor: pointer; padding: 0 7px; font-size: 11px; }
+.side-a-chip-x:hover { color: var(--text); }
+
+.side-a-member .side-a-card { grid-column: 1 / -1; margin: 0 4px 6px 27px; padding: 2px 4px 6px 8px;
+  border-left: 1px solid var(--line); }
+.side-a-meta { margin: 3px 0 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.side-a-field { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; margin: 5px 0; font-size: 12.5px; color: var(--muted); }
+.side-a-field select { min-width: 0; height: 30px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); padding: 0 6px; }
+.side-a-field input[type="range"] { width: 100%; accent-color: var(--accent); }
+.side-a-about summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 4px 0; }
+.side-a-about p { font-size: 12.5px; margin: 4px 0; }
+.side-a-actions { display: flex; justify-content: flex-end; }
+.side-a-actions .button { margin-top: 0; }
+
+.side-a-jumps { display: flex; flex: none; justify-content: space-between; }
+.side-a-jumps[hidden] { display: none; }
+.side-a-jump { display: grid; place-items: center; flex: 1; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.side-a-jump:hover, .side-a-jump:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.side-a-jump[aria-current] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+.side-a-body { position: relative; flex: 1; min-height: 60px; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.side-a-body section + section { margin-top: 10px; }
+.side-a-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; padding: 5px 6px; font-size: 13px; color: var(--accent); font-weight: 650; }
+.side-a-sub > span { flex: 1; }
+.side-a-sub .side-a-topic-switch { align-self: center; margin-right: -6px; }
+.side-a-sub small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+/* The category being read keeps its name in view. */
+.side-a-body section > .side-a-sub { position: sticky; top: 0; z-index: 1; background: var(--surface); border-radius: 8px; }
+.side-a-group { margin: 8px 2px 2px; font-size: 12px; font-weight: 600; color: var(--text); }
+.side-a-topics, .side-a-members { list-style: none; margin: 0; padding: 0; }
+.side-a-topic { display: grid; grid-template-columns: 1fr auto; align-items: center; border-radius: 10px; }
+.side-a-topic:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.side-a-topic.is-on { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.side-a-topic-main { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 36px; padding: 4px 6px; border: 0; background: none; cursor: pointer; text-align: left; }
+.side-a-topic-text { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 1; }
+.side-a-topic-text span { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-a-topic-text small { color: var(--muted); font-size: 11.5px; flex: none; }
+.side-a-topic.is-on .side-a-topic-text small { color: var(--accent); }
+.side-a-topic-switch { padding: 0 6px; grid-template-columns: auto; }
+.side-a-chevron { margin-left: auto; color: var(--muted); flex: none; }
+.side-a-topic-switch input:indeterminate { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.side-a-topic-switch input:indeterminate::after { transform: translateX(7px); background: var(--accent); }
+.side-a-topic-menu { grid-column: 1 / -1; margin: 0 6px 6px 34px; border-left: 1px solid var(--line); padding-left: 6px; }
+/* A control's own panel, without the box and the switch the row already has. */
+.side-a-panel { padding: 2px 4px 6px 8px; }
+.side-a-panel .motion-box { border: 0; padding: 0; margin: 0; background: none; }
+.side-a-panel .motion-box > .drawer-sub, .side-a-panel .motion-box > .switch > :not(small) { display: none; }
+.side-a-panel .motion-box > .switch { display: block; padding: 0 0 4px; cursor: default; }
+.side-a-panel .switch small { color: var(--muted); }
+.side-a-panel .drawer-note { margin: 2px 0 6px; font-size: 12px; }
+.side-a-panel select { max-width: 100%; }
+.side-a-topic-actions { display: flex; gap: 12px; margin: 3px 2px; font-size: 12px; }
+.side-a-member { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px; padding: 2px 2px; border-radius: 7px; font-size: 12.5px; }
+.side-a-member-main { display: flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer; padding: 3px 0; }
+.side-a-member-main span { overflow-wrap: anywhere; line-height: 1.3; }
+.side-a-member-main svg, .side-a-member-main input { flex: none; }
+.side-a-member small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.side-a-member.is-reference .side-a-member-main { opacity: 0.6; }
+.side-a-key { font-size: 11px; white-space: nowrap; }
+.side-a-member-settings { grid-column: 3; width: 20px; height: 24px; border: 0; border-radius: 6px; padding: 0;
+  background: none; color: var(--muted); cursor: pointer; font-size: 16px; }
+.side-a-member-settings:hover, .side-a-member-settings[aria-expanded="true"] { color: var(--accent); }
+.side-a-info { grid-column: 4; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 50%;
+  background: none; color: var(--muted); cursor: pointer; font-size: 12px; font-style: italic; }
+.side-a-info:hover, .side-a-info[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.side-a-layer-info { position: fixed; z-index: 24; width: min(280px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+  overflow: auto; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--surface); box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 45%, transparent);
+  color: var(--text); font-size: 12.5px; overflow-wrap: anywhere; }
+.side-a-layer-info p { margin: 3px 0 5px; }
+.side-a-member input { accent-color: var(--accent); margin: 0; }
+
+.side-a-menu { position: absolute; right: 10px; bottom: 64px; min-width: 220px; display: grid; padding: 6px; border-radius: 12px;
+  background: var(--glass-strong); border: 1px solid var(--line-strong); box-shadow: 0 14px 30px color-mix(in srgb, var(--shadow) 45%, transparent); z-index: 2; }
+.side-a-menu[hidden] { display: none; }
+.side-a-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+.side-a-menu-item { text-align: left; padding: 7px 10px; border: 0; border-radius: 8px; background: none; cursor: pointer; font-size: 13px; }
+.side-a-menu-item:hover, .side-a-menu-item:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .side-a, .side-a-card { animation: none; }
+}
+
+.side-a-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; margin: 2px 0 8px; padding: 0; list-style: none; font-size: 12px; }
+.side-a-legend li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.side-a-legend span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-a-legend small { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* The dock and the open pane overlay the full viewport. The page always has `layout-new` (earth.html): these rules
+   lead with it so they win over the plain ones in earth.css. */
+body.layout-new {
+  --top: 86px;
+  --status: 84px;
+  /* Neutral greys: the panels take their colour from the map behind the glass, not from a tint. */
+  --surface: #2a2b2e;
+  --surface-hover: #3b3c40;
+  --text: #f4f4f5;
+  --muted: #bdbdc2;
+  /* Liquid glass: no colour of its own, a light frost, a bright rim where the light catches the edge. */
+  --glass: #14161a73;
+  --glass-strong: #14161ad9;
+  --rim: #ffffff38;
+  --sheen: linear-gradient(135deg, #ffffff2b 0%, #ffffff0a 38%, transparent 55%, #ffffff10 100%);
+  --frost: blur(5px) saturate(165%) brightness(.92);
+}
+.layout-new :is(.side-a, .topbar, .workspace-dock, .connect-more, .ask, .drawer, .statusbar,
+  .side-a-menu, .nav-controls, #panels > section, .flight-hud, .clock-bar, .ais-player, .radio-tuner) {
+  background: var(--sheen), var(--glass);
+  border: 1px solid var(--rim);
+  border-top-color: #ffffff70;
+  box-shadow: inset 0 1px 0 #ffffff45, inset 0 -1px 0 #ffffff12, inset 0 0 18px #ffffff08, 0 10px 32px #0004;
+  border-radius: 24px;
+  backdrop-filter: var(--frost);
+  -webkit-backdrop-filter: var(--frost);
+}
+.layout-new .topbar {
+  top: 18px; left: 20px; right: auto; height: 54px; width: min(445px, 55vw);
+  padding: 6px 7px 6px 14px; gap: 8px; border-radius: 30px;
+}
+.layout-new .brand-mark { width: 29px; height: 29px; object-fit: contain; }
+.layout-new .search { padding: 0; border: none; background: none; backdrop-filter: none; }
+.layout-new .search-results { top: 54px; left: -51px; right: -8px; }
+.layout-new .button.is-primary {
+  background: var(--accent); color: #241c11; border-radius: 24px;
+}
+.layout-new .statusbar { left: auto; right: 74px; top: 25px; bottom: auto; height: 40px; gap: 12px; font-size: 11px; }
+/* Clean view leaves only its own button, in the corner. */
+body.layout-new > .workspace-focus { display: grid; place-items: center; position: fixed; top: 12px; right: 20px;
+  width: 42px; height: 42px; cursor: pointer; z-index: 24; border-radius: 50%; opacity: .6; color: var(--accent);
+  background: var(--sheen), var(--glass); border: 1px solid var(--rim); backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost); }
+.layout-new .workspace-dock {
+  display: flex; gap: 2px; padding: 6px; position: fixed; z-index: 26;
+  left: 50%; translate: -50% 0; bottom: 21px; border-radius: 34px;
+}
+.workspace-dock button {
+  display: flex; gap: 7px; align-items: center; justify-content: center; white-space: nowrap;
+  border: none; border-radius: 24px; background: none; padding: 0 14px; font-size: 13px; min-height: 44px; cursor: pointer;
+}
+.workspace-dock button:hover { background: #ffffff10; }
+.workspace-dock [aria-expanded="true"] { color: var(--accent); background: #ffffff1c; box-shadow: inset 0 1px 2px #fff2; }
+.workspace-dock [data-count]:not([data-count=""])::after { content: attr(data-count); font-size: 11px; }
+.layout-new .side-a-menu { position: fixed; left: 50%; right: auto; translate: -15% 0; bottom: 88px;
+  z-index: 28; max-height: calc(100dvh - 175px); overflow: auto; padding: 12px; gap: 3px; }
+.layout-new .side-a-menu :is(.locale-picker,.top-link) { display: block; width: 100%; padding: 7px; }
+.layout-new .side-a-menu .locale-picker { background: var(--surface); }
+.layout-new .side-a { left: 20px; width: 318px; padding: 13px; max-height: 710px; }
+.layout-new .side-a-search { border-radius: 18px; }
+.layout-new .side-a-sub { background: var(--surface); }
+.layout-new :is(.drawer, #panels) { left: 20px; right: auto; width: min(364px, 46vw); top: var(--top); bottom: var(--status); max-height: calc(100dvh - var(--top) - var(--status)); }
+.layout-new .drawer { max-height: min(710px, calc(100dvh - var(--top) - var(--status))); }
+.layout-new #panels:has(.flight-hud:not([hidden])) .info-panel { display: none; }
+.layout-new .info-head { padding: 18px; }
+.layout-new .info-head h2 { font-size: 22px; letter-spacing: -.5px; overflow-wrap: anywhere; }
+.layout-new .info-body .actions .button { border-radius: 20px; font-size: 13px; }
+.layout-new:not([data-pane="layers"]) .side-a, .layout-new:not(.has-inspector) #panels > :is(.info-panel,.flight-hud,.awareness-panel,.drone-check,.iss-telemetry),
+.layout-new:is(.is-clean,.is-touring) :is(.side-a,.workspace-dock,.side-a-menu) { display: none; }
+body.layout-new .nav-controls.nav-controls {
+  left: auto; right: 20px; top: 50%; bottom: auto; translate: 0 -50%;
+  flex-direction: column; padding: 4px; gap: 1px;
+}
+.layout-new .nav-controls .nav-button { width: 36px; height: 35px; font-size: 17px; margin: 0; }
+.layout-new .nav-controls .nav-view { font-size: 11px; border-radius: 18px; }
+.layout-new .nav-orbit + .nav-button::before { display: none; }
+body.layout-new .nav-controls .nav-tilt-panel { left: auto; right: calc(100% + 8px); top: 50%; bottom: auto; translate: 0 -50%; }
+@media (prefers-reduced-transparency: reduce) {
+  .layout-new :is(.side-a,.workspace-dock,.nav-controls,.topbar,.connect-more,.ask,#drawer,#panels > section,.statusbar,.side-a-menu) {
+    background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+}
+
+.satellite-sketch { grid-column: 1 / -1; width: 100%; height: 120px; background: radial-gradient(ellipse,#899eff26,transparent 72%); }
+.satellite-metrics { display: flex; gap: 16px; flex-wrap: wrap; margin: 6px 0 16px; }
+.satellite-metrics small { font-size: 12px; color: var(--muted); }
+.satellite-metrics small:first-child { display: block; margin-bottom: 4px; }
+.satellite-metrics strong { font-size: 18px; margin-right: 4px; }
+/* The bars over the dock (time, ship replay, radio) stand in the room right of the left column, in the middle of the
+   window when it is wide enough for that. */
+.layout-new :is(.clock-bar, .ais-player, .radio-tuner) {
+  --wide: min(700px, 100vw - 332px);
+  left: max(312px, 50vw - var(--wide) / 2); right: auto; bottom: 72px; transform: none; width: var(--wide); max-width: none;
+}
+.layout-new .radio-tuner { --wide: min(440px, 100vw - 332px); }
+/* Only one stands on the dock: the others, and messages, go above the time box. */
+.layout-new.has-clock-bar :is(.ais-player, .radio-tuner) { bottom: 292px; }
+body.layout-new:has(.radio-tuner:not([hidden])) .toasts { bottom: 252px; }
+body.layout-new.has-clock-bar .toasts { bottom: 292px; }
+.layout-new .nav-controls .nav-labels { font-size: 10px; padding: 0; }
+
+/* Split the available column without disturbing scroll or category state. */
+.layout-new {
+  --slot: calc((100dvh - var(--top) - var(--status) - 12px) / 2);
+}
+.layout-new .side-a { height: var(--slot); width: 272px; }
+.layout-new.has-inspector #drawer { height: var(--slot); }
+.layout-new #panels {
+  top: calc(var(--top) + var(--slot) + 12px); width: 272px;
+  max-height: var(--slot); overflow-y: auto; scrollbar-width: none; background: transparent;
+}
+.layout-new[data-pane=""] #panels { top: var(--top); max-height: calc(100dvh - var(--top) - var(--status)); }
+.layout-new .side-a-on { max-height: 54px; }
+.layout-new .side-a-body { min-height: 0; }
+.layout-new .satellite-sketch { height: clamp(48px, 9vh, 100px); }
+.layout-new .info-head { padding: 12px 16px; }
+.layout-new .info-head :is(.kicker, h2) { margin-inline-end: 24px; } /* clear of the ×, however wide the font of this computer is */
+.layout-new .info-body { min-height: 0; }
+
+.layout-new .place-mark-label { max-width: min(320px, 60vw); }
+.layout-new .place-mark-label strong { white-space: normal; overflow-wrap: anywhere; }
+
+/* Keep card stacks scrollable without a second surface behind the glass. */
+.layout-new #panels, .layout-new #panels * { scrollbar-width: none; }
+.layout-new #panels::-webkit-scrollbar, .layout-new #panels *::-webkit-scrollbar { display: none; }
+.layout-new #panels > section { box-shadow: inset 0 1px 3px #ffffff12; }
+.nav-controls .nav-view svg, #camera-readout { display: none; }
+.layout-new .nav-controls :is(.nav-orbit,.nav-map,.nav-view[aria-pressed="true"]:not(.nav-labels)),
+.layout-new .nav-controls :is(.nav-labels,.nav-tilt) span { display: none; }
+.layout-new .nav-controls .nav-view svg {
+  display: block; width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; fill: none;
+}
+.layout-new .nav-labels[aria-pressed="true"] svg { fill: color-mix(in srgb, var(--accent) 20%, transparent); }
+.layout-new .nav-tilt[aria-expanded="true"] { color: var(--accent); }
+.layout-new:not(.is-clean,.is-touring) #camera-readout { display: flex; gap: 8px; position: fixed; left: 20px; bottom: 16px; z-index: 18; }
+.layout-new #camera-readout > span {
+  padding: 10px 14px; border-radius: 20px; border: 1px solid var(--rim);
+  background: var(--sheen), var(--glass); font: 11px var(--mono); color: var(--text); white-space: nowrap;
+}
+.layout-new .workspace-dock { padding: 5px; bottom: 25px; }
+.layout-new .workspace-dock button { min-height: 36px; padding-inline: 11px; }
+
+.summary-ramp { height: 5px; margin: 6px 0 3px; border-radius: 4px; }
+.summary-scale { display: flex; justify-content: space-between; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+
+/* The top right holds separate pieces: the clock as a pill, the credits as a round info button, then full screen.
+   Camera height and heading moved to the foot of the map, next to the coordinates. */
+.layout-new #viewer ~ .statusbar {
+  background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  top: 12px; height: 42px; padding: 0; gap: 8px;
+}
+.layout-new .statusbar > span:not(:empty), .layout-new .credits-button {
+  display: flex; align-items: center; height: 42px; padding: 0 16px; border-radius: 21px;
+  background: var(--sheen), var(--glass); border: 1px solid var(--rim); border-top-color: #e1f2ff63;
+  box-shadow: inset 0 1px 3px #ffffff12, 0 10px 32px #0003;
+  backdrop-filter: blur(10px) saturate(135%); -webkit-backdrop-filter: blur(10px) saturate(135%);
+}
+.layout-new .credits-button { width: 42px; padding: 0; justify-content: center; border-radius: 50%; color: inherit; font: italic 600 18px Georgia, "Times New Roman", serif; cursor: pointer; }
+.layout-new .credits-button:hover { color: var(--accent); }
+
+/* Every pill uses the same glass. */
+.layout-new :is(#camera-readout > span, .statusbar > span:not(:empty), .credits-button, #search, .brand, .search-results) {
+  background: var(--sheen), var(--glass); border: 1px solid var(--rim); border-top-color: #ffffff70;
+  box-shadow: inset 0 1px 0 #ffffff45, inset 0 -1px 0 #ffffff12, inset 0 0 18px #ffffff08, 0 10px 32px #0004;
+  backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost);
+}
+
+/* The top row: the logo in its own round pill, the search, and MCP in a pill of its own, the only yellow one. */
+.layout-new #viewer ~ .topbar {
+  background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  top: 12px; left: 20px; right: var(--top-end); width: auto; height: 42px; padding: 0; gap: 8px;
+}
+.layout-new .brand { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; }
+.layout-new .brand .brand-mark { width: 34px; height: 34px; }
+.layout-new #search { flex: 1; height: 42px; padding: 0 16px; border-radius: 21px; }
+.layout-new .search-results { top: 48px; left: 0; right: 0; }
+.layout-new .search-results { border-radius: 22px; }
+
+/* Wide screens: the layers list and the dock's panes fill the bottom of the left side, the details of what is
+   selected the bottom of the right side, and the top stays clear for the search. The dock and the map controls
+   are one thin row between them, as tall as the coordinate pills. */
+.bottom-row { display: contents; }
+body.layout-new { --foot: 64px; --half: min(620px, calc(54dvh - 10px)); }
+.layout-new .side-a, .layout-new .drawer, .layout-new #drawer {
+  top: auto; bottom: var(--foot); max-height: var(--half);
+}
+.layout-new #panels, .layout-new[data-pane=""] #panels, .layout-new.has-drawer #panels {
+  /* The same box as the layers list opposite: one width and one height, mirrored. */
+  left: auto; right: 20px; top: auto; bottom: var(--foot); width: 272px; max-height: min(var(--slot), var(--half));
+}
+.layout-new .bottom-row {
+  display: flex; align-items: center; gap: 8px; position: fixed; z-index: 26;
+  left: 20px; right: 20px; translate: none; bottom: 16px;
+}
+body.layout-new .bottom-row > #camera-readout { position: static; }
+.layout-new .bottom-row > .workspace-dock.workspace-dock { position: static; translate: none; padding: 4px; }
+.layout-new .bottom-row .workspace-dock button { min-height: 25px; padding-inline: 8px; font-size: 12px; gap: 6px; }
+.layout-new .bottom-row .workspace-dock button svg { width: 15px; height: 15px; }
+body.layout-new .bottom-row > .nav-controls.nav-controls {
+  position: relative; inset: auto; translate: none; flex-direction: row; align-items: center; padding: 4px; gap: 1px;
+}
+body.layout-new .bottom-row > .nav-controls .nav-button { width: 28px; height: 25px; font-size: 15px; }
+body.layout-new .bottom-row > .nav-controls .nav-view svg { width: 16px; height: 16px; }
+body.layout-new .bottom-row > .nav-controls .nav-tilt-panel { left: auto; right: 0; top: auto; bottom: calc(100% + 10px); translate: none; }
+.layout-new .side-a-menu { bottom: 60px; }
+
+/* The top row: every pill 42 px tall and 8 px from the next, as at the foot. The clock's width changes with what it
+   shows, so the page measures the right-hand group and the bar ends 8 px before it (--top-end). */
+body.layout-new { --top-end: 270px; }
+.layout-new #viewer ~ .statusbar { right: 20px; top: 12px; }
+
+/* Section headers in the layer list: a quiet glass band, opaque enough to hide the rows that scroll under it. */
+.layout-new .side-a-sub {
+  background: color-mix(in srgb, #2a2b2e 88%, transparent); border: 1px solid #ffffff14;
+  backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost);
+}
+/* Switches: a clear glass track when off, the logo's yellow when on. */
+.layout-new .switch input { background: #ffffff1c; box-shadow: inset 0 0 0 1px #ffffff26, inset 0 1px 2px #0005; }
+.layout-new .switch input::after { background: #e4e4e7; box-shadow: 0 1px 3px #0006; }
+.layout-new .switch input:checked { background: color-mix(in srgb, var(--accent) 50%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+.layout-new .switch input:checked::after { background: var(--accent); }
+/* The map's own credit, required by its sources: the last pill of the foot row, on the same glass, its two parts on
+   two short lines so it stays as tall as the other pills. */
+.layout-new .bottom-row > #map-attribution {
+  position: static; margin-left: auto; flex: none; display: flex; flex-direction: column; justify-content: center;
+  align-items: flex-end; line-height: 1.2; white-space: nowrap;
+  min-height: 35px; box-sizing: border-box; padding: 1px 14px; border-radius: 18px;
+  background: var(--sheen), var(--glass); border: 1px solid var(--rim); color: #e4e4e7d9;
+  backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost); font-size: 10px; letter-spacing: .1px;
+}
+.layout-new #map-attribution a { text-decoration: none; }
+.layout-new #map-attribution a:hover { color: var(--accent); }
+.layout-new .bottom-row > #map-attribution[hidden] { display: none; }
+
+/* The coordinate pills keep one width whatever the numbers read (the widest each can be), so the dock and the map
+   controls beside them never shift as the camera moves. */
+.layout-new #camera-readout > span { box-sizing: border-box; text-align: center; font-variant-numeric: tabular-nums; }
+.layout-new #camera-readout > #camera-coordinates { width: calc(21ch + 24px); padding-inline: 12px; }
+.layout-new #camera-readout > #camera-heading { width: calc(20ch + 24px); padding-inline: 12px; }
+/* A dock button's count is a small badge on its corner, so turning layers on never widens the dock. */
+.layout-new .bottom-row .workspace-dock button { position: relative; }
+.layout-new .bottom-row .workspace-dock [data-count]:not([data-count=""])::after {
+  position: absolute; top: -3px; right: -2px; min-width: 15px; height: 15px; padding: 0 4px; box-sizing: border-box;
+  display: grid; place-items: center; border-radius: 8px; background: var(--accent); color: #1b1608;
+  font: 600 9.5px/1 var(--font); font-variant-numeric: tabular-nums;
+}
+/* Titles sized for the narrower card, which matches the layers list. */
+.layout-new #panels .info-head h2 { font-size: 18px; line-height: 1.2; }
+
+/* Every box closes with the same × in its top right corner, and what stands beside it keeps clear of it. */
+.box-close.box-close { position: absolute; z-index: 2; top: 9px; right: 9px; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; color: var(--muted); font: 400 19px/1 var(--font); cursor: pointer; }
+.box-close.box-close:hover { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
+:is(.info-panel, .results-panel, .awareness-panel, .iss-telemetry, .drone-check, .shortcut-card) { position: relative !important; }
+:is(.drawer-head, .info-head, .results-head, .awareness-panel > header, .iss-telemetry > header, .drone-check > header, .radio-tuner > header, .flight-hud > header, .shortcut-card > header, .side-a-head) { padding-inline-end: 40px; }
+.side-a-head { padding-inline-end: 34px; }
+.side-a-head .side-close.side-close { top: 15px; } /* level with the search field beside it */
+/* Boxes that scroll as a whole keep their heading, and with it the ×, in sight. */
+.layout-new #panels > .flight-hud { padding-top: 0; }
+.flight-hud > header, .shortcut-card > header { position: sticky; z-index: 2; top: 0; margin: 0 -16px 8px; padding: 13px 16px 9px; padding-inline-end: 40px; background: color-mix(in srgb, var(--surface) 40%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.flight-hud > header .kicker { margin: 0; }
+:is(.awareness-panel, .iss-telemetry, .drone-check, .radio-tuner) > header strong { flex: none; }
+.layout-new #panels > :is(.awareness-panel, .iss-telemetry, .drone-check) { padding: 0 16px 14px; }
+:is(.awareness-panel, .iss-telemetry, .drone-check) > header, .panels:has(> :is(.awareness-panel, .iss-telemetry, .drone-check):not([hidden])) .info-head {
+  position: sticky; z-index: 2; top: 0; background: color-mix(in srgb, var(--surface) 40%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+:is(.awareness-panel, .iss-telemetry, .drone-check) > header { min-height: 26px; margin: 0 -16px 4px; padding: 11px 16px 9px; padding-inline-end: 44px; border-radius: 16px 16px 0 0; }
+.panels:has(> :is(.awareness-panel, .iss-telemetry, .drone-check):not([hidden])) > .info-panel { overflow: clip; }
+.shortcut-card { padding-top: 0; }
+.shortcut-card > header { margin: 0 -22px 8px; padding-inline-start: 22px; background: var(--panel); }
+.layout-new .results-panel { max-height: var(--slot); }
+.place-mark-label { padding-inline-end: 34px; }
+.place-mark-remove.place-mark-remove { top: 3px; right: 4px; width: 24px; height: 24px; }
+html[dir="rtl"] .box-close.box-close { right: auto; left: 9px; }

@@ -11,3 +11,12 @@ registerHooks({
     return next(specifier, context);
   },
 });
+
+// The speed tests hold on a desktop computer. TEST_SLOWER=4 lets a slower one take four times as long, by letting its clock
+// run four times slower for the tests and the modules alike.
+const slower = Number(process.env.TEST_SLOWER || 1);
+if (slower > 1) {
+  const now = performance.now.bind(performance);
+  performance.now = () => now() / slower;
+  performance.real = () => { performance.now = now; }; // for a file that tests waiting itself: timers keep their own time
+}

@@ -1,0 +1,33 @@
+# Panopta running on port 4173 without any key, like a fresh install, and (when asked) a Chromium to look at it with.
+name: Start Panopta
+description: Installs the locked dependencies, starts the server on 127.0.0.1:4173 and waits until it answers.
+inputs:
+  playwright:
+    description: Version of Playwright whose Chromium to install; empty installs no browser
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.4.2
+      with:
+        enable-cache: true
+        python-version: "3.13"
+    - name: Install
+      shell: bash
+      run: uv sync --locked
+    - name: Install Chromium
+      if: inputs.playwright != ''
+      shell: bash
+      env:
+        PLAYWRIGHT: ${{ inputs.playwright }}
+      run: uv run --with "playwright==${PLAYWRIGHT}" playwright install --with-deps chromium
+    - name: Start the server
+      shell: bash
+      run: |
+        nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 4173 > server.log 2>&1 &
+        for _ in $(seq 1 60); do
+          if curl -fsS http://127.0.0.1:4173/healthz > /dev/null 2>&1; then echo "server up"; exit 0; fi
+          sleep 1
+        done
+        cat server.log
+        exit 1

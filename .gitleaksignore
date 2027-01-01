@@ -1,0 +1,50 @@
+# False alarms in old commits, looked at one by one on December 26, 2026. Nothing else is ignored.
+# Made-up cache keys in a test:
+bb7259b0f607dff051e7865e77c8aa32de1c0208:tests/test_clouds_pipeline.py:generic-api-key:188
+bb7259b0f607dff051e7865e77c8aa32de1c0208:tests/test_clouds_pipeline.py:generic-api-key:198
+bb7259b0f607dff051e7865e77c8aa32de1c0208:tests/test_clouds_pipeline.py:generic-api-key:233
+# A setting without a value:
+431cb08dba66420f9b8ae8f9ea2e235dc8d733a4:.env.example:generic-api-key:28
+# The demo token that every copy of Cesium carries:
+431cb08dba66420f9b8ae8f9ea2e235dc8d733a4:app/views/static/vendor/cesium/Cesium.js:jwt:9926
+431cb08dba66420f9b8ae8f9ea2e235dc8d733a4:app/views/static/vendor/cesium/index.js:jwt:9926
+431cb08dba66420f9b8ae8f9ea2e235dc8d733a4:app/views/static/vendor/cesium/index.cjs:jwt:9926
+# An access code in 38 addresses of a public feed catalog, not Panopta's. The feeds work without it, and it was taken out:
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:6
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:12
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:39
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:43
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:44
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:46
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:61
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:64
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:71
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:72
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:99
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:100
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:101
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:112
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:113
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:124
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:135
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:175
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:176
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:179
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:185
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:187
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:200
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:202
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:206
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:208
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:264
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:283
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:285
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:286
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:299
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:342
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:343
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:344
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:349
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:350
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:352
+39f8546df79f65c3318c0fb2c040cd5de3fba899:app/data/transit-feeds.json:generic-api-key:359

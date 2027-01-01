@@ -151,7 +151,7 @@ async def tile(client, z, x, y, lang="en"):
             _remember(key, body)
             return body
     except OSError:
-        pass
+        pass  # not saved yet: it is fetched below
     if key not in _pending:
         _pending[key] = asyncio.create_task(_fetch(client, z, x, y, lang, path))
     try:

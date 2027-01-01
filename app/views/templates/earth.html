@@ -14,25 +14,29 @@
     } catch { /* storage blocked */ }
   </script>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=1280">
   <meta name="color-scheme" content="dark">
   <title>Panopta</title>
-  <link rel="icon" type="image/webp" href="{{ url_for('static', path='earth/panopta-pin.webp') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='earth/panopta.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/cesium/Widgets/widgets.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='earth/earth.css') }}?v={{ asset_revision }}">
   <link rel="modulepreload" href="{{ url_for('static', path='vendor/cesium/index.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/scene.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/terrain.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/layers.js') }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='earth/glyphmap.js') }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='earth/stylemodel.js') }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='earth/styles.js') }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='earth/palette.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/air.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/space.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/info.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/buildings.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/optics.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/timemachine.js') }}">
-  <link rel="modulepreload" href="{{ url_for('static', path='earth/director.js') }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='earth/scenes.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/ui.js') }}">
-  <link rel="modulepreload" href="{{ url_for('static', path='earth/assistant.js') }}">
+  <link rel="modulepreload" href="{{ url_for('static', path='earth/map-control.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/viewshed.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/nav.js') }}">
   <link rel="modulepreload" href="{{ url_for('static', path='earth/sky.js') }}">
@@ -40,12 +44,12 @@
   <link rel="modulepreload" href="{{ url_for('static', path='earth/models.js') }}">
   <script>window.CESIUM_BASE_URL = "{{ url_for('static', path='vendor/cesium/') }}";</script>
 </head>
-<body data-api="/api/v1">
+<body class="layout-new" data-api="/api/v1">
   <div id="splash" class="splash" role="status" aria-live="polite">
     <div class="splash-core">
       <picture class="splash-mark" aria-hidden="true">
-        <source media="(prefers-reduced-motion: no-preference)" srcset="{{ url_for('static', path='earth/panopta-pin-loading.webp') }}">
-        <img class="splash-logo" src="{{ url_for('static', path='earth/panopta-pin.webp') }}" width="146" height="146" alt="" fetchpriority="high">
+        <source media="(prefers-reduced-motion: no-preference)" srcset="{{ url_for('static', path='earth/panopta-loading.svg') }}">
+        <img class="splash-logo" src="{{ url_for('static', path='earth/panopta.svg') }}" width="146" height="146" alt="" fetchpriority="high">
       </picture>
       <p class="splash-name">Panopta</p>
       <p class="splash-step">Loading…</p>
@@ -55,42 +59,49 @@
   <div id="viewer" aria-label="3D globe"></div>
 
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Panopta home"><img class="brand-mark" src="{{ url_for('static', path='earth/panopta-pin.webp') }}" width="39" height="39" alt=""></a>
+    <a class="brand" href="/" aria-label="Panopta home"><img class="brand-mark" src="{{ url_for('static', path='earth/panopta.svg') }}" width="39" height="39" alt=""></a>
     <form id="search" class="search" role="search" autocomplete="off">
       <label for="search-input" class="sr-only">Search places, flights, layers or coordinates</label>
-      <input id="search-input" type="search" placeholder="Search places, call signs, layers, lat,lon   ( / )" maxlength="120">
-      <ul id="search-results" class="search-results" hidden></ul>
+      <input data-control="search.input" id="search-input" type="search" placeholder="Search places, layers, flights" maxlength="200"
+        role="combobox" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
+      <kbd class="search-key" aria-hidden="true">/</kbd>
+      <ul id="search-results" class="search-results" role="listbox" aria-label="Search results" hidden></ul>
     </form>
-    <button id="ask-button" class="ask-button" type="button" aria-label="Ask the globe (Ctrl+K)"><span aria-hidden="true">✦</span> Ask</button>
-    <button id="share-view" class="button" type="button" aria-label="Share current view">Share</button>
+    <div class="mcp">
+      <button data-control="connect.open" id="connect-button" class="connect-button" type="button" aria-label="Connect through MCP" title="Connect through MCP" aria-expanded="false" aria-controls="connect"><svg class="mcp-logo" viewBox="8 -0.1 163.2 180.6" width="8.8" height="9.75" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" aria-hidden="true"><path d="M18 84.8528L85.8822 16.9706C95.2548 7.59798 110.451 7.59798 119.823 16.9706V16.9706C129.196 26.3431 129.196 41.5391 119.823 50.9117L68.5581 102.177"/><path d="M69.2652 101.47L119.823 50.9117C129.196 41.5391 144.392 41.5391 153.765 50.9117L154.118 51.2652C163.491 60.6378 163.491 75.8338 154.118 85.2063L92.7248 146.6C89.6006 149.724 89.6006 154.789 92.7248 157.913L105.331 170.52"/><path d="M102.853 33.9411L52.6482 84.1457C43.2756 93.5183 43.2756 108.714 52.6482 118.087V118.087C62.0208 127.459 77.2167 127.459 86.5893 118.087L136.794 67.8822"/></svg><span data-no-i18n>MCP</span></button>
+      <div id="connect" class="connect" role="group" aria-label="Connect through MCP" hidden></div>
+    </div>
+    <button data-control="app.share" id="share-view" class="button" type="button" aria-label="Share current view">Share</button>
     <a class="top-link" href="/docs" target="_blank" rel="noopener">API ↗</a>
   </header>
 
-  <nav id="rail" class="rail" aria-label="Panels"></nav>
   <aside id="drawer" class="drawer" hidden aria-label="Panel">
-    <header class="drawer-head"><h2 class="drawer-title"></h2><button type="button" class="icon-button drawer-close" aria-label="Close panel">×</button></header>
+    <header class="drawer-head"><h2 class="drawer-title"></h2><button data-control="panel.close" type="button" class="icon-button box-close drawer-close" aria-label="Close panel">×</button></header>
     <div class="drawer-body"></div>
   </aside>
-
-  <div id="ask" class="ask" hidden>
-    <form autocomplete="off">
-      <label for="ask-input" class="sr-only">Ask the globe</label>
-      <input id="ask-input" type="text" maxlength="600" placeholder="“Show wildfires in California and fly there” · “Follow BAW117 in cockpit” · “Compare 2016 and 2025”">
-      <button type="button" class="ask-mic icon-button" aria-label="Speak">🎙</button>
-      <button type="submit" class="button is-primary">Go</button>
-    </form>
-    <p class="ask-reply" aria-live="polite"></p>
-  </div>
 
   <div id="panels" class="panels"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
+  <div id="map-attribution" hidden>
+    <span><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · </span>
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+  </div>
+
   <footer class="statusbar">
-    <span id="status-camera"></span>
-    <span id="status-layers"></span>
     <span id="status-clock"></span>
-    <details class="credits-box"><summary>Data credits</summary><div id="credits"></div></details>
+    <button data-control="app.credits" type="button" class="credits-button" title="Data credits and sources" aria-label="Data credits" aria-haspopup="dialog">i</button>
   </footer>
+  <dialog id="credits-box" class="credits-box" aria-labelledby="credits-title">
+    <h2 id="credits-title">Data credits</h2>
+    <button data-control="app.credits-close" type="button" class="icon-button box-close" aria-label="Close">×</button>
+    <p>Everyone whose data, models and code Panopta uses. Each keeps its own terms.</p>
+    <input data-control="app.credits-find" type="search" placeholder="Find a source" aria-label="Find a source" autocomplete="off">
+    <div class="credits-scroll">
+      <section class="credits-now"><h3>On the map now</h3><div id="credits"></div></section>
+      <div class="credits-list"></div>
+    </div>
+  </dialog>
 
   <script type="module" src="{{ url_for('static', path='earth/main.js') }}?v={{ asset_revision }}"></script>
 </body>

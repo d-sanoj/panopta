@@ -9,7 +9,8 @@ from dataclasses import asdict, dataclass
 # Cost tiers, cheapest first.
 FREE_KEY = "Free key"
 FREE_PERSONAL = "Free for personal use"
-METERED = "Metered (free monthly credit)"
+# Google Maps Platform replaced its $200 monthly credit with free monthly usage caps per SKU (March 2025).
+METERED = "Metered (free monthly usage cap)"
 PAID = "Paid"
 
 
@@ -51,9 +52,6 @@ KEYS: tuple[Key, ...] = (
         "https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings", "3D and imagery"),
     Key("MAPILLARY_CLIENT_TOKEN", "Mapillary", FREE_KEY, "Street-level photos near the camera.",
         "https://www.mapillary.com/dashboard/developers", "3D and imagery"),
-    Key("OPENAI_REALTIME_API_KEY", "OpenAI Realtime", METERED,
-        "Optional local realtime voice and map tools. The long-lived key stays on the server.",
-        "https://platform.openai.com/api-keys", "Assistant"),
     # Air, sea and space
     Key("OPENSKY_CLIENT_ID", "OpenSky Network", FREE_KEY,
         "Worldwide aircraft refreshed every 90 s instead of every 20 min. Pair with OPENSKY_CLIENT_SECRET.",
@@ -96,15 +94,11 @@ KEYS: tuple[Key, ...] = (
         "https://511on.ca/developers/doc", "Traffic and cameras"),
     Key("TARKTEE_API_KEY", "Tark Tee DATEX II", "Registration required", "Estonian road-weather camera snapshots.",
         "https://tarktee.transpordiamet.ee/assets/datex/DATEX_II_Estonian_profile_Tark_Tee.pdf", "Traffic and cameras"),
-    # News and AI
-    Key("LIVEUAMAP_API_KEY", "Liveuamap", METERED, "Conflict events mapped by Liveuamap in the last day. Reads at most every 5 minutes and LIVEUAMAP_DAILY_READS a day (default 300).",
-        "https://liveuamap.com/promo/api", "News and AI"),
+    # News
+    Key("LIVEUAMAP_API_KEY", "Liveuamap", PAID, "Conflict events mapped by Liveuamap in the last day. Reads at most every 5 minutes and LIVEUAMAP_DAILY_READS a day (default 300).",
+        "https://liveuamap.com/promo/api", "News"),
     Key("WORLDNEWSAPI_KEY", "World News API", FREE_KEY, "Local news headlines placed on the map by country and city.",
-        "https://worldnewsapi.com/", "News and AI"),
-    Key("OPENAI_API_KEY", "OpenAI", METERED, "The globe assistant: type or speak (\"show fires in California\", \"follow UAL123\") and it flies, toggles layers and compares imagery. Model: OPENAI_MODEL, default gpt-5-mini.",
-        "https://platform.openai.com/api-keys", "News and AI"),
-    Key("GEMINI_API_KEY", "Google Gemini", METERED, "The same assistant through Gemini (also the fallback when OpenAI refuses). Model: GEMINI_MODEL, default gemini-flash-lite-latest (answers in under a second).",
-        "https://aistudio.google.com/apikey", "News and AI"),
+        "https://worldnewsapi.com/", "News"),
     # Sensors and places
     Key("WORLDPOP_API_KEY", "WorldPop", FREE_KEY, "Higher rate limits for population counts around a place (they work without a key at a lower limit).",
         "https://api.worldpop.org/", "Sensors and places"),
@@ -115,6 +109,10 @@ KEYS: tuple[Key, ...] = (
         "Sensors and places"),
     Key("EIA_API_KEY", "US Energy Information Administration", FREE_KEY, "US grid demand without the shared demo key's limit.",
         "https://www.eia.gov/opendata/register.php", "Sensors and places"),
+    Key("OPENAIP_API_KEY", "openAIP", FREE_KEY, "Airspace worldwide as 3D volumes (US airspace works without it).",
+        "https://www.openaip.net/", "Traffic and cameras"),
+    Key("TRANSITLAND_API_KEY", "Transitland", FREE_KEY, "More bus routes, from operator timetables the open catalog lacks.",
+        "https://www.transit.land/documentation#signing-up-for-an-api-key", "Traffic and cameras"),
 )
 
 

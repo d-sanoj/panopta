@@ -44,7 +44,8 @@ async def test_watches_add_merge_limit_remove(history_files):
     with pytest.raises(FeedError, match="At most 4 places"):
         watches.add(-30, -60, "", 1)
     assert len(watches.list()) == 4 and watches.list()[0]["remaining_s"] > 0
-    assert watches.remove("51.470,-0.450") and not watches.remove("nope")
+    removed, unknown = watches.remove("51.470,-0.450"), watches.remove("nope")
+    assert removed and not unknown
     saved = json.loads((history_files / "watches.json").read_text())
     assert len(saved) == 3
     watches.stop()
@@ -116,8 +117,9 @@ def test_history_routes(app_with, monkeypatch):
     for lat in (10, 20, 30):
         client.post("/api/v1/flight-history/watches", json={"lat": lat, "lon": 0})
     assert client.post("/api/v1/flight-history/watches", json={"lat": 40, "lon": 0}).status_code == 409
-    assert client.delete(f"/api/v1/flight-history/watches/{added['id']}").json() == {"ok": True}
-    assert client.delete("/api/v1/flight-history/watches/nowhere").status_code == 404
+    deleted = client.delete(f"/api/v1/flight-history/watches/{added['id']}")
+    unknown = client.delete("/api/v1/flight-history/watches/nowhere")
+    assert deleted.json() == {"ok": True} and unknown.status_code == 404
     assert client.post("/api/v1/flight-history/watches", json={"lat": 95, "lon": 0}).status_code == 422
 
 

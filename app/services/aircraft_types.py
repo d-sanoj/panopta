@@ -23,6 +23,7 @@ from pathlib import Path
 import httpx
 
 from app.core.config import APP_DIR
+from app.services import jet_versions
 
 CACHE_PATH = Path(APP_DIR).parent / ".cache" / "aircraft-types.json"
 FOUND_S = 60 * 86400
@@ -112,11 +113,14 @@ def _write(snapshot):
 
 
 def known(address) -> dict | None:
-    """The remembered type of an address: {"type", "registration", "name"}, or None."""
+    """The remembered type of an address: {"type", "registration", "name"}, or None. Where one type code stands for several
+    jets and this one is known, also its "version"."""
     entry = _load().get(_valid(address) or "")
     if not _fresh(entry) or not entry.get("type"):
         return None
-    return {key: entry.get(key) for key in ("type", "registration", "name")}
+    found = {key: entry.get(key) for key in ("type", "registration", "name")}
+    version = jet_versions.version_of(address, entry["type"], entry.get("name"))
+    return {**found, "version": version} if version else found
 
 
 def remember_rows(rows) -> int:

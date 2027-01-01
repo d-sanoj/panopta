@@ -94,7 +94,8 @@ async def norway_trains(client):
         operator = ENTUR_OPERATORS.get((row.get("codespace") or {}).get("codespaceId"), "Norwegian rail")
         features.append(point(place.get("longitude"), place.get("latitude"), f"{operator} {line.get('publicCode') or ''}".strip(),
             f"{line.get('lineName') or 'Train'} · live GPS", url="https://entur.no/",
-            **{"Operator": operator, "Line": line.get("publicCode"), "Track (°)": finite(row.get("bearing")), "Updated": row.get("lastUpdated")}))
+            **{"Operator": operator, "Line": line.get("publicCode"), "Track (°)": finite(row.get("bearing")), "Updated": row.get("lastUpdated"),
+               "_vehicle": f"{operator}:{row['vehicleId']}" if row.get("vehicleId") else None}))
     return collect(features)
 
 
@@ -201,21 +202,50 @@ async def wa_ferries(client, *_):
 AUTOBAHN_KINDS = {"warning": ("Traffic warning", "#ff9f43"), "closure": ("Closure", "#ff4d4d")}
 
 
+AUTOBAHN = "https://verkehr.autobahn.de/o/autobahn/"
+# The API has no countrywide call: each motorway's warnings and closures are separate requests (about 220).
+# Each answer is cached on its own and the layer answers after a short wait with whatever is in, falling back
+# to each road's last answer, so a first visit is quick and later refreshes are always complete. Roads still
+# loading on a cold start fill in by themselves, and the browser asks again shortly for them.
+AUTOBAHN_BUDGET = 8
+
+
+async def _autobahn_roads(client):
+    roads = (await json_data(client, AUTOBAHN)).get("roads") or []
+    roads = [road.strip() for road in roads if isinstance(road, str) and re.fullmatch(r"A\d{1,3}", road.strip())]
+    if not roads:
+        raise FeedError("The Autobahn API returned no motorways.")
+    return roads
+
+
 async def autobahn(client, *_):
-    roads = (await json_data(client, "https://verkehr.autobahn.de/o/autobahn/")).get("roads") or []
-    roads = [road for road in roads if re.fullmatch(r"A\d{1,3}", road.strip())]
-    gate = asyncio.Semaphore(8)
+    roads = await client.cached(("autobahn-roads",), 86400, lambda: _autobahn_roads(client))
+    gate = asyncio.Semaphore(12)
 
     async def one(road, kind):
-        async with gate:
-            try:
-                return kind, (await json_data(client, f"https://verkehr.autobahn.de/o/autobahn/{road}/services/{kind}")).get(kind) or []
-            except Exception:
-                return kind, []
+        data = await json_data(client, f"{AUTOBAHN}{road}/services/{kind}")
+        items = data.get(kind) if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise FeedError(f"The Autobahn API answered {road} {kind} without a list.")
+        return items
 
+    async def cached_one(road, kind):
+        # The gate sits outside the cache so only a dozen refreshes are ever in flight (the cache caps the
+        # server's refreshes in flight at once); cached roads pass straight through.
+        async with gate:
+            return await client.cached(("autobahn", road, kind), 240, lambda: one(road, kind))
+
+    keys = [(road, kind) for road in roads for kind in AUTOBAHN_KINDS]
+    results, complete = await client.gather_within(AUTOBAHN_BUDGET, (cached_one(road, kind) for road, kind in keys))
     features = []
     seen = set()
-    for kind, items in await asyncio.gather(*(one(road, kind) for road in roads for kind in AUTOBAHN_KINDS)):
+    missing = 0
+    for (road, kind), items in zip(keys, results, strict=True):
+        if items is None:
+            items = client.peek(("autobahn", road, kind))
+        if items is None:
+            missing += 1
+            continue
         label, color = AUTOBAHN_KINDS[kind]
         for item in items:
             ident = item.get("identifier")
@@ -228,7 +258,14 @@ async def autobahn(client, *_):
             features.append(point(place.get("long"), place.get("lat"), item.get("title"), f"{label} · {(item.get('subtitle') or '').strip()}",
                 url="https://verkehr.autobahn.de/", **{"Type": label, "Delay (min)": delay, "Since": item.get("startTimestamp"),
                 "Blocked": item.get("isBlocked") == "true", "Details": details[:500], "_color": "#ff4d4d" if (delay or 0) >= 15 else color}))
-    return collect(features), "Current traffic warnings and closures on German motorways (Autobahn GmbH des Bundes)."
+    note = "Current traffic warnings and closures on German motorways (Autobahn GmbH des Bundes)."
+    if missing == len(keys) and complete:
+        raise FeedError("The Autobahn API did not answer for any motorway.")
+    if missing and not complete:
+        return collect(features), note + f" Still loading {missing} of {len(keys)} road lists; they appear in a moment.", 20, True
+    if missing:
+        note += f" {missing} of {len(keys)} road lists did not answer."
+    return collect(features), note, None, bool(missing)
 
 
 # --- German river levels (Pegelonline) ---------------------------------------------------------
@@ -329,6 +366,32 @@ async def commons_photos(client, lat, lon):
     return collect(features), "Geotagged Wikimedia Commons photos within 3 km of the map center; each card credits the photographer and licence."
 
 
+# --- Ship photos (Wikimedia Commons) --------------------------------------------------------------
+SHIP_SEARCH = "filetype:bitmap nearcoord:{radius}km,{lat:.4f},{lon:.4f} (ship OR vessel OR boat OR ferry OR tanker OR freighter)"
+
+
+async def commons_ships(client, lat, lon):
+    """Geotagged Commons photos of ships within 25 km, each credited to its own author and licence."""
+    data = await json_data(client, "https://commons.wikimedia.org/w/api.php", {"action": "query", "generator": "search",
+        "gsrsearch": SHIP_SEARCH.format(radius=25, lat=lat, lon=lon), "gsrnamespace": 6, "gsrlimit": 50,
+        "prop": "coordinates|imageinfo", "colimit": "max", "iiprop": "url|extmetadata", "iiurlwidth": 480,
+        "iiextmetadatafilter": "Artist|LicenseShortName|DateTimeOriginal|ObjectName|AttributionRequired", "format": "json"})
+    features = []
+    for page in ((data.get("query") or {}).get("pages") or {}).values():
+        place = (page.get("coordinates") or [{}])[0]
+        info = (page.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata") or {}
+        text = lambda key, meta=meta: re.sub(r"<[^>]+>", "", (meta.get(key) or {}).get("value", "")).strip() or None  # noqa: E731
+        title = text("ObjectName") or re.sub(r"^File:|\.\w+$", "", page.get("title") or "")
+        artist, licence = text("Artist"), text("LicenseShortName")
+        features.append(point(place.get("lon"), place.get("lat"), title,
+            " · ".join(part for part in (f"Photo: {artist}" if artist else "", licence or "") if part)[:200] or "Wikimedia Commons photo",
+            url=info.get("descriptionurl"), photo=info.get("thumburl"), _tint="#74c0fc",
+            **{"Photographer": artist, "Licence": licence, "Taken": text("DateTimeOriginal")}))
+    return collect(features), ("Geotagged Wikimedia Commons photos of ships and boats within 25 km of the map center. Each photo has its own "
+                               "licence: the card names the photographer and licence, and links to the file page with the full terms.")
+
+
 # --- Power plants (WRI Global Power Plant Database) ----------------------------------------------
 FUEL_COLORS = {"Coal": "#8c6d62", "Gas": "#ff9f43", "Oil": "#c0504d", "Nuclear": "#c084fc", "Hydro": "#4dabf7", "Wind": "#9ef0ff",
                "Solar": "#ffd43b", "Biomass": "#8fd16a", "Geothermal": "#ff7a3d", "Waste": "#a0a0a0"}
@@ -364,27 +427,6 @@ async def geomagnetic(client):
         return None
     storm = "no storm" if kp < 5 else f"G{min(5, int(kp) - 4)} storm"
     return kp, storm, latest.get("time_tag") if isinstance(latest, dict) else latest[0]
-
-
-# --- Refugees (UNHCR) for the country card -----------------------------------------------------
-async def refugee_totals(client):
-    """ISO3 -> (refugees from, refugees hosted, internally displaced, year), for the latest year published."""
-    async def load():
-        for year in (datetime.now(UTC).year - 1, datetime.now(UTC).year - 2):
-            origin, hosted = await asyncio.gather(
-                json_data(client, "https://api.unhcr.org/population/v1/population/", {"year": year, "coo_all": "true", "limit": 400}),
-                json_data(client, "https://api.unhcr.org/population/v1/population/", {"year": year, "coa_all": "true", "limit": 400}))
-            if origin.get("items"):
-                table = {}
-                for row in origin["items"]:
-                    table.setdefault(row.get("coo_iso"), [None, None, None, year])
-                    table[row["coo_iso"]][0] = finite(row.get("refugees"))
-                    table[row["coo_iso"]][2] = finite(row.get("idps"))
-                for row in hosted.get("items") or []:
-                    table.setdefault(row.get("coa_iso"), [None, None, None, year])[1] = finite(row.get("refugees"))
-                return table
-        return {}
-    return await client.cached(("unhcr",), 7 * 86400, load)
 
 
 async def aurora_with_kp(client, *args):

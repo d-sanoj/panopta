@@ -117,7 +117,7 @@ def encode(heights):
 
 
 def _disk(x, y):
-    return CACHE_DIR / str(x) / f"{y}.bin"
+    return CACHE_DIR / str(int(x)) / f"{int(y)}.bin"  # whole numbers only: nothing else can become part of a path
 
 
 _inflight: dict = {}
@@ -162,7 +162,7 @@ async def _heights(client, x, y):
         tmp.write_bytes(body)
         tmp.replace(path)
     except OSError:
-        pass
+        pass  # a read-only disk only costs the cache
     return body
 
 

@@ -1,5 +1,4 @@
 import asyncio
-from asyncio import gather
 import math
 from datetime import UTC, datetime
 import json
@@ -10,11 +9,10 @@ import re
 from time import time
 
 import httpx
-from sgp4.api import Satrec, WGS72, jday
 
 from app.services.feeds import orbits, route_table, satcat
-from app.services.feeds.geo import collect, json_data, point
-from app.services import aircraft_types, flight_history
+from app.services.feeds.geo import collect, json_data, point, reported_at
+from app.services import aircraft_types, flight_history, jet_versions
 from app.services.feeds.http import FeedError
 
 
@@ -32,7 +30,7 @@ OPENSKY_CLIENT_SECRET = os.environ.get("OPENSKY_CLIENT_SECRET", "").strip()
 # Anonymous OpenSky allows 400 credits a day and a worldwide call costs 4: about 100 calls. A free account
 # gets 4,000. Without a known balance the refresh is one per 20 minutes anonymously, 90 s with an account;
 # once OpenSky reports the balance (X-Rate-Limit-Remaining), the rest of the day's calls are spread evenly
-# until the midnight UTC reset (credit governor after MIT-licensed prior work (THIRD_PARTY_NOTICES.md)).
+# until the midnight UTC reset.
 OPENSKY_ANON_TTL = 1200
 OPENSKY_ACCOUNT_TTL = 90
 OPENSKY_MIN_TTL = {False: 120, True: 30}
@@ -107,27 +105,28 @@ async def opensky_states(client):
     except (OSError, ValueError, KeyError):
         cached = None
 
+    async def fetch_once(headers):
+        async with client.http.stream("GET", OPENSKY_URL, headers=headers, timeout=httpx.Timeout(25, connect=6)) as response:
+            if response.status_code == 429:
+                _opensky["cooldown_until"] = time() + opensky_cooldown(response)
+                raise FeedError("OpenSky is rate limiting this server; worldwide positions resume after its cooldown.")
+            response.raise_for_status()
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > 40_000_000:
+                    raise FeedError("OpenSky's answer exceeded its size limit.")
+            remaining = response.headers.get("x-rate-limit-remaining")
+            if remaining and remaining.isdigit():
+                _opensky["remaining"] = int(remaining)
+            return bytes(body)
+
     async def fetch(headers):
         # One retry when an attempt times out or the connection drops (the snapshot normally takes ~1.5 s).
-        for attempt in (1, 2):
-            try:
-                async with client.http.stream("GET", OPENSKY_URL, headers=headers, timeout=httpx.Timeout(25, connect=6)) as response:
-                    if response.status_code == 429:
-                        _opensky["cooldown_until"] = time() + opensky_cooldown(response)
-                        raise FeedError("OpenSky is rate limiting this server; worldwide positions resume after its cooldown.")
-                    response.raise_for_status()
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        body.extend(chunk)
-                        if len(body) > 40_000_000:
-                            raise FeedError("OpenSky's answer exceeded its size limit.")
-                    remaining = response.headers.get("x-rate-limit-remaining")
-                    if remaining and remaining.isdigit():
-                        _opensky["remaining"] = int(remaining)
-                    return bytes(body)
-            except (httpx.TimeoutException, httpx.TransportError):
-                if attempt == 2:
-                    raise
+        try:
+            return await fetch_once(headers)
+        except (httpx.TimeoutException, httpx.TransportError):
+            return await fetch_once(headers)
 
     async def load():
         headers = await opensky_headers(client)
@@ -184,12 +183,15 @@ def estimated_aircraft(row, now):
             "ICAO address": address,
             "Registration": typed.get("registration"),
             "Type": typed.get("type"),
+            "_version": typed.get("version"),
             "Category": category,
             "Barometric altitude (ft)": round(altitude * 3.28084) if altitude is not None else None,
             "Ground speed (kt)": round(speed * 1.94384) if speed is not None else None,
             "Track (°)": round(track) if track is not None else None,
             "Vertical rate (ft/min)": round(row[11] * 196.85) if len(row) > 11 and row[11] is not None else None,
             "Position": f"estimated from an OpenSky report {round(age / 60)} min ago",
+            "_at": round(now, 1),
+            "_country": str(row[2] or "").strip() or None,  # where its address is registered; the subtitle may name its type instead
         },
     )
 
@@ -224,7 +226,7 @@ async def regional_rows(client, lat, lon, nm=REGIONAL_NM):
 async def flights(client, lat, lon):
     """Every airborne aircraft OpenSky tracks, plus live adsb.lol positions around the map center."""
     url = f"https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{REGIONAL_NM}"
-    worldwide, regional = await gather(opensky_states(client), json_data(client, url), return_exceptions=True)
+    worldwide, regional = await asyncio.gather(opensky_states(client), json_data(client, url), return_exceptions=True)
     regional_source = "adsb.lol"
     if not isinstance(regional, dict):
         # adsb.lol is down or slow: the adsb.fi community network publishes the same format (max 250 nm).
@@ -262,7 +264,10 @@ async def flights(client, lat, lon):
         for row in rows[:900]:
             feature = aircraft(row)
             if feature:
-                features[feature.properties["ICAO address"]] = feature
+                address = feature.properties["ICAO address"]
+                if address in features and (country := features[address].properties.get("_country")):
+                    feature.properties["_country"] = country  # the live row is newer, but does not say it
+                features[address] = feature
         notes.append(f"live {regional_source} positions within {REGIONAL_NM} nautical miles of the map center")
     if not features and not notes:
         raise FeedError("Aircraft data was missing.")
@@ -296,6 +301,7 @@ async def add_routes(client, features):
                 "To": f"{destination['code']} · {destination['place']}".strip(" ·"),
                 "_from_lon": origin["lon"], "_from_lat": origin["lat"], "_from_code": origin["code"],
                 "_to_lon": destination["lon"], "_to_lat": destination["lat"], "_to_code": destination["code"],
+                "_from_country": origin.get("country"), "_to_country": destination.get("country"),
             })
             added += 1
     return added
@@ -313,12 +319,14 @@ def aircraft(row):
             "ICAO address": address,
             "Registration": row.get("r"),
             "Type": row.get("t"),
+            "_version": jet_versions.version_of(address, row.get("t"), row.get("desc")),
             "Category": row.get("category"),
             "Barometric altitude (ft)": row.get("alt_baro"),
             "Ground speed (kt)": row.get("gs"),
             "Track (°)": row.get("track"),
             "Vertical rate (ft/min)": row.get("baro_rate", row.get("geom_rate")),
             "Seconds since position": row.get("seen_pos"),
+            "_at": reported_at(row),
         },
     )
 
@@ -342,7 +350,7 @@ async def find_aircraft(client, query):
     if "-" not in text:
         lookups.append(("callsign", text))
     lookups.append(("reg", text))
-    answers = await gather(*(json_data(client, f"https://api.adsb.lol/v2/{kind}/{value}") for kind, value in lookups),
+    answers = await asyncio.gather(*(json_data(client, f"https://api.adsb.lol/v2/{kind}/{value}") for kind, value in lookups),
                            return_exceptions=True)
     failures = 0
     for answer in answers:
@@ -374,6 +382,7 @@ async def aircraft_details(client, address):
     aircraft_types.remember_details(address, aircraft_info if isinstance(aircraft_info, dict) else None)
     return {
         "type_code": (aircraft_info or {}).get("icao_type") if isinstance(aircraft_info, dict) else None,
+        "version": (aircraft_types.known(address) or {}).get("version"),
         "details": {
             key.replace("_", " ").capitalize(): aircraft_info[key]
             for key in ("manufacturer", "type", "registration", "registered_owner", "registered_owner_country_name")
@@ -383,57 +392,35 @@ async def aircraft_details(client, address):
 
 
 async def satellites(client, *_):
-    async def read_elements():
-        rows = []
-        for group in ("stations", "visual"):
-            url = f"https://celestrak.org/NORAD/elements/gp.php?GROUP={group}&FORMAT=TLE"
-            try:
-                lines = [line.strip() for line in (await client.read(url)).decode("ascii", "replace").splitlines() if line.strip()]
-            except httpx.HTTPError:
-                continue
-            for index in range(len(lines) - 2):
-                name, line1, line2 = lines[index:index + 3]
-                if line1.startswith("1 ") and line2.startswith("2 "):
-                    rows.append((name, line1, line2))
-        if not rows:
-            raise FeedError("CelesTrak did not return orbital elements.")
-        return rows
-
-    # Cache elements independently of the 15-second position refresh.
-    elements = await client.cached(("satellite-elements",), 7200, read_elements)
-    # Shared with the world clock's positions at other times (orbits.positions_at).
-    for name, line1, line2 in elements:
-        orbits.ELEMENTS.setdefault(int(line2[2:7]), (name, line1, line2))
+    elements = []
+    for group in ("stations", "visual"):
+        try:
+            elements.extend(await orbits.group_elements(client, group))
+        except FeedError:
+            continue
+    if not elements:
+        raise FeedError("CelesTrak did not return orbital elements.")
     sizes = await satcat.table(client)
 
     now = datetime.now(UTC)
-    jd, fraction = jday(now.year, now.month, now.day, now.hour, now.minute, now.second + now.microsecond / 1e6)
-    delta = jd - 2451545.0 + fraction
-    days = delta / 36525
-    sidereal = math.radians((280.46061837 + 360.98564736629 * delta + 0.000387933 * days**2 - days**3 / 38710000) % 360)
+    jd, fraction = orbits.julian(now)
+    sidereal = orbits.gmst(jd, fraction)
     result = {}
-    for name, line1, line2 in elements:
+    for name, norad, model in elements:
         try:
-            model = Satrec.twoline2rv(line1, line2, WGS72)
-            error, (x, y, z), velocity = model.sgp4(jd, fraction)
+            error, position, _velocity = model.sgp4(jd, fraction)
         except (ValueError, RuntimeError):
             continue
         if error:
             continue
-        r = math.hypot(x, y)
-        longitude = (math.degrees(math.atan2(y, x) - sidereal) + 180) % 360 - 180
-        lat = math.atan2(z, r)
-        for _ in range(5):
-            curvature = 6378.137 / math.sqrt(1 - 0.00669438 * math.sin(lat)**2)
-            lat = math.atan2(z + curvature * 0.00669438 * math.sin(lat), r)
-        altitude = math.hypot(r, z) - math.hypot(curvature * math.cos(lat), curvature * (1 - 0.00669438) * math.sin(lat))
-        result[model.satnum] = point(
-            longitude, math.degrees(lat), name, "Position predicted from orbital elements",
-            url=f"https://celestrak.org/satcat/table-satcat.php?CATNR={model.satnum}",
-            **{"NORAD ID": model.satnum, "Altitude (km)": round(altitude, 1), "Position time": now.isoformat(),
-               **orbits.ahead(model, now), **satcat.fields(model.satnum, name, sizes)},
+        lat, lon, altitude = orbits.geodetic(position, sidereal)
+        result[norad] = point(
+            lon, lat, name, "Position predicted from orbital elements",
+            url=f"https://celestrak.org/satcat/table-satcat.php?CATNR={norad}",
+            **{"NORAD ID": norad, "Altitude (km)": round(altitude, 1), "Position time": now.isoformat(),
+               **orbits.ahead(model, now), **satcat.fields(norad, name, sizes)},
         )
-    return collect(result.values()), "CelesTrak stations and visually bright satellites. Dots are calculated subpoints."
+    return orbits.dock(collect(result.values())), "CelesTrak stations and visually bright satellites. Dots are calculated subpoints."
 
 
 async def iss(client, *_):

@@ -1,5 +1,7 @@
 // Map symbols drawn on canvases once and reused by every billboard (Cesium caches by id).
 
+import { ACCENT } from "./palette.js";
+
 const cache = new Map();
 const RATIO = 2;
 
@@ -139,6 +141,25 @@ export function arrow(color, size = 18) {
   });
 }
 
+/** A slim arrowhead pointing up, for the direction of travel along an orbit; it keeps one small size on
+ * screen at every zoom, where an arrow drawn into the scene grew huge up close. */
+export function travelMark(color, size = 10) {
+  return remember(`travel|${color}|${size}`, () => {
+    const [node, g] = canvas(size);
+    g.translate(size / 2, size / 2);
+    g.scale(size / 10, size / 10);
+    g.beginPath();
+    g.moveTo(0, -4.6);
+    g.lineTo(3.4, 4.2);
+    g.lineTo(0, 2.2);
+    g.lineTo(-3.4, 4.2);
+    g.closePath();
+    g.fillStyle = color;
+    g.fill();
+    return node;
+  });
+}
+
 /** A camera pin: rounded square with a lens, red ring when it streams live video. */
 export function camera(color, live = false, size = 22) {
   return remember(`camera|${color}|${live}|${size}`, () => {
@@ -212,8 +233,28 @@ export function ring(color = "#ffffff", size = 44) {
   });
 }
 
-/** A small pin with a letter, for marked places and Director notes. */
-export function pin(letter, color = "#ffcf6b", size = 30) {
+/**
+ * What marks the selected object: a ring in the logo's yellow with a dark edge, so it reads on any map. `alone` puts a
+ * point in it, for something that has no symbol of its own on the map now (inside a cluster or a heat map).
+ */
+export function selection(alone = false) {
+  return remember(`selection|${alone}`, () => {
+    const [node, g] = canvas(SELECTION);
+    const middle = SELECTION / 2, round = (radius) => { g.beginPath(); g.arc(middle, middle, radius, 0, Math.PI * 2); };
+    round(middle - 4);
+    g.lineWidth = 5; g.strokeStyle = "rgba(3, 8, 13, 0.55)"; g.stroke();
+    g.lineWidth = 2.4; g.strokeStyle = ACCENT; g.stroke();
+    if (alone) {
+      round(5.5); g.fillStyle = "rgba(3, 8, 13, 0.7)"; g.fill();
+      round(4); g.fillStyle = ACCENT; g.fill();
+    }
+    return node;
+  });
+}
+export const SELECTION = 40; // pixels across
+
+/** A small pin with a letter, for marked places. */
+export function pin(letter, color = ACCENT, size = 30) {
   return remember(`pin|${letter}|${color}|${size}`, () => {
     const [node, g] = canvas(size);
     const r = size * 0.36;
@@ -231,6 +272,160 @@ export function pin(letter, color = "#ffcf6b", size = 30) {
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText(letter, size / 2, r + 1);
+    return node;
+  });
+}
+
+// --- Minimal icons -------------------------------------------------------------------------------
+// The shapes come from minimal-glyphs.json ({ name: [viewBox size, path, path, ...] }), loaded once when
+// the first point layer draws. Until then the layers keep their dots, so nothing waits on the file.
+let glyphData = null;
+const glyphPaths = new Map();
+const HALO = "#04121a";
+
+export function setGlyphs(data) { glyphData = data && typeof data === "object" ? data : null; }
+export const hasGlyphs = () => glyphData !== null;
+export const glyphNames = () => (glyphData ? Object.keys(glyphData) : []);
+
+function pathsOf(name) {
+  let entry = glyphPaths.get(name);
+  if (!entry) {
+    const raw = glyphData?.[name] ?? glyphData?.globe;
+    if (!raw) return null;
+    entry = [raw[0], raw.slice(1).map((d) => new Path2D(d))];
+    glyphPaths.set(name, entry);
+  }
+  return entry;
+}
+
+/** Draws a Minimal icon so its box is `size` pixels wide, centred on (cx, cy), with a dark halo. */
+export function drawGlyph(g, name, color, cx, cy, size) {
+  const entry = pathsOf(name);
+  if (!entry) return false;
+  const [box, paths] = entry;
+  // The shape fills 26 of the 32 units so the halo is never clipped by the canvas edge.
+  const k = (size * 26) / 32 / box;
+  g.save();
+  g.translate(cx - (size * 13) / 32, cy - (size * 13) / 32);
+  g.scale(k, k);
+  g.lineJoin = "round";
+  g.lineWidth = (3.2 * box) / 24;
+  g.strokeStyle = HALO;
+  for (const path of paths) g.stroke(path);
+  g.fillStyle = color;
+  for (const path of paths) g.fill(path);
+  g.restore();
+  return true;
+}
+
+/** A Minimal icon as a billboard image, or the plain dot while the shapes are still loading. */
+export function glyph(name, color, size = 22) {
+  if (!glyphData) return dot(color, Math.round(size * 0.75));
+  return remember(`glyph|${name}|${color}|${size}`, () => {
+    const [node, g] = canvas(size);
+    drawGlyph(g, name, color, size / 2, size / 2, size);
+    return node;
+  });
+}
+
+/** An SVG of a Minimal icon for the sidebar, or null before the shapes load. */
+export function glyphSvg(name, color, size = 20) {
+  const raw = glyphData?.[name] ?? glyphData?.globe;
+  if (!raw) return null;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${raw[0]} ${raw[0]}`);
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", color);
+  for (const d of raw.slice(1)) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+/** A thin circle for the ring and pulse styles; scaled per marker, so one image serves them all. */
+export function halo(color, size = 40) {
+  return remember(`halo|${color}|${size}`, () => {
+    const [node, g] = canvas(size);
+    g.lineWidth = 2;
+    g.strokeStyle = color;
+    g.beginPath();
+    g.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+    g.stroke();
+    g.globalAlpha = 0.16;
+    g.fillStyle = color;
+    g.fill();
+    return node;
+  });
+}
+
+/** The width of a disc picture for each unit of its body, which leaves room for the glow. */
+export const DISC_SPAN = 128 / 92;
+
+/**
+ * The disc every bubble and cluster is drawn with, in white so it can be tinted: a soft glow outside,
+ * a lighter rim and a slightly translucent body.
+ */
+export function drawDisc(g, size) {
+  const c = size / 2, body = c / DISC_SPAN, unit = size / 128;
+  const glow = g.createRadialGradient(c, c, body - 6 * unit, c, c, c);
+  glow.addColorStop(0, "rgba(255,255,255,0.42)");
+  glow.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = glow;
+  g.fillRect(0, 0, size, size);
+  g.globalCompositeOperation = "destination-out";
+  g.beginPath(); g.arc(c, c, body, 0, Math.PI * 2); g.fill();
+  g.globalCompositeOperation = "source-over";
+  g.fillStyle = "rgba(214,214,214,0.82)";
+  g.beginPath(); g.arc(c, c, body, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 3 * unit;
+  g.strokeStyle = "rgba(255,255,255,0.95)";
+  g.beginPath(); g.arc(c, c, body - 1.5 * unit, 0, Math.PI * 2); g.stroke();
+}
+
+/** A short text on its own, `size` pixels high, for the number on a bubble. */
+export function caption(text, color, size) {
+  return remember(`caption|${text}|${color}|${size}`, () => {
+    const font = `650 ${size}px Avenir Next, system-ui, sans-serif`;
+    const node = document.createElement("canvas"), g = node.getContext("2d");
+    g.font = font;
+    node.width = (Math.ceil(g.measureText(text).width) + 2) * RATIO; // this clears the context's settings
+    node.height = Math.ceil(size * 1.4) * RATIO;
+    g.scale(RATIO, RATIO);
+    g.font = font;
+    g.fillStyle = color;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, node.width / RATIO / 2, node.height / RATIO / 2 + 0.5);
+    return node;
+  });
+}
+
+/** A numbered cluster `size` pixels across (its glow reaches a little further), in one colour. */
+export function bubble(text, color, size = 30) {
+  return remember(`bubble|${text}|${color}|${size}`, () => {
+    const full = Math.round(size * DISC_SPAN), c = full / 2;
+    const [node, g] = canvas(full);
+    drawDisc(g, full);
+    // Multiply tints the white disc but also fills the empty corners: the second disc cuts them away.
+    const [mask, m] = canvas(full);
+    drawDisc(m, full);
+    g.globalCompositeOperation = "multiply";
+    g.fillStyle = color;
+    g.fillRect(0, 0, full, full);
+    g.globalCompositeOperation = "destination-in";
+    g.drawImage(mask, 0, 0, full, full);
+    g.globalCompositeOperation = "source-over";
+    const [red, green, blue] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+    g.fillStyle = 0.299 * red + 0.587 * green + 0.114 * blue > 140 ? "#060e18" : "#ffffff";
+    g.font = `650 ${Math.round(size * (text.length > 3 ? 0.32 : 0.4))}px Avenir Next, system-ui, sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, c, c + 0.5);
     return node;
   });
 }

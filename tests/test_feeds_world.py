@@ -9,7 +9,7 @@ import h3
 import httpx
 import pytest
 
-from app.services.feeds import world
+from app.services.feeds import rail, world
 from app.services.feeds.http import FeedError
 from feedkit import answer, by_title, run, valid
 
@@ -62,7 +62,7 @@ async def test_gnss_interference(feed):
     manifest = gzip.compress(b"date,suspect\n2026-12-08,1\n2026-12-09,1\n")
     body = (f"hex,count_good_aircraft,count_bad_aircraft\n{hot},40,20\n{quiet},100,1\n"
             f"{h3.latlng_to_cell(0, 0, 4)},1,1\n").encode()
-    (features, note), calls = await run(world.gnss_interference, feed, routes=[
+    (features, note), _ = await run(world.gnss_interference, feed, routes=[
         ("GET", r"manifest\.csv$", answer(manifest)), ("GET", r"2026-12-09-h3_4\.csv$", answer(gzip.compress(body)))])
     [cell] = valid(features)
     assert cell.properties["Level"] == "High" and cell.properties["Share low"] == 0.333 and "2026-12-09" in note
@@ -87,7 +87,7 @@ async def test_launches(feed, monkeypatch):
                          "image": {"image_url": "https://img.example/f9.jpg"}}]}
     (features, _), calls = await run(world.launches, feed, routes=[("GET", r"thespacedevs\.com", answer(data))])
     [launch] = valid(features)
-    assert launch.properties["subtitle"] == "Go · 2026-12-11 03:00 UTC" and launch.properties["url"].startswith("https://www.youtube.com")
+    assert launch.properties["subtitle"] == "Go · 2026-12-11 03:00 UTC" and launch.properties["url"] == "https://www.youtube.com/watch?v=x"
     assert launch.properties["photo"] == "https://img.example/f9.jpg" and launch.properties["Orbit"] == "LEO"
     assert calls.calls[0].request.headers["Authorization"] == "Token ll2-test"
 
@@ -113,7 +113,7 @@ async def test_rail_operators(feed, monkeypatch):
                      "origName": "Washington", "destName": "Chicago", "velocity": 55.3, "heading": "NW"},
                     {"trainState": "Completed", "lat": 1, "lon": 1}]}
     finland = [{"trainNumber": 9, "location": {"coordinates": [24.9, 60.2]}, "speed": 80}]
-    (features, note), _ = await run(world.rail, feed, routes=[
+    (features, note), _ = await run(rail.rail, feed, routes=[
         ("GET", r"amtraker\.com", answer(amtrak)), ("GET", r"rata\.digitraffic\.fi", answer(finland)),
         ("GET", r"irishrail\.ie", answer(IRISH))])
     titles = by_title(valid(features, 4))
@@ -123,7 +123,7 @@ async def test_rail_operators(feed, monkeypatch):
     for name in ("norway_trains",):
         monkeypatch.setattr(extra, name, broken)
     with pytest.raises(FeedError, match="No rail operator"):
-        await run(world.rail, feed, routes=[("GET", r".*", answer("x", 500))])
+        await run(rail.rail, feed, routes=[("GET", r".*", answer("x", 500))])
 
 
 def test_distance_km():
@@ -136,12 +136,19 @@ async def test_bikeshare(feed):
                              {"id": "velib", "name": "Vélib'", "location": {"latitude": 48.86, "longitude": 2.35}}, {"id": "nowhere"}]}
     stations = {"network": {"stations": [{"name": "Waterloo", "latitude": 51.503, "longitude": -0.113, "free_bikes": 5, "empty_slots": 20,
                                           "extra": {"ebikes": 2}}]}}
-    (features, note), calls = await run(world.bikeshare, feed, 51.5, -0.12, routes=[
+    (features, note, *_), _ = await run(world.bikeshare, feed, 51.5, -0.12, routes=[
         ("GET", r"networks\?fields", answer(networks)), ("GET", r"networks/santander$", answer(stations))])
     [station] = valid(features)
     assert station.properties["E-bikes"] == 2 and station.properties["Operator"] == "Serco" and "Santander" in note
-    (features, note), _ = await run(world.bikeshare, feed, -33.9, 151.2)
-    assert features == [] and "60 km" in note
+    features, note, _, partial = (await run(world.bikeshare, feed, -33.9, 151.2))[0]
+    assert features == [] and "60 km" in note and partial  # no network here: finding none is not a count of zero
+    feed.cache.clear()
+    for broken in ({}, {"networks": []}, []):
+        with pytest.raises(FeedError, match="list of networks"):
+            await run(world.bikeshare, feed, 51.5, -0.12, routes=[("GET", r"networks\?fields", answer(broken))])
+        feed.cache.clear()
+    with pytest.raises(FeedError, match="stations of Santander"):
+        await run(world.bikeshare, feed, 51.5, -0.12, routes=[("GET", r"networks\?fields", answer(networks)), ("GET", r"networks/santander$", answer({}))])
 
 
 def gdelt_zip(rows):
@@ -191,16 +198,20 @@ async def test_cyclone_forecasts(feed):
     assert features == [] and "No active" in note
 
 
-def test_centroid():
-    assert world.centroid({"coordinates": [[[0, 0], [2, 0], [2, 2], [0, 2]]]}) == (1, 1)
-    assert world.centroid({"coordinates": []}) == (None, None)
-
-
 async def test_bundled_infrastructure_and_camera_packs():
-    for loader in (world.datacenters, world.dams, world.tallinn_cameras, world.world_cameras):
+    for loader in (world.datacenters, world.dams, world.world_cameras):
         features, note = await loader(None)
-        valid(features, 5)
+        valid(features, 1000)
         assert note
+    centers, _ = await world.datacenters(None)
+    assert {f.properties["subtitle"] for f in centers} == {"Datacenter"}
+    assert all("" not in f.properties.values() for f in centers)
+    dams = {f.properties["url"].rsplit("/", 1)[1]: f.properties for f in (await world.dams(None))[0]}
+    assert dams["49938932"]["title"] == "Hoover Dam" and dams["49938932"]["Height (m)"] > 200
+    assert dams["Q474551"]["Capacity"] == "6,400 MW"  # from Wikidata, where OpenStreetMap marks no dam
+    cameras, _ = await world.world_cameras(None)
+    assert any(f.properties.get("photo", "").startswith("https://www.tripcheck.com/") for f in cameras)
+    assert any(len(f.properties.get("YouTube", "")) == 11 for f in cameras)
 
 
 async def test_submarine_cables(feed):

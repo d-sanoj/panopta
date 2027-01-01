@@ -214,7 +214,7 @@ class Watches:
             WATCH_PATH.parent.mkdir(parents=True, exist_ok=True)
             WATCH_PATH.write_text(json.dumps(list(self.items.values())))
         except OSError:
-            pass
+            pass  # the watches then last until the restart
 
     def list(self):
         now = time.time()

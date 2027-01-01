@@ -316,7 +316,7 @@ async def test_airports(feed):
     (features, _), _ = await run(more.airports, feed, routes=[("GET", r"ourairports-data", answer(csv_text))])
     titles = by_title(valid(features, 2))
     assert set(titles) == {"Heathrow", "Biggin Hill"}
-    assert titles["Heathrow"].properties["url"].startswith("https://en.wikipedia.org")  # http link refused
+    assert titles["Heathrow"].properties["url"].startswith("https://en.wikipedia.org/")  # http link refused
     assert titles["Biggin Hill"].properties["url"] == "https://ourairports.com/airports/EGKB/"
     assert titles["Heathrow"].properties["Scheduled service"] is True
 
@@ -390,8 +390,7 @@ async def test_country_facts(feed, monkeypatch):
     async def refugees(client):
         return {"FRA": (100, 600_000, 0, 2025)}
 
-    from app.services.feeds import extra
-    monkeypatch.setattr(extra, "refugee_totals", refugees)
+    monkeypatch.setattr(more, "refugee_totals", refugees)
     result, _ = await run(more.country_facts, feed, "France", routes=[
         ("GET", r"/v2/country\?", answer(countries)), ("GET", r"/v2/country/FRA/indicator", answer(indicators))])
     assert result["capital"] == "Paris" and result["url"] == "https://data.worldbank.org/country/fr"
@@ -404,3 +403,16 @@ async def test_country_facts(feed, monkeypatch):
 
 def test_compact_numbers():
     assert [more._compact(v) for v in (2.5e12, 3e9, 4.2e6, 12345, 42.25)] == ["2.50 trillion", "3.00 billion", "4.20 million", "12,345", "42.2"]
+
+
+async def test_gbfs_failed_background_build_has_cooldown(feed, gbfs_state, monkeypatch):
+    async def fail(_):
+        raise FeedError("offline")
+
+    monkeypatch.setattr(more, "_gbfs_build", fail)
+    await more.gbfs_vehicles(feed, 0, 0)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    with pytest.raises(FeedError, match="five minutes"):
+        await more.gbfs_vehicles(feed, 0, 0)
+    assert more._gbfs["task"] is None

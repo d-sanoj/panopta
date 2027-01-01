@@ -18,6 +18,7 @@ export function deviceBudget() {
     aircraftModels: { low: 12, medium: 24, high: 40 }[tier],
     shipModels: { low: 10, medium: 20, high: 30 }[tier],
     transitModels: { low: 12, medium: 25, high: 40 }[tier],
+    siteModels: { low: 10, medium: 24, high: 45 }[tier],
   };
 }
 
@@ -156,4 +157,15 @@ export function isFlatGray(pixels) {
 export function farMosaicAlpha(height, [near, far]) {
   const t = Math.min(1, Math.max(0, (height - near) / (far - near)));
   return t * t * (3 - 2 * t);
+}
+
+/** `exact` when it answers within `wait` ms, else the first of it and `rough()` with a value within `most` ms, else 0. */
+export async function soonest(exact, rough, wait, most) {
+  const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms, null));
+  const coarse = rough(), late = after(most);
+  const height = await Promise.race([exact, after(wait)]);
+  if (height !== null) return height;
+  const some = (asked) => asked.then((value) => value ?? new Promise(() => {}));
+  const none = Promise.all([exact, coarse]).then(() => null);
+  return await Promise.race([some(exact), some(coarse), none, late]) ?? 0;
 }

@@ -12,7 +12,7 @@ async def earthquakes(client, *_):
         attrs = item["properties"]
         when = datetime.fromtimestamp(attrs["time"] / 1000, UTC).isoformat()
         features.append(shape(item["geometry"], attrs.get("place"), f"M {attrs.get('mag')} · {when}",
-            url=attrs.get("url"), Magnitude=attrs.get("mag"), **{"Depth (km)": item["geometry"]["coordinates"][2], "Event time": when}))
+            url=attrs.get("url"), Magnitude=attrs.get("mag"), _observation="shake", _observation_id=item.get("id"), **{"Depth (km)": item["geometry"]["coordinates"][2], "Event time": when}))
     return collect(features), "Magnitude 2.5 and above over the last seven days."
 
 

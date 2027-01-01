@@ -19,3 +19,18 @@ export function meshCovers(entry, { lon, lat }) {
   if (entry.area) return entry.area.some((ring) => inRing(ring, lon, lat));
   return Math.abs(lat - entry.latitude) < 0.32 && Math.abs(lon - entry.longitude) < 0.38;
 }
+
+/**
+ * Whether a 3D model is failing: its server can answer for the model and then refuse its tiles. A gap in a model
+ * that works also misses a few tiles, so one that has drawn something is given more chances.
+ */
+export function modelHealth({ never = 8, after = 30 } = {}) {
+  let drawn = false, misses = 0;
+  return {
+    loaded(hasShape) { if (hasShape) { drawn = true; misses = 0; } },
+    /** True when the model should be given up. */
+    failed() { misses++; return misses >= (drawn ? after : never); },
+    /** The same, once nothing more is on its way. */
+    finished() { return !drawn && misses > 0; },
+  };
+}

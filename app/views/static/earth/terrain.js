@@ -20,14 +20,23 @@ export const LIDAR_AREAS = [[-125.0, 24.4, -66.8, 49.5], [-170.0, 51.0, -129.9, 
   [-67.4, 17.8, -65.2, 18.6], [166.3, -47.4, 178.7, -34.3]];
 const RAD = 180 / Math.PI;
 
-/** The part of a 256×256 parent tile under child (x, y) `levels` zooms down, scaled up to 256×256. */
+/** The part of a 256×256 parent tile under child (x, y) `levels` zooms down, interpolated to 256×256. */
 export function upsample(parent, x, y, levels) {
   const factor = 1 << levels, size = 256 / factor;
   const ox = (x % factor) * size, oy = (y % factor) * size;
-  const out = new Int16Array(256 * 256);
+  const out = new Float32Array(256 * 256);
+  const place = (offset, i) => {
+    const at = Math.max(0, Math.min(255, offset + (i + 0.5) / factor - 0.5)), low = Math.min(254, Math.floor(at));
+    return [low, at - low];
+  };
   for (let row = 0; row < 256; row++) {
-    const source = (oy + Math.floor(row / factor)) * 256 + ox;
-    for (let col = 0; col < 256; col++) out[row * 256 + col] = parent[source + Math.floor(col / factor)];
+    const [y0, wy] = place(oy, row);
+    for (let col = 0; col < 256; col++) {
+      const [x0, wx] = place(ox, col), p = y0 * 256 + x0;
+      const top = parent[p] * (1 - wx) + parent[p + 1] * wx;
+      const bottom = parent[p + 256] * (1 - wx) + parent[p + 257] * wx;
+      out[row * 256 + col] = top * (1 - wy) + bottom * wy;
+    }
   }
   return out;
 }
@@ -74,22 +83,22 @@ function createPool(size) {
 export const terrariumUrl = (z, x, y) => `${HOSTS[(x * 7 + y * 13) % HOSTS.length]}/terrarium/${z}/${x}/${y}.png`;
 
 export class TerrariumTerrainProvider {
-  constructor({ credit, seafloor = false, lidar = true, api = "/api/v1", waterMask } = {}) {
+  constructor({ credit, seafloor = false, lidar = true, api = "/api/v1" } = {}) {
     this.seafloor = seafloor;
     this.lidar = lidar;
     this._api = api;
     this.tilingScheme = new Cesium.GeographicTilingScheme();
     this.errorEvent = new Cesium.Event();
     this.credit = credit ? new Cesium.Credit(credit, true) : undefined;
-    this.waterMask = seafloor ? undefined : waterMask;
-    this.hasWaterMask = Boolean(this.waterMask);
+    // No water mask: the globe draws still water (no animated waves, no per-frame shader time).
+    this.hasWaterMask = false;
     this.hasVertexNormals = false;
     this.availability = undefined;
     this.ready = true;
     this._levelZeroError = Cesium.TerrainProvider.getEstimatedLevelZeroGeometricErrorForAHeightmap(
       this.tilingScheme.ellipsoid, SIZE, this.tilingScheme.getNumberOfXTilesAtLevel(0));
     this._decode = createPool(Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) >> 1)));
-    this._tiles = new Map(); // "z/x/y" → Promise<Int16Array>, oldest first
+    this._tiles = new Map(); // "z/x/y" → Promise<Float32Array>, oldest first
     this._cacheLimit = (navigator.deviceMemory || 8) <= 4 || matchMedia("(pointer: coarse)").matches ? 120 : 240;
     this._active = 0;
     this._lidarActive = 0;
@@ -108,8 +117,8 @@ export class TerrariumTerrainProvider {
   }
   loadTileDataAvailability() { return undefined; }
 
-  _source(z, x, y) {
-    const key = `${z}/${x}/${y}`;
+  _source(z, x, y, globalOnly = false) {
+    const key = `${globalOnly ? "global:" : ""}${z}/${x}/${y}`;
     let tile = this._tiles.get(key);
     if (tile) {
       this._tiles.delete(key); // move to newest
@@ -120,17 +129,18 @@ export class TerrariumTerrainProvider {
     const options = { seafloor: this.seafloor };
     // The global tiles stop at z15: past it, the parent tile's quarter is scaled up to this tile's grid.
     const up = Math.max(0, z - 15);
-    const global = () => withRetry(() => this._decode(this.urlFor(z - up, x >> up, y >> up), options), { attempts: 2, base: 350 })
-      .then((heights) => (up ? upsample(heights, x, y, up) : heights));
+    const global = () => up
+      ? this._source(z - up, x >> up, y >> up, true).then((heights) => upsample(heights, x, y, up))
+      : withRetry(() => this._decode(this.urlFor(z, x, y), options), { attempts: 2, base: 350 });
     // Cesium cannot display a child tile's sharp imagery until the terrain mesh is drawable.
     // Give cached lidar a short chance and let slower reads finish on the server for future visits.
-    const read = z > MAX_LEVEL && this.lidar && this._lidarActive < LIDAR_CONCURRENCY;
+    const read = !globalOnly && z > MAX_LEVEL && this.lidar && this._lidarActive < LIDAR_CONCURRENCY;
     if (read) this._lidarActive++;
     tile = (read
       ? this._decode(`${this._api}/terrain/lidar/${z}/${x}/${y}.png`, { ...options, timeout: LIDAR_TIMEOUT })
         .finally(() => { this._lidarActive--; }).catch(global)
       : global()).catch((error) => {
-      this._tiles.delete(key); // try again next time it's needed
+      if (this._tiles.get(key) === tile) this._tiles.delete(key); // a newer retry may already own this key
       throw error;
     });
     this._tiles.set(key, tile);
@@ -153,6 +163,28 @@ export class TerrariumTerrainProvider {
       }
     }
     return Promise.allSettled(requests);
+  }
+
+  /** Ground heights at [lon, lat] points, read from the elevation tiles of zoom `z` without building any terrain. */
+  heightsAt(points, z) {
+    const n = 2 ** z, tiles = new Map();
+    const places = points.map(([lon, lat]) => {
+      const s = Math.sin((Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, lat)) * Math.PI) / 180);
+      const px = ((lon + 180) / 360) * n, py = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+      const x = Math.max(0, Math.min(n - 1, Math.floor(px))), y = Math.max(0, Math.min(n - 1, Math.floor(py)));
+      const key = `${x}/${y}`;
+      if (!tiles.has(key)) tiles.set(key, this._source(z, x, y));
+      return { key, u: (px - x) * 256 - 0.5, v: (py - y) * 256 - 0.5 };
+    });
+    return Promise.all(tiles.values()).then((sources) => {
+      const found = new Map([...tiles.keys()].map((key, i) => [key, sources[i]]));
+      return places.map(({ key, u, v }) => {
+        const heights = found.get(key);
+        const x = Math.max(0, Math.min(254, Math.floor(u))), y = Math.max(0, Math.min(254, Math.floor(v)));
+        const a = Math.max(0, Math.min(1, u - x)), b = Math.max(0, Math.min(1, v - y)), at = y * 256 + x;
+        return (heights[at] * (1 - a) + heights[at + 1] * a) * (1 - b) + (heights[at + 256] * (1 - a) + heights[at + 257] * a) * b;
+      });
+    });
   }
 
   requestTileGeometry(x, y, level, request) {
@@ -203,7 +235,6 @@ export class TerrariumTerrainProvider {
       }
       return new Cesium.HeightmapTerrainData({
         buffer: heights,
-        waterMask: this.waterMask?.(rect),
         width: SIZE,
         height: SIZE,
         childTileMask: level < MAX_LEVEL || (level < LIDAR_LEVEL && this._lidarTile(x, y, level)) ? 15 : 0,

@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from time import time
 
 from app.services.feeds.geo import collect, finite, json_data, point, safe_link, shape
+from app.services.feeds.http import FeedError
 from app.services.feeds.live import CACHE, ROOT, _pm25_color, _polygons
 from app.services.feeds.world import distance_km
 
@@ -137,26 +138,44 @@ async def _gbfs_build(client):
     gate = asyncio.Semaphore(8)
     found = await asyncio.gather(*(_gbfs_locate(client, row, gate) for row in rows))
     systems = [system for system in found if system]
+    if not systems:
+        # The network was down, not the world without scooters: kept, this would hide them all for a month.
+        raise FeedError("None of the shared mobility systems answered.")
     CACHE.mkdir(exist_ok=True)
     GBFS_INDEX.write_text(json.dumps({"built": time(), "systems": systems}))
     _gbfs["systems"] = systems
 
 
+def _start_gbfs(client):
+    def finished(task):
+        if not task.cancelled() and task.exception() is not None:
+            # Keep the previous index. A failed first build can retry after a short cooldown.
+            _gbfs["retry"] = time() + 300
+        if _gbfs["task"] is task:
+            _gbfs["task"] = None
+
+    _gbfs["done"] = 0
+    task = asyncio.create_task(_gbfs_build(client))
+    _gbfs["task"] = task
+    task.add_done_callback(finished)
+
+
 def _gbfs_systems(client):
     if _gbfs["systems"] is None and GBFS_INDEX.exists():
         saved = json.loads(GBFS_INDEX.read_text())
-        _gbfs["systems"] = saved["systems"]
-        if time() - saved.get("built", 0) > 30 * 86400:
-            _gbfs["systems"] = saved["systems"]  # keep using it while a fresh index builds
-            _gbfs["task"] = asyncio.create_task(_gbfs_build(client))
-    if _gbfs["systems"] is None and not _gbfs["task"]:
-        _gbfs["task"] = asyncio.create_task(_gbfs_build(client))
+        _gbfs["systems"] = saved["systems"] or None
+        if saved["systems"] and time() - saved.get("built", 0) > 30 * 86400:
+            _start_gbfs(client)
+    if _gbfs["systems"] is None and not _gbfs["task"] and time() >= _gbfs.get("retry", 0):
+        _start_gbfs(client)
     return _gbfs["systems"]
 
 
 async def gbfs_vehicles(client, lat, lon):
     systems = _gbfs_systems(client)
     if systems is None:
+        if time() < _gbfs.get("retry", 0):
+            raise FeedError("The shared mobility index could not load. Try again in five minutes.")
         return [], (f"Finding where each of the world's shared-mobility systems operates (first run only): "
                     f"{_gbfs['done']} of {_gbfs['total'] or '~1,300'} checked. Try again in a few minutes.")
     near = sorted(((distance_km(lat, lon, s["lat"], s["lon"]), s) for s in systems
@@ -266,7 +285,7 @@ async def meteoalarm(client, *_):
                 if expires and datetime.fromisoformat(expires) < now:
                     continue
             except ValueError:
-                pass
+                pass  # a warning with an unreadable end is shown rather than dropped
             severity = entry.findtext(f"{CAP}severity") or ""
             rank = SEVERITY_RANK.get(severity, 0)
             if rank < 2:  # Minor ("green/yellow-ish") warnings are everywhere; show Moderate and up
@@ -655,8 +674,7 @@ async def country_facts(client, name):
         if value is not None:
             facts.append({"label": INDICATORS.get(item["indicator"]["id"], item["indicator"]["value"]), "value": _compact(value), "year": item.get("date")})
     try:
-        from app.services.feeds import extra
-        displaced = (await extra.refugee_totals(client)).get(row["id"])
+        displaced = (await refugee_totals(client)).get(row["id"])
     except Exception:
         displaced = None
     if displaced:
@@ -669,3 +687,24 @@ async def country_facts(client, name):
     return {"name": row["name"], "iso3": row["id"], "capital": row.get("capitalCity") or None,
             "income": (row.get("incomeLevel") or {}).get("value"), "facts": facts,
             "url": f"https://data.worldbank.org/country/{row['iso2Code'].lower()}"}
+
+
+# --- Refugees (UNHCR) for the country card -----------------------------------------------------
+async def refugee_totals(client):
+    """ISO3 -> (refugees from, refugees hosted, internally displaced, year), for the latest year published."""
+    async def load():
+        for year in (datetime.now(UTC).year - 1, datetime.now(UTC).year - 2):
+            origin, hosted = await asyncio.gather(
+                json_data(client, "https://api.unhcr.org/population/v1/population/", {"year": year, "coo_all": "true", "limit": 400}),
+                json_data(client, "https://api.unhcr.org/population/v1/population/", {"year": year, "coa_all": "true", "limit": 400}))
+            if origin.get("items"):
+                table = {}
+                for row in origin["items"]:
+                    table.setdefault(row.get("coo_iso"), [None, None, None, year])
+                    table[row["coo_iso"]][0] = finite(row.get("refugees"))
+                    table[row["coo_iso"]][2] = finite(row.get("idps"))
+                for row in hosted.get("items") or []:
+                    table.setdefault(row.get("coa_iso"), [None, None, None, year])[1] = finite(row.get("refugees"))
+                return table
+        return {}
+    return await client.cached(("unhcr",), 7 * 86400, load)

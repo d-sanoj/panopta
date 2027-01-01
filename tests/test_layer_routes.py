@@ -1,5 +1,5 @@
 """The public-data routes (controllers/layers.py): layer snapshots and the status panel, aircraft and satellite
-look-ups, imagery, sky, TomTom's daily budget, buildings, places, regions, directions and tile proxies. Upstream
+look-ups, imagery, TomTom's daily budget, buildings, places, regions, directions and tile proxies. Upstream
 functions are replaced where the feed has its own tests; HTTP is answered with respx where the route reads it."""
 
 import gzip
@@ -44,7 +44,7 @@ def test_catalog_routes(client):
     ids = {layer["id"] for layer in client.get("/api/v1/layers").json()}
     assert "earthquakes" in ids and len(ids) > 100
     assert client.get("/api/v1/library").status_code == 200
-    assert any(row["id"] == "mbta" for row in client.get("/api/v1/transit/sources").json())
+    assert any(row["name"] == "MBTA" for row in client.get("/api/v1/transit/sources").json())
 
 
 def test_layer_snapshot_and_status(client, monkeypatch):
@@ -140,7 +140,7 @@ def test_drone_check(client, monkeypatch):
     assert client.get("/api/v1/drone-airspace/check", params={"lat": 38.95, "lon": -77.0}).status_code == 502
 
 
-def test_iss_telemetry_off_by_default(client, monkeypatch):
+def test_iss_telemetry_can_be_switched_off(client, monkeypatch):
     monkeypatch.setattr(iss_telemetry, "enabled", lambda: False)
     assert client.get("/api/v1/iss/telemetry").json() == {"configured": False}
 
@@ -197,12 +197,6 @@ def test_sentinel2_tile_route(client, monkeypatch):
     assert client.get(tile).json()["detail"] == "The Sentinel-2 scene could not be read."
     assert client.get("/api/v1/imagery/s2/S2B_31UDQ_20261201_0_L2A/10/2000/1.png").status_code == 422
     assert client.get("/api/v1/imagery/s2/../../etc/10/1/1.png").status_code == 404
-
-
-def test_sky(client):
-    sky = client.get("/api/v1/sky", params={"time": "2026-12-10T12:34:00Z"})
-    assert sky.status_code == 200 and sky.headers["cache-control"] == "public, max-age=600"
-    assert client.get("/api/v1/sky", params={"time": "not a time"}).status_code == 422
 
 
 def test_tomtom_tiles_and_budget(app_with, monkeypatch):
@@ -280,6 +274,14 @@ def test_place_search_falls_back_to_the_network(app_with, monkeypatch):
     assert client.get("/api/v1/places", params={"q": " a "}).status_code == 422
 
 
+def test_the_bundled_place_search_asks_no_one(app_with):
+    client = app_with()
+    found = client.get("/api/v1/places", params={"q": "Apple Park", "bundled": True}).json()
+    assert found[0]["properties"]["title"] == "Apple Park"
+    assert client.get("/api/v1/places", params={"q": "no such place at all", "bundled": True}).json() == []
+    assert not [one for one in client.calls if any(host in one.request.url.host for host in ("photon", "nominatim"))]
+
+
 def test_place_search_when_both_services_fail(app_with, monkeypatch):
     monkeypatch.setattr(places, "local_places", lambda q, near=None: [])
     client = app_with(("GET", r"photon\.komoot\.io", answer("<html>", 502)), ("GET", r"nominatim", answer("<html>", 503)))
@@ -295,6 +297,36 @@ def test_place_search_uses_nominatim_when_photon_finds_nothing(app_with, monkeyp
     assert found[0]["properties"]["title"] == "Zed" and found[0]["properties"]["subtitle"] == "Region, Land"
 
 
+
+def test_exact_street_address_uses_expanded_osm_match(app_with, monkeypatch):
+    monkeypatch.setattr(places, "local_places", lambda q, near=None: [])
+    photon = {"features": [
+        {"geometry": {"type": "Point", "coordinates": [-96.7, 33.15]},
+         "properties": {"name": "McKinney Ranch Parkway Pumping Station"}},
+        {"geometry": {"type": "Point", "coordinates": [-96.9, 33.1]},
+         "properties": {"housenumber": "6600", "street": "Other Road"}},
+    ]}
+    requests = []
+
+    def nominatim(request):
+        requests.append(request.url.params["q"])
+        return answer([{"lat": "33.157212", "lon": "-96.699584",
+                        "display_name": "6600, McKinney Ranch Parkway, McKinney, Texas",
+                        "address": {"house_number": "6600", "road": "McKinney Ranch Parkway",
+                                    "city": "McKinney", "state": "Texas"}}])
+
+    client = app_with(("GET", r"photon\.komoot\.io", answer(photon)), ("GET", r"nominatim", nominatim))
+    url = "/api/v1/places"
+    params = {"q": "6600 McKinney Ranch Pkwy"}
+    assert client.get(url, params={**params, "suggest": True}).status_code == 404
+    assert not requests
+    response = client.get(url, params=params)
+    assert response.status_code == 200
+    found, = response.json()
+    assert found["properties"]["title"] == "6600 McKinney Ranch Parkway"
+    assert found["geometry"]["coordinates"] == [-96.699584, 33.157212]
+    assert requests == ["6600 McKinney Ranch parkway"]
+
 def test_place_search_nothing_found(app_with, monkeypatch):
     monkeypatch.setattr(places, "local_places", lambda q, near=None: [])
     client = app_with(("GET", r"photon\.komoot\.io", answer({"features": []})), ("GET", r"nominatim", answer([])))
@@ -308,7 +340,7 @@ def test_regions(app_with):
 
     def nominatim(request):
         q = request.url.params["q"]
-        if q == "California":
+        if q == "Marin County":
             return answer(california)
         if q == "Main Street":
             return answer([{**california[0], "display_name": "Main Street", "geojson": {"type": "LineString", "coordinates": []}}])
@@ -317,8 +349,11 @@ def test_regions(app_with):
         return answer([])
 
     client = app_with(("GET", r"nominatim\.openstreetmap\.org/search", nominatim))
+    # A state has its own outline in the app; other places are looked up.
     region = client.get("/api/v1/regions", params={"q": "California"}).json()
-    assert region["bbox"] == [-124.4, 32.5, -114.1, 42.0] and region["kind"] == "state" and region["geometry"]["type"] == "Polygon"
+    assert region["kind"] == "state" and region["geometry"]["type"] == "MultiPolygon" and not any("nominatim" in str(call.request.url) for call in client.calls)
+    region = client.get("/api/v1/regions", params={"q": "Marin County"}).json()
+    assert region["bbox"] == [-124.4, 32.5, -114.1, 42.0] and region["geometry"]["type"] == "Polygon"
     assert client.get("/api/v1/regions", params={"q": "Main Street"}).json()["geometry"] is None
     assert client.get("/api/v1/regions", params={"q": "Nowhere"}).status_code == 404
     assert client.get("/api/v1/regions", params={"q": "Broken"}).status_code in (404, 502)
@@ -417,3 +452,33 @@ async def test_search_of_a_large_area_skips_sentinel2(feed):
     result, calls = await run(latest.search, feed, [0, 40, 8, 46], 30, routes=[("GET", r"cmr\.earthdata", answer({"items": []}))])
     assert all(call.request.method == "GET" for call in calls.calls)
     assert "zoom in under 400 km" in result["notes"][0] and result["best"].startswith("viirs:")
+
+
+def test_address_number_direction_and_postcode(app_with):
+    rows = [{"geometry": {"type": "Point", "coordinates": [-77.0365, 38.8976]},
+             "properties": {"housenumber": number, "street": road, "city": "Washington",
+                            "state": "District of Columbia", "postcode": code}}
+            for number, road, code in [("1600", "Pennsylvania Avenue Northwest", "20500"),
+                                       ("1601", "Pennsylvania Avenue Northwest", "20500"),
+                                       ("1600", "Pennsylvania Avenue Southeast", "20500"),
+                                       ("1600", "Pennsylvania Avenue Northwest", "12345")]]
+    client = app_with(("GET", r"photon\.komoot\.io", answer({"features": rows})), ("GET", r"nominatim", answer([])))
+    query = "1600 Pennsylvania Ave. NW, Suite 45, Washington, DC 20500"
+    match, = client.get("/api/v1/places", params={"q": query}).json()
+    assert match["properties"]["Locality verified"] is True
+    assert match["properties"]["Zoom"] == 18
+    assert all("Suite" not in call.request.url.params.get("q", "") for call in client.calls)
+
+
+def test_address_street_only_requires_matching_house_from_tiles(app_with, monkeypatch):
+    road = {"geometry": {"type": "Point", "coordinates": [-77.036, 38.897]},
+            "properties": {"name": "Pennsylvania Avenue Northwest", "type": "street"}}
+    client = app_with(("GET", r"photon\.komoot\.io", answer({"features": [road]})), ("GET", r"nominatim", answer([])))
+    tile = point(-77.0365, 38.8976, "1600 Pennsylvania Avenue Northwest", "Washington, 20500, US",
+                 street="Pennsylvania Avenue Northwest", address="1600 Pennsylvania Avenue Northwest")
+    monkeypatch.setattr(places, "overture_addresses", returns([tile]))
+    query = "1600 Pennsylvania Ave NW, Washington 20500"
+    found, = client.get("/api/v1/places", params={"q": query}).json()
+    assert found["geometry"]["coordinates"] == [-77.0365, 38.8976]
+    assert found["properties"]["Locality verified"]
+    assert client.get("/api/v1/places", params={"q": query.replace("1600", "1602")}).status_code == 404

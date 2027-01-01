@@ -55,6 +55,8 @@ export class LinePrimitive {
     this._bounds = new Cesium.BoundingSphere(Cesium.Cartesian3.ZERO, radius);
   }
   commit() { this._dirty = true; }
+  /** How far from the Earth's centre the lines go, in metres: past that they are not drawn when the Earth is out of view. */
+  reach(radius) { this._bounds.radius = radius; }
   update(frameState) {
     if (!this.show) return;
     const context = frameState.context;

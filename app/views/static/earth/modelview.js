@@ -7,8 +7,7 @@
 // One scene serves every card and both views: a browser keeps only a handful of WebGL contexts and drops the
 // oldest (the globe's) when there are too many. It is made on first use, moved into whichever card shows
 // it, draws at most 30 times a second and only while it is on screen, and is destroyed (its GPU memory
-// freed) when no card has shown it for a while. The idea follows MIT-licensed card previews (THIRD_PARTY_NOTICES.md)
-// (src/render/cesium/cardPreviews.js) and cockpit view (FlightCockpitView.vue), MIT; the code is Panopta's.
+// freed) when no card has shown it for a while.
 import { BASEMAPS, Cesium, imageryProvider } from "./scene.js";
 
 const TURN_SECONDS = 24; // one whole turn
@@ -55,7 +54,7 @@ function makeWidget() {
   }
   const { scene } = widget;
   if (scene.sun) scene.sun.show = false;
-  if (scene.moon) scene.moon.show = false;
+  scene.moon = undefined;
   scene.highDynamicRange = false;
   scene.light = new Cesium.DirectionalLight({ direction: new Cesium.Cartesian3(0.3, 0.4, -0.85), intensity: 3.2 });
   // The cockpit only needs a coarse, small globe: few tiles, few kept, none preloaded.
@@ -120,25 +119,30 @@ function run() {
 }
 
 /**
- * Show `fleet` (an aircraftSpec result: { url, scale, headingOffset }) turning inside `container`.
+ * Show `fleet` (an aircraftSpec result: { url, scale, headingOffset }, or a file with its own upAxis, forwardAxis
+ * and stretch) turning inside `container`.
  * Calls onState("loading" | "ready" | "failed").
  */
 export async function showModel(container, fleet, { onState = () => {} } = {}) {
   if (failed || !fleet?.url || !attach(container)) { onState("failed"); return; }
   setMode("model");
   flight = onFlight = null;
-  if (shownUrl !== fleet.url || shownScale !== fleet.scale) {
+  const size = String([fleet.scale, fleet.stretch]);
+  if (shownUrl !== fleet.url || shownScale !== size) {
     const token = ++loadToken;
     onState("loading");
     if (model) { widget.scene.primitives.remove(model); model = null; }
     shownUrl = fleet.url;
-    shownScale = fleet.scale;
+    shownScale = size;
     try {
       const hpr = new Cesium.HeadingPitchRoll(fleet.headingOffset ?? 0, 0, 0);
+      const stands = Cesium.Transforms.headingPitchRollToFixedFrame(ORIGIN, hpr);
+      if (fleet.stretch) Cesium.Matrix4.multiplyByScale(stands, Cesium.Cartesian3.fromElements(...fleet.stretch), stands);
       const loaded = await Cesium.Model.fromGltfAsync({
         url: fleet.url,
         scale: fleet.scale ?? 1,
-        modelMatrix: Cesium.Transforms.headingPitchRollToFixedFrame(ORIGIN, hpr),
+        ...(fleet.upAxis === undefined ? {} : { upAxis: fleet.upAxis, forwardAxis: fleet.forwardAxis }),
+        modelMatrix: stands,
         imageBasedLighting: new Cesium.ImageBasedLighting({ imageBasedLightingFactor: new Cesium.Cartesian2(1, 1) }),
       });
       if (token !== loadToken || !widget) { loaded.destroy(); return; }

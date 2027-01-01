@@ -1,0 +1,7 @@
+# zizmor reads the workflows for ways to attack them. Actions are named by version tag, not by commit: nobody renews commits
+# here by hand, and scripts/dependency_report.py says when an action has a newer version.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": ref-pin

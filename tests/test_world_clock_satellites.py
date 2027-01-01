@@ -18,8 +18,8 @@ HUBBLE = ("HST",
 
 @pytest.fixture(autouse=True)
 def known_elements(monkeypatch):
-    monkeypatch.setitem(orbits.ELEMENTS, 25544, ISS)
-    monkeypatch.setitem(orbits.ELEMENTS, 20580, HUBBLE)
+    monkeypatch.setitem(orbits.ELEMENTS, 25544, orbits.from_lines(*ISS))
+    monkeypatch.setitem(orbits.ELEMENTS, 20580, orbits.from_lines(*HUBBLE))
 
 
 def one_at_a_time(row, when):

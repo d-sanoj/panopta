@@ -12,7 +12,8 @@ def test_pins_lines_and_areas(app_client):
     assert wrong.status_code == 422
     ids = {item["id"] for item in app_client.get("/api/v1/annotations").json()["annotations"]}
     assert {pin["id"], line["id"]} <= ids
-    assert app_client.delete(f"/api/v1/annotations/{pin['id']}").status_code == 200
-    assert app_client.delete(f"/api/v1/annotations/{pin['id']}").status_code == 404
+    deleted = app_client.delete(f"/api/v1/annotations/{pin['id']}")
+    again = app_client.delete(f"/api/v1/annotations/{pin['id']}")
+    assert deleted.status_code == 200 and again.status_code == 404
     ids = {item["id"] for item in app_client.get("/api/v1/annotations").json()["annotations"]}
     assert pin["id"] not in ids and line["id"] in ids

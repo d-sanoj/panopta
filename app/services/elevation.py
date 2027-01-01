@@ -161,7 +161,7 @@ async def _read_us(client, z, x, y):
 
 
 def _disk(z, x, y):
-    return CACHE_DIR / str(z) / str(x) / f"{y}.png"
+    return CACHE_DIR / str(int(z)) / str(int(x)) / f"{int(y)}.png"  # whole numbers only: nothing else can become part of a path
 
 
 _inflight: dict = {}

@@ -51,32 +51,62 @@ ROUTE_POINTS = 3000
 
 
 def simplify(coordinates, limit=ROUTE_POINTS):
-    """Douglas-Peucker over [lon, lat] points, the tolerance doubling from about 5 m until the line fits."""
+    """Douglas-Peucker with the smallest doubling of the original tolerance that fits."""
     if len(coordinates) <= limit:
         return coordinates
+    if limit < 2:
+        raise ValueError("A route needs at least two endpoints.")
+    # On long, winding routes each split can shave off just one point. Bound the
+    # perpendicular error of whole blocks before scanning their individual points.
+    block = 64
+    bounds = []
+    for start in range(0, len(coordinates), block):
+        points = coordinates[start:start + block]
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        bounds.append((min(xs), max(xs), min(ys), max(ys)))
+
     tolerance = 0.00005
-    while True:
-        keep = [False] * len(coordinates)
-        keep[0] = keep[-1] = True
-        stack = [(0, len(coordinates) - 1)]
-        while stack:
-            first, last = stack.pop()
-            (ax, ay), (bx, by) = coordinates[first][:2], coordinates[last][:2]
-            dx, dy = bx - ax, by - ay
-            length = (dx * dx + dy * dy) ** 0.5 or 1e-12
-            worst, index = 0.0, None
-            for i in range(first + 1, last):
-                px, py = coordinates[i][:2]
-                distance = abs(dy * (px - ax) - dx * (py - ay)) / length
+    kept = {}
+    stack = [(0, len(coordinates) - 1, math.inf)]
+    while stack:
+        first, last, parent_error = stack.pop()
+        if parent_error <= tolerance or last <= first + 1:
+            continue
+        (ax, ay), (bx, by) = coordinates[first][:2], coordinates[last][:2]
+        dx, dy = bx - ax, by - ay
+        length = (dx * dx + dy * dy) ** 0.5 or 1e-12
+        worst, index = tolerance, None
+        for chunk in range((first + 1) // block, (last - 1) // block + 1):
+            start = chunk * block
+            if start > first and start + block <= last:
+                # The signed cross product is linear. Its extremes are at opposite corners.
+                x0, x1, y0, y1 = bounds[chunk]
+                if dy < 0:
+                    x0, x1 = x1, x0
+                if dx < 0:
+                    y0, y1 = y1, y0
+                low = dy * (x0 - ax) - dx * (y1 - ay)
+                high = dy * (x1 - ax) - dx * (y0 - ay)
+                if max(-low, high) / length <= worst:
+                    continue
+            for i in range(max(first + 1, start), min(last, start + block)):
+                point = coordinates[i]
+                distance = abs(dy * (point[0] - ax) - dx * (point[1] - ay)) / length
                 if distance > worst:
                     worst, index = distance, i
-            if index is not None and worst > tolerance:
-                keep[index] = True
-                stack += [(first, index), (index, last)]
-        kept = [point for point, chosen in zip(coordinates, keep, strict=True) if chosen]
-        if len(kept) <= limit:
-            return kept
-        tolerance *= 2
+        if index is None:
+            continue
+        # A split survives only while every ancestor survives. Once over budget,
+        # raise the tolerance in place instead of starting again at the root.
+        error = min(parent_error, worst)
+        kept[index] = error
+        while len(kept) + 2 > limit:
+            tolerance *= 2
+            kept = {i: value for i, value in kept.items() if value > tolerance}
+        if error > tolerance:
+            stack.extend(((first, index, error), (index, last, error)))
+    return [coordinates[0], *(coordinates[i] for i in sorted(kept)), coordinates[-1]]
 
 
 async def route_profile(client, profile, start_lat, start_lon, end_lat, end_lon):

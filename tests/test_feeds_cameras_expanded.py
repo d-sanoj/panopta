@@ -309,4 +309,14 @@ async def test_river_gauges(feed):
                           "properties": {"monitoring_location_id": "USGS-01646500", "value": "4.2", "unit_of_measure": "ft", "time": "t", "approval_status": "Provisional"}}]}
     (features, _), _ = await run(expanded.river_gauges, feed, 38.9, -77.0, routes=[("GET", r"waterdata\.usgs\.gov", answer(data))])
     [gauge] = valid(features)
+    assert gauge.properties["Gage height (ft)"] == 4.2
     assert gauge.properties["Height"] == "4.2 ft" and gauge.properties["url"] == "https://waterdata.usgs.gov/monitoring-location/01646500/"
+
+
+async def test_news_missing_published_batch(feed):
+    manifest = "123 abc http://data.gdeltproject.org/gdeltv2/20261210120000.export.CSV.zip\n"
+    archive = news_zip([("Kyiv, Ukraine", "https://news.example/a")])
+    (features, note), _ = await run(expanded.news, feed, routes=[
+        ("GET", r"lastupdate\.txt$", answer(manifest)), ("GET", r"120000.export", answer("missing", 404)),
+        ("GET", r"114500.export", answer(archive))])
+    assert len(features) == 1 and "fallback" in note and "11:45" in note

@@ -1,0 +1,11 @@
+{
+  "name": "panopta-vendored-js",
+  "private": true,
+  "description": "What app/views/static/vendor/ was copied from. Nothing is installed from here.",
+  "dependencies": {
+    "@jtarrio/webrtlsdr": "3.0.7",
+    "cesium": "1.148.1",
+    "hls.js": "1.7.4",
+    "polygon-clipping": "0.15.7"
+  }
+}

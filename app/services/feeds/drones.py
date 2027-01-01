@@ -7,8 +7,7 @@
 - Recreational flyer fixed sites (FAA-recognized fields with their own ceilings).
 - Stadiums: drones are barred within 3 NM during major events (FAA FDC NOTAM 4/3621).
 
-The MIT-licensed drone airspace layer this follows draws only the P and R special use airspace (Panopta already has
-that as "Restricted airspace"); this layer adds the drone-specific FAA sets and a point check."""
+The P and R airspace is also in "Restricted airspace"; this layer adds the FAA's sets for drones and a point check."""
 
 import asyncio
 import math

@@ -52,7 +52,7 @@ async def test_nws_alerts_use_zone_shapes_and_cache_them(feed, tmp_path, monkeyp
                                           "affectedZones": ["https://api.weather.gov/zones/forecast/OKZ025", "https://bad.example/zone"]}},
         {"geometry": None, "properties": {"event": "No shape", "affectedZones": []}}]}
     zone = {"geometry": {"type": "MultiPolygon", "coordinates": [[square]]}}
-    (features, _), calls = await run(live.nws_alerts, feed, routes=[
+    (features, _), _ = await run(live.nws_alerts, feed, routes=[
         ("GET", r"alerts/active", answer(alerts)), ("GET", r"zones/forecast/OKZ025$", answer(zone))])
     titles = by_title(valid(features, 2))
     assert titles["Tornado Warning"].properties["_color"] == "#ff3b6b"

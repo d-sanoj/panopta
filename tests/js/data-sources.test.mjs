@@ -4,8 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { inRing, meshCovers } from "../../app/views/static/earth/coverage.js";
-import { inLidar, LIDAR_AREAS, upsample } from "../../app/views/static/earth/terrain.js";
+import { inRing, meshCovers, modelHealth } from "../../app/views/static/earth/coverage.js";
+import { inLidar, LIDAR_AREAS, TerrariumTerrainProvider, upsample } from "../../app/views/static/earth/terrain.js";
 import { heightSampler } from "../../app/views/static/earth/buildings.js";
 import { matchSensors, nearNetherlands } from "../../app/views/static/earth/traffic.js";
 import { shipAt, SHIP_FILES } from "../../app/views/static/earth/aisreplay.js";
@@ -35,6 +35,26 @@ test("a city mesh without an outline covers about 35 km around its centre", () =
   assert.ok(!meshCovers(lyon, { lon: 5.5, lat: 45.8 }));
   assert.ok(inRing([[0, 0], [1, 0], [1, 1], [0, 1]], 0.5, 0.5));
   assert.ok(!inRing([[0, 0], [1, 0], [1, 1], [0, 1]], 1.5, 0.5));
+});
+
+test("a 3D model is given up when its tiles keep failing, not for a gap", () => {
+  const refused = modelHealth();
+  for (let i = 0; i < 7; i++) assert.ok(!refused.failed());
+  assert.ok(refused.failed(), "eight refusals and nothing drawn");
+
+  const small = modelHealth();
+  assert.ok(!small.finished(), "nothing asked for yet");
+  small.loaded(false); // an index of more tiles is not a building
+  small.failed();
+  assert.ok(small.finished(), "its only tile failed");
+
+  const gap = modelHealth();
+  gap.loaded(true);
+  for (let i = 0; i < 29; i++) assert.ok(!gap.failed());
+  assert.ok(!gap.finished());
+  gap.loaded(true);
+  for (let i = 0; i < 29; i++) assert.ok(!gap.failed(), "a tile that loads starts the count again");
+  assert.ok(gap.failed(), "a model that stops answering halfway");
 });
 
 test("lidar levels are offered only over the US and New Zealand", () => {
@@ -101,12 +121,31 @@ test("ship replay interpolates between fixes and does not bridge long silences",
 });
 
 test("a z16 tile falling back to z15 takes the right quarter of its parent, scaled up", () => {
-  const parent = new Int16Array(256 * 256);
+  const parent = new Float32Array(256 * 256);
   for (let row = 0; row < 256; row++) for (let col = 0; col < 256; col++) parent[row * 256 + col] = row * 1000 + col;
   // Child (x odd, y even): the parent's top-right quarter.
   const child = upsample(parent, 3, 4, 1);
-  assert.equal(child[0], parent[128]);
-  assert.equal(child[1], parent[128], "each parent pixel covers two child pixels");
-  assert.equal(child[2], parent[129]);
-  assert.equal(child[255 * 256 + 255], parent[127 * 256 + 255]);
+  const at = (row, col) => row * 1000 + col;
+  assert.equal(child[2 * 256 + 2], at(0.75, 128.75), "heights are interpolated, so a slope does not become steps");
+  assert.equal(child[2 * 256 + 3] - child[2 * 256 + 2], 0.5, "each parent pixel covers two child pixels");
+  assert.equal(child[255 * 256 + 100], at(127.25, 177.75));
+  assert.equal(child[2 * 256 + 255], at(0.75, 255), "clamped at the parent's edge");
+});
+
+test("neighbouring high-resolution terrain fallbacks share the decoded parent", async () => {
+  const provider = Object.create(TerrariumTerrainProvider.prototype);
+  let downloads = 0;
+  Object.assign(provider, {
+    _tiles: new Map(),
+    _cacheLimit: 8,
+    lidar: false,
+    async _decode() {
+      downloads++;
+      return new Int16Array(256 * 256).fill(42);
+    },
+  });
+  const [west, east] = await Promise.all([provider._source(16, 10, 12), provider._source(16, 11, 12)]);
+  assert.equal(downloads, 1);
+  assert.equal(west[0], 42);
+  assert.equal(east.at(-1), 42);
 });

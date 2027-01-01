@@ -8,9 +8,10 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.services import flight_history
+from app.services import flight_history, refresh
+from app.services.refresh import manual
 from app.services.feeds import aviation
-from app.controllers import annotations, clouds, globe, health, history, layers, media, packs, pages, premium, streetview, tiles3d
+from app.controllers import annotations, capabilities, clouds, globe, health, history, layers, mcp, media, pages, premium, streetview, tiles3d
 from app.core.config import VIEWS_DIR
 from app.services.feeds.http import FeedClient
 
@@ -34,10 +35,15 @@ async def lifespan(app: FastAPI):
     # Places being recorded for flight history carry on after a restart.
     app.state.flight_watches = flight_history.Watches(client, aviation.regional_rows)
     app.state.flight_watches.start()
+    # Bundled data snapshots that go stale (landmarks, cities, cameras...) are refreshed in a background process.
+    refreshing = create_task(refresh.schedule())
     try:
-        yield
+        async with mcp.serving():
+            yield
     finally:
         warming.cancel()
+        refreshing.cancel()
+        await gather(refreshing, manual.BUTTON.cancel(), return_exceptions=True)
         app.state.flight_watches.stop()
         tasks = tuple(client.inflight.values())
         for task in tasks:
@@ -46,7 +52,7 @@ async def lifespan(app: FastAPI):
         await client.http.aclose()
 
 
-app = FastAPI(title="Globe API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Globe API", version="0.1.0", lifespan=lifespan, license_info={"name": "MIT", "identifier": "MIT"})
 
 
 @app.exception_handler(Exception)
@@ -56,7 +62,9 @@ async def unexpected_error(request: Request, error: Exception):
     slow = isinstance(error, TimeoutError)
     return JSONResponse({"detail": "An upstream service took too long to answer. Try again in a moment." if slow
                          else "Something went wrong on the server while answering that."}, status_code=504 if slow else 500)
-app.add_middleware(GZipMiddleware, minimum_size=2048)
+# zlib's usual level: the highest one (Starlette's default) takes several times as long for a 2% smaller answer, and a
+# large answer, such as every satellite for a query, held every other request back while it was compressed.
+app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=6)
 
 
 @app.middleware("http")
@@ -74,10 +82,12 @@ app.include_router(layers.router)
 app.include_router(premium.router)
 app.include_router(media.router)
 app.include_router(annotations.router)
-app.include_router(packs.router)
+app.include_router(capabilities.router)
 app.include_router(streetview.router)
 app.include_router(health.router)
 app.include_router(pages.router)
 app.include_router(tiles3d.router)
 app.include_router(clouds.router)
 app.include_router(history.router)
+app.include_router(mcp.router)
+app.add_route("/mcp", mcp.tools, include_in_schema=False)

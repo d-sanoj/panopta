@@ -4,9 +4,14 @@ __pycache__/
 .DS_Store
 
 .env
+# Your own tools' settings: they hold private paths
+.claude/
+.mcp.json
 .cache/
 scripts/out/
+.coverage
+coverage.xml
+server.log
 
 # Your own Data Library entries (MAP_LIBRARY_DIR)
 /library/
-/packs/

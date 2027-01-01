@@ -1,0 +1,4 @@
+{
+  "draw": ["sandbox/lock.js", "sandbox/geo.js", "visual-sandbox.js", "sandbox/kit.js", "sandbox/blocks-ground.js", "sandbox/blocks-earth.js", "sandbox/blocks-movement.js", "sandbox/blocks-height.js", "sandbox/blocks-time.js", "sandbox/blocks-words.js"],
+  "query": ["sandbox/lock.js", "sandbox/geo.js", "query-sandbox.js"]
+}

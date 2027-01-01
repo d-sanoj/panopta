@@ -92,7 +92,7 @@ def parse_measurements(stream):
                 try:
                     flow += max(0.0, float(child.text))
                 except ValueError:
-                    pass
+                    pass  # a lane without a readable count adds nothing
         if site_id and speeds:
             result[site_id] = (round(sum(speeds) / len(speeds), 1), round(flow))
         element.clear()
@@ -114,7 +114,7 @@ def _write_disk(sites):
         tmp.write_text(json.dumps(sites, separators=(",", ":")))
         tmp.replace(SITES_FILE)
     except OSError:
-        pass
+        pass  # a read-only disk only costs the cache
 
 
 async def _sites(client):
