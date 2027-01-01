@@ -427,6 +427,34 @@ const map = {
   },
   get view() { return view && { width: view.width, height: view.height, lon: view.lon, lat: view.lat, altitude: view.altitude, heading: view.heading, pitch: view.pitch, calm: view.calm, free: view.free, panels: view.panels, names: view.names }; },
 };
+/**
+ * What the code has begun and not waited for. A block or a 3D thing takes a moment, and code that forgets its `await` would
+ * be over before anything is drawn. The answer waits for it, and hears of its mistakes like of any other.
+ */
+let begun = 0, starts = 0, broken = false;
+const pending = (name, make) => async (...args) => { begun++; starts++; try { return await make(...args); } catch (error) { throw plainly(name, error); } finally { begun--; } };
+const checked = (name, make) => (...args) => { try { return make(...args); } catch (error) { throw plainly(name, error); } };
+/** What each function takes, for whoever gave it something else. A block tells its own options (kit.js). */
+const TAKES = {
+  rows: '"r1", the id of a result', place: 'the name of a place, such as "Tokyo"', border: 'the name of a country, state or city, such as "Texas"', track: 'a row of a result: a flight, ship or satellite',
+  terrain: "{ bbox: [west, south, east, north], cells }", tool: '"query_data", { ... }', heights: "[[lon, lat], ...]", path: "[[lon, lat], ...] or rows, { height, step }", along: "a path of map.path, and a share from 0 to 1",
+  shade: "a grid, and (value, { lon, lat, edge }) => [red, green, blue, alpha]", relief: "a grid, { height: (value) => meters, color: (value) => [red, green, blue, alpha] }", sample: "a grid, lon, lat", density: "rows or [[lon, lat], ...], { radius_km, weight: (row) => number }",
+  mesh: "{ positions: [lon, lat, height, ...], triangles: [0, 1, 2, ...], colors: [red, green, blue, alpha, ...] }", lines: "[{ points: [[lon, lat, height], ...], color, width }, ...]", sprites: "[{ lon, lat, height, image, size }, ...]",
+  ground: "{ bbox: [west, south, east, north], image, opacity }", area: '{ geometry, color, height }, where geometry is that of (await map.border("Texas"))', canvas: "a width, a height, and (ctx) => { ... } that draws", frame: "({ ctx, project, ... }) => { ... }, { fps }", ramp: '"heat", "cool", "split", "kinds" or a list of colors',
+  rgba: 'a CSS color, such as "#ff8c00"', xyz: "lon, lat, height", project: "lon, lat, height", shows: "rows, and the thing that stands for them", unshows: "rows", on: '"click" or "move", and a function',
+};
+/** An error from inside one of the functions says what JavaScript could not do. Whoever called it needs to know what to give instead. */
+function plainly(name, error) {
+  if (!(error instanceof TypeError || error instanceof RangeError) || error.told) return error;
+  const said = new Error(`map.${name} could not use what it was given (${error.message}). It takes ${TAKES[name] ?? "the rows of a result, or its id such as \"r1\", and then its options in braces"}.`);
+  return Object.assign(said, { told: true, stack: error.stack });
+}
+async function settled() {
+  const until = performance.now() + 20000, before = starts, later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  // Twice in a row, for one thing may begin the next. Code that never stops beginning things is animating, and is not waited for.
+  for (let still = 0; still < 2 && !broken && performance.now() < until && starts - before < 400;) { await later(begun ? 10 : 0); still = begun ? 0 : still + 1; }
+}
+
 /** A building block: map[name]. It goes into map before the code runs, which gets it frozen. */
 const BLOCKS = new Set();
 function block(name, make) { if (name in map) throw new Error(`map.${name} is there twice.`); map[name] = make; BLOCKS.add(name); }
@@ -442,7 +470,7 @@ function explain(error) {
   const line = Number(/(?:<anonymous>|Function|anonymous):(\d+)(?::\d+)?\)?/.exec(String(error?.stack ?? "").split("\n").slice(1).join("\n"))?.[1]);
   return `${error?.name ?? "Error"}: ${error?.message ?? error}${line > LINES_ABOVE ? ` (line ${line - LINES_ABOVE})` : ""}`;
 }
-const failed = (error) => { painters.length = 0; send({ type: "failed", message: explain(error) }); };
+const failed = (error) => { broken = true; painters.length = 0; send({ type: "failed", message: explain(error) }); };
 self.addEventListener("unhandledrejection", (event) => { event.preventDefault(); failed(event.reason); });
 
 /** How much of the canvas has anything on it, 0 to 1, so an app that cannot see the map knows whether it drew. */
@@ -581,8 +609,12 @@ self.addEventListener("message", async (event) => {
   } else if (data.type === "run" && !reported) {
     reported = true;
     ({ canvas, view } = data);
+    for (const name of [...BLOCKS, "rows", "place", "border", "track", "terrain", "tool", "heights", "mesh", "lines", "sprites", "ground", "area"]) map[name] = pending(name, map[name]);
+    for (const name of ["path", "along", "shade", "relief", "sample", "density", "canvas", "frame", "ramp", "rgba", "xyz", "project", "shows", "unshows", "on"]) map[name] = checked(name, map[name]);
     try {
       const value = await new AsyncFunction("map", "console", `"use strict";\n${data.code}\n`)(Object.freeze(map), listener);
+      await settled();
+      if (broken) return; // something begun without an await went wrong, and the page has been told
       let plain; // only plain data leaves: functions, cycles and the like become text
       try { plain = value === undefined ? null : JSON.parse(JSON.stringify(value)); } catch { plain = String(value); }
       send({ type: "done", value: plain });
