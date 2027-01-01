@@ -569,6 +569,11 @@ def test_every_color_that_must_be_seen_is_checked(ramp, ratios, named):
     assert len(wrong[0][1].split(", ")) == named if named else not wrong
 
 
+def test_a_strong_color_is_seen_by_its_hue():
+    seen = lambda ratio, apart: not rules.readable({"contrast": [{"color": "x", "ratio": ratio, "apart": apart}]})  # noqa: E731
+    assert seen(2.2, 0.28) and not seen(2.0, 0.17) and not seen(1.3, 0.3) and seen(3.1, 0.2)  # orange, light gray, deep red, gold
+
+
 async def test_a_job_with_nothing_to_draw_is_answered_at_once(desk):
     begin = lambda plan=PLAN: desk(("open_job", INTENT), ("submit", {"step": "question", "record": QUESTION}), ("submit", {"step": "plan", "record": plan}))  # noqa: E731
     say = lambda: desk.step("answer", {"text": "Nothing is there right now."})  # noqa: E731

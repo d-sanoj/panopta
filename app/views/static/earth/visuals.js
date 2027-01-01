@@ -739,7 +739,8 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
     const painted = inks.length || solid ? bytes(ink) : null, below = under(ground, painted), dark = solid ? darkPart(solid) : null, out = [];
     for (const { color } of asked.flatMap((visual) => visual.legend)) {
       const paint = color && Cesium.Color.fromCssColorString(String(color));
-      if (paint) out.push({ color: String(color).slice(0, 40), ratio: Math.round(contrast(paint.toBytes().slice(0, 3), below) * 10) / 10 });
+      const bytes = paint?.toBytes().slice(0, 3);
+      if (bytes) out.push({ color: String(color).slice(0, 40), ratio: Math.round(contrast(bytes, below) * 10) / 10, apart: Math.round(apart(bytes, below) * 100) / 100 });
     }
     const whole = painted && standsOut(ground, painted);
     return { contrast: out.slice(0, 24), ...(whole ? { painted: Math.round(whole * 10) / 10 } : {}), ...(dark != null ? { black: +dark.toFixed(2) } : {}) };

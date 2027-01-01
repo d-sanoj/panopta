@@ -232,7 +232,9 @@ def readable(measured, ramp="kinds"):
         must = [colors[0], colors[-1]]
     else:
         must = colors
-    if pale := [one for one in must if one["ratio"] < LEAST_CONTRAST]:
+    # A strong orange on a gray map is no lighter than 2 to 1, and yet plain to see: its hue tells it apart.
+    vivid = lambda one: one["ratio"] >= LEAST_VIVID and one.get("apart", 0) >= LEAST_APART  # noqa: E731
+    if pale := [one for one in must if one["ratio"] < LEAST_CONTRAST and not vivid(one)]:
         said = ", ".join(f"{one['color']} is {one['ratio']:.1f} to 1" for one in pale[:5])
         wrong.append(("review.contrast", ", ".join(one["color"] for one in pale[:5]), f"{said}. {'This color does' if len(pale) == 1 else 'These colors do'} not stand out from the map here; {LEAST_CONTRAST:.0f} to 1 is the least. Use {'a lighter or stronger one' if len(pale) == 1 else 'lighter or stronger ones'}, in the drawing and in its legend."))
     elif (measured.get("painted") or LEAST_PAINT) < LEAST_PAINT:  # what is really painted, whether or not the legend names it
