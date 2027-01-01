@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 import re
 
 FEW, LABELS, LEAST_FPS, LEAST_CONTRAST = 200, 8, 30, 3.0
+MOST_BLACK = 0.5  # of what 3D shapes paint: beyond this their colors were lost, or they cover the map with nothing
+LEAST_VIVID, LEAST_APART = 2.0, 0.26  # contrast and distance in OKLab: orange on the gray map has 2.2 and 0.28, light gray 2.0 and 0.17
 LEAST_PAINT = 1.8  # see-through domes and thin links that are plain to see reach 2.3; gray on gray stays at 1.5 or less
 
 # The 36 building blocks: how high each lies, whether it moves, and what it shows.
@@ -235,6 +237,8 @@ def readable(measured, ramp="kinds"):
         wrong.append(("review.contrast", ", ".join(one["color"] for one in pale[:5]), f"{said}. {'This color does' if len(pale) == 1 else 'These colors do'} not stand out from the map here; {LEAST_CONTRAST:.0f} to 1 is the least. Use {'a lighter or stronger one' if len(pale) == 1 else 'lighter or stronger ones'}, in the drawing and in its legend."))
     elif (measured.get("painted") or LEAST_PAINT) < LEAST_PAINT:  # what is really painted, whether or not the legend names it
         wrong.append(("review.contrast", "the drawing", f"Even its clearest parts reach only {measured['painted']:.1f} to 1 against the map under them. Use a lighter or stronger color, and name every color in the legend."))
+    if (measured.get("black") or 0) > MOST_BLACK:
+        wrong.append(("review.contrast", "the 3D shapes", f"{measured['black']:.0%} of what they paint is black, so they hide the map and say nothing. Check the colors: map.ramp gives a CSS color and map.rgba its numbers. Leave empty places clear, or use map.landscape."))
     return wrong
 
 

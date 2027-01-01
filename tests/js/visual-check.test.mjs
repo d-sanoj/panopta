@@ -93,3 +93,16 @@ test("a field has places too, so the person can be taken to it", async () => {
   assert.deepEqual([Math.min(...over(-10, 30).map(([lon]) => lon)), Math.max(...over(-10, 30).map(([lon]) => lon))], [-10, 30]);
   assert.ok(over(170, -170).every(([lon]) => Math.abs(lon) >= 170)); // over the date line, not around the Earth
 });
+
+test("what 3D shapes paint is what differs from the map without them, and black paint is told", async () => {
+  const { changed, darkPart } = await import("../../app/views/static/earth/visual-check.js"), { solidAndSoft } = await import("../../app/views/static/earth/visuals.js");
+  const map = new Uint8ClampedArray(400).fill(120), after = map.slice(), orange = map.slice();
+  for (let at = 0; at < 320; at += 4) { after.set([2, 2, 2, 255], at); orange.set([230, 120, 30, 255], at); }
+  const ink = changed(map, after);
+  assert.deepEqual([ink[3], ink[399]], [255, 0]);
+  assert.deepEqual([darkPart(ink), darkPart(changed(map, orange)), darkPart(changed(map, map))], [1, 0, null]);
+  // A solid part hides what is behind it; only its soft edge is see-through.
+  const parts = solidAndSoft(new Uint32Array([0, 1, 2, 1, 2, 3]), new Uint8Array([9, 9, 9, 255, 9, 9, 9, 255, 9, 9, 9, 255, 9, 9, 9, 40]));
+  assert.deepEqual(parts.map((one) => [one.clear, [...one.triangles]]), [[false, [0, 1, 2]], [true, [1, 2, 3]]]);
+  assert.equal(solidAndSoft(new Uint32Array([0, 1, 2]), new Uint8Array(12).fill(255)).length, 1);
+});

@@ -3,7 +3,7 @@
 // Everything that comes back is checked here as data. Nothing from the code is ever run in the page.
 
 import { Cesium } from "./scene.js";
-import { around, contrast, overTheEarth, partInView, standsOut, together, turning, under } from "./visual-check.js";
+import { apart, around, changed, contrast, darkPart, overTheEarth, partInView, standsOut, together, turning, under } from "./visual-check.js";
 
 export const LIMITS = { code: 100000, start: 45000, quiet: 8000, first: 1500, visuals: 6, things: 200, vertices: 400000, lines: 20000, sprites: 20000, calls: 2000, logs: 60 };
 
@@ -722,17 +722,27 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
   async function colorsOver(asked, view) {
     const sheet = () => Object.assign(document.createElement("canvas"), { width: 320, height: Math.max(1, Math.round((320 * view.height) / view.width)) });
     const inks = (await Promise.all(asked.map((visual) => inkOf(visual, view)))).filter(Boolean), map = sheet(), ink = sheet(), options = { willReadFrequently: true };
-    scene.requestRender(); // a map at rest draws nothing unless asked, and its copy would be empty
-    scene.render();
-    map.getContext("2d", options).drawImage(scene.canvas, 0, 0, map.width, map.height);
+    const bytes = (canvas) => canvas.getContext("2d", options).getImageData(0, 0, canvas.width, canvas.height).data, things = asked.flatMap((visual) => [...visual.things.values()]).filter((one) => one.show);
+    const look = () => { // a map at rest draws nothing unless asked, and its copy would be empty
+      scene.requestRender();
+      scene.render();
+      map.getContext("2d", options).drawImage(scene.canvas, 0, 0, map.width, map.height);
+      return bytes(map);
+    };
+    // The map once with its 3D things and once without: what differs is what they paint.
+    const full = look();
+    let ground = full;
+    if (things.length) { for (const one of things) one.show = false; try { ground = look(); } finally { for (const one of things) one.show = true; scene.requestRender(); } }
+    const solid = things.length ? changed(ground, full) : null;
+    if (solid) { const sheet = ink.getContext("2d", options); sheet.putImageData(new ImageData(solid, ink.width, ink.height), 0, 0); }
     for (const image of inks) { ink.getContext("2d", options).drawImage(image, 0, 0, ink.width, ink.height); image.close(); }
-    const bytes = (canvas) => canvas.getContext("2d", options).getImageData(0, 0, canvas.width, canvas.height).data, ground = bytes(map), painted = inks.length ? bytes(ink) : null, below = under(ground, painted), out = [];
+    const painted = inks.length || solid ? bytes(ink) : null, below = under(ground, painted), dark = solid ? darkPart(solid) : null, out = [];
     for (const { color } of asked.flatMap((visual) => visual.legend)) {
       const paint = color && Cesium.Color.fromCssColorString(String(color));
       if (paint) out.push({ color: String(color).slice(0, 40), ratio: Math.round(contrast(paint.toBytes().slice(0, 3), below) * 10) / 10 });
     }
     const whole = painted && standsOut(ground, painted);
-    return { contrast: out.slice(0, 24), ...(whole ? { painted: Math.round(whole * 10) / 10 } : {}) };
+    return { contrast: out.slice(0, 24), ...(whole ? { painted: Math.round(whole * 10) / 10 } : {}), ...(dark != null ? { black: +dark.toFixed(2) } : {}) };
   }
 
   /**

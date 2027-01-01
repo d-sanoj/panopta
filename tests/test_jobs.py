@@ -6,7 +6,7 @@ import copy
 import pytest
 
 from app.models.jobs import Answer, Design, Intent, Plan, Question
-from app.services import intents, jobs, rules
+from app.services import intents, jobs, map_tools, rules
 
 ASKED = "show me flights from India to Japan"
 INTENT = {"asked": ASKED, "parts": [{"kind": "show", "because": "show me", "slots": {
@@ -440,6 +440,14 @@ def suited(profile, **changes):
 def test_the_picture_suits_the_data(profile, layer, says):
     told = suited(profile, layer=layer)
     assert says in told if says else not told, told
+
+
+def test_black_shapes_are_sent_back():
+    assert "is black" in rules.readable({"black": 0.97})[0][2] and not rules.readable({"black": 0.1}) and not rules.readable({})
+
+
+def test_no_action_changes_the_base_map():
+    assert not [name for name in map_tools.actions() if "basemap" in name]
 
 
 def test_movement_comparisons_and_the_camera():
