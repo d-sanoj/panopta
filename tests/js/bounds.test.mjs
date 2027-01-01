@@ -59,4 +59,6 @@ test("things all over the world show the side where most of them are, not the em
   assert.ok(north.lat > 20, "a ring around the pole is seen from the north");
   assert.deepEqual(bestView(edgeOf([0, 0, 10, 10]), SCREEN), viewOf(edgeOf([0, 0, 10, 10]), SCREEN)); // what fits is shown as before
   assert.equal(bestView([], SCREEN), null);
+  const arc = (lat) => Array.from({ length: 24 }, (_, at) => [at * 5 - 40, lat]), lights = bestView([...arc(68), ...arc(70), ...arc(-72)], SCREEN);
+  assert.ok(lights.lat > 40, "lights at both poles are seen from above one of them, not both from the side");
 });

@@ -124,14 +124,22 @@ export function viewOf(points, { width, height, focal, panels = [] }) {
   return { lon: ((best.lon / RAD + 540) % 360) - 180, lat: best.lat / RAD, height: best.up, clear: best.clear };
 }
 
+/** How many of these points, of 1, are seen well from above. At the rim of the globe a thing is in view, but only its edge. */
+function seenFromAbove(points, { lon, lat, height }) {
+  const rim = EARTH / (EARTH + height), sin = Math.sin(lat * RAD), cos = Math.cos(lat * RAD);
+  const well = points.filter(([x, y]) => (sin * Math.sin(y * RAD) + cos * Math.cos(y * RAD) * Math.cos((x - lon) * RAD) - rim) / (1 - rim) > 0.4);
+  return well.length / Math.max(1, points.length);
+}
+
 /**
  * The view that shows the most of these points. Things all over the world have no middle worth looking at (halfway between
  * Japan and Chile is empty sea), so when no view holds them all, it is the side of the Earth where the most of them are.
  */
 export function bestView(points, screen) {
   const whole = viewOf(points, screen);
-  if (whole?.clear >= 0.9) return whole;
-  const valid = points.filter((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1])), every = Math.max(1, Math.floor(valid.length / 300));
+  const valid = points.filter((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1])), well = whole ? seenFromAbove(valid, whole) : 0;
+  if (whole?.clear >= 0.9 && well >= 0.5) return whole;
+  const every = Math.max(1, Math.floor(valid.length / 300));
   const spots = valid.filter((_, at) => at % every === 0).map((point) => {
     const lon = point[0] * RAD, lat = point[1] * RAD;
     return { point, way: [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)] };
@@ -145,5 +153,5 @@ export function bestView(points, screen) {
   }
   const crowd = viewOf(most.map(({ point }) => point), screen) ?? { lon: Math.atan2(middle[1], middle[0]) / RAD, lat: Math.asin(middle[2]) / RAD, height: 1.2e7, clear: 0.9 };
   const clear = (crowd.clear * most.length) / spots.length;
-  return !whole || clear > whole.clear + 0.05 ? { ...crowd, clear } : whole;
+  return !whole || clear > whole.clear * (well < 0.5 ? well : 1) + 0.05 ? { ...crowd, clear } : whole;
 }
