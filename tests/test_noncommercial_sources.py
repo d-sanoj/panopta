@@ -186,13 +186,17 @@ async def test_weather_stations_near_the_map_center(feed):
 
 async def test_meteostat_card_shows_the_last_three_days(feed):
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
-    lines = ["year,month,day,hour,temp,temp_source,rhum,wspd,prcp,pres"]
+    lines = []
     for hours in (100, 30, 2):
         moment = now - timedelta(hours=hours)
         lines.append(f"{moment.year},{moment.month},{moment.day},{moment.hour},{hours / 10},metar,80,12,0,1013")
-    body = gzip.compress("\n".join(lines).encode())
+
+    def of_year(request):  # one file a year: in the first days of January the three days lie in two of them
+        year = request.url.path.split("/")[-2]
+        return answer(gzip.compress("\n".join(["year,month,day,hour,temp,temp_source,rhum,wspd,prcp,pres", *(line for line in lines if line.startswith(year))]).encode()))
+
     result, _ = await run(observations.detail, feed, "meteostat", "10637",
-                          routes=[("GET", r"data\.meteostat\.net/hourly/\d{4}/10637\.csv\.gz", answer(body))])
+                          routes=[("GET", r"data\.meteostat\.net/hourly/\d{4}/10637\.csv\.gz", of_year)])
     assert [value for _, value in result["series"][0]["points"]] == [3.0, 0.2]
     assert result["rows"][0][1] == 0.2
 
