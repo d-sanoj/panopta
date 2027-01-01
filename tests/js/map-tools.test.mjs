@@ -76,12 +76,13 @@ async function toolsOver(t, { catalog = [], switched = [], datasets = {}, whole 
   t.mock.method(globalThis, "fetch", async () => Response.json({ matched: features.length, examined: 400, features, fields: { title: "title", magnitude: "Magnitude" }, coverage: { complete: true } }));
   const ran = [], flown = [], shown = [], acts = [], stayed = [];
   const { itemsOf } = await import("../../app/views/static/earth/globe-results.js");
-  const globe = { shown: [], focus: null, viewArea: () => ({}), spot: (item) => ({ lon: item.lon, lat: item.lat, height: 0 }), keep: (result, layer, name) => ({ name, layer, result, items: itemsOf(result, layer), groups: [] }),
+  const globe = { shown: [], focus: null, viewArea: () => ({}), spot: (item) => ({ lon: item.lon, lat: item.lat, height: 0 }), keep: (result, layer, name, items = itemsOf(result, layer)) => ({ name, layer, result, items, groups: [] }),
     show: (sets, options) => { shown.push([sets, options]); globe.shown = sets; }, flyTo: async (items) => { flown.push(items.map((item) => item.title)); return "Flew."; } };
   const visuals = { has: () => false, get: () => null, list: () => ran.map((one) => ({ id: one.id, title: one.title, canvas_covered: "3%" })), run: async (one) => { ran.push(one); return { visual: { ...one, logs: [] }, value: 1 }; } };
-  const tools = createMapTools({ api: "/api/v1", specs: async () => ({ tools: toolsOver.specs, whole, actions: actions ?? { navigate: { description: "Show a route", offered: true, properties: {}, required: [] } }, datasets }), globe: { ...globe, setLayer: async ({ layer }) => { switched.push(layer); return "On."; } }, visuals,
-    layers: { state: (id) => { const layer = catalog.find((one) => one.id === id); return layer ? { layer } : null; }, catalog, active: () => [] }, dispatcher: { act: act ?? (async (...all) => { acts.push(all); return { note: "ok" }; }) }, workspace: { journal() {} }, earth: { center: () => ({ lat: 12, lon: 34 }), sees: () => true, stay: async (work) => { stayed.push(1); return work(); } }, results: {}, context: () => ({}), pointer: () => null });
-  return { tools, ran, flown, shown, acts, stayed };
+  const given = { ...globe, setLayer: async ({ layer }) => { switched.push(layer); return "On."; } };
+  const tools = createMapTools({ api: "/api/v1", specs: async () => ({ tools: toolsOver.specs, whole, actions: actions ?? { navigate: { description: "Show a route", offered: true, properties: {}, required: [] } }, datasets }), globe: given, visuals,
+    layers: { state: (id) => { const layer = catalog.find((one) => one.id === id); return layer ? { layer } : null; }, catalog, active: () => [] }, dispatcher: { act: act ?? (async (...all) => { acts.push(all); return { note: "ok" }; }) }, workspace: { journal() {} }, earth: { center: () => ({ lat: 12, lon: 34 }), sees: () => true, stay: async (work) => { stayed.push(1); return work(); } }, results: {}, context: () => ({ camera: { altitude_m: 1e6 }, layers_on: [] }), pointer: () => null });
+  return { tools, ran, flown, shown, acts, stayed, globe: given };
 }
 
 test("the app's own code gets the rows, says what it did, and the camera stays", async (t) => {
@@ -99,6 +100,23 @@ test("the app's own code gets the rows, says what it did, and the camera stays",
   const { rows, items } = tools.rowsOf("r1");
   assert.deepEqual(rows.map((row) => [row.title, row.magnitude, row.lon, row.lat, row.layer]), [["Kamchatka", 7.2, 158, 53, "earthquakes"], ["Hokkaido", 7.1, 144, 42, "earthquakes"]]);
   assert.equal(items.length, 2);
+});
+
+test("one selected thing keeps one id, so watching it pushes no other result off the list", async (t) => {
+  const { tools, globe } = await toolsOver(t), plane = (lon) => ({ layer: "flights", title: "THA316", lon, lat: 10, feature: { properties: { title: "THA316", icao_address: "88517a" }, geometry: { type: "Point", coordinates: [lon, 10] } } });
+  await tools.call("query_data", { layer: "earthquakes", rank: { by: "magnitude", top: 2 } });
+  const seen = [];
+  for (let lon = 0; lon < 60; lon++) { globe.focus = { item: plane(lon), set: null }; seen.push((await tools.call("look_at_map", {})).selected.result); } // its position is news each time, the aircraft is not
+  assert.deepEqual([...new Set(seen)], ["r2"]);
+  assert.equal(tools.rowsOf("r2").rows[0].lon, 59);
+  assert.equal(tools.rowsOf("r1").rows.length, 2);
+  globe.focus = { item: { ...plane(1), title: "UAL1", feature: { properties: { title: "UAL1", icao_address: "a1" }, geometry: { type: "Point", coordinates: [1, 10] } } }, set: null };
+  assert.equal((await tools.call("look_at_map", {})).selected.result, "r3");
+});
+
+test("the base map is the person's: no action changes it, and its switch is theirs", async () => {
+  const { CONTROLS } = await import("../../app/views/static/earth/control-catalog.js");
+  assert.match(CONTROLS.find((one) => one.id === "globe.basemap").user, /the one you chose/);
 });
 
 test("code that runs on may look things up, and never work the map", async (t) => {

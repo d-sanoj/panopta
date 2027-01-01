@@ -12,6 +12,7 @@ import { BY_ID, CONTROLS } from "./control-catalog.js";
 import { profileOf } from "./profile.js";
 import { createQueries } from "./queries.js";
 import { isolatedWorkers } from "./isolated-worker.js";
+import { identityOf } from "./same-thing.js";
 
 const KEEP_RESULTS = 30, ROWS_SAID = 10, FIELDS_SAID = 14;
 const QUIET_FIELDS = new Set(["url", "image", "image_url", "stream", "stream_url", "icon", "observation_id", "source_layer", "in_areas", "areas"]);
@@ -794,8 +795,14 @@ export function createMapTools({ api, specs, flyToPoints, timemachine, globe, vi
   /** What the app starts from: names, counts and ids, never whole tables. */
   function state() {
     const now = context(), focus = globe.focus, there = globe.shown;
-    // Something the person clicked gets an id like any other result, so "follow this" has something to name.
-    const clicked = focus ? { result: keep(focus.set ?? globe.keep({ matched: 1, features: [], fields: {} }, focus.item.layer, String(focus.item.title), [focus.item])), row: focus.set ? focus.set.items.indexOf(focus.item) + 1 : 1, ...brief(focus.item, undefined) } : null;
+    // Something the person clicked gets an id like any other result, so "follow this" has something to name. It keeps that id while
+    // it is selected: a new one with every command would push the results of the work off the list.
+    const single = () => {
+      const { item } = focus, key = `${item.layer}|${identityOf(item.feature) ?? item.title}`, known = [...kept.values()].find((one) => one.clicked === key);
+      if (known) known.items[0] = item;
+      return known ?? Object.assign(globe.keep({ matched: 1, features: [], fields: {} }, item.layer, String(item.title), [item]), { clicked: key });
+    };
+    const clicked = focus ? { result: keep(focus.set ?? single()), row: focus.set ? focus.set.items.indexOf(focus.item) + 1 : 1, ...brief(focus.item, undefined) } : null;
     for (const set of there) keep(set);
     return Object.fromEntries(Object.entries({
       time_utc: now.utc, camera: { over: now.view_centre, height_km: Math.round(now.camera.altitude_m / 1000) }, basemap: now.basemap,
