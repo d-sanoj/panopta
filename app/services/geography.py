@@ -366,6 +366,11 @@ def _countries():
     return [Area(_called(row), "country", _area(at)[0]) for at, row in enumerate(_pack()[0]) if row["g"] == "country"]
 
 
+def country_outlines():
+    """(three-letter code, name, parts) of each country, its parts as in Area."""
+    return [(row["i"], row["n"], _area(at)[0]) for at, row in enumerate(_pack()[0]) if row["g"] == "country" and row.get("i")]
+
+
 def countries_at():
     """(name, other names, latitude, longitude, size in km) of each country's largest part."""
     out = []
