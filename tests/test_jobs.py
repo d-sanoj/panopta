@@ -23,7 +23,7 @@ class Map:
     """The open map, as far as the engine sees it. What each tool answers can be changed by a test."""
 
     def __init__(self):
-        self.sent, self.profiles, self.drawn, self.pictures = [], {"r1": ROUTES}, 0, 0
+        self.sent, self.profiles, self.drawn, self.pictures = [], {"r1": copy.deepcopy(ROUTES)}, 0, 0
         self.measured = {"drawn": {"r1": {"rows": 6, "drawn": 6}}, "labels": {"asked": 2, "hidden": []}, "fps": 60, "contrast": [{"color": "gold", "ratio": 6}]}
         self.failing, self.wrong, self.flight = set(), None, {"stayed": "following"}
 
@@ -144,12 +144,34 @@ def test_the_lane_follows_the_biggest_part(kinds, lane):
     assert intents.lane(Intent.model_validate({"asked": "x", "parts": [{"kind": kind, "because": "x", "slots": slots} for kind in kinds]})) == lane
 
 
-async def test_a_question_needs_no_drawing_and_a_switch_no_records(desk):
-    find = {"asked": "how many ships are near Dubai", "parts": [{"kind": "find", "because": "how many", "slots": {"subject": {"value": "ships", "from": "said", "because": "ships"}}}]}
-    answer = await desk(("open_job", find), ("query_data", {"layer": "vessels"}), ("submit", {"step": "answer", "record": {"text": "6 ships.", "numbers": [{"value": 6, "from": "r1"}]}}))
-    assert answer["ok"] and desk.job.step == "done"
-    await desk(("open_job", find), ("query_data", {"layer": "vessels"}))
-    assert "not for a picture" in (await desk.one("run_code", {"code": "x"}))["error"] and "only query and answer" in (await desk.step("question", QUESTION))["error"]
+FIND = {"asked": "how many ships are near Dubai", "parts": [{"kind": "find", "because": "how many", "slots": {"subject": {"value": "ships", "from": "said", "because": "ships"}}}]}
+SIX = {"text": "6 ships.", "numbers": [{"value": 6, "from": "r1"}]}
+
+
+async def test_what_is_looked_up_is_drawn_before_it_is_answered(desk):
+    asked = await desk(("open_job", FIND), ("query_data", {"layer": "vessels"}))
+    assert asked["job"]["step"] == "design" and asked["calls"][0]["result"]["lane"] == "short" and asked["calls"][1]["results_suit"]
+    early = await desk.step("answer", SIX)
+    assert not early["ok"] and "sees a map" in early["error"]
+    assert not (await desk.step("question", QUESTION))["ok"], "a short question has no plan to write down"
+    assert (await desk.step("design", DESIGN, role="visuals"))["result"]["step"] == "draw"
+    made = await desk.one("run_code", {"title": "Ships", "code": "draw()", "legend": []}, role="visuals")
+    assert made["ok"] and desk.job.step == "answer"
+    assert (await desk.step("answer", SIX))["ok"] and desk.job.step == "done"
+
+
+async def test_what_has_no_place_or_was_not_found_is_answered_in_words(desk):
+    await desk(("open_job", FIND), ("query_data", {"layer": "vessels"}))
+    for profile in desk.job.profiles.values():
+        profile["shape"] = "table"
+    assert (await desk.step("answer", SIX))["ok"]
+    await desk(("open_job", FIND), ("query_data", {"layer": "vessels"}))
+    for profile in desk.job.profiles.values():
+        profile.update(shape="points", count=0)
+    assert (await desk.step("answer", {"text": "No ships are there now."}))["ok"] and desk.job.step == "done"
+
+
+async def test_a_switch_needs_no_records(desk):
     switch = {"asked": "turn on the clouds", "parts": [{"kind": "control", "because": "turn on", "slots": {"subject": {"value": "clouds", "from": "said", "because": "clouds"}}}]}
     done = await desk(("open_job", switch), ("set_layer", {"layer": "clouds", "on": True}))
     assert done["ok"] and done["job"]["step"] == "done" and (await desk.one("set_layer", {"layer": "clouds"}))["ok"]
@@ -575,16 +597,20 @@ async def test_a_job_with_nothing_to_draw_is_answered_at_once(desk):
     assert "q.save" in desk.job.next() and not (await say())["ok"]
 
 
-async def test_a_change_to_an_answered_question_is_only_a_new_query(desk):
-    asked = "where is my train"
+async def test_a_change_to_an_answered_question_changes_the_map_too(desk):
+    draw = lambda: desk(("submit", {"step": "design", "record": DESIGN}), ("run_code", {"title": "Trains", "code": "draw()", "legend": []}), role="visuals")  # noqa: E731
+    asked, answer = "where is my train", {"text": "There are 6.", "numbers": [{"value": 6, "from": "r1", "field": "count"}]}
     await desk.one("open_job", {"asked": asked, "parts": [{"kind": "find", "because": asked, "slots": {"subject": {"value": "train", "from": "said", "because": "my train"}}}]})
     await desk.one("query_data", {"layer": "rail"})
-    told = await desk.step("answer", {"text": "There are 6.", "numbers": [{"value": 6, "from": "r1", "field": "count"}]})
+    assert (await draw())["ok"]
+    told = await desk.step("answer", answer)
     assert told["ok"], told
     words = "only the late ones"
     change = await desk.one("open_job", {"asked": words, "parts": [{"kind": "refine", "because": words, "slots": {"refers_to": {"value": desk.job.id, "from": "seen"}}}]})
-    assert change["result"]["lane"] == "short" and "Query what changes" in change["result"]["next"]
-    assert (await desk.one("query_data", {"layer": "rail"}))["ok"] and (await desk.step("answer", {"text": "There are 6 late ones.", "numbers": [{"value": 6, "from": "r1", "field": "count"}]}))["ok"]
+    assert change["result"]["lane"] == "short"
+    assert (await desk.one("query_data", {"layer": "rail"}))["ok"] and desk.job.step == "design"
+    assert not (await desk.step("answer", answer))["ok"], "the old picture does not show the late ones"
+    assert (await draw())["ok"] and (await desk.step("answer", answer))["ok"]
 
 
 def test_one_field_of_several_is_a_whole_picture():

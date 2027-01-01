@@ -24,7 +24,7 @@ KEPT_SECONDS, MOST_JOBS, MOST_FILES, MOST_TEXT, ROUNDS, REUSED_SECONDS = 1800, 2
 HERE = ("open_job", "submit", "pad")  # answered here; every other tool is the map's
 LOOKING = {"look_at_map", "find_capability", "describe_layer", "read_rows"}  # part of understanding, so open at any time
 FINDING = {"query_data", "run_query", "flight_paths", "earthquake", "disaster", "weather_field"}
-SEEN = {"show", "compare", "relate", "explain"}  # what is drawn for these is asked for to be looked at
+SEEN = {"find", "show", "compare", "relate", "explain"}  # what is drawn for these is asked for to be looked at
 MOVING = {"move_camera", "follow", "set_layer", "use_capability", "remove"}
 
 # Which agent may use what. It keeps each to its own work; it is no protection, since the app says itself who is asking.
@@ -125,6 +125,11 @@ class Job:
         return self.switched if not self.runs else not self.unsaved
 
     @property
+    def placeless(self):
+        """Whether what was looked up is about no spot on the Earth, such as how much CO2 is in the air: then words are the answer."""
+        return self.lane == "short" and self.step == "design" and bool(self.profiles) and all(profile.get("shape") == "table" for profile in self.profiles.values())
+
+    @property
     def unsaved(self):
         """Whether code of a query ran well and kept nothing that could be drawn."""
         return not self.profiles and any(run["tool"] == "run_query" and run["status"] == "ok" and not run["empty"] for run in self.runs)
@@ -138,17 +143,14 @@ class Job:
             return "Say you cannot, and name the closest thing Panopta has." if self.kinds == {"outside"} else "Do it now."
         if self.unchanged and self.step == "answer":
             return "Make the change first: run_code for its look, submit design for another form, a query for other data. If only words are asked for, submit the answer."
-        if self.lane == "short" and self.unchanged:
-            return "Query what changes, then submit the answer."
-        if self.lane == "short":
-            return "submit the answer, with where each number comes from." if self.profiles else "Query, then submit the answer."
         if self.bare:
             return "There is nothing to draw. Submit the answer: say what is on the map now, or that nothing was found and what was looked at."
         if self.step == "design" and self.unsaved:
             return "Your query kept no result. Save what is to be drawn with q.save and run it again. When it found nothing, q.save of the empty list says so."
         if self.step == "design" and not self.profiles:
             return "Do the tasks of the plan, then submit the answer."
-        return {"question": "submit the question.", "plan": "submit the plan.", "query": "Run the queries of the plan, those that need nothing first and at the same time.",
+        return {"question": "submit the question.", "plan": "submit the plan.",
+                "query": "Query for it, then submit the design and draw it." if self.lane == "short" else "Run the queries of the plan, those that need nothing first and at the same time.",
                 "design": "submit the design.", "draw": "Write the drawing with run_code.", "review": "take_picture, look at it as the critic, and submit the review.",
                 "answer": "submit the answer, with where each number comes from."}[self.step]
 
@@ -232,14 +234,14 @@ class Desk:
         changes = all(part.kind == "refine" for part in intent.parts)
         earlier = self._earlier(intent) if any(part.kind == "refine" or "refers_to" in part.slots for part in intent.parts) else None
         lane = intents.lane(intent, earlier.lane if earlier and earlier.lane != "fast" else None)
-        job = Job("job_" + "".join(choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(4)), intent, lane)
+        job = Job("job_" + "".join(choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(4)), intent, lane, step="query" if lane == "short" else "question")
         if earlier:  # what it found stays at hand
             job.refined, job.files = earlier.id, OrderedDict((path, text) for path, text in earlier.files.items() if changes or "/" in path)
             job.runs, job.profiles = list(earlier.runs), dict(earlier.profiles)
         if earlier and changes:  # and only the step that changes is done again
             job.records, job.drawings, job.pictures, job.measured = dict(earlier.records), dict(earlier.drawings), dict(earlier.pictures), dict(earlier.measured)
             job.records.pop("answer", None)
-            job.step = "answer" if "review" in job.records else next((step for step in ("question", "plan", "design") if step not in job.records), "draw")
+            job.step = ("answer" if job.drawings else "query") if lane == "short" else "answer" if "review" in job.records else next((step for step in ("question", "plan", "design") if step not in job.records), "draw")
             job.unchanged = True
         job.asking = intent.ask
         job.keep("intent.json", {**intent.model_dump(mode="json", by_alias=True, exclude_none=True), "lane": lane})
@@ -293,10 +295,12 @@ class Desk:
         if job.lane == "fast":
             raise Refused("This request needs no records. Do it at once.")
         if job.lane == "short":
-            if step != "answer":
-                raise Refused("A question that a sentence answers needs only query and answer. If the person wants to see it, open a job of kind show.")
-            if not job.profiles and not job.runs:
+            if step not in ("design", "answer"):
+                raise Refused(f"A question like this needs only the query, the design, the drawing and the answer. {job.next()}")
+            if job.step == "query":
                 raise Refused("Nothing was looked up yet. Query first.")
+            if step == "answer" and job.step not in ("answer", "done") and not job.bare and not job.placeless:
+                raise Refused(f"The person sees a map, so what was found is drawn before it is answered. {job.next()}")
             return
         needs = {"question": (), "plan": ("question",), "design": ("question", "plan"), "review": ("design",), "answer": ("question",)}[step]
         if lacking := [need for need in needs if need not in job.records]:
@@ -504,9 +508,7 @@ class Desk:
             return
         if job.step == "done":
             raise Refused(f"{job.id} is finished. {job.next()}")
-        if job.lane == "short":
-            if tool == "run_code":
-                raise Refused("The person asked a question, not for a picture. Answer it and offer to show it; when they say yes, open a job of kind show.")
+        if job.lane == "short" and tool in FINDING:
             return
         needs = "plan" if tool in FINDING else "design"
         if needs not in job.records and not (tool == "take_picture" and job.drawings):
@@ -560,9 +562,11 @@ class Desk:
             job.keep(call["path"].removesuffix(".js") + ".run.json", {key: value for key, value in {**run, **{key: result.get(key) for key in ("took_ms", "read", "log")}}.items() if key not in ("answer", "numbers") and value is not None})
         for name in found:
             job.keep(f"results/{name}.profile.json", {"result": name, **job.profiles[name]})
-        if job.lane == "full" and job.step == "query" and not self._to_query(job, job.tasks):
+        if job.lane != "fast" and job.step == "query" and not self._to_query(job, job.tasks):
             job.step = "design"
-        return run["id"], {name: {**{key: value for key, value in job.profiles[name].items() if key in ("count", "shape", "extent", "above_ground", "moving", "timed", "warnings") and value not in (None, [], False)}, "fits": rules.fits(job.profiles[name])} for name in found} if job.lane == "full" else {}
+        elif job.refined and job.step == "answer" and found and job.kinds == {"refine"}:  # "only the big ones": the map has to show it too
+            job.step = "design"
+        return run["id"], {name: {**{key: value for key, value in job.profiles[name].items() if key in ("count", "shape", "extent", "above_ground", "moving", "timed", "warnings") and value not in (None, [], False)}, "fits": rules.fits(job.profiles[name])} for name in found} if job.lane != "fast" else {}
 
     @staticmethod
     def _task(job, call, ok):
@@ -616,7 +620,7 @@ class Desk:
             shown["not_in_view"] = away + (" A picture shows the part that is; judge the rest by what was measured." if job.measured["in_view"] else
                                            " A picture shows the map without it. Take one all the same, and pass or fix by what was measured. Do not say it was seen.")
         if not wrong:
-            job.step = "review"
+            job.step = "answer" if job.lane == "short" else "review"
             return {"version": call["version"], **moved, "measured": shown, "next": job.next()}
         told = self._again(job, [dict(zip(("rule", "where", "change"), one)) for one in wrong])
         return {"version": call["version"], **moved, "measured": shown, **told, "next": job.next()}

@@ -9,7 +9,7 @@ import unicodedata
 KINDS = {
     "control": ("Work a button, a layer or the camera", "fast", ("subject",), "turn on the clouds; tilt the map; take me to Rome"),
     "follow": ("Stay with one moving thing", "fast", ("subject",), "follow that plane; keep an eye on the ISS"),
-    "find": ("Look something up; a sentence answers it", "short", ("subject",), "how many ships are near Dubai; what was the strongest quake today"),
+    "find": ("Look something up: it is drawn on the map, and a sentence says the answer", "short", ("subject",), "how many ships are near Dubai; what was the strongest quake today"),
     "show": ("See something on the map", "full", ("subject",), "show me flights from India to Japan; where are the fires"),
     "compare": ("Put two places, times or subjects side by side", "full", ("two",), "is Delhi's air worse than Beijing's; fires now and last week"),
     "relate": ("Two subjects and what links them", "full", ("subjects",), "which quakes were near power plants"),
@@ -17,7 +17,7 @@ KINDS = {
     "refine": ("Change what an earlier job made", "earlier", ("refers_to",), "only the big ones; make it blue; and in Chile?"),
     "outside": ("Panopta has nothing for it", "fast", (), "book me a flight; who won the match"),
 }
-LANES = {"fast": "Do it at once.", "short": "Query, then answer. Offer to show it.", "full": "Question, plan, query, design, draw, review, answer."}
+LANES = {"fast": "Do it at once.", "short": "Query, design, draw, answer. It is always drawn: words alone are no answer.", "full": "Question, plan, query, design, draw, review, answer."}
 ORDER = ("fast", "short", "full")
 
 

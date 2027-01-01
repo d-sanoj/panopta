@@ -220,7 +220,7 @@ person's words
   -> answer     every number must have a source                                gate 7
 ```
 
-Lanes: **fast** (control, follow, outside), **short** (find: no drawing), **full** (show, compare, relate, explain). A change
+Lanes: **fast** (control, follow, outside), **short** (find: query, design, draw, answer, without a plan or a review), **full** (show, compare, relate, explain). A change
 to an earlier answer (refine) goes back into that job's lane and reuses its data. A drawing gets 3 rounds, a data task 3 tries;
 after that the answer must say what is not right.
 

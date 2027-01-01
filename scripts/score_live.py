@@ -246,7 +246,7 @@ class Run:
                 if change:
                     told, result = self.find([change])
                     out["data"] = True
-                    if told["result"].get("matched") and before["kind"] != "find":
+                    if told["result"].get("matched"):
                         out["visual"] = False
                         out["form"], out["tried"], out["measured"] = self.draw(one, told, result)
                         out["visual"] = True
@@ -267,11 +267,11 @@ class Run:
                 out["data"] = True
                 if lane == "fast":
                     return out
-                if lane == "full" and result and not (told["result"].get("matched") == 0 or (told["result"].get("returned") or {}).get("many") == 0):
+                if result and not (told["result"].get("matched") == 0 or (told["result"].get("returned") or {}).get("many") == 0):
                     out["visual"] = False
                     out["form"], out["tried"], out["measured"] = self.draw(one, told, result)
                     out["visual"] = True
-            if out["visual"]:
+            if out["visual"] and (kind if kind != "refine" else before["kind"]) != "find":  # a question that is only looked up has no review
                 seen = self.must("visual", "take_picture", {}, "critic")
                 job = self.do("pad", {"action": "list"})["result"]
                 version = max(re.findall(r"code/(d1\.v\d+)\.js", json.dumps(job)), key=lambda name: int(name.rsplit("v", 1)[1]))
