@@ -33,6 +33,7 @@ BLOCKS = {
     "strikes": ("things", True, "lightning as it is reported"), "weather": ("flow", True, "rain or snow falling where it falls"),
 }
 GROUND_ONLY = {"heat", "columns", "nearest", "clusters", "contours", "landscape"}  # these flatten what flies
+COUNTING = {"heat", "columns", "contours", "landscape"}  # how many there are over each area, which is true of what flies too
 IN_THE_AIR = {"shells", "orbit", "routes", "trails", "model", "beams", "own", "timeline"}
 GRID = {"contours", "landscape"}
 DOTS = {"beams", "reach", "clusters", "columns", "heat", "below", "nearest"}  # these stand for things that are at one spot each
@@ -154,8 +155,9 @@ def design(record, profiles, kinds=(), quoted=lambda words: False, must_show=())
             wrong.append(("design.fits", where, f"At most {LABELS} names can be read at once. Name the ones that matter most, and set most."))
         for profile in about:
             better = f"What fits: {', '.join(fits(profile))}."
-            if profile.get("above_ground") and layer.block in GROUND_ONLY:
-                wrong.append(("design.fits", where, f"These things are in the air or in orbit, and {layer.block} would put them flat on the ground. {better}"))
+            if profile.get("above_ground") and layer.block in GROUND_ONLY and not (layer.counts_by_area and layer.block in COUNTING):
+                counting = f" If the picture is how many are over each area, such as a heat map of air traffic, say so with counts_by_area: true in this layer, and {layer.block} is right." if layer.block in COUNTING else ""
+                wrong.append(("design.fits", where, f"These things are in the air or in orbit, and {layer.block} would put them flat on the ground. {better}{counting}"))
             elif layer.block == "heat" and profile.get("shape") in ("points", "mixed") and (profile.get("count") or 0) < FEW:
                 wrong.append(("design.fits", where, f"{profile['count']} points are too few for a density field: it would invent areas between them. {better}"))
             elif layer.block == "heat" and profile.get("shape") == "lines":
@@ -172,9 +174,10 @@ def design(record, profiles, kinds=(), quoted=lambda words: False, must_show=())
                 wrong.append(("design.fits", where, f"{layer.block} needs {TIMED[layer.block]}, and this result has no time field. {better}"))
             if layer.value and profile.get("fields") and layer.value not in profile["fields"]:
                 wrong.append(("design.value", where, f"There is no field {layer.value}. There are: {', '.join(list(profile['fields'])[:16])}."))
-    flying = [name for name, profile in shown.items() if profile.get("above_ground")]
+    counted = [layer.result for layer in record.layers if layer.counts_by_area and layer.block in COUNTING]  # None: the only result there is
+    flying = [name for name, profile in shown.items() if profile.get("above_ground") and name not in counted and None not in counted]
     if flying and not IN_THE_AIR & set(blocks):
-        wrong.append(("design.fits", ", ".join(flying), f"Things in the air or in orbit belong at their real height. Use one of: {', '.join(sorted(IN_THE_AIR))}."))
+        wrong.append(("design.fits", ", ".join(flying), f"Things in the air or in orbit belong at their real height. Use one of: {', '.join(sorted(IN_THE_AIR))}. For how many are over each area use one of {', '.join(sorted(COUNTING))}, with counts_by_area: true in its layer."))
     asked_when = WHEN & set(must_show)
     for name, profile in shown.items():
         if asked_when and profile.get("timed") and (profile.get("count") or 0) > LABELS and not IN_ORDER & set(blocks) and not any(layer.value in _dates(profile) for layer in record.layers):

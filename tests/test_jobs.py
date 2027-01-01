@@ -424,6 +424,10 @@ def suited(profile, **changes):
 @pytest.mark.parametrize(("profile", "layer", "says"), [
     ({"count": 40, "shape": "points"}, {}, "too few for a density"),
     ({"count": 16000, "shape": "points", "above_ground": True}, {}, "flat on the ground"),
+    ({"count": 16000, "shape": "points", "above_ground": True}, {}, "counts_by_area: true"),
+    ({"count": 16000, "shape": "points", "above_ground": True}, {"counts_by_area": True}, ""),
+    ({"count": 16000, "shape": "points", "above_ground": True}, {"block": "landscape", "counts_by_area": True}, ""),
+    ({"count": 16000, "shape": "points", "above_ground": True}, {"block": "nearest", "counts_by_area": True}, "flat on the ground"),
     ({"count": 9000, "shape": "points"}, {}, ""),
     ({"count": 9000, "shape": "points"}, {"block": "labels", "most": 500}, "At most 8 names"),
     ({"count": 50, "shape": "points"}, {"block": "timeline"}, "no time field"),

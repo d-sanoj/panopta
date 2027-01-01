@@ -125,6 +125,7 @@ class DrawnLayer(ClosedModel):
     result: Id | None = None
     value: Annotated[str, Field(max_length=80)] | None = None
     most: Annotated[int, Field(ge=1, le=25_000)] | None = None
+    counts_by_area: bool | None = None  # it shows how many are over each area, not the things themselves
 
 
 class Motion(ClosedModel):
