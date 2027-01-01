@@ -26,6 +26,17 @@ export function checkMesh({ positions, triangles, colors, uv }, limits = LIMITS)
   return count;
 }
 
+/** The triangles of a mesh whose corners are all solid, and those with a clear one, by the colors (RGBA bytes) of the corners. */
+export function solidAndSoft(triangles, tints) {
+  let soft = 0;
+  const clear = new Uint8Array(triangles.length / 3);
+  for (let at = 0; at < clear.length; at++) if (tints[triangles[at * 3] * 4 + 3] < 255 || tints[triangles[at * 3 + 1] * 4 + 3] < 255 || tints[triangles[at * 3 + 2] * 4 + 3] < 255) { clear[at] = 1; soft++; }
+  if (!soft || soft === clear.length) return [{ clear: soft > 0, triangles }];
+  const parts = [new Uint32Array((clear.length - soft) * 3), new Uint32Array(soft * 3)], filled = [0, 0];
+  for (let at = 0; at < clear.length; at++) { const part = clear[at]; for (let corner = 0; corner < 3; corner++) parts[part][filled[part]++] = triangles[at * 3 + corner]; }
+  return [{ clear: false, triangles: parts[0] }, { clear: true, triangles: parts[1] }];
+}
+
 const VS = `in vec3 position3DHigh;
 in vec3 position3DLow;
 in vec3 normal;
@@ -135,11 +146,20 @@ export function createVisuals(earth, { url, rows, watch, ask, riding = () => "",
       attributes: { position: new Attribute({ componentDatatype: Type.DOUBLE, componentsPerAttribute: 3, values: points }), color: new Attribute({ componentDatatype: Type.UNSIGNED_BYTE, componentsPerAttribute: 4, normalize: true, values: tints }),
         st: new Attribute({ componentDatatype: Type.FLOAT, componentsPerAttribute: 2, values: uv ?? new Float32Array(count * 2) }) } });
     geometry = Cesium.GeometryPipeline.computeNormal(geometry);
-    const material = new Cesium.Material({ fabric: { uniforms: { picture: args.image ? pictureOf(args.image) : Cesium.Material.DefaultImageId, lit: lit ? 1 : 0 }, source: PICTURE } });
-    const clear = Boolean(seeThrough || args.image || one[3] < 255 || (colors && tints.some((value, at) => at % 4 === 3 && value < 255)));
-    const appearance = new Cesium.Appearance({ translucent: clear, closed: false, material, vertexShaderSource: VS, fragmentShaderSource: FS,
-      renderState: { depthTest: { enabled: true }, depthMask: !clear, cull: { enabled: false }, ...(clear ? { blending: Cesium.BlendingState.ALPHA_BLEND } : {}) } });
-    return new Cesium.Primitive({ geometryInstances: new Cesium.GeometryInstance({ geometry }), appearance, asynchronous: false, allowPicking: false, compressVertices: false });
+    // What is see-through hides nothing behind it. A mesh with some clear corners is therefore two: a solid one, and its soft
+    // edge over that. In one piece the far side of a mountain would show through the near side.
+    const seen = seeThrough || args.image, parts = seen ? [{ clear: true, triangles }] : solidAndSoft(triangles, tints);
+    const made = parts.map((part) => {
+      const { clear } = part, material = new Cesium.Material({ fabric: { uniforms: { picture: args.image ? pictureOf(args.image) : Cesium.Material.DefaultImageId, lit: lit ? 1 : 0 }, source: PICTURE } });
+      const appearance = new Cesium.Appearance({ translucent: clear, closed: false, material, vertexShaderSource: VS, fragmentShaderSource: FS,
+        renderState: { depthTest: { enabled: true }, depthMask: !clear, cull: { enabled: false }, ...(clear ? { blending: Cesium.BlendingState.ALPHA_BLEND } : {}) } });
+      const piece = parts.length > 1 ? new Cesium.Geometry({ primitiveType: geometry.primitiveType, boundingSphere: geometry.boundingSphere, attributes: geometry.attributes, indices: part.triangles }) : geometry;
+      return new Cesium.Primitive({ geometryInstances: new Cesium.GeometryInstance({ geometry: piece }), appearance, asynchronous: false, allowPicking: false, compressVertices: false });
+    });
+    if (made.length === 1) return made[0];
+    const group = new Cesium.PrimitiveCollection();
+    made.forEach((one) => group.add(one));
+    return group;
   }
 
   function lines({ lines: all }) {
