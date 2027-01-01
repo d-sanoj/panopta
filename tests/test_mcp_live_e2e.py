@@ -10,22 +10,10 @@ from contextlib import asynccontextmanager
 
 import httpx
 from mcp import Client
-import pytest
 
-from mcpkit import point_at, real_app
 
 from app import mcp_server as mcp
 from app.services import live
-
-
-@pytest.fixture
-def globe(monkeypatch):
-    live.LIVE.__init__()  # one fresh pairing board per test
-    monkeypatch.setattr(live, "WAIT_SECONDS", 1)  # short long polls, so the server stops at once
-    with real_app() as url:
-        point_at(monkeypatch, mcp, url)
-        yield url
-    live.LIVE.__init__()
 
 
 class Page:

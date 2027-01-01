@@ -230,6 +230,7 @@ class Run:
 
     def ask(self, one):
         """{"data", "visual", "answer"}: True, False, or None where the question has no such part."""
+        looked_up = one["kind"] == "find"  # a question that is only looked up has no review
         kind, out = one["kind"], {"id": one["id"], "kind": one["kind"], "data": None, "visual": None, "answer": None, "said": ""}
         try:
             if kind == "outside":
@@ -238,6 +239,7 @@ class Run:
                 return out
             if kind == "refine":
                 before = QUESTIONS[AFTER[one["id"]][0]]
+                looked_up = before["kind"] == "find"
                 first = self.ask(before)
                 if first["said"]:
                     raise Refusal("data", f"the question before it: {first['said']}")
@@ -271,7 +273,7 @@ class Run:
                     out["visual"] = False
                     out["form"], out["tried"], out["measured"] = self.draw(one, told, result)
                     out["visual"] = True
-            if out["visual"] and (kind if kind != "refine" else before["kind"]) != "find":  # a question that is only looked up has no review
+            if out["visual"] and not looked_up:
                 seen = self.must("visual", "take_picture", {}, "critic")
                 job = self.do("pad", {"action": "list"})["result"]
                 version = max(re.findall(r"code/(d1\.v\d+)\.js", json.dumps(job)), key=lambda name: int(name.rsplit("v", 1)[1]))

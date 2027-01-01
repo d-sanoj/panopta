@@ -124,3 +124,18 @@ def app_with():
 
     yield start
     stack.close()
+
+
+@pytest.fixture
+def globe(monkeypatch):
+    """The address of the real web app on this computer, with the MCP server pointed at it."""
+    from app import mcp_server as mcp
+    from app.services import live
+    from mcpkit import point_at, real_app
+
+    live.LIVE.__init__()  # one fresh pairing board per test
+    monkeypatch.setattr(live, "WAIT_SECONDS", 1)  # short long polls, so the server stops at once
+    with real_app() as url:
+        point_at(monkeypatch, mcp, url)
+        yield url
+    live.LIVE.__init__()

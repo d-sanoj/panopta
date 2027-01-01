@@ -7,7 +7,7 @@ import asyncio
 import httpx
 import pytest
 
-from test_mcp_live_e2e import globe, page_and_client, said, until  # noqa: F401  (globe is a fixture)
+from test_mcp_live_e2e import page_and_client, said, until
 
 from app.services import live, talk
 from app.services.talk import Talk, TalkError
@@ -136,7 +136,7 @@ async def connect(page, client):
     return (await client.call_tool("connect_globe", {"code": page.code})).structured_content["connection"]
 
 
-async def test_the_person_asks_on_the_map_and_reads_the_answer_there(globe):  # noqa: F811
+async def test_the_person_asks_on_the_map_and_reads_the_answer_there(globe):
     async with page_and_client(globe) as (page, client):
         joined = (await client.call_tool("connect_globe", {"code": page.code})).structured_content
         connection = joined["connection"]
@@ -154,7 +154,7 @@ async def test_the_person_asks_on_the_map_and_reads_the_answer_there(globe):  # 
         assert nothing["messages"] == []
 
 
-async def test_only_the_page_asks_and_only_this_computer_listens(globe):  # noqa: F811
+async def test_only_the_page_asks_and_only_this_computer_listens(globe):
     async with page_and_client(globe) as (page, client):
         early = await page.http.post("/live/ask", json={"session": page.session, "text": "hello"})
         assert early.status_code == 410 and "No MCP client" in early.text
@@ -174,7 +174,7 @@ async def test_only_the_page_asks_and_only_this_computer_listens(globe):  # noqa
             assert (await elsewhere.post("/live/listen", json={"connection": connection})).status_code == 403
 
 
-async def test_a_wait_the_app_gave_up_takes_no_question(globe):  # noqa: F811
+async def test_a_wait_the_app_gave_up_takes_no_question(globe):
     async with page_and_client(globe) as (page, client):
         connection = await connect(page, client)
         async with httpx.AsyncClient(base_url=f"{globe}/api/v1", timeout=0.5) as terminal:
@@ -186,7 +186,7 @@ async def test_a_wait_the_app_gave_up_takes_no_question(globe):  # noqa: F811
         assert got.structured_content["question"] == "still there?" and "before" not in got.structured_content["note"]
 
 
-async def test_stop_ends_the_work_on_the_map(globe):  # noqa: F811
+async def test_stop_ends_the_work_on_the_map(globe):
     async with page_and_client(globe) as (page, client):
         page.delay = 5
         connection = await connect(page, client)
@@ -203,7 +203,7 @@ async def test_stop_ends_the_work_on_the_map(globe):  # noqa: F811
         page.delay = 0
 
 
-async def test_a_reloaded_map_keeps_its_connection_and_conversation(globe):  # noqa: F811
+async def test_a_reloaded_map_keeps_its_connection_and_conversation(globe):
     async with page_and_client(globe) as (page, client):
         connection = await connect(page, client)
         await page.http.post("/live/ask", json={"session": page.session, "text": "hello"})
@@ -251,7 +251,7 @@ async def test_a_connection_lasts_as_long_as_it_is_used(globe, monkeypatch):  # 
         assert (await client.call_tool("next_request", {"connection": connection, "wait_seconds": 0})).is_error
 
 
-async def test_the_conversation_goes_on_under_a_new_prompt(globe):  # noqa: F811
+async def test_the_conversation_goes_on_under_a_new_prompt(globe):
     async with page_and_client(globe, listening=False) as (page, client):
         connection = await connect(page, client)
         await page.http.post("/live/ask", json={"session": page.session, "text": "hello"})
