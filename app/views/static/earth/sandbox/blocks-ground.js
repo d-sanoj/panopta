@@ -227,6 +227,7 @@ function landGrow(thing, form, { seconds = 0.5, fps = 20 } = {}) {
   };
   rebuilt("contours", async (what, { every, levels, value = "values", ramp, width = WIDTHS.thin, labels = true, unit: measure = "" } = {}) => {
     const { grid, rows, low, high } = await landGrid(what, value), split = low < 0 && high > 0, color = rampAt(ramp ?? (split ? "split" : "heat"));
+    if (typeof measure !== "string") throw new Error('unit is a word, such as "hPa".');
     landNumber("every", every, 0, 1e-9, 1e12); landNumber("width", width, 0, 0.25, 12);
     const wanted = levelsOf(low, high, every, levels), numbers = Float64Array.from(grid.values, (one) => one ?? NaN), coarse = Math.max(grid.width, grid.height) <= 240;
     let drawn = wanted.map((one) => ({ ...one, lines: linesAt(grid, numbers, one.level).map((line) => (coarse ? rounded(line) : line)) })).filter((one) => one.lines.length);

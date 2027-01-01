@@ -70,7 +70,7 @@ function scaleOf(values, { scale = "linear", low, high } = {}) {
 /** Rows given as rows, as one row, or as the id of a result. */
 async function rowsFrom(what, options) {
   if (typeof what === "string") return map.rows(what, options);
-  const rows = Array.isArray(what) ? what : what == null ? [] : [what];
+  const rows = (Array.isArray(what) ? what : [what]).filter((row) => row != null);
   if (!rows.length) throw new Error("There are no rows to show. Give the rows of a result, or its id such as \"r1\".");
   return rows;
 }
@@ -176,10 +176,21 @@ function handle(parts, { redo = null, ...more } = {}) {
   return Object.freeze({ ...more, remove: drop,
     async update(change = {}) { if (!redo) throw new Error("This one cannot be changed. Remove it and make it again."); const next = await redo(change), old = all; all = [next]; await Promise.all(old.map((one) => (typeof one === "function" ? one() : one.remove()))); } });
 }
+/**
+ * Run a block with the options the code gave. A block reads all of its options as it starts, so what it has not read by then it
+ * does not know. That is told, for a wrong name would otherwise change nothing and nobody would see why.
+ */
+function optioned(name, options, run) {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) throw new Error(`map.${name} takes its options in braces, such as map.${name}(rows, { }).`);
+  const read = new Set(), made = run(new Proxy(options, { get: (all, key) => { read.add(key); return all[key]; } }));
+  const strange = Object.keys(options).filter((key) => !read.has(key) && options[key] !== undefined && !["rows", "what"].includes(key));
+  if (strange.length) { made.catch(() => {}); tell({ note: `map.${name} has no ${strange.join(", ")}, so nothing came of ${strange.length > 1 ? "them" : "it"}. It takes: ${[...read].filter((key) => typeof key === "string").join(", ")}.` }); }
+  return made;
+}
 /** A block whose update makes it again: `make(what, options)` gives its parts, and extra methods as `more`. */
 function rebuilt(name, make) {
   const build = async (what, options = {}) => {
-    const { parts, more = {} } = await make(what, options);
+    const { parts, more = {} } = await optioned(name, options, (seen) => make(what, seen));
     return handle(parts, { ...more, redo: (change) => build(change.rows ?? change.what ?? what, { ...options, ...change }) });
   };
   block(name, build);

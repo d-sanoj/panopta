@@ -553,9 +553,10 @@ rebuilt("timeline", async (what, { field, seconds = 12, loop = true, keep = "fad
     };
   };
 
-  const build = async (then, now, options = {}) => {
-    const { bbox, names = ["Before", "After"], at = 0.5, value, ramp = "heat", color = "#57b3d9", opacity = 0.82, low, high } = options;
-    if (!Array.isArray(names) || names.length !== 2) throw new Error('names holds two words, the first for the left side: ["1989", "2024"].');
+  const build = (then, now, options = {}) => optioned("swipe", options, (given) => compare(then, now, given, options));
+  const compare = async (then, now, given, options) => {
+    const { bbox, names = ["Before", "After"], at = 0.5, value, ramp = "heat", color = "#57b3d9", opacity = 0.82, low, high } = given;
+    if (!Array.isArray(names) || names.length !== 2 || names.some((one) => typeof one !== "string")) throw new Error('names holds two words, the first for the left side: ["1989", "2024"].');
     if (then == null || now == null) throw new Error("swipe needs two sides: map.swipe(then, now, { names }).");
     let line = timeWithin("at", at, 0, 1), left = 0, right = 1, chosen = null;
     timeWithin("opacity", opacity, 0, 1);
@@ -636,6 +637,7 @@ rebuilt("timeline", async (what, { field, seconds = 12, loop = true, keep = "fad
 
   rebuilt("front", async (what, { by, names, ramp = GROWING } = {}) => {
     const given = await rowsFrom(what), areas = given.filter((row) => /Polygon$/.test(row?.geometry?.type ?? "")).slice(0, 2000);
+    if (names != null && typeof names !== "function" && !(Array.isArray(names) && names.every((one) => typeof one === "string"))) throw new Error('names is a list of words, one for each step, such as ["Monday", "Tuesday"].');
     if (!areas.length) throw new Error("front needs rows with an area as geometry, one or more for each step.");
     if (typeof by === "string" && !areas.some((row) => row[by] != null)) throw new Error(`No area has "${by}". Name the field that says which step it belongs to: ${Object.keys(areas[0]).slice(0, 25).join(", ")}.`);
     const timed = areas.map((row) => momentOf(row)), days = by == null && timed.every(Number.isFinite);

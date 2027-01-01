@@ -32,7 +32,7 @@ rebuilt("shells", async (what, { colors = ["#f2c14d", "#57b3d9", "#e0634a", "#8f
   const kept = shells.filter((one) => given || one.rows.length);
   kept.forEach((one, at) => {
     if (!given) { const sorted = one.rows.map((row) => row.height / 1000).sort((a, b) => a - b); one.km = sorted[Math.floor(sorted.length / 2)]; }
-    one.color = palette[at % palette.length]; one.name = names?.[at] ?? (given ? null : WORDS[kept.length - 1][at]);
+    one.color = palette[at % palette.length]; one.name = (typeof names?.[at] === "string" ? names[at] : null) ?? (given ? null : WORDS[kept.length - 1][at]);
     one.words = [one.name ?? hdKm(one.km), [one.name ? hdKm(one.km) : null, one.rows.length ? `${one.rows.length.toLocaleString("en-US")} here` : null].filter(Boolean).join(", ")];
     one.radius = RADII[0] + one.km * 1000;
   });
