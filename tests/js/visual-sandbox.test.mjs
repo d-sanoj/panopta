@@ -62,10 +62,15 @@ test("a field over the whole Earth has no hole at a pole and no seam at the date
 const ROWS = [{ card: "r1:0", title: "One", lon: 0, lat: 0, n: 1 }, { card: "r1:1", title: "Two", lon: 170, lat: 0, n: 5 }];
 const rowsOnly = (name) => (name === "rows" ? structuredClone(ROWS) : name === "add" ? 1 : null);
 
-test("painters lie in the order of their layers, and the code's own frame replaces only itself", async () => {
-  const one = await start(`map.frame(({ ctx }) => ctx.fillText("words", 0, 0), { layer: "words" }); map.frame(({ ctx }) => ctx.fillText("again", 0, 0), { layer: "words" }); map.frame(({ ctx }) => ctx.fillText("field", 0, 0), { layer: "field", fps: 20 });`);
-  assert.deepEqual(one.frame().filter(([name]) => name === "fillText").map(([, text]) => text), ["field"]);
+test("the code's frames lie over one another in the order of their layers, and each can be taken away", async () => {
+  const words = (one) => one.frame().filter(([name]) => name === "fillText").map(([, text]) => text);
+  const one = await start(`map.frame(({ ctx }) => ctx.fillText("words", 0, 0), { layer: "words" }); map.frame(({ ctx }) => ctx.fillText("things", 0, 0), { fps: 20 }); map.frame(({ ctx }) => ctx.fillText("land", 0, 0), { layer: "area" });`);
+  assert.deepEqual(words(one), ["land", "things", "words"], "a still picture stays under one that moves");
   assert.deepEqual(one.messages.filter((message) => message.type === "framing").map((message) => message.fps), [0, 20]);
+  const less = await start(`const first = map.frame(({ ctx }) => ctx.fillText("first", 0, 0)); map.frame(({ ctx }) => ctx.fillText("second", 0, 0)); first.remove(); first.remove();`);
+  assert.deepEqual(words(less), ["second"]);
+  const many = await start(`for (let n = 1; n <= 15; n++) map.frame(({ ctx }) => ctx.fillText(String(n), 0, 0));`);
+  assert.deepEqual(words(many), ["4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"], "beyond twelve the oldest goes");
   await assert.rejects(start('map.frame(() => {}, { layer: "sky" })'), /no layer "sky"/);
 });
 

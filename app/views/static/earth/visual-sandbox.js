@@ -12,7 +12,8 @@ let next = 0, logs = 0, canvas = null, view = null, context = null, gl = false, 
 // Everything that draws on the canvas, from the ground up: the code's own frame and each building block is one painter.
 const ORDER = { field: 0, area: 1, path: 2, flow: 3, things: 4, words: 5 };
 const painters = [];
-let own = null, made = 0, pace = -1;
+let made = 0, pace = -1;
+const own = [], MOST_FRAMES = 12; // the frames of the code itself, the oldest first
 /** Take the canvas for drawing in 2D or WebGL. It can be only one of them. */
 function open(webgl) {
   if (context && gl !== webgl) throw new Error("The canvas is already used the other way: choose 2D or WebGL once. Building blocks that draw on the canvas need 2D.");
@@ -379,13 +380,15 @@ const map = {
   terrain: ({ bbox, cells = 96 }) => call("terrain", { bbox, cells }),
   /** One of the map's finding tools, such as query_data. */
   tool: (name, args = {}) => call("tool", { name, args }),
-  /** Draw on the canvas over the map: again whenever the map moves, and `fps` times a second for animation. The code has one
-   *  frame of its own; it lies among the building blocks at `layer`. */
+  /** Draw on the canvas over the map: again whenever the map moves, and `fps` times a second for animation. Each frame is a
+   *  picture of its own that lies among the building blocks at `layer`, so land can glow under moving things and words stand on
+   *  top. Gives { remove() }. Code that adds a new one at every click would never stop, so beyond twelve the oldest goes. */
   frame(draw, { fps = 0, webgl = false, layer = "things" } = {}) {
     if (typeof draw !== "function") throw new Error("map.frame takes a function.");
-    const before = own;
-    own = onCanvas(layer, draw, { fps, webgl });
-    before?.remove();
+    const added = onCanvas(layer, draw, { fps, webgl }), one = { remove() { const at = own.indexOf(one); if (at >= 0) own.splice(at, 1); added.remove(); } };
+    own.push(one);
+    if (own.length > MOST_FRAMES) own[0].remove();
+    return one;
   },
   /** Rows that a mesh, an area or a field of your own stands for, so that nothing counts as missing. */
   shows: (rows) => { stand([rows].flat()); },
