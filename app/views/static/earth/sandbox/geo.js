@@ -63,8 +63,12 @@ function sample(grid, lon, lat) {
 
 /** Many points as a field of how many lie around each spot, or of the sum of weight(row). The grid also has `most`, its
  *  highest value. Distances are true on the round Earth, so a field over a pole or the date line has no seam or hole. */
-function density(points, { radius_km: far = 100, weight = null, cells = 240, bbox = null } = {}) {
-  const spots = points.map((one) => (Array.isArray(one) ? { lon: one[0], lat: one[1], one } : { lon: one.lon, lat: one.lat, one })).filter((one) => Number.isFinite(one.lon) && Number.isFinite(one.lat));
+function density(points, { radius_km: far = 100, weight = null, cells = null, bbox = null } = {}) {
+  if (!(far > 0 && far <= 20000)) throw new Error(`radius_km is a number above 0 and up to 20,000, not ${JSON.stringify(far) ?? typeof far}.`);
+  if (cells != null && !Number.isFinite(cells)) throw new Error("cells is a number from 8 to 600.");
+  if (weight != null && typeof weight !== "function") throw new Error("weight is a function: (row) => number.");
+  if (bbox && !(Array.isArray(bbox) && bbox.length === 4 && bbox.every(Number.isFinite) && bbox[3] > bbox[1])) throw new Error("bbox is [west, south, east, north].");
+  const spots = points.map((one) => (Array.isArray(one) ? { lon: one[0], lat: one[1], one } : { lon: one?.lon, lat: one?.lat, one })).filter((one) => Number.isFinite(one.lon) && Math.abs(one.lat) <= 90);
   if (!spots.length) throw new Error("density needs points with lon and lat.");
   const middle = spots[0].lon, reach = far / 111, near = (lon) => middle + wrap(lon - middle);
   let [west, south, east, north] = bbox ?? spots.reduce((all, { lon, lat }) => [Math.min(all[0], near(lon)), Math.min(all[1], lat), Math.max(all[2], near(lon)), Math.max(all[3], lat)], [Infinity, Infinity, -Infinity, -Infinity]);
@@ -72,10 +76,24 @@ function density(points, { radius_km: far = 100, weight = null, cells = 240, bbo
   if (east <= west) east += 360;
   if (east - west > 359) { west = -180; east = 180; }
   const round = east - west === 360;
-  const most = Math.min(600, Math.max(8, cells)), step = Math.max(east - west, north - south) / most, width = Math.max(2, Math.round((east - west) / step)) + (round ? 1 : 0), height = Math.max(2, Math.round((north - south) / step)) + 1, values = new Array(width * height).fill(0);
+  // A wide radius makes a field without detail: finer than an eighth of it there is nothing to see, only work.
+  const most = Math.min(600, Math.max(8, cells ?? Math.min(240, Math.max(48, Math.ceil(Math.max(east - west, north - south) / (reach / 8)))))), step = Math.max(east - west, north - south) / most, width = Math.max(2, Math.round((east - west) / step)) + (round ? 1 : 0), height = Math.max(2, Math.round((north - south) / step)) + 1, values = new Array(width * height).fill(0);
   const dLon = (east - west) / (width - 1), dLat = (north - south) / (height - 1), around = round ? width - 1 : width, r = reach * RAD, edge = 4 * r, low = Math.exp(-8);
-  for (const { lon, lat, one } of spots) {
-    const heavy = weight ? Number(weight(one)) || 0 : 1, y = (lat - south) / dLat, x = ((((lon - west) % 360) + 360) % 360) / dLon, down = 4 * reach / dLat, c = Math.cos(lat * RAD);
+  // Thousands of points that each reach over much of the grid would take a minute. Those within a sixth of the radius of one
+  // another count as one at their middle, which changes the field by about a thousandth.
+  const wide = Math.min(around, 8 * reach / dLon), tall = Math.min(height, 8 * reach / dLat);
+  let heavy = spots.map(({ lon, lat, one }) => [lon, lat, weight ? Number(weight(one)) || 0 : 1]);
+  if (spots.length * wide * tall > 5e5) {
+    const size = reach / 6, bins = new Map();
+    for (const [lon, lat, much] of heavy) {
+      const row = Math.floor(lat / size), side = size / Math.max(0.01, Math.cos(Math.min(89.4, Math.abs(row * size)) * RAD)), from = near(lon), key = `${row},${Math.floor((from - middle) / side)},${much < 0}`;
+      const bin = bins.get(key) ?? bins.set(key, [0, 0, 0]).get(key);
+      bin[0] += from * much; bin[1] += lat * much; bin[2] += much;
+    }
+    heavy = [...bins.values()].filter((bin) => bin[2]).map(([x, y, much]) => [wrap(x / much), y / much, much]);
+  }
+  for (const [lon, lat, much] of heavy) {
+    const y = (lat - south) / dLat, x = ((((lon - west) % 360) + 360) % 360) / dLon, down = 4 * reach / dLat, c = Math.cos(lat * RAD);
     for (let row = Math.max(0, Math.ceil(y - down)); row <= Math.min(height - 1, y + down); row++) {
       const at = south + row * dLat, cc = c * Math.cos(at * RAD), h = Math.sin((at - lat) * RAD / 2) ** 2, room = Math.sin(Math.min(Math.PI, edge) / 2) ** 2 - h;
       if (room < 0) continue;
@@ -85,7 +103,7 @@ function density(points, { radius_km: far = 100, weight = null, cells = 240, bbo
         const column = round ? ((k % around) + around) % around : k;
         if (column < 0 || column >= width) continue;
         const d = 2 * Math.asin(Math.min(1, Math.sqrt(h + cc * Math.sin((k - x) * dLon * RAD / 2) ** 2))) / r;
-        if (d < 4) values[row * width + column] += heavy * (Math.exp(-d * d / 2) - low);
+        if (d < 4) values[row * width + column] += much * (Math.exp(-d * d / 2) - low);
       }
     }
   }
