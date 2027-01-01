@@ -492,6 +492,15 @@ class Keyless:
         self.page.unroute("**/api/v1/globe")
 
 
+# With an outline the map frames the whole building, which may fill a block, and no longer the pin. Whether one comes
+# depends on a live service, so a check about the pin answers for it: there is none.
+OUTLINES = "**/api/v1/outline*"
+
+
+def no_outline(route):
+    route.fulfill(json={"geometry": None})
+
+
 def still(page):
     """Wait until the camera has stopped."""
     page.wait_for_function(STILL, timeout=20000, polling=100)
@@ -4166,6 +4175,7 @@ def glass_address_search(base, page, ctx):
 
     places = "**/api/v1/places?*"
     page.route(places, geocode)
+    page.route(OUTLINES, no_outline)
     try:
         page.goto(base + "/", wait_until="domcontentloaded")
         page.locator("#splash").wait_for(state="detached", timeout=40000)
@@ -4189,6 +4199,7 @@ def glass_address_search(base, page, ctx):
         page.screenshot(path=str(OUT / "glass-address.png"))
     finally:
         page.unroute(places)
+        page.unroute(OUTLINES)
     return "Address lookup waits for submission, looks near the view, labels the pin's source and pins a verified building"
 
 
@@ -4214,6 +4225,7 @@ def addresses_land_in_the_middle_of_the_screen(base, page, ctx):
 
     pattern = "**/api/v1/basic/search?*"
     page.route(pattern, answer)
+    page.route(OUTLINES, no_outline)
     placed = """([lon, lat]) => { const { Cesium: C, earth } = window.earth, s = earth.viewer.scene;
       const height = s.globe.getHeight(C.Cartographic.fromDegrees(lon, lat));
       if (height === undefined || !s.globe.tilesLoaded) return null;
@@ -4240,6 +4252,7 @@ def addresses_land_in_the_middle_of_the_screen(base, page, ctx):
         page.screenshot(path=str(OUT / "address-missing-number.jpg"), type="jpeg", quality=85)
     finally:
         page.unroute(pattern)
+        page.unroute(OUTLINES)
     return f"three houses on ground {off} m high are in the middle of the screen; a missing number is said"
 
 
