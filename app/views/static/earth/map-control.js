@@ -605,7 +605,6 @@ export function createMapControl(app, { api, say, onDrawing = () => {} }) {
       open(best);
       return String(best.feature.properties.title);
     },
-    set_basemap: ({ id }) => { earth.setBasemap(id); ui.paint(); },
     set_optics: ({ mode }) => { optics.set(mode); ui.paint(); },
     set_lighting: async ({ sunlight, night_close, hour_offset }) => {
       if (typeof night_close === "boolean") earth.setNightClose(night_close);

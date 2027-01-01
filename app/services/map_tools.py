@@ -344,7 +344,6 @@ ACTIONS = [
     ("flight_view", "Change or leave the current flight view.", {"mode": {"type": "string", "enum": ["chase", "cockpit", "free", "leave"]}}, ["mode"]),
     ("show_nearest_camera", "Open the live camera closest to the centre of the view (or to a place) and project its picture into 3D.",
      {"place": {"type": "string"}, "lat": HINT_LAT, "lon": HINT_LON}, []),
-    ("set_basemap", "Change the base imagery.", {"id": {"type": "string", "enum": ["esri", "sentinel", "osm", "dark", "bluemarble"]}}, ["id"]),
     ("set_optics", "Change the optical mode: off (normal), nvg (night vision), flir (thermal), crt (old monitor), mono (black and white).", {"mode": {"type": "string", "enum": ["off", "nvg", "flir", "crt", "mono"]}}, ["mode"]),
     ("set_lighting", "Sunlight and time of day: turn day/night shading on or off, shade night close to the ground, shift the sun by hours.",
      {"sunlight": {"type": "boolean"}, "night_close": {"type": "boolean"}, "hour_offset": {"type": "number"}}, []),

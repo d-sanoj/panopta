@@ -151,7 +151,7 @@ export const CONTROLS = [
     { id: "ships.replay-close", input: "press", does: "Close the ship replay" },
   ]),
   ...area("look", [
-    { id: "globe.basemap", input: "choose", does: "Change the base imagery" },
+    { id: "globe.basemap", input: "choose", does: "Change the base imagery", user: "the base map stays the one you chose" },
     { id: "globe.labels", input: "toggle", does: "Show or hide map labels" },
     { id: "globe.reearth", input: "toggle", does: "Use Re:Earth terrain instead of the automatic terrain" },
     { id: "globe.seafloor", input: "toggle", does: "Show the sea floor in 3D" },

@@ -63,7 +63,7 @@ STEPS = {
     "undo": [("set_layer", {"layer": "iss", "on": True}), ("remove", {"what": "last_change"})],
     "clear": [("remove", {"what": "everything"})],
     "night-shade": [DO("set_lighting", sunlight=True)],
-    "dark-map": [DO("set_basemap", id="dark")],
+    "dark-map": [("look_at_map", {})],  # the base map is the person's to choose, so it only says where
     "follow-iss": [Q("iss"), ("follow", {"result": "$", "item": 1})],
     "follow-plane": [Q("all-aircraft", areas=[{"lat": 48, "lon": -35, "radius_km": 1800}]), ("follow", {"result": "$", "item": 1})],
     "follow-ferry": [Q("wa-ferries"), ("follow", {"result": "$", "item": 1})],

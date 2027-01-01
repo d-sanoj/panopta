@@ -156,6 +156,11 @@ Finding, showing and marking never move the view. `move_camera` has to name the 
 no when those words ask to show or mark something. Actions that would fly somewhere to show their answer, such as weather or a
 satellite pass, stay put unless going there was asked for.
 
+### The base map belongs to the person
+
+What an app draws lies on a layer of its own over the globe and can be taken off. Nothing is written into the base map, and no tool
+or switch lets an app change it: it stays the one the person chose under Globe look. Asked for another, the app says where to choose it.
+
 ### The app's own visuals
 
 `run_code` takes a title, the code and a legend. The code gets `map` and `console` and nothing else: rows of a result (live
