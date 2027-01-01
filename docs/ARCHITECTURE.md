@@ -303,6 +303,9 @@ Workflows live in `.github/workflows/`:
 
 ## Limits and traps already found
 
+- A mountain of counts must be clear where there is nothing: a floor of the weakest color hides the whole planet. `map.relief` fades it, and
+  `visuals.js` splits a mesh into a solid and a soft part, or its far side shows through. `measure` renders the map with and without the
+  3D things, so black or unseen shapes are found (`changed`, `darkPart` in `visual-check.js`).
 - NOAA's daily raw AIS zips all return 404 now (the index pages are stale); replay works from an AccessAIS
   extract the user downloads and drops in.
 - LINZ's own tile service needs a key at most zooms; the public COGs on AWS do not.

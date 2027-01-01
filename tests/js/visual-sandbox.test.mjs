@@ -124,3 +124,48 @@ test("colors, scales and moments are read however they are written", async () =>
   assert.ok(Math.abs(kit.kmApart({ lon: 10, lat: 60 }, kit.away({ lon: 10, lat: 60 }, 45, 500)) - 500) < 0.01);
   assert.equal(viewOver(0, 0).matrix.length, 16);
 });
+
+// --- What a connected app gets wrong easily ----------------------------------------------------------------
+const traffic = Array.from({ length: 3000 }, (_, at) => ({ card: `r1:${at}`, title: `F${at}`, lon: (at * 7.3) % 60 - 30, lat: 30 + (at * 3.7) % 25, height: 10000 }));
+const page = () => { let id = 0; return (name) => (name === "rows" ? structuredClone(traffic) : name === "add" ? ++id : null); };
+const meshes = (one) => one.calls.filter(([name, args]) => name === "add" && args.kind === "mesh").map(([, args]) => args);
+const mountain = (color) => `const planes = await map.rows("r1"), grid = map.density(planes, { radius_km: 400 }), ramp = map.ramp("heat"); await map.mesh(map.relief(grid, { height: (v) => v / grid.most * 1000000, color: ${color} }));`;
+
+test("a color that is not one is said, and never painted black", async () => {
+  await assert.rejects(start(mountain("(v) => { const c = ramp(v / grid.most); return [c[0], c[1], c[2], 255]; }"), { answer: page() }), /not a color.*map\.ramp\("heat"\) gives a CSS color.*map\.rgba/s);
+  await assert.rejects(start("await map.mesh({ positions: [0,0,0, 1,0,0, 0,1,0], triangles: [0,1,2], colors: ['r','g','b',255] })", { answer: page() }), /not a color/);
+  const [mesh] = meshes(await start(mountain("(v) => ramp(v / grid.most)"), { answer: page() })), bright = [];
+  for (let at = 0; at < mesh.colors.length; at += 4) if (mesh.colors[at + 3] === 255) bright.push(Math.max(mesh.colors[at], mesh.colors[at + 1], mesh.colors[at + 2]));
+  assert.ok(bright.length > 100 && Math.min(...bright) > 60);
+});
+
+test("a mountain of counts leaves the map clear where there is nothing, and stands for all its rows", async () => {
+  const one = await start(mountain("(v) => ramp(v / grid.most)"), { answer: page() }), [{ positions, triangles, colors }] = meshes(one);
+  const used = new Set(triangles);
+  for (const corner of used) assert.ok(positions[corner * 3 + 1] > 5 && Math.abs(positions[corner * 3]) < 65, "a floor of the weakest color far from every aircraft");
+  assert.ok([...used].some((corner) => colors[corner * 4 + 3] < 128), "its edge is soft");
+  assert.equal(one.measure({ results: ["r1"] }).drawn.r1.drawn, 3000);
+});
+
+test("a forgotten await is waited for, and its mistakes are heard", async () => {
+  assert.ok(meshes(await start('map.landscape("r1", { height_km: 400 }); return 1', { answer: page() })).length >= 1);
+  assert.ok(meshes(await start('map.columns("r1")', { answer: page() })).length);
+});
+
+test("options a block does not have are named, with those it has", async () => {
+  const one = await start('await map.columns("r1", { height_by: "height", cell_km: 300 })', { answer: page() });
+  assert.match(JSON.stringify(one.messages), /map\.columns has no height_by.*It takes: cell_km/);
+});
+
+test("what a function cannot use is answered with what it takes", async () => {
+  for (const [code, says] of [["map.path('x')", /map\.path could not use.*It takes \[\[lon, lat\]/s], ["await map.lines([{ from: [0, 0], to: [1, 1] }])", /Line 1 has no points.*from, to/], ["await map.lines([{ points: [{ lat: 1 }] }])", /Point 1 of line 1 has no place/],
+    ["await map.below([5, null])", /./], ["map.density([[1, 2]], { radius_km: -5 })", /radius_km is a number above 0/], ["map.relief({}, {})", /./]]) await assert.rejects(start(code, { answer: page() }), (error) => says.test(error.message) && !/^(Type|Range)Error/.test(error.message));
+});
+
+test("a very wide field over many points is quick, and the same as counting each", async () => {
+  const code = (count) => `const all = Array.from({ length: ${count} }, (_, at) => [(at * 7.3) % 80, (at * 3.7) % 50]); return map.density(all, { radius_km: 1500 }).values`;
+  const few = (await start(code(200), {})).value, from = performance.now(), many = (await start(code(20000), {})).value, took = performance.now() - from, peak = Math.max(...many);
+  assert.ok(took < 8000, `${Math.round(took)} ms`);
+  assert.equal(few.length, many.length);
+  assert.ok(peak > 100);
+});

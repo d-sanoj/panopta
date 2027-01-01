@@ -166,7 +166,8 @@ or switch lets an app change it: it stays the one the person chose under Globe l
 `run_code` takes a title, the code and a legend. The code gets `map` and `console` and nothing else: rows of a result (live
 positions too), borders and places, a canvas over the map redrawn as the view moves (2D or WebGL 2), and real 3D on the globe:
 meshes of any shape, lines, pictures and pictures laid on the ground. Helpers do the geometry (a grid as a picture or a landscape,
-points as a density, borders, tracks, labels that keep apart); colours and shapes are the app's own. `CODE` in `map_tools.py` is the guide the app gets. The
+points as a density, borders, tracks, labels that keep apart). A color, option or shape that cannot be used is answered with what is
+taken instead, and work begun without `await` is waited for; colours and shapes are the app's own. `CODE` in `map_tools.py` is the guide the app gets. The
 same request may look different the next time. That is intended.
 
 It runs in a worker (`visual-sandbox.js`) apart from the page. The worker file is served with a policy that lets it load nothing,

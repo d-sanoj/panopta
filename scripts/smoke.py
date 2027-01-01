@@ -5621,6 +5621,16 @@ def a_drawing_can_be_found_read_and_taken_over(base, page, ctx):
     clear, faint = ask("#f2c14d"), ask("#666866")
     assert clear["painted"] >= 3 and faint["painted"] < 1.8 and clear["fps"] >= 30, (clear, faint)
 
+    # A mountain of counts, begun without an await: it is there, in color, and the base map under it is as it was.
+    hill = ("const all = Array.from({ length: 900 }, (_, at) => [(at * 7.3) % 20, 35 + (at * 3.7) % 15]), g = map.density(all, { radius_km: 300 }), ramp = map.ramp('heat');"
+            "map.mesh(map.relief(g, { height: (v) => v / g.most * 600000, color: COLOR }));")
+    chosen = page.evaluate("() => window.earth.earth.basemapId")
+    (good,), (wrong,) = (tell(page, ("run_code", {"title": "Hill", "legend": [], "code": hill.replace("COLOR", color)})) for color in ("(v) => ramp(v / g.most)", "(v) => { const c = ramp(v); return [c[0], c[1], c[2], 255]; }"))
+    assert "not a color" in json.dumps(wrong), wrong
+    seen = page.evaluate("(id) => window.earth.control.visuals.measure({ drawings: [id], results: [] })", good["drawing"])
+    assert seen["black"] < 0.2 and seen["painted"] >= 1.8 and page.evaluate("() => window.earth.earth.basemapId") == chosen, seen
+    tell(page, ("remove", {"what": good["drawing"]}))
+
     page.evaluate("() => window.earth.timemachine.compareYears(2016, 2026)")
     assert page.evaluate("() => window.earth.timemachine.snapshot().active")
     page.locator(".clear-button").click()
